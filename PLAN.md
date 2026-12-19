@@ -5561,14 +5561,18 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 
 **The network** is the cluster's to enforce:
 
-- A terminal's network is one of three: none; the addresses, names and ports it lists; or the
+- A terminal's network is one of two: the addresses, names and ports it lists; or the
   internet, which is every address but the private ranges, where the cluster's own machines and
   my own network are. A kind's network is what New terminal starts with, and a start can choose
   another, its list included (2026-12-18: "I actually want to set the network access per
-  terminal Instance … And the settingspage should just set the default setting?"). Where it's
-  none, Settings and New terminal both warn that a program that installs something or asks a
-  model's server won't work. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
-  in, and out only that, with DNS unless it's none (2026-12-13: "network limitations can now be
+  terminal Instance … And the settingspage should just set the default setting?"). With
+  none listed it reaches nothing, DNS neither, and Settings and New terminal both warn that a
+  program that installs something or asks a model's server won't work. That was a choice of its
+  own, None, until 2026-12-19 ("can you remove the network 'none' options in sluis? because its
+  the same as an empty list of addresses listed"): a kind saved with it is read as one that lists
+  nothing, without the list it may still have had from before (`kindsOfToday`), and a terminal
+  kept with it became that in migration 0041. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
+  in, and out only that, with DNS unless nothing is listed (2026-12-13: "network limitations can now be
   created using the k8s-cluster network policies"). DNS is itself a way out, a few bytes at a
   time, which a NetworkPolicy can't close while names are looked up. The name server is what
   answers on port 53 in the cluster's `kube-system` namespace, and no other port 53; a cluster
@@ -5596,13 +5600,13 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
   kept per context and address (`cluster_networks`, migration 0037, emptied with the terminals'
   part at a reset). A test that couldn't tell (no image, no room, too slow) keeps what was known
   before and says why. Where a cluster is known not to hold it: its line in Settings says so; New
-  terminal, on that cluster, can't choose None or a list, says why, and its Start waits; the
+  terminal, on that cluster, can't choose a list, says why, and its Start waits; the
   backend refuses such a start with 409; and a kind in Settings can't choose them where no
   cluster I switched on holds it. The internet is always to be chosen: it's the one a cluster
   without a plugin gives anyway. busybox is an image the cluster runs, as a kind's are, not a
   part of sluis: its license (GPL-2.0) is the image's, and nothing of it ships with the app.
 - **A green line over a terminal that isn't allowed on the internet** (2026-12-19: "add a green
-  header that informs you when the terminal is NOT allowed on the internet"): with None or a list,
+  header that informs you when the terminal is NOT allowed on the internet"): with a list, an empty one too,
   where the cluster holds it, by the terminal's own check at its start or else by its cluster's
   last test; not shown while neither is known. It says what it does reach, and that its MCP
   servers go through sluis (`terminalNetworkLine` in `packages/core/src/terminal.ts`). One that
@@ -5938,10 +5942,11 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   beside Setup now shows only when a setup or command writes over a config file. A config file
   that names a secret as `${secret:name}` is kept, and the kind, New terminal and the agent's
   reading say that none is filled in there and where it goes (2026-12-19). What was read in
-  Qwen Code 0.30.6's code: `docs/notes/terminals.md`. A kind's network still has to reach its
-  model's server: the internet, or that server's addresses.
+  Qwen Code 0.30.6's code: `docs/notes/terminals.md`. Its network is its model's
+  server alone, as `${variable:sluis.chatServer}` (2026-12-19: "Can you make this default?"), or
+  the internet where no cluster I switched on holds a terminal to its network.
 - [x] **Whether a cluster holds the network** (2026-12-18): the test container after a switch-on
-  and on Test again, what a start finds kept as well, and None and a list blocked on a cluster
+  and on Test again, what a start finds kept as well, and a list blocked on a cluster
   known not to hold it, in Settings, New terminal and the backend (above, under The network).
   Left to try: the test on my k3s cluster, which should hold it.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
@@ -6662,7 +6667,7 @@ list. New terminal says it for the network and the cluster chosen, and `read_set
 kind. It goes by the cluster (2026-12-19, after my own Minikube's page said both "this would let
 it reach anything" and "Nothing in it reaches the network", and told me to list an address where
 a list can't be chosen): on one known not to hold a terminal to its network nothing is kept back,
-so no address is said to be blocked, and None is said to let everything through and nothing else.
+so no address is said to be blocked, and a list is said to let everything through and nothing else.
 
 **A kind tested, on my click: built 2026-12-18, taken out 2026-12-19** ("remove the whole test
 functionality when adding a terminal kinds its confusing"). Under each kind, **Test it** tried

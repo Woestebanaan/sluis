@@ -22,7 +22,7 @@ import {
 const FACTS: MachineFacts = { address: "192.0.2.10", clusterAddress: "192.0.2.1", name: "planner", user: "sanne", home: "/Users/sanne", system: "macos" };
 const CHAT = { address: "http://localhost:9931/v1", model: "qwen4-35b" };
 const system = { ...machineVariables(FACTS), ...chatVariables(CHAT, FACTS) };
-const shell: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+const shell: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 
 describe("naming a variable", () => {
   it("finds every one a value names, anywhere in it, and fills in the ones there are", () => {
@@ -115,12 +115,23 @@ describe("a setting that names a variable", () => {
   });
 
   it("keeps the other kinds of terminal in use when one names a variable without a value, in its network too", () => {
-    const qwen = { ...TERMINAL_PROFILE_TEMPLATES.at(-1)!, network: "addresses" as const, addresses: ["${variable:sluis.chatServer}"] };
+    const qwen = TERMINAL_PROFILE_TEMPLATES.at(-1)!;
     const { values, problems } = read({ "terminals.kinds": [shell, qwen] }, { system: machineVariables(FACTS) });
     expect(values["terminals.kinds"].map((kind) => kind.name)).toEqual(["Shell", "Qwen Code"]);
     expect(variablesNamedIn(values["terminals.kinds"][1])).toEqual(["sluis.chatAddress", "sluis.chatModel", "sluis.chatServer"]);
     expect(problems).toMatchObject([{ kind: "variable", id: "terminals.kinds" }]);
     expect(problems[0]?.message).toContain("choose a chat model in Settings, under AI");
+  });
+
+  it("reads a kind saved with the network None as one that lists nothing, its earlier list's variable too, and asks for no yes by that", () => {
+    const file = { "terminals.kinds": [{ ...shell, network: "none", addresses: ["${variable:host}"], command: "ssh ${variable:host}" }] };
+    // What I said yes to, as a sluis with None kept it: my own variables filled in.
+    const confirmed = { "terminals.kinds": [{ ...shell, network: "none", addresses: ["models.example.com"], command: "ssh models.example.com" }] };
+    const { values, written, held, problems } = read(file, { confirmed });
+    expect(values["terminals.kinds"]).toEqual([{ ...shell, command: "ssh models.example.com" }]);
+    // As the page has it to change: the list is empty there too, so a change of the kind doesn't bring it back.
+    expect(written["terminals.kinds"]).toEqual([{ ...shell, command: "ssh ${variable:host}" }]);
+    expect([held, problems]).toEqual([{}, []]);
   });
 
   it("never takes a secret's place", () => {

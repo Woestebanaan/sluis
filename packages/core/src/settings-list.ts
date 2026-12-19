@@ -34,7 +34,7 @@ import { secretReference, secretReferenceSchema, type SecretUse } from "./secret
 import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
 import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
 import { skillsOnSchema } from "./skills";
-import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
+import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kindsOfToday, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
 /**
  * The sections of the Settings page that hold settings, in the page's order: each id's first
@@ -135,6 +135,12 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
    * lines (M36); a proposal of the agent's under one is for this setting.
    */
   was?: readonly string[];
+  /**
+   * Turns a value as an earlier sluis wrote it into how it's written now, before its variables
+   * are filled in and it's checked: of the file's line and of what I said yes to alike, so an
+   * upgrade by itself asks for no yes.
+   */
+  ofToday?: (written: unknown) => unknown;
   /** A value or two, for the schema and for an empty field. */
   examples?: readonly unknown[];
   /** For a setting that's one of a few values: what each one means. */
@@ -566,10 +572,11 @@ export const SETTINGS = {
     was: ["terminals.profiles"],
     title: "Kinds of terminal",
     description:
-      "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
+      "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
     schema: terminalProfilesSchema.default([]),
+    ofToday: kindsOfToday,
     restricted: true,
-    examples: [[{ name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] }]],
+    examples: [[{ name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] }]],
   }),
   "terminals.removeAfterHours": setting({
     title: "Remove an ended terminal after",

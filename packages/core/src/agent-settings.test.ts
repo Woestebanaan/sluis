@@ -103,7 +103,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
       ),
     );
     const found = reading.found.join("\n");
-    expect(found).toContain("The cluster sluis-minikube (https://192.168.64.2:8443) doesn't hold a terminal to its network: None and a list can't be chosen there, only the internet, as a test container found on 2026-12-18T11:00:00.000Z.");
+    expect(found).toContain("The cluster sluis-minikube (https://192.168.64.2:8443) doesn't hold a terminal to its network: a list can't be chosen there, only the internet, as a test container found on 2026-12-18T11:00:00.000Z.");
     // One that isn't switched on isn't said.
     expect(found).not.toContain("smeding");
     expect(found).toContain("The terminal ab12cd (Qwen Code, on sluis-minikube), started 2026-12-18T10:00:00.000Z: is failed, ended 2026-12-18T10:01:00.000Z, its program's exit code 1. Said: The setup ended with an error (1)");

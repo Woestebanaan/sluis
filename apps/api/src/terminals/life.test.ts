@@ -24,7 +24,7 @@ import { registerTerminalRoutes } from "./routes";
 
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 const ADDRESS = "https://pretend.example.com:6443";
-const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 const HARNESS: TerminalProfile = { ...SHELL, name: "Harness", setup: "install it", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }], network: "internet", longestRunHours: 4, memoryGb: 2 };
 const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.io/library/no-such-image:1" };
 const ON: Partial<SettingsValues> = {
@@ -207,7 +207,7 @@ describe("a start", () => {
   it("comes up through its stages to a prompt, with what it was given said first on its screen", async () => {
     const { started, until, screenUntil, heard, under } = world();
     const terminal = await started();
-    expect(terminal).toMatchObject({ kind: "Shell", image: "docker.io/library/debian:13", command: "bash", network: "none", context: "sluis-pretend", namespace: "sluis", state: "starting", stage: "waiting", secrets: [], folders: [], hasTask: false, wantsMe: false });
+    expect(terminal).toMatchObject({ kind: "Shell", image: "docker.io/library/debian:13", command: "bash", network: "addresses", addresses: [], context: "sluis-pretend", namespace: "sluis", state: "starting", stage: "waiting", secrets: [], folders: [], hasTask: false, wantsMe: false });
     expect(terminal.id).toMatch(/^[a-z0-9]{10}$/);
     // The rest of the start is handed over, so a stop of sluis waits for it.
     expect(under).toHaveLength(1);
@@ -219,7 +219,7 @@ describe("a start", () => {
     expect(text).toContain("[sluis] Image    docker.io/library/debian:13");
     expect(text).toContain("[sluis] Copy     nothing: /workspace is empty");
     expect(text).toContain("[sluis] Secrets  none");
-    expect(text).toContain("[sluis] Network  none");
+    expect(text).toContain("[sluis] Network  nothing: no address is listed");
     expect(text.indexOf("[sluis] Network")).toBeLessThan(text.indexOf("/workspace # "));
     expect(heard.filter((event) => event.type === "terminals.changed").length).toBeGreaterThan(2);
   });
@@ -267,15 +267,15 @@ describe("a start", () => {
     const { text } = await screenUntil(chosen.id, (screen) => screen.includes("192.0.2.11/32:443"));
     expect(text).toContain("192.0.2.128/25 192.0.2.10/32:443 192.0.2.11/32:443\r\n");
     expect(text).toContain("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.128/25, gone.example.com (not found in the container)");
-    // None for one start of a kind whose own is the internet; the list goes with "addresses" alone.
-    const closed = await started({ kind: "Harness", network: "none", addresses: ["model.example.com"] });
-    expect(closed).toMatchObject({ network: "none", addresses: [] });
+    // Nothing listed for one start of a kind whose own is the internet: nothing is let through, the name server neither.
+    const closed = await started({ kind: "Harness", network: "addresses", addresses: [] });
+    expect(closed).toMatchObject({ network: "addresses", addresses: [] });
     expect(specs[1]?.network).toEqual({ kind: "none" });
     // Not said: the kind's.
     expect(await started({ kind: "Harness" })).toMatchObject({ network: "internet", addresses: [] });
     expect(specs[2]?.network).toEqual({ kind: "internet" });
-    // A list that's empty, or that has what's neither an address nor a name, starts nothing.
-    for (const body of [{ network: "addresses" }, { network: "addresses", addresses: ["*.example.com"] }]) expect((await start({ kind: "Harness", ...body })).status).toBe(400);
+    // A list that has what's neither an address nor a name starts nothing, nor does a network there isn't.
+    for (const body of [{ network: "none" }, { network: "addresses", addresses: ["*.example.com"] }]) expect((await start({ kind: "Harness", ...body })).status).toBe(400);
     expect(specs).toHaveLength(3);
   });
 
@@ -470,13 +470,13 @@ describe("whether a cluster holds a terminal to its network (PLAN.md M31)", () =
     expect((await rowOf(json))?.network).toMatchObject({ held: true, by: "test" });
   });
 
-  it("refuses a start with None or a list on a cluster that doesn't hold it, and takes the internet there", async () => {
+  it("refuses a start with a list, an empty one too, on a cluster that doesn't hold it, and takes the internet there", async () => {
     const { json, start, started } = world(finding(async () => false));
     expect(((await (await tested(json)).json()) as { held: boolean }).held).toBe(false);
-    const none = await start();
-    expect(none.status).toBe(409);
-    expect(((await none.json()) as { error: string }).error).toBe(
-      "sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.",
+    const empty = await start();
+    expect(empty.status).toBe(409);
+    expect(((await empty.json()) as { error: string }).error).toBe(
+      "sluis-pretend doesn't hold a terminal to its network, so a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.",
     );
     expect((await start({ network: "addresses", addresses: ["192.0.2.10"] })).status).toBe(409);
     expect((await started({ network: "internet" })).network).toBe("internet");

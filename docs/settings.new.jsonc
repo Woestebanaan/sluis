@@ -353,8 +353,9 @@
   // Kinds of terminal
   // What New terminal offers under Start: for each kind the image it starts from, the lines
   // that set it up, the command that runs, the secrets you added to it, its network and its
-  // limits. A secret is named as it's saved under Secrets and as its program looks for it. Its
-  // value is never written here.
+  // limits. Its network is the addresses listed, of which none reaches nothing, or the
+  // internet. A secret is named as it's saved under Secrets and as its program looks for it.
+  // Its value is never written here.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "terminals.kinds": [],
 

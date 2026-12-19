@@ -23,7 +23,7 @@ const API = "http://127.0.0.1:18080";
 const SCRIPTED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/mcp-servers/test/scripted-server.mjs");
 const SCRIPTED_KEY = "made-up-scripted-key";
 const ADDRESS = "https://pretend.example.com:6443";
-const SHELL = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+const SHELL = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 
 test.beforeEach(async ({ page, request }) => {
   page.on("pageerror", (error) => {
@@ -106,16 +106,16 @@ test.describe("Terminals", () => {
     await expect(dialog(page)).toContainText("bash");
     await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
     await expect(dialog(page).getByRole("combobox", { name: "Where" })).toContainText("sluis-pretend");
-    await expect(dialog(page)).toContainText("It reaches nothing, and no name is looked up.");
-    await expect(dialog(page).getByRole("combobox", { name: "Network" })).toHaveText("None");
-    await expect(dialog(page)).toContainText("Nothing in it reaches the network: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.");
+    await expect(dialog(page).getByRole("combobox", { name: "Network" })).toHaveText("The addresses listed");
+    await expect(dialog(page).getByRole("textbox", { name: "Addresses and names for this start" })).toHaveValue("");
+    await expect(dialog(page)).toContainText("Nothing is listed, so it reaches nothing and looks no name up: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
 
     // sluis's own first lines, then the program's prompt.
     await expect(screen(page)).toContainText("[sluis] Image    docker.io/library/debian:13");
     await expect(screen(page)).toContainText("[sluis] Secrets  none");
-    await expect(screen(page)).toContainText("[sluis] Network  none");
+    await expect(screen(page)).toContainText("[sluis] Network  nothing: no address is listed");
     await expect(page.getByText("Not allowed on the internet: it reaches nothing outside its container.")).toBeVisible();
     await expect(screen(page)).toContainText("/workspace #");
     await expect(list(page).getByRole("img", { name: "Running" })).toBeVisible();
@@ -219,7 +219,7 @@ test.describe("Terminals", () => {
     await expect(screen(page)).toContainText("Ask them in the terminal what to do.");
   });
 
-  test("can't choose None or a list on a cluster that doesn't hold a terminal to its network, and starts there with the internet", async ({ page, request }) => {
+  test("can't choose a list on a cluster that doesn't hold a terminal to its network, and starts there with the internet", async ({ page, request }) => {
     await switchOn(request, [{ ...SHELL, files: [{ path: "~/.x.json", text: '{"baseUrl": "http://192.168.64.1:9931/v1"}' }] }]);
     // What a test container found there: the pretend cluster itself holds its terminals to their network.
     await page.route("**/api/terminals/clusters", async (route) => {
@@ -230,14 +230,13 @@ test.describe("Terminals", () => {
     await open(page);
     await list(page).getByRole("button", { name: "New terminal" }).click();
     const network = dialog(page).getByRole("combobox", { name: "Network" });
-    await expect(network).toHaveText("None");
-    await expect(dialog(page)).toContainText("sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start.");
-    // And only that: what None is for isn't so there.
-    await expect(dialog(page)).not.toContainText("Nothing in it reaches the network");
-    await expect(dialog(page)).not.toContainText("It reaches nothing");
+    await expect(network).toHaveText("The addresses listed");
+    await expect(dialog(page)).toContainText("sluis-pretend doesn't hold a terminal to its network, so a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start.");
+    // And only that: an empty list doesn't reach nothing there.
+    await expect(dialog(page)).not.toContainText("Nothing is listed");
     await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
     await network.click();
-    await expect(page.getByRole("option", { name: "None" })).toBeDisabled();
+    await expect(page.getByRole("option")).toHaveText(["The addresses listed", "The internet"]);
     await expect(page.getByRole("option", { name: "The addresses listed" })).toBeDisabled();
     await page.getByRole("option", { name: "The internet" }).click();
     await expect(dialog(page)).not.toContainText("doesn't hold a terminal to its network");
@@ -260,10 +259,10 @@ test.describe("Terminals", () => {
     await network.click();
     await page.getByRole("option", { name: "The addresses listed" }).click();
     await expect(dialog(page)).toContainText("Harness's own is the internet.");
-    // An empty list, or one with what isn't an address or a name, starts nothing.
+    // An empty list reaches nothing, which is said; one with what isn't an address or a name starts nothing.
     const addresses = dialog(page).getByRole("textbox", { name: "Addresses and names for this start" });
-    await expect(dialog(page)).toContainText("List at least one address or name, or choose another network.");
-    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
+    await expect(dialog(page)).toContainText("Nothing is listed, so it reaches nothing and looks no name up");
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeEnabled();
     await addresses.fill("model.example.com:443, *.example.com");
     await expect(dialog(page)).toContainText("*.example.com: a name with * in it can't be looked up. List each name.");
     await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
@@ -277,15 +276,16 @@ test.describe("Terminals", () => {
     await type(page, "network");
     await expect(screen(page)).toContainText("192.0.2.128/25 192.0.2.10/32:443 192.0.2.11/32:443");
 
-    // The next start is the kind's again, and its warning for none is there when I choose none.
+    // The next start is the kind's again, and a list left empty is a start that reaches nothing.
     await list(page).getByRole("button", { name: "New terminal" }).click();
     await expect(network).toHaveText("The internet");
     await network.click();
-    await page.getByRole("option", { name: "None", exact: true }).click();
-    await expect(dialog(page)).toContainText("Nothing in it reaches the network");
+    await page.getByRole("option", { name: "The addresses listed" }).click();
+    await expect(dialog(page)).toContainText("Nothing is listed, so it reaches nothing");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
-    await expect(screen(page)).toContainText("[sluis] Network  none");
+    await expect(screen(page)).toContainText("[sluis] Network  nothing: no address is listed");
+    await expect(page.getByText("Not allowed on the internet: it reaches nothing outside its container.")).toBeVisible();
   });
 
   test("says what the kind needs that the chosen network won't let through, from its config files and the list (PLAN.md M33)", async ({ page, request }) => {
@@ -296,6 +296,7 @@ test.describe("Terminals", () => {
     await dialog(page).getByRole("combobox", { name: "Network" }).click();
     await page.getByRole("option", { name: "The addresses listed" }).click();
     const addresses = dialog(page).getByRole("textbox", { name: "Addresses and names for this start" });
+    await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: Nothing is listed. Add 192.168.64.1:9931.");
     await addresses.fill("192.168.64.1:443");
     await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: It's in the list for port 443 only. Add 192.168.64.1:9931.");
     await addresses.fill("192.168.64.1:9931");

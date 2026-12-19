@@ -1014,10 +1014,10 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
    then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
    first and says whether the namespace is ready.
-4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code, Claude Code with a
-   browser (for a browser's MCP server in the container, step 20) or Qwen Code: an
-   image, a setup that runs once, a command, the secrets it gets by name, and its network (none, the internet,
-   or the addresses and names you list, such as `model.example.com:443`). A kind's network is where New
+4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code or Qwen
+   Code: an image, a setup that runs once, a command, the secrets it gets by name, and its network (the
+   internet, or the addresses and names you list, such as `model.example.com:443`; with none listed it reaches
+   nothing). A kind's network is where New
    terminal starts, and you can choose another there for one start. A secret is one of **Settings**, **Secrets**, under the name the program looks
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
    Claude Code's start names `claude-code.token`: while it isn't saved, the kind says so, and its link opens
@@ -1040,8 +1040,9 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    `OPENAI_MODEL`; without that line the setup uses the first model the server lists. When the chat model has a
    key, the kind names a secret for it, as `OPENAI_API_KEY`; to use the chat model's own, choose `chat.key`. It
    starts in yolo mode: it asks you about nothing, so what it does in
-   the container, it does at once. Its network has to reach that server: where your clusters
-   hold a terminal to its network, the kind lists that server alone.
+   the container, it does at once. Its network is that server alone, listed as
+   `${variable:sluis.chatServer}`, so it follows the chat model you set. Only when no cluster you switched on
+   holds a terminal to its network does the kind start with the internet, since a list can't be chosen there.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
    the MCP servers. **Network** starts at the kind's, and what you choose there is for this start alone; on a

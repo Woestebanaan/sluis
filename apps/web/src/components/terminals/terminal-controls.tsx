@@ -15,7 +15,7 @@
  * the local network that doesn't answer links to System Settings' Local Network (2026-12-18).
  * Once one is switched on, a test container there says whether it holds a terminal to its
  * network, and its line says what it found, with Test again. Where none I switched on does,
- * a kind can't choose None or a list (2026-12-18).
+ * a kind can't choose a list (2026-12-18).
  *
  * A kind's network is what New terminal starts with, and a start can choose another
  * (2026-12-18). A kind of terminal names a secret as it's saved under Secrets and as its program looks for
@@ -43,7 +43,8 @@ import {
   networkDescription,
   networkNotHeldWords,
   networkEntriesOf,
-  NO_NETWORK_WARNING,
+  NOTHING_LISTED_WARNING,
+  reachesNothing,
   sameValue,
   signInSentence,
   TERMINAL_NETWORK_WORDS,
@@ -571,21 +572,21 @@ function KindFiles({ kind, onSave }: { kind: TerminalProfile; onSave: (change: (
 /** A kind's change, made to the kind as it's last been saved or is being saved. */
 type KindChange = (latest: TerminalProfile) => TerminalProfile;
 
-/** Whether the clusters I switched on hold a terminal to its network: where `none` does, None and a list hold nowhere; where `all` do, a list is sure to. */
-function useNetworkHeld(): { none: boolean; all: boolean } {
+/** Whether no cluster I switched on holds a terminal to its network, as far as is known: a list holds nowhere then. */
+function useUnheld(): boolean {
   const used = (useTerminalClusters().data?.contexts ?? []).filter((row) => row.enabled && !row.moved);
-  return { none: used.length > 0 && used.every((row) => row.network?.held === false), all: used.length > 0 && used.every((row) => row.network?.held === true) };
+  return used.length > 0 && used.every((row) => row.network?.held === false);
 }
 
 /** `kind` as it's written, with its variables by name (PLAN.md M38). */
-function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange, saved?: () => void) => void; onRemove: () => void }) {
+function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange) => void; onRemove: () => void }) {
   const [open, setOpen] = useState(openAtFirst);
   const [sure, setSure] = useState(false);
-  // "The addresses listed", chosen before any is: saved once there's one, since a kind can't list none.
-  const [listing, setListing] = useState(false);
-  const network = listing ? "addresses" : kind.network;
-  const unheld = useNetworkHeld().none;
-  // None or a list, where no cluster holds it: what it's for isn't so there, and only that is said.
+  const { network } = kind;
+  // Nothing listed: it reaches nothing at all, and only that is said.
+  const nothing = reachesNothing(kind);
+  const unheld = useUnheld();
+  // A list, where no cluster holds it: what it's for isn't so there, and only that is said.
   const cantHold = unheld && !networkChoosable(network, { held: false });
   const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
@@ -609,7 +610,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
         <span className="text-sm font-medium">{kind.name}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
           {kind.image}, {(kind.files?.length ?? 0) > 0 ? `${kind.files?.length === 1 ? "1 config file" : `${kind.files?.length} config files`}, ` : ""}
-          {secrets}, {TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}
+          {secrets}, {nothing ? "no network" : TERMINAL_NETWORK_WORDS[network].label.toLowerCase()}
         </span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
@@ -647,16 +648,12 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">
             <KindSecrets kind={kind} onSave={(next) => set({ secrets: next })} />
           </Field>
-          <Field label="Network" hint={`${cantHold ? "" : `${networkDescription(network, unheld ? { held: false } : undefined, "no cluster you switched on keeps anything back")} `}New terminal starts with it, and can choose another for one start.`}>
+          <Field label="Network" hint={`${cantHold || nothing ? "" : `${networkDescription(network, unheld ? { held: false } : undefined, "no cluster you switched on keeps anything back")} `}New terminal starts with it, and can choose another for one start.`}>
             <Select
               value={network}
               onValueChange={(chosen) => {
                 const next = chosen as TerminalNetworkKind;
-                if (next === "addresses" && kind.addresses.length === 0) setListing(true);
-                else {
-                  setListing(false);
-                  if (next !== kind.network) set({ network: next });
-                }
+                if (next !== network) set({ network: next });
               }}
             >
               <SelectTrigger size="sm" aria-label={`${kind.name}: network`} className="w-56">
@@ -677,15 +674,10 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
                 value={kind.addresses.join(", ")}
                 mono
                 placeholder="model.example.com:443, 192.0.2.0/24"
-                onSave={(text) => {
-                  const addresses = networkEntriesOf(text);
-                  if (addresses.length === 0) return;
-                  // Still listing until it's saved: a refused address is there to be put right.
-                  onSave((latest) => ({ ...latest, network: "addresses", addresses }), () => setListing(false));
-                }}
+                onSave={(text) => set({ addresses: networkEntriesOf(text) })}
               />
             )}
-            {network === "none" && !cantHold && <p className="text-xs text-amber-700 dark:text-amber-400">{NO_NETWORK_WARNING}</p>}
+            {nothing && !cantHold && <p className="text-xs text-amber-700 dark:text-amber-400">{NOTHING_LISTED_WARNING}</p>}
           </Field>
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />
@@ -722,7 +714,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
 export function ProfilesControl({ value, pending, save }: SettingControlProps) {
   const kinds = value as TerminalProfile[];
   const chatHasKey = useSavedKey("chat") !== null;
-  const networkHeld = useNetworkHeld().all;
+  const unheld = useUnheld();
   // A change builds on what's on its way, while one is being saved: a second change made before the first is back doesn't put back what the first changed.
   const latest = (pending?.value ?? value) as TerminalProfile[];
   // The kind added last opens by itself.
@@ -743,7 +735,7 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
               key={`${index}:${kind.name}`}
               kind={kind}
               open={kind.name === added}
-              onSave={(change, saved) => {
+              onSave={(change) => {
                 const base = latest[index]?.name === kind.name ? latest : kinds;
                 const next = change(base[index]!);
                 save(
@@ -751,7 +743,6 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
                   {
                     onSuccess: () => {
                       if (next.name !== kind.name) setAdded(next.name);
-                      saved?.();
                     },
                   },
                 );
@@ -771,7 +762,7 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             {TERMINAL_PROFILE_TEMPLATES.map((template) => (
-              <DropdownMenuItem key={template.name} onSelect={() => add(kindOfTemplate(template, { chatHasKey, networkHeld }))}>
+              <DropdownMenuItem key={template.name} onSelect={() => add(kindOfTemplate(template, { chatHasKey, unheld }))}>
                 {template.name}
               </DropdownMenuItem>
             ))}

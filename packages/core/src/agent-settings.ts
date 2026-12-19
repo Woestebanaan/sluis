@@ -206,7 +206,7 @@ function jobLine(job: AgentSettingsFacts["jobs"][number]): string {
 
 function networkLine(network: AgentSettingsFacts["clusterNetworks"][number]): string {
   const by = network.by === "test" ? "a test container" : "a terminal's start";
-  const held = network.held === undefined ? "isn't known to hold a terminal to its network or not" : network.held ? "holds a terminal to its network" : "doesn't hold a terminal to its network: None and a list can't be chosen there, only the internet";
+  const held = network.held === undefined ? "isn't known to hold a terminal to its network or not" : network.held ? "holds a terminal to its network" : "doesn't hold a terminal to its network: a list can't be chosen there, only the internet";
   return `The cluster ${network.context} (${network.server}) ${held}, as ${by} found on ${network.at}.${network.said ? ` Its last test couldn't tell: ${network.said}` : ""}`;
 }
 

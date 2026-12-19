@@ -20,7 +20,7 @@ afterEach(async () => {
   await close();
 });
 
-const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [{ as: "TOKEN", secret: "my.token" }], network: "none", addresses: [] };
+const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [{ as: "TOKEN", secret: "my.token" }], network: "addresses", addresses: [] };
 const fresh = (id: string, more: Partial<NewTerminal> = {}): NewTerminal => ({
   id,
   profile: SHELL,
@@ -88,7 +88,7 @@ describe("the terminals I started", () => {
       kind: "Shell",
       image: "docker.io/library/debian:13",
       command: "bash",
-      network: "none",
+      network: "addresses",
       addresses: [],
       context: "sluis-minikube",
       namespace: "sluis",
@@ -183,5 +183,24 @@ describe("migration 0033 (PLAN.md M31)", () => {
     for (const statement of file.split("--> statement-breakpoint")) await db.execute(sql.raw(statement));
     expect((await readTerminal(db, "with"))?.mcp).toEqual({ sluis: mcpToolsOf("sluis").map((tool) => tool.name) });
     expect((await readTerminal(db, "none"))?.mcp).toEqual({});
+  });
+});
+
+describe("migration 0041 (PLAN.md M31, The network)", () => {
+  it("turns a terminal's network None into an empty list, without the list its kind still had, and leaves the others", async () => {
+    await insertTerminal(db, fresh("none"));
+    await insertTerminal(db, { ...fresh("listed"), profile: { ...SHELL, addresses: ["192.0.2.1"] } });
+    await insertTerminal(db, { ...fresh("open"), profile: { ...SHELL, network: "internet", addresses: ["192.0.2.1"] } });
+    // As a sluis before it kept one.
+    await db.execute(sql`UPDATE terminals SET profile = profile || '{"network":"none","addresses":["192.0.2.1"]}'::jsonb WHERE id = 'none'`);
+    const file = readFileSync(new URL("../migrations/0041_network_none_is_an_empty_list.sql", import.meta.url), "utf8");
+    await db.execute(sql.raw(file));
+    const network = async (id: string) => {
+      const { profile } = (await readTerminal(db, id))!;
+      return [profile.name, profile.network, profile.addresses];
+    };
+    expect(await network("none")).toEqual(["Shell", "addresses", []]);
+    expect(await network("listed")).toEqual(["Shell", "addresses", ["192.0.2.1"]]);
+    expect(await network("open")).toEqual(["Shell", "internet", ["192.0.2.1"]]);
   });
 });

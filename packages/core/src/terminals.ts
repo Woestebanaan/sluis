@@ -58,7 +58,7 @@ export interface NetworkAddress {
   port?: number;
 }
 
-/** What a terminal's container may reach: nothing; the addresses listed; or every address but the private ranges. */
+/** What a terminal's container may reach, as its cluster is asked: nothing, not even a name looked up; the addresses listed; or every address but the private ranges. */
 export type TerminalNetwork = { kind: "none" } | { kind: "internet" } | { kind: "addresses"; to: readonly NetworkAddress[] };
 
 /** A name a terminal may reach, such as `model.example.com`, and a TCP port when only one is meant. */
@@ -110,7 +110,7 @@ export function networkEntryProblem(text: string): string | undefined {
   return `${text.trim()} is no address or name. ${NOT_AN_ADDRESS}`;
 }
 
-/** A network's list as a kind or a start has it: addresses, ranges and names, at least one when that's the network. */
+/** A network's list as a kind or a start has it: addresses, ranges and names. An empty one reaches nothing. */
 export const networkEntriesSchema = z
   .array(
     z
@@ -130,14 +130,16 @@ export const networkEntriesOf = (text: string): string[] =>
     .map((part) => part.trim())
     .filter(Boolean);
 
-/** Said wherever a terminal's network is None: in Settings for a kind, and in New terminal for a start (2026-12-18). */
-export const NO_NETWORK_WARNING = "Nothing in it reaches the network: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.";
+/** Said wherever a terminal's list is empty: in Settings for a kind, and in New terminal for a start (2026-12-18). */
+export const NOTHING_LISTED_WARNING = "Nothing is listed, so it reaches nothing and looks no name up: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.";
 
-/** The three networks a kind of terminal chooses from, and what each means. */
-export const TERMINAL_NETWORKS = ["none", "addresses", "internet"] as const;
+/**
+ * The two networks a kind of terminal chooses from, and what each means. There was a third, None,
+ * until 2026-12-19 ("its the same as an empty list of addresses listed"): an empty list is that.
+ */
+export const TERMINAL_NETWORKS = ["addresses", "internet"] as const;
 export type TerminalNetworkKind = (typeof TERMINAL_NETWORKS)[number];
 export const TERMINAL_NETWORK_WORDS: Record<TerminalNetworkKind, { label: string; description: string }> = {
-  none: { label: "None", description: "It reaches nothing, and no name is looked up." },
   addresses: { label: "The addresses listed", description: "It reaches only these, and the cluster's name server. A name is looked up in the terminal when it starts, as its programs would, and reaches the addresses found then." },
   internet: { label: "The internet", description: "It reaches every address but the private ranges, where the cluster's machines and your own network are." },
 };
@@ -417,13 +419,12 @@ export const terminalProfileSchema = z
     files: terminalConfigFilesSchema.optional(),
     secrets: terminalSecretsSchema.default([]),
     /** What New terminal starts with; a start can choose another (2026-12-18). */
-    network: z.enum(TERMINAL_NETWORKS).default("none"),
+    network: z.enum(TERMINAL_NETWORKS).default("addresses"),
     addresses: networkEntriesSchema.default([]),
     memoryGb: z.number().positive({ error: "Give its memory in GB, such as 4." }).max(1024).optional(),
     processors: z.number().positive({ error: "Give its processors as a number, such as 2." }).max(256).optional(),
     longestRunHours: z.number().positive({ error: "Give its longest run in hours, such as 4." }).max(720, { error: "The longest run is at most 720 hours." }).optional(),
-  })
-  .refine((profile) => profile.network !== "addresses" || profile.addresses.length > 0, { path: ["addresses"], error: "List at least one address, or choose another network." });
+  });
 export type TerminalProfile = z.infer<typeof terminalProfileSchema>;
 
 export const terminalProfilesSchema = z
@@ -431,8 +432,21 @@ export const terminalProfilesSchema = z
   .max(64, { error: "That's more kinds than sluis takes: keep at most 64." })
   .refine((profiles) => new Set(profiles.map((profile) => profile.name.toLowerCase())).size === profiles.length, { error: "Two kinds have the same name. Give each its own." });
 
+/**
+ * The kinds as a sluis before 2026-12-19 wrote them, in settings.jsonc or in what I said yes to,
+ * as they are now: a network of None is an empty list. A list such a kind still had from before
+ * it was None goes, or it would reach that again without my say. Anything else is left as it is.
+ */
+export function kindsOfToday(written: unknown): unknown {
+  if (!Array.isArray(written)) return written;
+  return written.map((kind: unknown) => (kind !== null && typeof kind === "object" && (kind as { network?: unknown }).network === "none" ? { ...kind, network: "addresses", addresses: [] } : kind));
+}
+
 /** A terminal's network: the kind's, or the one its start chose. */
 export type TerminalNetworkChoice = Pick<TerminalProfile, "network" | "addresses">;
+
+/** Whether a network lets nothing through at all: the addresses listed, with none listed. */
+export const reachesNothing = (choice: { network: TerminalNetworkKind; addresses?: readonly string[] | undefined }): boolean => choice.network === "addresses" && (choice.addresses ?? []).length === 0;
 
 /** The names a network lists, each once, to be looked up before the cluster is asked. */
 export function networkNames(choice: TerminalNetworkChoice): string[] {
@@ -440,9 +454,9 @@ export function networkNames(choice: TerminalNetworkChoice): string[] {
   return [...new Set(choice.addresses.flatMap((text) => networkNameOf(text)?.name ?? []))];
 }
 
-/** A network as the cluster is asked for it at the start: its addresses and ranges. A name reaches nothing until it's looked up (`namesReach`). */
+/** A network as the cluster is asked for it at the start: its addresses and ranges, or nothing for an empty list. A name reaches nothing until it's looked up (`namesReach`). */
 export function networkOf(choice: TerminalNetworkChoice): TerminalNetwork {
-  if (choice.network === "none") return { kind: "none" };
+  if (reachesNothing(choice)) return { kind: "none" };
   if (choice.network === "internet") return { kind: "internet" };
   return { kind: "addresses", to: choice.addresses.flatMap((text) => networkAddressOf(text) ?? []) };
 }
@@ -546,7 +560,7 @@ const QWEN_CODE = "Qwen Code";
  * harness's settings are its own config file, with its telemetry off (2026-12-18).
  */
 export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
-  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
+  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] },
   {
     name: "Claude Code",
     image: "docker.io/library/node:22",
@@ -569,23 +583,24 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     command: `QWEN_CODE_SYSTEM_SETTINGS_PATH=${MCP_CONFIG_PATH} qwen -i "Read /sluis/task.md and start on it"`,
     files: [QWEN_CODE_SETTINGS],
     secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code.key" }],
-    network: "internet",
-    addresses: [],
+    // Its model's server and nothing else, whichever the chat model's is (2026-12-19: "Can you make this default?").
+    network: "addresses",
+    addresses: [variableReference("sluis.chatServer")],
   },
 ];
 
 /**
  * A template as Add a kind adds it on this sluis (M38). Qwen Code asks sluis's own chat model,
  * so its kind gets a secret only when that one has a key: named, for me to save. And it needs
- * nothing but that server: where the clusters hold a terminal to its network it's the one
- * address listed, since the internet leaves a private one out; elsewhere a list can't be chosen.
+ * nothing but that server, which is the one address it lists. Only where no cluster I switched
+ * on holds a terminal to its network (`unheld`) is it the internet: a list can't be chosen there.
  */
-export function kindOfTemplate(template: TerminalProfile, here: { chatHasKey: boolean; networkHeld: boolean }): TerminalProfile {
+export function kindOfTemplate(template: TerminalProfile, here: { chatHasKey: boolean; unheld: boolean }): TerminalProfile {
   if (template.name !== QWEN_CODE) return template;
   return {
     ...template,
     ...(here.chatHasKey ? {} : { secrets: [] }),
-    ...(here.networkHeld ? { network: "addresses" as const, addresses: [variableReference("sluis.chatServer")] } : {}),
+    ...(here.unheld ? { network: "internet" as const, addresses: [] } : {}),
   };
 }
 
@@ -601,7 +616,7 @@ export function secretsOfKinds(profiles: readonly TerminalProfile[]): SecretUser
 }
 
 /** A kind with nothing filled in but what has to be something. */
-export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 
 /** A name for a new kind that none of the others has: "Shell", then "Shell 2". */
 export function freeProfileName(wanted: string, taken: readonly string[]): string {
@@ -688,8 +703,8 @@ export type ClusterLook = z.infer<typeof clusterLookSchema>;
 const day = z.iso.datetime({ offset: true });
 
 /**
- * Whether a cluster holds a terminal to its network (2026-12-18): a container under a network of
- * None tried the cluster's own API, which no network of a kind allows. Found by the test sluis
+ * Whether a cluster holds a terminal to its network (2026-12-18): a container that may reach
+ * nothing tried the cluster's own API, which no network of a kind allows. Found by the test sluis
  * starts on my click in Settings, and again by each terminal once it's up. `held` is missing when
  * the test couldn't tell, and `said` then says why. A cluster that accepts NetworkPolicies and
  * enforces none, such as Minikube without a network plugin, lets a terminal reach anything.
@@ -731,9 +746,9 @@ const clusterRowSchema = z.object({
 });
 export type ClusterRow = z.infer<typeof clusterRowSchema>;
 
-/** Why a network of None or a list can't be chosen on a cluster that doesn't hold a terminal to its network. */
+/** Why a list can't be chosen on a cluster that doesn't hold a terminal to its network. */
 export const networkNotHeldWords = (context: string): string =>
-  `${context} doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.`;
+  `${context} doesn't hold a terminal to its network, so a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.`;
 
 /**
  * What a network means on a cluster: what its choice says, but for the internet where nothing is
@@ -743,7 +758,7 @@ export const networkNotHeldWords = (context: string): string =>
 export const networkDescription = (kind: TerminalNetworkKind, network: Pick<ClusterNetwork, "held"> | undefined, why: string): string =>
   kind === "internet" && network?.held === false ? `It reaches everything, your own network too: ${why}.` : TERMINAL_NETWORK_WORDS[kind].description;
 
-/** Whether a network can be chosen on a cluster: None and a list only where it's held, or not known not to be. The internet always. */
+/** Whether a network can be chosen on a cluster: a list, an empty one too, only where it's held, or not known not to be. The internet always. */
 export const networkChoosable = (kind: TerminalNetworkKind, network: Pick<ClusterNetwork, "held"> | undefined): boolean => kind === "internet" || network?.held !== false;
 
 /** Settings › Terminals' clusters: kubectl's files with what's wrong with one, and their contexts. */

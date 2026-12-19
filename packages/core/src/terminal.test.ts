@@ -8,7 +8,8 @@ const terminal = (over: Partial<Terminal> = {}): Terminal =>
     kind: "Shell",
     image: "docker.io/library/debian:13",
     command: "bash",
-    network: "none",
+    network: "addresses",
+    addresses: [],
     context: "minikube",
     namespace: "sluis",
     secrets: [],
@@ -45,9 +46,10 @@ describe("a start's network", () => {
   it("is the kind's unless chosen, and a list of addresses and names for the addresses listed", () => {
     const base = { kind: "Shell", context: "sluis-minikube" };
     expect(terminalStartSchema.parse(base)).not.toHaveProperty("network");
-    expect(terminalStartSchema.parse({ ...base, network: "none" }).network).toBe("none");
+    // None listed is a choice too: it reaches nothing.
+    expect(terminalStartSchema.parse({ ...base, network: "addresses", addresses: [] })).toMatchObject({ network: "addresses", addresses: [] });
+    expect(terminalStartSchema.safeParse({ ...base, network: "none" }).success).toBe(false);
     expect(terminalStartSchema.parse({ ...base, network: "addresses", addresses: ["model.example.com:443", "192.0.2.0/24"] }).addresses).toEqual(["model.example.com:443", "192.0.2.0/24"]);
-    expect(terminalStartSchema.safeParse({ ...base, network: "addresses" }).error?.issues[0]).toMatchObject({ path: ["addresses"], message: "List at least one address or name for this start, or choose another network." });
     expect(terminalStartSchema.safeParse({ ...base, network: "addresses", addresses: ["*.example.com"] }).error?.issues[0]?.message).toBe("*.example.com: a name with * in it can't be looked up. List each name.");
     expect(terminalStartSchema.safeParse({ ...base, network: "everything" }).success).toBe(false);
   });
@@ -115,7 +117,7 @@ describe("sluis's first lines on a terminal's screen", () => {
 
   it("say so when nothing went in, and what the task's file left out", () => {
     // With no task, its file says so, since a harness's command reads it.
-    expect(firstLines(terminal())).toEqual(["[sluis] Image    docker.io/library/debian:13", "[sluis] Task     none, which /sluis/task.md says", "[sluis] Copy     nothing: /workspace is empty", "[sluis] Secrets  none", "[sluis] Network  none"]);
+    expect(firstLines(terminal())).toEqual(["[sluis] Image    docker.io/library/debian:13", "[sluis] Task     none, which /sluis/task.md says", "[sluis] Copy     nothing: /workspace is empty", "[sluis] Secrets  none", "[sluis] Network  nothing: no address is listed"]);
     expect(firstLines(terminal({ item: shop14, hasTask: true }), ["3 comments are left out."])[1]).toBe("[sluis] Task     /sluis/task.md, from SHOP-14. 3 comments are left out.");
     // From a proposal of the agent's that names no item.
     expect(firstLines(terminal({ hasTask: true }))[1]).toBe("[sluis] Task     /sluis/task.md");
@@ -131,6 +133,7 @@ describe("sluis's first lines on a terminal's screen", () => {
     expect(firstLines(listed, [], new Map([["model.example.com", ["192.0.2.10", "192.0.2.11"]]]))).toContain("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.0/24");
     expect(firstLines(listed, [], new Map([["model.example.com", []]]))).toContain("[sluis] Network  the addresses listed: model.example.com:443 (not found in the container), 192.0.2.0/24");
     expect(firstLines(terminal({ network: "internet" }))).toContain("[sluis] Network  the internet");
+    expect(firstLines(terminal({ network: "addresses", addresses: [] }))).toContain("[sluis] Network  nothing: no address is listed");
   });
 });
 
@@ -138,16 +141,16 @@ describe("what's said over a terminal of its network", () => {
   const line = (change: Partial<Terminal>, clusterHeld?: boolean) => terminalNetworkLine(terminal(change), clusterHeld);
 
   it("says it isn't allowed on the internet, only where its cluster makes that so", () => {
-    expect(line({ network: "none", networkHeld: true })).toEqual({ held: true, text: "Not allowed on the internet: it reaches nothing outside its container." });
+    expect(line({ networkHeld: true })).toEqual({ held: true, text: "Not allowed on the internet: it reaches nothing outside its container." });
     expect(line({ network: "addresses", addresses: ["192.168.64.1:9931", "model.example.com:443"], networkHeld: true })?.text).toBe("Not allowed on the internet: it reaches only 192.168.64.1:9931, model.example.com:443.");
     // Before its own check, or when that couldn't tell, its cluster's last test counts; its own check goes first.
-    expect(line({ network: "none" }, true)).toMatchObject({ held: true });
-    expect(line({ network: "none" })).toBeUndefined();
-    expect(line({ network: "none", networkHeld: false }, true)).toEqual({ held: false, text: "minikube doesn't hold it to its network, so it can reach anything, the internet too." });
+    expect(line({}, true)).toMatchObject({ held: true });
+    expect(line({})).toBeUndefined();
+    expect(line({ networkHeld: false }, true)).toEqual({ held: false, text: "minikube doesn't hold it to its network, so it can reach anything, the internet too." });
   });
 
   it("says that its MCP servers go another way, and nothing with the internet chosen", () => {
-    expect(line({ network: "none", networkHeld: true, mcp: { fetch: ["fetch"] } })?.text).toContain("What its MCP servers reach goes through sluis, not its network.");
+    expect(line({ networkHeld: true, mcp: { fetch: ["fetch"] } })?.text).toContain("What its MCP servers reach goes through sluis, not its network.");
     for (const networkHeld of [true, false]) expect(line({ network: "internet", networkHeld })).toBeUndefined();
   });
 });

@@ -77,7 +77,7 @@ test.describe("Settings, Terminals", () => {
     await expect.poll(async () => fileLines(request)).not.toHaveProperty("terminals.clusters.contexts");
   });
 
-  test("tests a cluster's network once it's switched on, and takes None and a list from a kind where no cluster I switched on holds it", async ({ page, request }) => {
+  test("tests a cluster's network once it's switched on, and takes a list from a kind where no cluster I switched on holds it", async ({ page, request }) => {
     // The pretend cluster holds its terminals to their network; here a test found it doesn't, from the second look on.
     let held = true;
     await page.route("**/api/terminals/clusters", async (route) => {
@@ -94,18 +94,18 @@ test.describe("Settings, Terminals", () => {
     await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
     const shell = kind(page, "Shell");
-    await expect(shell.getByLabel("Shell: network")).toHaveText("None");
+    await expect(shell.getByLabel("Shell: network")).toHaveText("The addresses listed");
+    await expect(shell.getByRole("button", { name: /^Shell/ }).first()).toContainText("no secret, no network");
     await expect(shell).not.toContainText("No cluster you switched on holds a terminal to its network");
 
     held = false;
     await context(page, "sluis-pretend").getByRole("button", { name: "Test the network of sluis-pretend again" }).click();
-    await expect(context(page, "sluis-pretend")).toContainText("sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.");
+    await expect(context(page, "sluis-pretend")).toContainText("sluis-pretend doesn't hold a terminal to its network, so a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.");
     await expect(shell).toContainText("No cluster you switched on holds a terminal to its network, so this would let it reach anything. Choose the internet.");
-    // And only that: what None is for isn't so there.
-    await expect(shell).not.toContainText("Nothing in it reaches the network");
-    await expect(shell).not.toContainText("It reaches nothing");
+    // And only that: an empty list doesn't reach nothing there.
+    await expect(shell).not.toContainText("Nothing is listed");
     await shell.getByLabel("Shell: network").click();
-    await expect(page.getByRole("option", { name: "None" })).toBeDisabled();
+    await expect(page.getByRole("option")).toHaveText(["The addresses listed", "The internet"]);
     await expect(page.getByRole("option", { name: "The addresses listed" })).toBeDisabled();
     await page.getByRole("option", { name: "The internet" }).click();
     await expect(shell.getByLabel("Shell: network")).toHaveText("The internet");
@@ -306,7 +306,7 @@ test.describe("Settings, Terminals", () => {
     await shell.getByLabel("Shell: setup").blur();
     await expect
       .poll(async () => (await fileLines(request))["terminals.kinds"])
-      .toEqual([{ name: "Shell", image: "docker.io/library/debian:13", setup: "apt-get update\napt-get install -y git", command: "zsh", secrets: [], network: "none", addresses: [], longestRunHours: 4 }]);
+      .toEqual([{ name: "Shell", image: "docker.io/library/debian:13", setup: "apt-get update\napt-get install -y git", command: "zsh", secrets: [], network: "addresses", addresses: [], longestRunHours: 4 }]);
 
     // A second one from the same start gets a name of its own.
     await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
@@ -456,20 +456,25 @@ test.describe("Settings, Terminals", () => {
     await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
     const shell = kind(page, "Shell");
-    await expect(shell).toContainText("It reaches nothing, and no name is looked up. New terminal starts with it, and can choose another for one start.");
-    await expect(shell).toContainText("Nothing in it reaches the network: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.");
-    await shell.getByRole("combobox", { name: "Shell: network" }).click();
-    await page.getByRole("option", { name: "The addresses listed" }).click();
-    await expect(shell).not.toContainText("Nothing in it reaches the network");
-    // Nothing is saved until there's an address or a name: a kind can't list none, nor a name with * in it.
+    await expect(shell.getByRole("combobox", { name: "Shell: network" })).toHaveText("The addresses listed");
+    await expect(shell).toContainText("New terminal starts with it, and can choose another for one start.");
+    await expect(shell).toContainText("Nothing is listed, so it reaches nothing and looks no name up: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.");
+    // What's no address and no name isn't saved, such as a name with * in it.
     await shell.getByLabel("Shell: addresses").fill("*.example.com:443");
     await shell.getByLabel("Shell: addresses").press("Enter");
     await expect(row(page, "terminals.kinds").getByRole("alert")).toContainText("*.example.com:443: a name with * in it can't be looked up. List each name.");
-    expect(((await fileLines(request))["terminals.kinds"] as { network: string }[])[0]?.network).toBe("none");
+    expect(((await fileLines(request))["terminals.kinds"] as { addresses: string[] }[])[0]?.addresses).toEqual([]);
 
     await shell.getByLabel("Shell: addresses").fill("model.example.com:443, 192.168.1.20:9931, 203.0.113.0/24");
     await shell.getByLabel("Shell: addresses").press("Enter");
     await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { network: string; addresses: string[] }[])[0]).toMatchObject({ network: "addresses", addresses: ["model.example.com:443", "192.168.1.20:9931", "203.0.113.0/24"] });
+    await expect(shell).not.toContainText("Nothing is listed");
+    await expect(shell).toContainText("It reaches only these, and the cluster's name server.");
+    // Emptied, it reaches nothing again.
+    await shell.getByLabel("Shell: addresses").fill("");
+    await shell.getByLabel("Shell: addresses").press("Enter");
+    await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { addresses: string[] }[])[0]?.addresses).toEqual([]);
+    await expect(shell).toContainText("Nothing is listed, so it reaches nothing");
 
     await shell.getByRole("combobox", { name: "Shell: network" }).click();
     await page.getByRole("option", { name: "The internet" }).click();

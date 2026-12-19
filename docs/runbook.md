@@ -262,7 +262,7 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   Terminals opens it. Then switch the context on again. The system log doesn't always say so.
 - **A cluster "doesn't hold a terminal to its network".** A test container that sluis starts
   when the cluster is switched on, or a terminal's own check, reached the cluster's API, so the
-  cluster takes NetworkPolicies and enforces none: None and a list can't be chosen there. Give it
+  cluster takes NetworkPolicies and enforces none: a list can't be chosen there. Give it
   a network plugin that does (Minikube: `--cni=calico`, which makes it again), then **Test
   again** under it in Settings › Terminals. "Couldn't test its network" is the test container
   not running or not finishing (`kubectl -n sluis get jobs -l sluis/network-test`, and its

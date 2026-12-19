@@ -8,7 +8,7 @@
  *
  * Pure: no clock, no cluster.
  */
-import { networkAddressOf, networkNameOf, privateRanges, type TerminalNetworkChoice, type TerminalProfile } from "./terminals";
+import { networkAddressOf, networkNameOf, privateRanges, reachesNothing, type TerminalNetworkChoice, type TerminalProfile } from "./terminals";
 
 /** Where an address came from: a config file's path, or the network's list. */
 const FROM_THE_LIST = "the network's list";
@@ -109,7 +109,7 @@ function kindAddressVerdict(address: Pick<KindAddress, "host" | "port">, choice:
     return { verdict: "itself", words: "That's the container itself, not this computer. Name this computer as the cluster reaches it, such as host.minikube.internal from Minikube." };
   }
   if (held === false) return { verdict: "through", words: "The cluster doesn't hold a terminal to its network, so nothing is kept back." };
-  if (choice.network === "none") return { verdict: "blocked", words: "None lets nothing through." };
+  if (reachesNothing(choice)) return { verdict: "blocked", words: `Nothing is listed. Add ${kindAddressLabel(address)}.` };
   const listIt = `Choose The addresses listed, and list ${kindAddressLabel(address)}.`;
   if (choice.network === "internet") {
     if (isIpv4(host)) {

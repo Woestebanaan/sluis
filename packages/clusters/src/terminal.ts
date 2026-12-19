@@ -178,7 +178,7 @@ const NETWORK_TEST_SECONDS = 120;
 /**
  * The test's Job: one container that tries the cluster's API and says whether it got through. It
  * has no NetworkPolicy of its own and no terminal's label, so the namespace's own, which lets
- * nothing through by itself, is all that holds it: the network of None. No token, no secret, no
+ * nothing through by itself, is all that holds it: what a terminal with nothing listed has. No token, no secret, no
  * file of mine, and a user namespace of its own, as every pod there.
  */
 export function networkTestJobOf(name: string): Record<string, unknown> {
@@ -236,7 +236,7 @@ export function networkPolicyOf(spec: TerminalSpec, jobUid: string): Record<stri
   return policyOf(spec.name, { job: spec.name, uid: jobUid }, ["Ingress", "Egress"], egressOf(spec.network));
 }
 
-/** What a network lets out: the cluster's name server unless it's None, then every address but the private ranges, or those listed. */
+/** What a network lets out: the cluster's name server unless it's nothing at all, then every address but the private ranges, or those listed. */
 function egressOf(network: TerminalNetwork): Record<string, unknown>[] {
   const names = {
     to: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "kube-system" } } }],

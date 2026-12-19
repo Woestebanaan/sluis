@@ -10,7 +10,7 @@
  * itself this only watches the terminals I started: it holds their streams, where a bell and an
  * end are seen, and looks at their clusters when sluis starts. The test of whether a cluster
  * holds a terminal to its network runs on my click in Settings too (`testNetwork`), and what it
- * and each terminal found is kept for the cluster: a start with a network of None or a list is
+ * and each terminal found is kept for the cluster: a start with a list as its network is
  * refused on one that doesn't hold it (PLAN.md M31, "Does the cluster hold the network?"). A screen I allowed the
  * agent to read is the lines of the screen held here, with the value of every saved secret blanked
  * out (`readScreen`, for reads.ts; PLAN.md M33). It asks no cluster anything
@@ -720,7 +720,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       // The variables the kind names are filled in, for this cluster; one that's still named has no value.
       const missing = variablesMissing({ ...profile, ...network });
       if (missing) throw new TerminalRefusal(409, `${missing} Nothing was started.`);
-      // A cluster that doesn't hold a terminal to its network: None and a list would promise what it doesn't keep.
+      // A cluster that doesn't hold a terminal to its network: a list, an empty one too, would promise what it doesn't keep.
       const found = (await readClusterNetworks(db)).find((one) => one.context === context.name && sameAddress(one.server, context.server));
       if (!networkChoosable(network.network, found)) throw new TerminalRefusal(409, `${networkNotHeldWords(context.name)} Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.`);
 

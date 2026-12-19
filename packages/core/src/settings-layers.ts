@@ -113,7 +113,8 @@ interface ReadLine {
  * while a variable in it has no value (`unfilled`: the text as a yes to it would be to); in a list or an object such a reference stays, so the
  * other kinds of terminal, say, stay in use.
  */
-function readLine(setting: Setting, raw: unknown, { mine, system }: VariableLayers): ReadLine | { problem: string; unfilled?: unknown } {
+function readLine(setting: Setting, line: unknown, { mine, system }: VariableLayers): ReadLine | { problem: string; unfilled?: unknown } {
+  const raw = setting.ofToday ? setting.ofToday(line) : line;
   const names = variablesNamedIn(raw).length > 0;
   if (brokenVariableReference(raw)) return { problem: BROKEN_REFERENCE };
   const filled = names ? fillVariables(raw, { ...mine, ...system }) : raw;

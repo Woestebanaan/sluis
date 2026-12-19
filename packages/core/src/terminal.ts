@@ -12,7 +12,7 @@ import { displayId } from "./board";
 import { kindSchema, sourceSchema, type WorkItem } from "./schemas";
 import { secretNameSchema } from "./secrets";
 import { START_WORDS_MAX } from "./task-file";
-import { isSluisServer, MCP_CONFIG_PATH, mcpServersOn, mcpToolNamesOn, mcpToolsOf, networkEntriesSchema, networkNameOf, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpSchema, terminalSecretsSchema } from "./terminals";
+import { isSluisServer, MCP_CONFIG_PATH, mcpServersOn, mcpToolNamesOn, mcpToolsOf, networkEntriesSchema, networkNameOf, reachesNothing, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpSchema, terminalSecretsSchema } from "./terminals";
 
 /**
  * Where a terminal is in its life:
@@ -70,10 +70,10 @@ export const terminalStartSchema = z.strictObject({
   proposal: z.string().min(1).max(40).optional(),
   /** The MCP servers sluis passes through to this start, each with its tools that are on: sluis's own and the ones I added. None when not said. */
   mcp: terminalMcpSchema.optional(),
-  /** This start's network, chosen in New terminal: the kind's when not said (2026-12-18). The list is for "addresses" alone. */
+  /** This start's network, chosen in New terminal: the kind's when not said (2026-12-18). The list is for "addresses" alone; none listed, it reaches nothing. */
   network: z.enum(TERMINAL_NETWORKS).optional(),
   addresses: networkEntriesSchema.optional(),
-}).refine((start) => start.network !== "addresses" || (start.addresses?.length ?? 0) > 0, { path: ["addresses"], error: "List at least one address or name for this start, or choose another network." });
+});
 export type TerminalStart = z.infer<typeof terminalStartSchema>;
 
 const moment = z.iso.datetime({ offset: true });
@@ -246,7 +246,7 @@ export function terminalNetworkLine(terminal: Pick<Terminal, "network" | "addres
   if (held === undefined) return undefined;
   if (!held) return { held, text: `${terminal.context} doesn't hold it to its network, so it can reach anything, the internet too.` };
   const mcp = Object.keys(terminal.mcp).length > 0 ? " What its MCP servers reach goes through sluis, not its network." : "";
-  return { held, text: `Not allowed on the internet: it reaches ${terminal.network === "none" ? "nothing outside its container" : `only ${terminal.addresses.join(", ")}`}.${mcp}` };
+  return { held, text: `Not allowed on the internet: it reaches ${reachesNothing(terminal) ? "nothing outside its container" : `only ${terminal.addresses.join(", ")}`}.${mcp}` };
 }
 
 /** What a terminal is called in the list: its item, or else its kind. */
@@ -305,8 +305,8 @@ export function firstLines(
     if (!addresses) return text;
     return `${text} (${addresses.length > 0 ? addresses.join(", ") : "not found in the container"})`;
   };
-  const listed = terminal.network === "addresses" && (terminal.addresses?.length ?? 0) > 0 ? `: ${(terminal.addresses ?? []).map(entryText).join(", ")}` : "";
-  lines.push(`Network  ${TERMINAL_NETWORK_WORDS[terminal.network].label.toLowerCase()}${listed}`);
+  const listed = terminal.network === "addresses" ? `: ${(terminal.addresses ?? []).map(entryText).join(", ")}` : "";
+  lines.push(`Network  ${reachesNothing(terminal) ? "nothing: no address is listed" : `${TERMINAL_NETWORK_WORDS[terminal.network].label.toLowerCase()}${listed}`}`);
   const servers = mcpServersOn(terminal.mcp);
   const toolsText = (count: number) => `${count} ${count === 1 ? "tool" : "tools"}`;
   const serverText = (server: string) =>

@@ -10,6 +10,11 @@ shown beside it.
 
 ## Unreleased
 
+- **A terminal's network is a list of addresses or the internet.** **None** is gone, since a list with nothing in it is
+  the same: it reaches nothing. A kind that had None now lists nothing.
+- **Qwen Code reaches only your chat model's server.** A kind you add now lists it by itself, as
+  `${variable:sluis.chatServer}`. A Qwen Code kind you already have stays as it is: choose **The addresses listed** under
+  its **Network** and put that in.
 - **A dialog keeps its buttons inside it on Windows.** A long folder name, as in **Remove** for an MCP server, pushed
   them over its edge.
 - **A kind of terminal says when its config file names a secret.** `${secret:name}` isn't filled in there, so Qwen Code

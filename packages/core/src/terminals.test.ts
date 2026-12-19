@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   kindOfTemplate,
+  kindsOfToday,
   aboutTokens,
   CONFIG_FILE_TEMPLATES,
   configFilePathProblem,
@@ -32,6 +33,7 @@ import {
   networkNames,
   namesReach,
   networkOf,
+  reachesNothing,
   secretsOfKinds,
   signInSentence,
   TERMINAL_PROFILE_TEMPLATES,
@@ -148,7 +150,7 @@ describe("a kind of terminal", () => {
   const shell = { name: "Shell", image: "docker.io/library/debian:13", command: "bash" };
 
   it("needs a name, an image and a command, and starts with no secret and no network", () => {
-    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "none", addresses: [] });
+    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "addresses", addresses: [] });
     expect(terminalProfileSchema.safeParse({ ...shell, image: "debian 13" }).error?.issues[0]?.message).toBe("An image's name has no spaces: docker.io/library/debian:13.");
     expect(terminalProfileSchema.safeParse({ ...shell, command: " " }).success).toBe(false);
   });
@@ -212,8 +214,11 @@ describe("a kind of terminal", () => {
     expect(aboutTokens(10)).toBe(50);
   });
 
-  it("lists addresses and names, at least one when that's its network, and a name reaches the addresses it had at the start", () => {
-    expect(terminalProfileSchema.safeParse({ ...shell, network: "addresses" }).error?.issues[0]).toMatchObject({ path: ["addresses"], message: "List at least one address, or choose another network." });
+  it("lists addresses and names, or none to reach nothing at all, and a name reaches the addresses it had at the start", () => {
+    // An empty list isn't the same for the cluster as a list of names alone: those are looked up, so its name server is let through.
+    expect(networkOf(terminalProfileSchema.parse({ ...shell, network: "addresses" }))).toEqual({ kind: "none" });
+    expect(networkOf(terminalProfileSchema.parse({ ...shell, network: "addresses", addresses: ["model.example.com"] }))).toEqual({ kind: "addresses", to: [] });
+    expect([{ addresses: [] }, { addresses: ["192.0.2.1"] }, { network: "internet" }].map((one) => reachesNothing(terminalProfileSchema.parse({ ...shell, ...one })))).toEqual([true, false, false]);
     expect(terminalProfileSchema.safeParse({ ...shell, network: "addresses", addresses: ["*.example.com"] }).error?.issues[0]?.message).toBe("*.example.com: a name with * in it can't be looked up. List each name.");
     const named = terminalProfileSchema.parse({ ...shell, network: "addresses", addresses: ["model.example.com:443", "192.0.2.0/24", "Model.example.com", "other.example.org"] });
     expect(networkNames(named)).toEqual(["model.example.com", "other.example.org"]);
@@ -247,15 +252,22 @@ describe("a kind of terminal", () => {
     ]);
   });
 
-  it("adds Qwen Code's kind as this sluis needs it: a secret only for a model with a key, and only the model's server where a network is held", () => {
+  it("reads a kind whose network was None as one that lists nothing, without the list it may still have had", () => {
+    const before = [{ ...shell, network: "none", addresses: ["${variable:sluis.chatServer}", "192.0.2.1"] }, { ...shell, name: "Second", network: "none" }, { ...shell, name: "Third", network: "internet", addresses: ["192.0.2.1"] }];
+    expect(kindsOfToday(before)).toEqual([{ ...shell, network: "addresses", addresses: [] }, { ...shell, name: "Second", network: "addresses", addresses: [] }, before[2]]);
+    // What isn't a list of kinds is the check's to refuse.
+    for (const odd of [undefined, "none", { network: "none" }, [null, "none", 1]]) expect(kindsOfToday(odd)).toEqual(odd);
+  });
+
+  it("adds Qwen Code's kind as this sluis needs it: only the model's server, or the internet where no cluster holds a network, and a secret only for a model with a key", () => {
     const [shellOne, , qwen] = TERMINAL_PROFILE_TEMPLATES;
-    const local = kindOfTemplate(qwen!, { chatHasKey: false, networkHeld: false });
-    expect(local).toMatchObject({ secrets: [], network: "internet", addresses: [] });
-    expect(kindOfTemplate(qwen!, { chatHasKey: true, networkHeld: false })).toEqual(qwen);
-    const held = kindOfTemplate(qwen!, { chatHasKey: false, networkHeld: true });
-    expect(held).toMatchObject({ secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] });
-    for (const kind of [local, held]) expect(terminalProfileSchema.parse(kind)).toEqual(kind);
-    expect(kindOfTemplate(shellOne!, { chatHasKey: true, networkHeld: true })).toBe(shellOne);
+    const local = kindOfTemplate(qwen!, { chatHasKey: false, unheld: false });
+    expect(local).toMatchObject({ secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] });
+    expect(kindOfTemplate(qwen!, { chatHasKey: true, unheld: false })).toEqual(qwen);
+    const unheld = kindOfTemplate(qwen!, { chatHasKey: false, unheld: true });
+    expect(unheld).toMatchObject({ secrets: [], network: "internet", addresses: [] });
+    for (const kind of [local, unheld]) expect(terminalProfileSchema.parse(kind)).toEqual(kind);
+    expect(kindOfTemplate(shellOne!, { chatHasKey: true, unheld: true })).toBe(shellOne);
   });
 
   it("writes its program's own config files, each at a path sluis may write, and a .json one as strict JSON", () => {
@@ -358,7 +370,7 @@ describe("a kind of terminal", () => {
 
 describe("which network a start may choose on a cluster (PLAN.md M31, Does the cluster hold the network?)", () => {
   it("takes any where the cluster holds it or isn't known not to", () => {
-    for (const kind of ["none", "addresses", "internet"] as const) {
+    for (const kind of ["addresses", "internet"] as const) {
       expect(networkChoosable(kind, { held: true }), kind).toBe(true);
       expect(networkChoosable(kind, {}), kind).toBe(true);
       expect(networkChoosable(kind, undefined), kind).toBe(true);
@@ -367,7 +379,6 @@ describe("which network a start may choose on a cluster (PLAN.md M31, Does the c
 
   it("takes only the internet where the cluster is known not to hold it", () => {
     expect(networkChoosable("internet", { held: false })).toBe(true);
-    expect(networkChoosable("none", { held: false })).toBe(false);
     expect(networkChoosable("addresses", { held: false })).toBe(false);
   });
 });

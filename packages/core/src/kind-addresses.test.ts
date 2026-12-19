@@ -23,10 +23,10 @@ describe("the addresses a kind needs (PLAN.md M33)", () => {
   });
 
   it("says how each network treats each address, from the settings alone", () => {
-    const words = (network: "none" | "internet" | "addresses", addresses: string[] = [], files = QWEN_FILES) =>
+    const words = (network: "internet" | "addresses", addresses: string[] = [], files = QWEN_FILES) =>
       kindAddressChecks(files, { network, addresses }).map((check) => [check.host, check.verdict, check.words]);
     expect(words("internet")).toEqual([["192.168.64.1", "blocked", "A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931."]]);
-    expect(words("none")).toEqual([["192.168.64.1", "blocked", "None lets nothing through."]]);
+    expect(words("addresses")).toEqual([["192.168.64.1", "blocked", "Nothing is listed. Add 192.168.64.1:9931."]]);
     expect(words("addresses", ["192.168.64.1:9931"])).toEqual([["192.168.64.1", "through", "It's in the list."]]);
     expect(words("addresses", ["192.168.64.0/24"])).toEqual([["192.168.64.1", "through", "It's in the list."]]);
     expect(words("addresses", ["192.168.64.1:443"])).toEqual([
@@ -48,8 +48,8 @@ describe("the addresses a kind needs (PLAN.md M33)", () => {
   });
 
   it("keeps nothing back on a cluster known not to hold a terminal to its network, and gives no advice that can't be followed there", () => {
-    const on = (network: "none" | "internet" | "addresses", held: boolean | undefined) => kindAddressChecks(QWEN_FILES, { network, addresses: [] }, held).map((check) => check.verdict);
-    for (const network of ["none", "internet", "addresses"] as const) {
+    const on = (network: "internet" | "addresses", held: boolean | undefined) => kindAddressChecks(QWEN_FILES, { network, addresses: [] }, held).map((check) => check.verdict);
+    for (const network of ["internet", "addresses"] as const) {
       expect(on(network, false)).toEqual(["through"]);
       expect(on(network, true)).toEqual(["blocked"]);
       expect(on(network, undefined)).toEqual(["blocked"]);

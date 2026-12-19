@@ -1085,7 +1085,7 @@
     },
     "terminals.kinds": {
       "title": "Kinds of terminal",
-      "description": "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
+      "description": "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
       "default": [],
       "maxItems": 64,
       "type": "array",
@@ -1160,10 +1160,9 @@
             }
           },
           "network": {
-            "default": "none",
+            "default": "addresses",
             "type": "string",
             "enum": [
-              "none",
               "addresses",
               "internet"
             ]
@@ -1207,7 +1206,7 @@
             "setup": "",
             "command": "bash",
             "secrets": [],
-            "network": "none",
+            "network": "addresses",
             "addresses": []
           }
         ]
@@ -1289,10 +1288,9 @@
             }
           },
           "network": {
-            "default": "none",
+            "default": "addresses",
             "type": "string",
             "enum": [
-              "none",
               "addresses",
               "internet"
             ]

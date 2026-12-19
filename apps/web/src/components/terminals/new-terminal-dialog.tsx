@@ -10,8 +10,8 @@
  * no item (2026-12-18). The kind's config files, its program's own settings, are shown as they
  * are: they're set in Settings › Terminals alone. The network is the kind's to start with, and
  * mine to choose for this start, with names in its list as well as addresses, and a warning
- * when it's none (2026-12-18). On a cluster that doesn't hold a terminal to its network, None
- * and a list can't be chosen, and Start waits for another (2026-12-18). What the kind needs that the
+ * when none is listed (2026-12-18). On a cluster that doesn't hold a terminal to its network, a
+ * list can't be chosen, and Start waits for the internet (2026-12-18). What the kind needs that the
  * chosen network won't let through, from its config files and the list, is said under it (PLAN.md M33).
  *
  * A folder is picked in the system's own dialog in the app's window (the shell's `pick_folder`),
@@ -30,7 +30,7 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { configFileSecretWords, type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NO_NETWORK_WARNING, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { configFileSecretWords, type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileCog, FileText, Folder, Loader2, X } from "lucide-react";
@@ -337,15 +337,17 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...addedSecrets] : [];
   // The network: the kind's, until I choose another for this start.
-  const network = networkChoice?.network ?? kind?.network ?? "none";
+  const network = networkChoice?.network ?? kind?.network ?? "addresses";
   const addressesText = networkChoice?.addresses ?? kind?.addresses.join(", ") ?? "";
   const entries = network === "addresses" ? networkEntriesOf(addressesText) : [];
   const entryProblems = entries.flatMap((entry) => networkEntryProblem(entry) ?? []);
-  // None and a list only on a cluster that holds a terminal to its network, or isn't known not to (2026-12-18).
+  // Nothing listed: it reaches nothing at all, which is mine to choose (2026-12-19).
+  const nothing = reachesNothing({ network, addresses: entries });
+  // A list only on a cluster that holds a terminal to its network, or isn't known not to (2026-12-18).
   const networkHeld = !place || networkChoosable(network, place.network);
-  const networkReady = networkHeld && (network !== "addresses" || (entries.length > 0 && entryProblems.length === 0));
-  // What the kind needs that this network won't let through, from the settings alone (PLAN.md M33): nothing on a cluster known not to hold it. None says it of everything already.
-  const unreached = kind && network !== "none" ? kindAddressChecks(kind.files, { network, addresses: entries.filter((entry) => !networkEntryProblem(entry)) }, place?.network?.held).filter((check) => check.verdict === "blocked" || check.verdict === "itself") : [];
+  const networkReady = networkHeld && entryProblems.length === 0;
+  // What the kind needs that this network won't let through, from the settings alone (PLAN.md M33): nothing on a cluster known not to hold it.
+  const unreached = kind ? kindAddressChecks(kind.files, { network, addresses: entries.filter((entry) => !networkEntryProblem(entry)) }, place?.network?.held).filter((check) => check.verdict === "blocked" || check.verdict === "itself") : [];
   // sluis's own without the tools I switched off in Settings, even ticked before I did.
   const sluisOff = useSetting("ai.mcp.sluisToolsOff").value;
   const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
@@ -567,11 +569,10 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                 />
               )}
               <p className="text-xs text-muted-foreground">
-                {networkHeld && `${networkDescription(network, place?.network, `${place?.name ?? "the cluster"} keeps nothing back`)} `}
-                {networkChoice ? `${kind.name}'s own is ${TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}.` : `${kind.name}'s own, from Settings.`}
+                {networkHeld && !nothing && `${networkDescription(network, place?.network, `${place?.name ?? "the cluster"} keeps nothing back`)} `}
+                {networkChoice ? `${kind.name}'s own is ${reachesNothing(kind) ? "an empty list" : TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}.` : `${kind.name}'s own, from Settings.`}
               </p>
-              {network === "none" && networkHeld && <p className={amber}>{NO_NETWORK_WARNING}</p>}
-              {network === "addresses" && entries.length === 0 && <p className={amber}>List at least one address or name, or choose another network.</p>}
+              {nothing && networkHeld && <p className={amber}>{NOTHING_LISTED_WARNING}</p>}
               {entryProblems.map((problem) => (
                 <p key={problem} className="text-xs text-destructive">
                   {problem}
