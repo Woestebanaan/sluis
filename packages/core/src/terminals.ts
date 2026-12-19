@@ -752,8 +752,16 @@ export function mayBeOnLocalNetwork(server: string): boolean {
 const CLUSTER_STATES = ["ready", "notReady", "refused", "silent"] as const;
 export type ClusterState = (typeof CLUSTER_STATES)[number];
 
-/** What one look at a cluster says: its state, and what went wrong in words when it isn't ready. */
-export const clusterLookSchema = z.object({ state: z.enum(CLUSTER_STATES), said: z.string().optional() });
+/**
+ * The most one terminal can use on a cluster, as far as sluis may read it (2026-12-19): its
+ * memory in GB, by the namespace's quota or its largest machine, whichever is less, and its
+ * processors, by its largest machine. Each is missing when the sign-in may not read it.
+ */
+const clusterLimitsSchema = z.object({ memoryGb: z.number().positive().optional(), processors: z.number().positive().optional() });
+export type ClusterLimits = z.infer<typeof clusterLimitsSchema>;
+
+/** What one look at a cluster says: its state, what went wrong in words when it isn't ready, and the most a terminal can use there when it is. */
+export const clusterLookSchema = z.object({ state: z.enum(CLUSTER_STATES), said: z.string().optional(), limits: clusterLimitsSchema.optional() });
 export type ClusterLook = z.infer<typeof clusterLookSchema>;
 
 const day = z.iso.datetime({ offset: true });
@@ -797,10 +805,46 @@ const clusterRowSchema = z.object({
   state: z.enum(CLUSTER_STATES).optional(),
   /** What went wrong and what to do, when it isn't ready. */
   said: z.string().optional(),
+  /** The most one terminal can use there, of one that's ready. */
+  limits: clusterLimitsSchema.optional(),
   /** Whether it holds a terminal to its network, as its last test or terminal found: of an enabled one only. */
   network: clusterNetworkSchema.optional(),
 });
 export type ClusterRow = z.infer<typeof clusterRowSchema>;
+
+/** Where a pod's slider ends when no cluster I switched on says: the memory Make it ready gives a namespace, and a common machine's processors. */
+const LIMITS_WHEN_UNSAID = { memoryGb: NAMESPACE_MEMORY_GB, processors: 8 } as const;
+
+export interface LimitScale {
+  /** The last number on the slider, a whole number of steps. */
+  most: number;
+  step: number;
+  /** The cluster the end is from, by its context's name. Missing when none said. */
+  of?: string;
+}
+
+/**
+ * The scale of a pod's Memory or Processors (2026-12-19: "a slider based on the kubernetes
+ * limits"). A pod is for every cluster I switched on, so it ends at the most any of them lets a
+ * terminal use. Halves up to 8, whole numbers above.
+ */
+export function limitScale(rows: readonly Pick<ClusterRow, "name" | "enabled" | "moved" | "limits">[], of: keyof ClusterLimits): LimitScale {
+  const said = rows
+    .filter((row) => row.enabled && !row.moved)
+    .flatMap((row) => (row.limits?.[of] === undefined ? [] : [{ name: row.name, most: row.limits[of] }]))
+    .sort((a, b) => b.most - a.most)[0];
+  const most = said?.most ?? LIMITS_WHEN_UNSAID[of];
+  const step = most > 8 ? 1 : 0.5;
+  return { most: Math.max(step, Math.floor(most / step) * step), step, ...(said ? { of: said.name } : {}) };
+}
+
+/** What's said of the scale under the slider. `over`: the pod asks for more than any cluster gives, which a start may still try. */
+export function limitScaleWords(scale: LimitScale, value: number | undefined, unit: string): { text: string; over: boolean } {
+  const most = `${scale.most}${unit}`;
+  if (!scale.of) return { text: `No cluster says how much it allows, so the slider ends at ${most}. Type a higher number if yours has more.`, over: false };
+  const over = value !== undefined && value > scale.most;
+  return { text: over ? `${scale.of} allows a terminal ${most} at most.` : `${scale.of} allows up to ${most}.`, over };
+}
 
 /** Why a list can't be chosen on a cluster that doesn't hold a terminal to its network. */
 export const networkNotHeldWords = (context: string): string =>

@@ -294,9 +294,14 @@ test.describe("Settings, Terminals", () => {
     await expect(shell.getByLabel("Shell: image")).toHaveValue("docker.io/library/debian:13");
     await expect(shell.getByLabel("Shell: command")).toHaveValue("bash");
     // An empty field says what counts then: no limit for two of them, and a number for its memory (2026-12-19).
-    await expect(shell.getByLabel("Shell: memory")).toHaveAttribute("placeholder", "4");
-    for (const none of ["longest run", "processors"]) await expect(shell.getByLabel(`Shell: ${none}`)).toHaveAttribute("placeholder", "No limit");
-    await expect(shell).toContainText("Empty: 4 GB. A terminal that needs more is ended, and its files go with it.");
+    await expect(shell.getByLabel("Shell: memory", { exact: true })).toHaveAttribute("placeholder", "4");
+    for (const none of ["longest run", "processors"]) await expect(shell.getByLabel(`Shell: ${none}`, { exact: true })).toHaveAttribute("placeholder", "No limit");
+    await expect(shell).toContainText("A terminal that needs more is ended, and its files go with it.");
+    // Nor does a slider stand anywhere else: at 4 GB, and at its end, which is no limit.
+    const memory = shell.getByRole("slider", { name: "Shell: memory, slider" });
+    const processors = shell.getByRole("slider", { name: "Shell: processors, slider" });
+    await expect(memory).toHaveAttribute("aria-valuetext", "4 GB");
+    await expect(processors).toHaveAttribute("aria-valuetext", "No limit");
     await shell.getByLabel("Shell: command").fill("zsh");
     await shell.getByLabel("Shell: command").press("Enter");
     await expect.poll(async () => ((await fileLines(request))["terminals.pods"] as { command: string }[] | undefined)?.[0]?.command).toBe("zsh");
@@ -320,6 +325,57 @@ test.describe("Settings, Terminals", () => {
     await kind(page, "Shell 2").getByRole("button", { name: "Remove Shell 2" }).click();
     await expect(kind(page, "Shell 2")).toHaveCount(0);
     await expect.poll(async () => ((await fileLines(request))["terminals.pods"] as unknown[]).length).toBe(1);
+  });
+
+  test("a pod's memory and processors are sliders that end where the cluster does, with a number that can be typed past it", async ({ page, request }) => {
+    const pod = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "internet", addresses: [] };
+    const set = { "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.pods": [pod] };
+    expect((await request.patch(`${API}/api/settings`, { data: { set } })).ok()).toBe(true);
+    const limits = async () => {
+      const { memoryGb, processors } = ((await fileLines(request))["terminals.pods"] as { memoryGb?: number; processors?: number }[])[0] ?? {};
+      return [memoryGb, processors];
+    };
+    await open(page);
+    const shell = kind(page, "Shell");
+    await shell.getByRole("button", { name: /^Shell/ }).first().click();
+    const memory = shell.getByRole("slider", { name: "Shell: memory, slider" });
+    const processors = shell.getByRole("slider", { name: "Shell: processors, slider" });
+    await expect(shell.getByRole("group", { name: "Memory", exact: true })).toContainText("sluis-pretend allows up to 24 GB.");
+    await expect(shell.getByRole("group", { name: "Processors", exact: true })).toContainText("sluis-pretend allows up to 16.");
+    await expect(memory).toHaveAttribute("aria-valuemax", "24");
+
+    // Dragged to its end: the number goes along, and it's saved when I let go.
+    await memory.scrollIntoViewIfNeeded();
+    const thumb = (await memory.boundingBox())!;
+    await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(thumb.x + 60, thumb.y + thumb.height / 2, { steps: 4 });
+    await expect(shell.getByLabel("Shell: memory", { exact: true })).not.toHaveValue("");
+    expect(await limits()).toEqual([undefined, undefined]);
+    await page.mouse.move(thumb.x + 600, thumb.y + thumb.height / 2, { steps: 4 });
+    await expect(shell.getByLabel("Shell: memory", { exact: true })).toHaveValue("24");
+    await page.mouse.up();
+    await expect.poll(limits).toEqual([24, undefined]);
+
+    // By the keys: one step back from no limit is all the cluster has, and the end again is no limit.
+    await processors.press("ArrowLeft");
+    await expect(processors).toHaveAttribute("aria-valuetext", "16");
+    await expect.poll(limits).toEqual([24, 16]);
+    await processors.press("End");
+    await expect(processors).toHaveAttribute("aria-valuetext", "No limit");
+    await expect.poll(limits).toEqual([24, undefined]);
+
+    // Typed past the end: kept, since a quota can be raised, and said.
+    await shell.getByLabel("Shell: memory", { exact: true }).fill("32");
+    await shell.getByLabel("Shell: memory", { exact: true }).press("Enter");
+    await expect.poll(limits).toEqual([32, undefined]);
+    await expect(shell).toContainText("sluis-pretend allows a terminal 24 GB at most.");
+    await expect(memory).toHaveAttribute("aria-valuetext", "32 GB");
+    // Emptied, it's 4 GB again.
+    await shell.getByLabel("Shell: memory", { exact: true }).fill("");
+    await shell.getByLabel("Shell: memory", { exact: true }).press("Enter");
+    await expect.poll(limits).toEqual([undefined, undefined]);
+    await expect(memory).toHaveAttribute("aria-valuetext", "4 GB");
   });
 
   test("has no MCP servers on a kind: they're ticked at each start, in New terminal alone (PLAN.md M31)", async ({ page, request }) => {

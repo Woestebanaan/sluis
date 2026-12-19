@@ -5449,7 +5449,8 @@ context's, `sluis` on my own cluster. One file of YAML makes it ready: the names
 Kubernetes' `baseline` level, which refuses a privileged container and one that asks for the
 machine's own files, network or processes; a rule that refuses a pod without a user namespace of
 its own (below); a quota; a NetworkPolicy that lets nothing through by itself; and a service
-account with what sluis needs there and no more, for a sign-in made for sluis. sluis shows me
+account with what sluis needs there and no more, for a sign-in made for sluis: the quota is among
+what it may read since 2026-12-19, and nothing outside the namespace is. sluis shows me
 the kubectl that applies it, the YAML inside the command rather than in a file to save first,
 in Settings › Terminals, and starts nothing in a namespace where its NetworkPolicy isn't found. sluis makes one Job per terminal
 there, with the terminal's own NetworkPolicy, and the cluster ends and removes it by itself.
@@ -5727,7 +5728,11 @@ limit?"), with the folder's size said and, above 1 GB together, a Start that wai
 which the backend asks for too; a download at 2 GB, a Files list at 50,000 files. A container
 reserves 256 MB and a tenth of a processor whatever it may use, since the cluster otherwise
 reserves the whole limit; the namespace's quota holds what all may use together to 24 GB
-(`NAMESPACE_MEMORY_GB`), mine to raise. One the cluster ends at its limit is "gone" with the
+(`NAMESPACE_MEMORY_GB`), mine to raise. A pod's Memory and Processors are sliders (2026-12-19: "can
+you make the memory and processor limits a slider based on the kubernetes limits?"): they end at
+the most any cluster I switched on gives one terminal, its quota or its largest machine, whichever
+is less (`limits` in `packages/clusters`, `limitScale` in core), and at 24 GB and 8 processors where
+the sign-in may read neither. The number beside one can be typed past its end. One the cluster ends at its limit is "gone" with the
 reason kept (2026-12-19: "A terminal pod that was running got OOM killed"). Measured on Minikube: a start with a
 copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.1 s. A folder of 1.4 GB in
 10,300 files was in its container in 4.5 s, every file's checksum right, with about 100 MB more

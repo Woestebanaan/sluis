@@ -13,6 +13,7 @@ describe("the pretend cluster", () => {
     const look = await clusters.read(["~/.kube/config"]);
     expect(look.contexts.map((context) => [context.name, context.cant !== undefined])).toEqual([["sluis-pretend", false], ["pretend", false], ["work", true]]);
     expect(await clusters.on([], READY).look()).toEqual({ state: "ready" });
+    expect(await clusters.on([], READY).limits()).toEqual({ memoryGb: 24, processors: 16 });
     expect(await clusters.on([], { name: "pretend", server: READY.server }).look()).toEqual({ state: "notReady" });
   });
 

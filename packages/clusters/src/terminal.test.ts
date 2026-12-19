@@ -237,6 +237,27 @@ describe("a look at a cluster", () => {
   });
 });
 
+describe("the most a terminal can use on a cluster", () => {
+  const list = (items: unknown[]) => ({ status: 200, body: { items } });
+  const quota = (hard: Record<string, string>) => ({ metadata: { name: "a-quota" }, spec: { hard } });
+  const machine = (cpu: string, memory: string) => ({ status: { allocatable: { cpu, memory, pods: "110" } } });
+  const read = (quotas: Parameters<typeof replay>[0][number][1], nodes: Parameters<typeof replay>[0][number][1]) => terminalsOn(replay([[/^GET \/api\/v1\/namespaces\/sluis\/resourcequotas$/, quotas], [/^GET \/api\/v1\/nodes\?/, nodes]]).cluster).limits();
+
+  it("is the namespace's quota or its largest machine, whichever is less", async () => {
+    const made = list([quota({ "limits.memory": "24Gi", pods: "16", "requests.cpu": "4" })]);
+    expect(await read(made, list([machine("2", "6026728Ki")]))).toEqual({ memoryGb: 5.7, processors: 2 });
+    expect(await read(made, list([machine("3920m", "16Gi"), machine("16", "64Gi")]))).toEqual({ memoryGb: 24, processors: 16 });
+    // Another quota of mine beside it, and one on processors: the least counts. What's reserved (requests) bounds no terminal.
+    expect(await read(list([quota({ "limits.memory": "24Gi" }), quota({ "limits.memory": "12884901888", "limits.cpu": "6" })]), list([machine("16", "64Gi")]))).toEqual({ memoryGb: 12, processors: 6 });
+  });
+
+  it("leaves out what the sign-in may not read, and what isn't written as a quantity", async () => {
+    expect(await read(list([quota({ "limits.memory": "24Gi" })]), "accountMayNot")).toEqual({ memoryGb: 24 });
+    expect(await read("accountMayNot", "accountMayNot")).toEqual({});
+    expect(await read(list([quota({ "limits.memory": "lots" })]), list([machine("", "0")]))).toEqual({});
+  });
+});
+
 describe("in a terminal's container", () => {
   const withStreams = (onStream: (stream: ScriptedStream) => void, rules: Parameters<typeof replay>[0] = []) => {
     const replayed = replay(rules, { onStream });

@@ -26,6 +26,9 @@ shown beside it.
   ready. If you had switched terminals off and left a cluster on, they're on after this update: switch that cluster off.
 - **A terminal may use 4 GB of memory when its pod says nothing,** and the empty field says so. It said "No limit", while
   the cluster ended a terminal above 2 GB. Terminals that run now keep what they started with.
+- **A pod's Memory and Processors are sliders** that end at what your cluster gives one terminal, with the number beside
+  them to type. With sluis's own account as your sign-in, run **Make it ready** again so sluis can read the cluster's
+  memory limit; until then the slider ends at 24 GB, and the one for processors at 8.
 - **Memory and processors are a limit, and no longer reserved.** A pod with 12 GB can start, where the cluster refused
   it, and one with 6 GB no longer takes most of the room for the others.
 - **A terminal that ran out of memory says so,** with how much it might use and where to give it more. One that doesn't

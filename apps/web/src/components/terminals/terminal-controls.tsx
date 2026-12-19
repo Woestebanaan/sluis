@@ -26,6 +26,7 @@
  * and the opened kind says what each is now (PLAN.md M38).
  */
 import {
+  type ClusterLimits,
   type ClusterLook,
   type ClusterRow,
   CONFIG_FILE_TEMPLATES,
@@ -38,6 +39,8 @@ import {
   kindOfTemplate,
   kubeconfigFiles,
   kubeconfigText,
+  limitScale,
+  limitScaleWords,
   makeReadyCommands,
   mayBeOnLocalNetwork,
   NAMESPACE_MEMORY_GB,
@@ -67,6 +70,7 @@ import { ChevronDown, KeyRound, Loader2, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Code } from "@/components/code";
 import { draftKeys, SecretsLink, useDraftText, type SettingControlProps } from "@/components/setting-row";
+import { LimitSlider } from "@/components/terminals/limit-slider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -426,8 +430,8 @@ function KindText({ label, value, onSave, mono = false, lines = false, placehold
   );
 }
 
-/** A number of a kind that may be left empty: its memory, its processors, its longest run. `empty` is what counts then, in the empty field: it has to be true. */
-function KindNumber({ label, value, unit, empty = "No limit", onSave }: { label: string; value: number | undefined; unit: string; empty?: string; onSave: (value: number | undefined) => void }) {
+/** A number of a kind that may be left empty, which is no limit: its longest run. */
+function KindNumber({ label, value, unit, onSave }: { label: string; value: number | undefined; unit: string; onSave: (value: number | undefined) => void }) {
   const stored = value === undefined ? "" : String(value);
   const draft = useDraftText(stored);
   const commit = () => {
@@ -439,7 +443,7 @@ function KindNumber({ label, value, unit, empty = "No limit", onSave }: { label:
   };
   return (
     <div className="flex items-center gap-2">
-      <Input aria-label={label} inputMode="decimal" value={draft.text} placeholder={empty} autoComplete="off" className="h-8 w-28 md:text-sm" onChange={(event) => draft.type(event.target.value)} onBlur={commit} onKeyDown={draftKeys(commit, () => draft.settle(stored))} />
+      <Input aria-label={label} inputMode="decimal" value={draft.text} placeholder="No limit" autoComplete="off" className="h-8 w-28 md:text-sm" onChange={(event) => draft.type(event.target.value)} onBlur={commit} onKeyDown={draftKeys(commit, () => draft.settle(stored))} />
       <span className="text-xs text-muted-foreground">{unit}</span>
     </div>
   );
@@ -674,6 +678,31 @@ function useUnheld(): boolean {
   return used.length > 0 && used.every((row) => row.network?.held === false);
 }
 
+/**
+ * A pod's Memory or Processors: its slider, which ends where the clusters I switched on do, and
+ * under it what the cluster allows (2026-12-19). Until the clusters have answered, nothing is
+ * said of them. What an empty one means stands in the field itself.
+ */
+function KindLimit({ title, label, value, unit = "", empty, hint, of, onSave }: { title: string; label: string; value: number | undefined; unit?: string; empty?: number; hint?: string; of: keyof ClusterLimits; onSave: (value: number | undefined) => void }) {
+  const rows = useTerminalClusters().data?.contexts;
+  const scale = limitScale(rows ?? [], of);
+  const said = rows && limitScaleWords(scale, value, unit);
+  return (
+    <Field
+      label={title}
+      hint={
+        (hint || said) && (
+          <>
+            {hint} {said && <span className={cn(said.over && "text-amber-700 dark:text-amber-400")}>{said.text}</span>}
+          </>
+        )
+      }
+    >
+      <LimitSlider label={label} value={value} unit={unit} scale={scale} onSave={onSave} {...(empty === undefined ? {} : { empty })} />
+    </Field>
+  );
+}
+
 /** `kind` as it's written, with its variables by name (PLAN.md M38). */
 function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange) => void; onRemove: () => void }) {
   const [open, setOpen] = useState(openAtFirst);
@@ -776,12 +805,17 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />
           </Field>
-          <Field label="Memory" hint={`Empty: ${DEFAULT_MEMORY_GB} GB. A terminal that needs more is ended, and its files go with it.`}>
-            <KindNumber label={`${kind.name}: memory`} value={kind.memoryGb} unit="GB" empty={String(DEFAULT_MEMORY_GB)} onSave={(value) => without("memoryGb", value)} />
-          </Field>
-          <Field label="Processors">
-            <KindNumber label={`${kind.name}: processors`} value={kind.processors} unit="at most" onSave={(value) => without("processors", value)} />
-          </Field>
+          <KindLimit
+            title="Memory"
+            label={`${kind.name}: memory`}
+            value={kind.memoryGb}
+            unit=" GB"
+            empty={DEFAULT_MEMORY_GB}
+            hint="A terminal that needs more is ended, and its files go with it."
+            of="memoryGb"
+            onSave={(value) => without("memoryGb", value)}
+          />
+          <KindLimit title="Processors" label={`${kind.name}: processors`} value={kind.processors} of="processors" onSave={(value) => without("processors", value)} />
           <div className="flex items-center gap-2">
             {sure ? (
               <>

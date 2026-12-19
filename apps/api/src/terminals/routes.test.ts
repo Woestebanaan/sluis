@@ -69,6 +69,8 @@ describe("GET /api/terminals/clusters", () => {
     const view = await appWith({ "terminals.clusters.contexts": [READY] }, clusters).view();
     expect(asked).toEqual(["sluis-pretend"]);
     expect(view.contexts.map((row) => [row.name, row.enabled, row.state])).toEqual([["sluis-pretend", true, "ready"], ["pretend", false, undefined], ["work", false, undefined]]);
+    // With the most a terminal can use there, for the sliders of a pod, of that one alone.
+    expect(view.contexts.map((row) => row.limits)).toEqual([{ memoryGb: 24, processors: 16 }, undefined, undefined]);
   });
 
   it("doesn't use a context whose address is no longer the one I enabled", async () => {
@@ -102,7 +104,7 @@ describe("GET /api/terminals/clusters", () => {
 describe("POST /api/terminals/clusters/look, on my click on a context's switch", () => {
   it("says a namespace is made ready, or that it isn't", async () => {
     const { look } = appWith({});
-    expect(await (await look(READY)).json()).toEqual({ state: "ready" });
+    expect(await (await look(READY)).json()).toEqual({ state: "ready", limits: { memoryGb: 24, processors: 16 } });
     expect(await (await look({ name: "pretend", server: ADDRESS })).json()).toEqual({ state: "notReady" });
   });
 

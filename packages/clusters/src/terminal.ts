@@ -29,6 +29,7 @@ import {
   NOTHING_BY_ITSELF,
   privateRanges,
   TASK_FILE_PATH,
+  type ClusterLimits,
   type ClusterState,
   type NetworkAddress,
   type TerminalNetwork,
@@ -331,6 +332,9 @@ const podSchema = z.looseObject({
     .optional(),
 });
 const podList = z.looseObject({ items: z.array(podSchema) });
+const amounts = z.record(z.string(), z.string()).optional();
+const quotaList = z.looseObject({ items: z.array(z.looseObject({ spec: z.looseObject({ hard: amounts }).optional() })) });
+const nodeList = z.looseObject({ items: z.array(z.looseObject({ status: z.looseObject({ allocatable: amounts }).optional() })) });
 const jobSchema = z.looseObject({
   metadata: z.looseObject({ name: z.string() }),
   status: z.looseObject({ conditions: z.array(z.looseObject({ type: z.string(), status: z.string(), reason: z.string().optional(), message: z.string().optional() })).optional() }).optional(),
@@ -373,6 +377,17 @@ function endedBecause(pod: z.infer<typeof podSchema>): string | undefined {
   if (pod.status?.reason === "Evicted") return `The cluster ended it, since its machine ran short${pod.status.message ? `: ${cut(pod.status.message)}` : "."}`;
   return undefined;
 }
+
+const UNITS: Readonly<Record<string, number>> = { m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, Ki: 2 ** 10, Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40, Pi: 2 ** 50 };
+/** A quantity as Kubernetes writes one, "24Gi", "6026728Ki", "2500m" or "4", as a number. Nothing for any other form, and for none at all. */
+function quantity(text: string | undefined): number | undefined {
+  const [, number = "", unit = ""] = /^(\d+(?:\.\d+)?)([a-zA-Z]{0,2})$/.exec(text ?? "") ?? [];
+  const times = unit === "" ? 1 : UNITS[unit];
+  const value = Number(number) * (times ?? 0);
+  return number !== "" && value > 0 ? value : undefined;
+}
+const least = (values: readonly (number | undefined)[]): number | undefined => values.reduce<number | undefined>((low, value) => (value === undefined ? low : Math.min(low ?? value, value)), undefined);
+const largest = (values: readonly (number | undefined)[]): number | undefined => values.reduce<number | undefined>((high, value) => (value === undefined ? high : Math.max(high ?? value, value)), undefined);
 
 const QUOTA = /exceeded quota: ([^,\s]+), requested: (\S+), used: (\S+), limited: (\S+)/;
 /** A quota's refusal in plain words, with what to do about it: it counts what each terminal may use. The cluster's own words when they aren't a quota's. */
@@ -456,6 +471,12 @@ export interface McpHold {
 export interface TerminalCluster {
   /** Whether the cluster answers, and whether the context's namespace was made ready: the file's NetworkPolicy is what tells. */
   look(): Promise<{ state: ClusterState; said?: string }>;
+  /**
+   * The most one terminal can use there (2026-12-19): by the namespace's quotas, and by the
+   * cluster's largest machine. Never throws: what the sign-in may not read is left out. sluis's
+   * own account may read the quota, and no machine, which is outside its namespace.
+   */
+  limits(): Promise<ClusterLimits>;
   /**
    * Starts a terminal: the Job held back, its Secret and its NetworkPolicy as belonging to it,
    * and then the Job let go. If a step fails the Job is removed again, and what belongs to it
@@ -636,6 +657,20 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
         if (error.problem === "missing") return { state: "notReady" };
         return { state: error.problem === "refused" ? "refused" : "silent", said: error.message };
       }
+    },
+
+    limits: async () => {
+      const namespace = await cluster.namespace();
+      const unread = () => ({ items: [] });
+      const [quotas, nodes] = await Promise.all([
+        cluster.call("GET", `/api/v1/namespaces/${q(namespace)}/resourcequotas`, quotaList, { timeoutMs: 6000 }).catch(unread),
+        cluster.call("GET", "/api/v1/nodes?limit=200", nodeList, { timeoutMs: 6000 }).catch(unread),
+      ]);
+      const hard = quotas.items.map((one) => one.spec?.hard);
+      const machines = nodes.items.map((one) => one.status?.allocatable);
+      const memory = least([...hard.map((one) => quantity(one?.["limits.memory"])), largest(machines.map((one) => quantity(one?.memory)))]);
+      const processors = least([...hard.map((one) => quantity(one?.["limits.cpu"])), largest(machines.map((one) => quantity(one?.cpu)))]);
+      return { ...(memory ? { memoryGb: Math.round((memory / 2 ** 30) * 10) / 10 } : {}), ...(processors ? { processors } : {}) };
     },
 
     start: async (spec) => {

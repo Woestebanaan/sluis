@@ -230,6 +230,8 @@ export function pretendClusters(): Clusters {
 
   const cluster = (ready: boolean): TerminalCluster => ({
     look: async () => (ready ? { state: "ready" } : { state: "notReady" }),
+    // The quota Make it ready sets, on machines of sixteen processors.
+    limits: async () => ({ memoryGb: 24, processors: 16 }),
     start: async (spec) => {
       if (!ready) throw new ClusterError("rejected", "The cluster said: this namespace wasn't made ready.");
       if (terminals.has(spec.name)) throw new ClusterError("conflict", `The cluster said: jobs.batch "${spec.name}" already exists`, 409);

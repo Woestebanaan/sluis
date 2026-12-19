@@ -1052,6 +1052,10 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    the container, it does at once. Its network is that server alone, listed as
    `${variable:sluis.chatServer}`, so it follows the chat model you set. Only when no cluster you switched on
    holds a terminal to its network does the pod start with the internet, since a list can't be chosen there.
+   **Memory** and **Processors** are sliders that end where your cluster does: at what its quota or its largest machine
+   gives one terminal. You can type a higher number. sluis reads the quota with its own account only where Make it ready ran
+   since 0.71.0, and a machine's processors only with a sign-in that may list nodes; where it can't, the sliders end at 24 GB
+   and 8 processors. Processors has no limit when you leave it empty.
    **Memory** is the most a terminal of the pod may use: 4 GB when you leave it empty. One that needs more is ended by the
    cluster, and its files go with it, so give a pod that builds or tests a big project more. What all terminals on
    a cluster may have together is a quota Make it ready sets: 24 GB, counting what each *may* use, and 16 terminals.

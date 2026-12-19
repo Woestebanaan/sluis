@@ -1111,6 +1111,14 @@ For M33's kind test (taken out again on 2026-12-19), a `busybox:1.37.0` pod on M
   got `http://192.168.64.1:9931/v1`, its test reached that, and Qwen Code answered a sum 18 seconds
   after Start, with no secret in the kind.
 
+## What a cluster gives one terminal (2026-12-19)
+
+- A namespace's quota is `GET /api/v1/namespaces/<ns>/resourcequotas`, `spec.hard["limits.memory"]`, and a machine's room
+  `GET /api/v1/nodes`, `status.allocatable.memory` and `.cpu`: quantities such as `24Gi`, `6026728Ki`, `2` or `3920m`
+  (https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/quantity/).
+- By `kubectl auth can-i` on Minikube: my own sign-in may read both; sluis's own account neither, as its Role was. The Role
+  has the quota since. Nodes are outside every namespace, so they'd need a ClusterRole, which sluis doesn't ask for.
+
 ## A container's memory, on Minikube (2026-12-19)
 
 Asked after a terminal of mine was ended for its memory, with Memory left empty. Tried with

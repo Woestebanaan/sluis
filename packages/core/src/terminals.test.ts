@@ -16,6 +16,8 @@ import {
   kubeconfigFiles,
   kubeconfigFilesSchema,
   kubeconfigText,
+  limitScale,
+  limitScaleWords,
   makeReadyCommands,
   mayBeOnLocalNetwork,
   networkChoosable,
@@ -415,5 +417,31 @@ describe("which network a start may choose on a cluster (PLAN.md M31, Does the c
   it("takes only the internet where the cluster is known not to hold it", () => {
     expect(networkChoosable("internet", { held: false })).toBe(true);
     expect(networkChoosable("addresses", { held: false })).toBe(false);
+  });
+});
+
+describe("the scale of a pod's memory and processors", () => {
+  const row = (name: string, limits?: { memoryGb?: number; processors?: number }, more: { enabled?: boolean; moved?: boolean } = {}) => ({ name, enabled: true, moved: false, ...more, ...(limits ? { limits } : {}) });
+
+  it("ends at the most any cluster I switched on allows, in halves up to 8 and whole numbers above", () => {
+    const rows = [row("minikube", { memoryGb: 5.7, processors: 2 }), row("homelab", { memoryGb: 24, processors: 16 }), row("off", { memoryGb: 512 }, { enabled: false }), row("moved", { memoryGb: 512 }, { moved: true })];
+    expect(limitScale(rows, "memoryGb")).toEqual({ most: 24, step: 1, of: "homelab" });
+    expect(limitScale(rows, "processors")).toEqual({ most: 16, step: 1, of: "homelab" });
+    expect(limitScale(rows.slice(0, 1), "memoryGb")).toEqual({ most: 5.5, step: 0.5, of: "minikube" });
+    expect(limitScale([row("tiny", { memoryGb: 0.2 })], "memoryGb").most).toBe(0.5);
+  });
+
+  it("ends at what Make it ready gives, or a common machine's processors, when no cluster says", () => {
+    expect(limitScale([row("homelab")], "memoryGb")).toEqual({ most: 24, step: 1 });
+    expect(limitScale([row("homelab", { memoryGb: 24 })], "processors")).toEqual({ most: 8, step: 0.5 });
+    expect(limitScale([], "memoryGb").of).toBeUndefined();
+  });
+
+  it("says whose limit it is, when a pod asks for more, and when nobody said", () => {
+    const scale = { most: 24, step: 1, of: "homelab" };
+    expect(limitScaleWords(scale, undefined, " GB")).toEqual({ text: "homelab allows up to 24 GB.", over: false });
+    expect(limitScaleWords(scale, 24, " GB").over).toBe(false);
+    expect(limitScaleWords(scale, 32, " GB")).toEqual({ text: "homelab allows a terminal 24 GB at most.", over: true });
+    expect(limitScaleWords({ most: 8, step: 0.5 }, 12, "")).toEqual({ text: "No cluster says how much it allows, so the slider ends at 8. Type a higher number if yours has more.", over: false });
   });
 });
