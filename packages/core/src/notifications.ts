@@ -12,10 +12,10 @@
  * Pure like the rest of core: the sync, the api and the worker hand everything in, the time too.
  */
 import { z } from "zod";
-import { SOURCE_LABELS } from "./board";
+import { displayIdOf, SOURCE_LABELS } from "./board";
 import type { ItemStatus, Source } from "./schemas";
-import { sourceSchema } from "./schemas";
-import { expiringTokens } from "./sync";
+import { SOURCE_SLOT, sourceSchema } from "./schemas";
+import { expiringTokens, type Meta } from "./sync";
 
 // ---------------------------------------------------------------------------
 // Kinds
@@ -162,8 +162,7 @@ export interface NotificationText {
 
 /** An item's id as I read it: #1207 in Azure DevOps, SHOP-14 in Jira. */
 export function itemRef(itemId: string): string {
-  if (itemId.startsWith("ado:")) return `#${itemId.slice(4)}`;
-  return itemId.replace(/^jira:/, "");
+  return displayIdOf(itemId);
 }
 
 function clip(text: string, limit: number): string {
@@ -329,11 +328,13 @@ export interface TokenExpiry {
   date: string;
 }
 
+const NO_TOKEN_DATES: Meta["tokenExpiry"] = { jira: null, azureDevOps: null };
+
 /** The sync kind's token warnings: each token within a week of running out, or already out. */
 export function tokenWarnings(tokens: readonly TokenExpiry[], now: Date): NotifyJob[] {
   const jobs: NotifyJob[] = [];
   for (const token of tokens) {
-    const dates = { jira: token.tool === "jira" ? token.date : null, azureDevOps: token.tool === "azure-devops" ? token.date : null };
+    const dates = { ...NO_TOKEN_DATES, [SOURCE_SLOT[token.tool]]: token.date };
     for (const found of expiringTokens(dates, now, TOKEN_WARNING_DAYS)) {
       jobs.push({ kind: "sync", reason: "token", tool: token.tool, token: token.token, date: found.date, daysLeft: found.daysLeft });
     }

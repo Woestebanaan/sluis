@@ -58,6 +58,7 @@ import { useMeta } from "@/lib/queries";
 import { hierarchyOptions } from "@/lib/editing";
 import { useItemDrafts, type ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, safeUrl, shortDate } from "@/lib/format";
+import { labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
 
 function Field({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
@@ -70,7 +71,7 @@ function Field({ label, className, children }: { label: string; className?: stri
 
 /** `drafted` for a draft item: it has no state until the tool gives it one, and was drafted rather than created. */
 function Fields({ item, drafted = false, className }: { item: WorkItem; drafted?: boolean; className?: string }) {
-  const jira = item.source.system === "jira";
+  const { system } = item.source;
   const tool = SOURCE_LABELS[item.source.system];
   return (
     <dl className={cn("grid grid-cols-2 gap-3", className)}>
@@ -82,17 +83,17 @@ function Fields({ item, drafted = false, className }: { item: WorkItem; drafted?
           {item.source.type}
         </span>
       </Field>
-      <Field label={jira ? "Status" : "State"}>
+      <Field label={stateLabel(system)}>
         {item.source.state ? <StateBadge item={item} className="w-fit" /> : <span className="text-muted-foreground">Set by {tool} when it's created</span>}
       </Field>
       <Field label="Assignee">{item.assignee?.name ?? "Unassigned"}</Field>
       <Field label="Priority">{item.priority ? PRIORITY_LABELS[item.priority] : "None"}</Field>
-      <Field label={jira ? "Sprint" : "Iteration"}>{item.sprint?.name ?? (jira ? "No sprint" : "No iteration")}</Field>
+      <Field label={sprintLabel(system)}>{item.sprint?.name ?? noSprintLabel(system)}</Field>
       <Field label="Points">{item.estimate?.points ?? "None"}</Field>
       {item.estimate?.remainingHours !== undefined && <Field label="Hours left">{item.estimate.remainingHours}</Field>}
       <PlanningDates item={item} />
       {/* Laid out as the details' fields in place (item-fields.tsx), so the toggle between them doesn't move anything. */}
-      <Field label={jira ? "Labels" : "Tags"} className="col-span-2">
+      <Field label={labelsLabel(system)} className="col-span-2">
         {item.labels.length > 0 ? <TagChips labels={item.labels} source={item.source.system} project={item.source.project} wrap /> : "None"}
       </Field>
       {drafted ? (

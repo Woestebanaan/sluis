@@ -17,7 +17,7 @@
  */
 import { z } from "zod";
 import { compactItemSchema, type CompactItem } from "./agent";
-import { displayId, KIND_LABELS, PRIORITY_LABELS, SOURCE_LABELS } from "./board";
+import { displayId, KIND_LABELS, PRIORITY_LABELS, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD } from "./board";
 import { dayText } from "./dates";
 import type { FieldName } from "./drafts/field-edit";
 import { stateForNewType } from "./drafts/type-change";
@@ -80,8 +80,7 @@ const peopleOf = ({ item, meta }: SuggestionFacts) => meta.people.filter((person
 const sprintsOf = ({ item, meta }: SuggestionFacts) =>
   meta.sprints.filter(
     (sprint) =>
-      sprint.source === item.source.system &&
-      (item.source.system === "jira" || sprint.id.startsWith(`ado:${item.source.project}\\`)) &&
+      sprintIsFor(sprint, item.source.system, item.source.project) &&
       (sprint.state !== "closed" || sprint.id === item.sprint?.id),
   );
 
@@ -295,7 +294,7 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
     case "state": {
       const states = statesOf(facts, item.source.type);
       const state = states.find((one) => one.name === text) ?? states.find((one) => same(one.name, text));
-      if (!state) return refused(states.length > 0 ? `"${text}" isn't a ${item.source.system === "jira" ? "status" : "state"} of ${item.source.type} in ${item.source.project}. Use one of: ${listed(states.map((one) => one.name))}.` : `The states of ${item.source.type} aren't known yet, so none can be suggested.`);
+      if (!state) return refused(states.length > 0 ? `"${text}" isn't a ${STATE_WORD[item.source.system]} of ${item.source.type} in ${item.source.project}. Use one of: ${listed(states.map((one) => one.name))}.` : `The states of ${item.source.type} aren't known yet, so none can be suggested.`);
       return { ok: true, fields: { state: state.name }, shown: state.name, same: state.name === item.source.state };
     }
     case "assigneeId": {
@@ -310,7 +309,7 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
       return { ok: true, fields: { priority }, shown: PRIORITY_LABELS[priority], same: item.priority === priority };
     }
     case "sprintId": {
-      const word = item.source.system === "jira" ? "sprint" : "iteration";
+      const word = SPRINT_WORD[item.source.system];
       if (same(text, NONE)) return { ok: true, fields: { sprintId: null }, shown: `No ${word}`, same: !item.sprint };
       const sprint = named(sprintsOf(facts), text);
       if (!sprint) return refused(`There's no ${word} "${text}" that ${item.source.project} can use. Use an id from the list you were given, or "${NONE}".`);

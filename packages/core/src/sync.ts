@@ -6,6 +6,7 @@
 import { z } from "zod";
 import {
   kindSchema,
+  SOURCE_SLOT,
   sourceSchema,
   statusCategorySchema,
   itemStatusSchema,
@@ -275,10 +276,7 @@ export interface ExpiringToken {
 
 /** The tokens to warn about, soonest first. A token is good through its expiry date. */
 export function expiringTokens(tokenExpiry: Meta["tokenExpiry"], now: Date, withinDays = 14): ExpiringToken[] {
-  const entries: [Source, string | null][] = [
-    ["jira", tokenExpiry.jira],
-    ["azure-devops", tokenExpiry.azureDevOps],
-  ];
+  const entries = sourceSchema.options.map((tool): [Source, string | null] => [tool, tokenExpiry[SOURCE_SLOT[tool]]]);
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const found: ExpiringToken[] = [];
   for (const [tool, date] of entries) {

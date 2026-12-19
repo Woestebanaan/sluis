@@ -35,7 +35,7 @@
  * POST /api/tree/links (relation-lines.ts, relation-edge.tsx), as drafts would leave them when the
  * view shows drafts. The toolbar turns them off and on, remembered in this browser.
  */
-import { checkMove, displayId, isGroupId, itemRef, TREE_LINKS_MAX, TREE_PAGE, type HierarchyOptions, type Meta, type WorkItem } from "@planner/core";
+import { checkMove, displayId, isGroupId, itemRef, TOOL_HAS_FEATURES, TREE_LINKS_MAX, TREE_PAGE, type HierarchyOptions, type Meta, type WorkItem } from "@planner/core";
 import {
   Background,
   BackgroundVariant,
@@ -133,7 +133,7 @@ function hierarchyFor(meta: Meta | undefined, items: Iterable<WorkItem>): Hierar
     hasFeatures: (system, project) => {
       const known = meta?.projects.find((p) => p.source === system && p.key === project);
       if (known && known.types.length > 0) return known.types.some((type) => type.kind === "feature");
-      return system === "azure-devops" || withFeatures.has(`${system}:${project}`);
+      return TOOL_HAS_FEATURES[system] || withFeatures.has(`${system}:${project}`);
     },
   };
 }

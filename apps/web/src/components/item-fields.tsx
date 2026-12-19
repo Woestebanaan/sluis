@@ -52,6 +52,7 @@ import { useMe } from "@/lib/me";
 import { useAskAgent, useHandedSuggestion } from "@/lib/ask-agent";
 import { useFieldAgent, useFieldAgentOn, useMeta } from "@/lib/queries";
 import { useFilterByTag } from "@/lib/tags";
+import { DESCRIPTION_FORMAT, labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
 
 /** Radix's Select can't hold an empty value, so "none" gets a name of its own. */
 const NONE = "__none";
@@ -526,7 +527,6 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
   const me = useMe();
   const { item, drafted } = fields;
   const system = item.source.system;
-  const jira = system === "jira";
   const filterByTag = useFilterByTag();
   const tool = SOURCE_LABELS[system];
   // A drafted type brings its own states; the tool's state stays a choice only while the type does.
@@ -607,9 +607,9 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
           </Field>
         </>
       )}
-      <Field label={jira ? "Status" : "State"} field="state" fields={fields}>
+      <Field label={stateLabel(system)} field="state" fields={fields}>
         <ChoiceField
-          label={jira ? "Status" : "State"}
+          label={stateLabel(system)}
           value={drafted.source.state || NONE}
           // A new item starts in the state its tool gives it, unless one is chosen.
           options={[...(fields.newItem ? [{ value: NONE, label: `Set by ${tool}` }] : []), ...stateNames.map((name) => ({ value: name, label: name }))]}
@@ -636,12 +636,12 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
           onChoose={(value) => (value === NONE ? Promise.resolve(true) : fields.set({ priority: Number(value) as Priority }))}
         />
       </Field>
-      <Field label={jira ? "Sprint" : "Iteration"} field="sprintId" fields={fields}>
+      <Field label={sprintLabel(system)} field="sprintId" fields={fields}>
         <ChoiceField
-          label={jira ? "Sprint" : "Iteration"}
+          label={sprintLabel(system)}
           value={drafted.sprint?.id ?? NONE}
           options={[
-            { value: NONE, label: jira ? "No sprint" : "No iteration" },
+            { value: NONE, label: noSprintLabel(system) },
             ...sprintsShown.map((sprint) => {
               const state = sprints.find((s) => s.id === sprint.id)?.state;
               return { value: sprint.id, label: `${sprint.name}${state === "active" ? " (current)" : state === "closed" ? " (finished)" : ""}` };
@@ -660,7 +660,7 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
       <Field label={END_DATE_LABELS[system]} field="endDate" fields={fields}>
         <DateField label={END_DATE_LABELS[system]} value={drafted.endDate} openOn={drafted.startDate} onSave={(endDate) => fields.set({ endDate })} />
       </Field>
-      <Field label={jira ? "Labels" : "Tags"} field="labels" fields={fields} className="col-span-2">
+      <Field label={labelsLabel(system)} field="labels" fields={fields} className="col-span-2">
         <TagEditor
           source={system}
           project={drafted.source.project}
@@ -864,7 +864,7 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
           </Button>
           <p className="text-xs text-muted-foreground">
             {improved ? "The agent's version: Save draft keeps it, Cancel keeps yours. " : ""}
-            Markdown{system === "jira" ? "" : ", and paste or drop an image to put it in"}. {SOURCE_LABELS[system]} gets it as {system === "jira" ? "its own document format" : "HTML"}.
+            Markdown{imagesRefusal(system) ? "" : ", and paste or drop an image to put it in"}. {SOURCE_LABELS[system]} gets it as {DESCRIPTION_FORMAT[system]}.
           </p>
         </div>
         {images.problem && (

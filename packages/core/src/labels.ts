@@ -16,7 +16,7 @@ export const LABELS_WORD: Record<Source, { one: string; many: string }> = {
 
 /** "Tags" or "Labels" for items of these tools; "Tags" where both mix, or when none is known. */
 export function labelsHeading(systems: readonly Source[]): string {
-  return systems.length > 0 && systems.every((system) => system === "jira") ? "Labels" : "Tags";
+  return systems.length > 0 && systems.every((system) => LABELS_WORD[system].many === "labels") ? "Labels" : "Tags";
 }
 
 /** Azure DevOps: at most this many characters in one tag, and tags on one item. */
@@ -28,13 +28,14 @@ export function labelProblem(system: Source, label: string): string | null {
   const word = LABELS_WORD[system].one;
   if (label.trim() === "") return `A ${word} can't be empty.`;
   if (label !== label.trim()) return `"${label}" starts or ends with a space. Take the space out.`;
-  if (system === "azure-devops") {
-    if (/[,;]/.test(label)) return `"${label}" can't be a tag: Azure DevOps doesn't allow , or ; in a tag. Split it in two, or use - instead.`;
-    if (label.length > ADO_TAG_LENGTH) return `A tag can be at most ${ADO_TAG_LENGTH} characters long; "${label.slice(0, 30)}…" has ${label.length}.`;
-  } else if (/\s/.test(label)) {
-    return `"${label}" can't be a label: Jira labels can't contain spaces. Try "${label.replace(/\s+/g, "-")}".`;
+  switch (system) {
+    case "azure-devops":
+      if (/[,;]/.test(label)) return `"${label}" can't be a tag: Azure DevOps doesn't allow , or ; in a tag. Split it in two, or use - instead.`;
+      if (label.length > ADO_TAG_LENGTH) return `A tag can be at most ${ADO_TAG_LENGTH} characters long; "${label.slice(0, 30)}…" has ${label.length}.`;
+      return null;
+    case "jira":
+      return /\s/.test(label) ? `"${label}" can't be a label: Jira labels can't contain spaces. Try "${label.replace(/\s+/g, "-")}".` : null;
   }
-  return null;
 }
 
 /** Something the tool takes but that may surprise, such as a tag its queries can't find; null when there's nothing to say. */

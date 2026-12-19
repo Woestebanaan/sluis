@@ -8,7 +8,7 @@
  * it: `customfield_10001` in Jira, `Custom.Team` in Azure DevOps. The same name in two tools is
  * two fields, each said with its tool (choice 3). Which calls give them: docs/notes/tool-fields.md.
  */
-import type { Source, ToolFieldValue } from "./schemas";
+import { SOURCE_PREFIX, type Source, type ToolFieldValue } from "./schemas";
 
 /**
  * What kind of value a field holds, as sluis reads it, whatever the tool calls it: a field's
@@ -47,7 +47,7 @@ export interface ToolField {
 
 /** A tool's field as the dictionary and an item's `fields` know it, by its tool and its own id: `jira:customfield_10050`, `ado:Custom.Team`. */
 export function toolFieldKey(source: Source, id: string): string {
-  return `${source === "jira" ? "jira" : "ado"}:${id}`;
+  return `${SOURCE_PREFIX[source]}:${id}`;
 }
 
 /** A value in words: a choice by its name, several by theirs, yes or no. */

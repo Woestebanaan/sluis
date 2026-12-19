@@ -2,7 +2,8 @@
  * GET /api/meta's part of the database: the projects with their types and last syncs, the
  * boards, sprints and people. Drafts are checked against it too, and the agent reads it.
  */
-import type { Meta, Source } from "@planner/core";
+import { sourceSchema, type Meta, type Source } from "@planner/core";
+import { accountIn } from "./apply-reads";
 import type { Db } from "./client";
 import { personFromRow } from "./mapping";
 import { boards, people, sprints, syncState, workItemTypes } from "./schema";
@@ -55,7 +56,7 @@ export async function readMeta(db: Db): Promise<Omit<Meta, "tokenExpiry" | "writ
     })),
     people: peopleRows.map((row) => ({
       ...personFromRow(row.id, row.name),
-      tools: [...(row.jiraAccountId ? (["jira"] as const) : []), ...(row.adoUniqueName ? (["azure-devops"] as const) : [])],
+      tools: sourceSchema.options.filter((tool) => accountIn(row, tool)),
     })),
   };
 }

@@ -10,7 +10,7 @@
  */
 import { fileURLToPath } from "node:url";
 import { createReaders, loadMapping, missingParts, type Readers, type ToolReader } from "@planner/connectors";
-import { NO_MAPPING, SETTINGS_MAPPING } from "@planner/core";
+import { MAPPING_PART_TOOL, NO_MAPPING, SETTINGS_MAPPING } from "@planner/core";
 import { readToolAccess, safeErrorText } from "@planner/db";
 import { openDataFolder } from "./data-folder";
 
@@ -23,7 +23,7 @@ async function main(): Promise<boolean> {
     const access = await readToolAccess(db, keys, values, "read");
     const missing = missingParts(access);
     if (missing.length > 0) {
-      console.log(`The mapping has no part for ${missing.map((part) => (part === "jira" ? "Jira" : "Azure DevOps")).join(" and ")} yet, so this looks with the example's values. It prints the right ones below.\n`);
+      console.log(`The mapping has no part for ${missing.map((part) => MAPPING_PART_TOOL[part]).join(" and ")} yet, so this looks with the example's values. It prints the right ones below.\n`);
     }
     const example = loadMapping(fileURLToPath(new URL("../../../../config/mapping.example.yaml", import.meta.url)));
     const mapping = access.mapping ?? NO_MAPPING;

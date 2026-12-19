@@ -21,7 +21,7 @@ import { Progress } from "@/components/ui/progress";
 import { useWorkItemGraph } from "./graph-context";
 import { TagChips } from "@/components/tag-chips";
 import { NODE_HEIGHT, NODE_WIDTH, type GroupFlowNode, type MoreCardsFlowNode, type WorkItemFlowNode, type WorkItemNodeData } from "./layout";
-import { initials, itemTypeStyle, ItemTypeIcon, StateBadge, TypeIcon } from "@/components/tool-style";
+import { initials, itemTypeStyle, ItemTypeIcon, StateBadge, TOOL_LOOK, TypeIcon, type ToolLook } from "@/components/tool-style";
 import { DraftBadge, draftClasses, draftOf, shownId } from "@/components/draft-mark";
 
 /** Feedback while dragging and saving. React Flow puts `draggable` and `dragging` classes on the card's wrapper. */
@@ -103,7 +103,7 @@ function Title({ item, className }: { item: WorkItem; className?: string }) {
       title={item.title}
       className={cn(
         "line-clamp-2 rounded-sm pr-2 text-left text-sm leading-snug font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
-        item.status === "done" && item.source.system === "jira" && "text-muted-foreground",
+        item.status === "done" && TOOL_LOOK[item.source.system] === "flat" && "text-muted-foreground",
         className,
       )}
       onClick={(event) => {
@@ -231,8 +231,11 @@ function JiraCard({ data, selected }: { data: WorkItemNodeData; selected: boolea
   );
 }
 
+const CARDS: Record<ToolLook, (props: { data: WorkItemNodeData; selected: boolean }) => React.ReactNode> = { flat: JiraCard, edged: AzureDevOpsCard };
+
 export const WorkItemNode = memo(function WorkItemNode({ data, selected }: NodeProps<WorkItemFlowNode>) {
-  return data.item.source.system === "jira" ? <JiraCard data={data} selected={selected} /> : <AzureDevOpsCard data={data} selected={selected} />;
+  const Card = CARDS[TOOL_LOOK[data.item.source.system]];
+  return <Card data={data} selected={selected} />;
 });
 
 /** "Bugs without a parent": a dashed card that holds one tool's items of one kind that have no parent. */

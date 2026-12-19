@@ -8,7 +8,7 @@
  * group cards by tool, project, assignee, parent or priority instead.
  */
 
-import type { GroupBy, Kind, Priority, Source, StatusCategory, ItemStatus, WorkItem } from "./schemas";
+import { SOURCE_PREFIX, systemOfItemId, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
 
 // ---------------------------------------------------------------------------
 // Native boards and placements (read models, rebuilt from each tool)
@@ -117,11 +117,66 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   4: "Low",
 };
 
+/** What each tool calls where an item stands, and the sprint it's in. */
+export const STATE_WORD: Record<Source, string> = { jira: "status", "azure-devops": "state" };
+export const SPRINT_WORD: Record<Source, string> = { jira: "sprint", "azure-devops": "iteration" };
+/** What each tool calls a link to a web address, as its own link type. */
+export const WEB_LINK_TYPE: Record<Source, string> = { jira: "Remote link", "azure-devops": "Hyperlink" };
+
+/** How each tool writes an item's own id. */
+const SHOWN_ID: Record<Source, (externalId: string) => string> = {
+  jira: (externalId) => externalId,
+  "azure-devops": (externalId) => `#${externalId}`,
+};
+
 /** "SHOP-14" for Jira, "#1207" for Azure DevOps. */
-export function displayId(item: WorkItem): string {
-  return item.source.system === "azure-devops"
-    ? `#${item.source.externalId}`
-    : item.source.externalId;
+export function displayId(item: Pick<WorkItem, "source">): string {
+  return SHOWN_ID[item.source.system](item.source.externalId);
+}
+
+/** The same from an item's id alone ("jira:SHOP-14", "ado:1207"). Anything else, such as an address or a draft's new item, as it is. */
+export function displayIdOf(itemId: string): string {
+  const system = systemOfItemId(itemId);
+  return system ? SHOWN_ID[system](itemId.slice(SOURCE_PREFIX[system].length + 1)) : itemId;
+}
+
+/**
+ * Whose a sprint is, as a key and a name: all of Jira's projects share its sprints, and an Azure
+ * DevOps iteration is one project's, which its id starts with. sprintGroupKeyOf gives an item's.
+ */
+export function sprintGroup(sprint: { id: string; source: Source }): { key: string; label: string } {
+  switch (sprint.source) {
+    case "jira":
+      return { key: "jira", label: SOURCE_LABELS.jira };
+    case "azure-devops": {
+      const project = sprint.id.slice(SOURCE_PREFIX[sprint.source].length + 1).split("\\")[0] ?? "";
+      return { key: `azure-devops:${project}`, label: project || SOURCE_LABELS[sprint.source] };
+    }
+  }
+}
+
+/** The sprints' group an item's project is in: sprintGroup's key. */
+export function sprintGroupKeyOf(source: Pick<WorkItem["source"], "system" | "project">): string {
+  switch (source.system) {
+    case "jira":
+      return "jira";
+    case "azure-devops":
+      return `azure-devops:${source.project}`;
+  }
+}
+
+/**
+ * Whether a sprint can hold a project's items. Jira's sprints are its site's, and an Azure
+ * DevOps iteration belongs to one project, which its id starts with.
+ */
+export function sprintIsFor(sprint: { id: string; source: Source }, system: Source, project: string): boolean {
+  if (sprint.source !== system) return false;
+  switch (system) {
+    case "jira":
+      return true;
+    case "azure-devops":
+      return sprint.id.startsWith(`${SOURCE_PREFIX[system]}:${project}\\`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -229,7 +284,8 @@ function compareRank(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-const SYSTEM_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1 };
+/** The order the tools come in wherever they're shown side by side: Jira's first. */
+export const SOURCE_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1 };
 
 /**
  * Each tool's items together, in the tool's own order, which is its rank. Ranks from
@@ -237,7 +293,7 @@ const SYSTEM_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1 };
  * follow, by priority, then title.
  */
 export function compareItems(a: WorkItem, b: WorkItem): number {
-  const bySystem = SYSTEM_ORDER[a.source.system] - SYSTEM_ORDER[b.source.system];
+  const bySystem = SOURCE_ORDER[a.source.system] - SOURCE_ORDER[b.source.system];
   if (bySystem !== 0) return bySystem;
   if (a.rank && b.rank) {
     const byRank = compareRank(a.rank, b.rank);

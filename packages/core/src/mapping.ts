@@ -127,17 +127,22 @@ export type MappingFound = z.infer<typeof mappingFoundSchema>;
 /** Bug is a bug in both tools, whatever level or category its type has: what counts for a tool sluis looked in, until I say otherwise. */
 export const USUAL_KINDS = { Bug: "bug" } as const;
 
+/** Each part's tool by name, and what a look that found nothing to map means there. */
+export const MAPPING_PART_TOOL: Record<MappingPart, string> = { jira: "Jira", azureDevOps: "Azure DevOps" };
+const NOTHING_FOUND: Record<MappingPart, string> = {
+  jira: "sluis found no field named like story points, or no sprint field, on this site",
+  azureDevOps: "sluis found no estimate field it knows on the projects' story type",
+};
+
 /** Why a connected tool can't be read or written yet: its part of the mapping is missing. Says what was tried and what to do. */
 export function missingMapping(part: MappingPart, found: MappingFound | undefined): string {
-  const tool = part === "jira" ? "Jira" : "Azure DevOps";
+  const tool = MAPPING_PART_TOOL[part];
   const looked = found?.[part];
   const why = !looked
     ? "sluis hasn't looked in it yet"
     : looked.problems.length > 0
       ? `sluis looked and couldn't read what it needs: ${looked.problems.join(" ")}`
-      : part === "jira"
-        ? "sluis found no field named like story points, or no sprint field, on this site"
-        : "sluis found no estimate field it knows on the projects' story type";
+      : NOTHING_FOUND[part];
   // What couldn't be read ends in a full stop of its own.
   return `${tool}'s fields aren't known yet: ${why.replace(/[.\s]+$/, "")}. Fill them in on ${SETTINGS_MAPPING}.`;
 }

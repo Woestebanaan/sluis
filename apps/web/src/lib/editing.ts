@@ -1,24 +1,24 @@
 /** What the edit forms need to know: which values a tool accepts, and what changed. */
-import type { HierarchyOptions, Meta, Source, WorkflowState } from "@planner/core";
+import { displayIdOf, SOURCE_PREFIX, SOURCE_SLOT, sprintIsFor, systemOfItemId, type HierarchyOptions, type Meta, type Source, type WorkflowState } from "@planner/core";
 
 /** The item id as typed: "SHOP-14", "#1207", "1207", or already "jira:SHOP-14". Null when it can't be one. */
 export function parseItemRef(text: string, system?: Source): string | null {
   const value = text.trim();
-  if (/^(jira|ado):\S+$/.test(value)) return value;
-  if (/^#?\d+$/.test(value)) return system === "jira" ? null : `ado:${value.replace(/^#/, "")}`;
-  if (/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(value)) return system === "azure-devops" ? null : `jira:${value.toUpperCase()}`;
+  if (/^\S+$/.test(value) && systemOfItemId(value)) return value;
+  // An id as its tool writes it, unless the place it's typed in is another tool's.
+  const typed = (tool: Source, externalId: string) => (system === undefined || system === tool ? `${SOURCE_PREFIX[tool]}:${externalId}` : null);
+  if (/^#?\d+$/.test(value)) return typed("azure-devops", value.replace(/^#/, ""));
+  if (/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(value)) return typed("jira", value.toUpperCase());
   return null;
 }
 
 /** "SHOP-14" or "#1207", for showing an item id in an input. */
 export function itemRefText(itemId: string | undefined): string {
-  if (!itemId) return "";
-  if (itemId.startsWith("ado:")) return `#${itemId.slice(4)}`;
-  return itemId.replace(/^jira:/, "");
+  return itemId ? displayIdOf(itemId) : "";
 }
 
 export function canWrite(meta: Meta | undefined, system: Source): boolean {
-  return Boolean(meta && (system === "jira" ? meta.writable.jira : meta.writable.azureDevOps));
+  return Boolean(meta?.writable[SOURCE_SLOT[system]]);
 }
 
 export const NOT_WRITABLE = (tool: string) =>
@@ -46,6 +46,6 @@ export function assignablePeople(meta: Meta | undefined, system: Source) {
 export function sprintsFor(meta: Meta | undefined, system: Source, project: string) {
   const order = { active: 0, future: 1, closed: 2 } as const;
   return (meta?.sprints ?? [])
-    .filter((sprint) => sprint.source === system && (system === "jira" || sprint.id.startsWith(`ado:${project}\\`)))
+    .filter((sprint) => sprintIsFor(sprint, system, project))
     .sort((a, b) => (order[a.state ?? "future"] ?? 1) - (order[b.state ?? "future"] ?? 1) || a.name.localeCompare(b.name));
 }

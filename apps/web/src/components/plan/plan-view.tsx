@@ -28,7 +28,7 @@
  * where every view's own tools are (components/view-tools.tsx). What's expanded and where it's
  * scrolled to are local to the page.
  */
-import { dayNumber, itemRef, planSpan, roomBetween, type EditableFields, TREE_LINKS_MAX, TREE_PAGE, type CriticalPathResult, type DayCount, type PlanSpan, type TreeCard, type ViewItem } from "@planner/core";
+import { dayNumber, itemRef, planSpan, roomBetween, sprintGroupKeyOf, type EditableFields, TREE_LINKS_MAX, TREE_PAGE, type CriticalPathResult, type DayCount, type PlanSpan, type TreeCard, type ViewItem } from "@planner/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn } from "cn";
@@ -511,7 +511,7 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
   // --- Sprints ---
   const projectsInView = useMemo(() => {
     const keys = new Set<string>();
-    for (const item of tree.items.values()) keys.add(item.source.system === "jira" ? "jira" : `azure-devops:${item.source.project}`);
+    for (const item of tree.items.values()) keys.add(sprintGroupKeyOf(item.source));
     return keys;
   }, [tree]);
   const strips = useMemo(() => (spec.hideSprints || !meta ? [] : sprintStrips(meta.sprints, projectsInView, today)), [spec.hideSprints, meta, projectsInView, today]);

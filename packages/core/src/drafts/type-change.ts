@@ -4,10 +4,9 @@
  * type has it too, or else one the details choose (stateForNewType) and I can change before
  * applying. What each tool allows is in docs/notes/ado-write-api.md and jira-write-api.md.
  */
+import { STATE_WORD } from "../board";
 import type { ItemStatus, WorkItem } from "../schemas";
 import type { WorkflowState } from "../sync";
-
-const STATE_WORD = { jira: "status", "azure-devops": "state" } as const;
 
 const list = (values: readonly string[], most = 12) =>
   values.length > most ? `${values.slice(0, most).join(", ")} and ${values.length - most} more` : values.join(", ");

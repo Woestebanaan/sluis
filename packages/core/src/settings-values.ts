@@ -14,7 +14,7 @@ import { z } from "zod";
 import type { JobSchedules } from "./jobs";
 import { mappingFoundSchema, USUAL_KINDS, type Mapping, type MappingFound } from "./mapping";
 import type { NotificationSettings, TokenExpiry } from "./notifications";
-import type { Source } from "./schemas";
+import { SOURCE_SLOT, sourceSchema, type Source } from "./schemas";
 import { secretNameOf, type SavedSecret, type SecretUse } from "./secrets";
 import type { AdoConnection, AiSettings, JiraConnection } from "./settings";
 import { resolveSettings } from "./settings-layers";
@@ -111,7 +111,7 @@ export const modelKeySecretOf = (values: SettingsValues, model: "chat" | "embedd
  */
 export function tokenDatesOf(values: SettingsValues, secrets: readonly Pick<SavedSecret, "name" | "expiresAt">[]): TokenExpiry[] {
   const connections = connectedTools(values);
-  const tools: Source[] = [...(connections.jira ? ["jira" as const] : []), ...(connections.azureDevOps ? ["azure-devops" as const] : [])];
+  const tools = sourceSchema.options.filter((tool) => connections[SOURCE_SLOT[tool]]);
   return tools.flatMap((tool) =>
     (["read", "write"] as const).flatMap((token) => {
       const name = tokenSecretOf(values, tool, token)?.name;

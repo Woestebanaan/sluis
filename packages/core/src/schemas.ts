@@ -20,6 +20,15 @@ export const daySchema = z.iso.date();
 export const sourceSchema = z.enum(["jira", "azure-devops"]);
 export type Source = z.infer<typeof sourceSchema>;
 
+/** How an item's id starts, by its tool: `jira:SHOP-14`, `ado:1207`. A tool's own field's key starts the same (tool-fields.ts). */
+export const SOURCE_PREFIX: Record<Source, string> = { jira: "jira", "azure-devops": "ado" };
+
+/** The tool an item's id names, by how it starts; undefined for anything else, such as a draft's new item or an address. */
+export const systemOfItemId = (id: string): Source | undefined => sourceSchema.options.find((source) => id.startsWith(`${SOURCE_PREFIX[source]}:`));
+
+/** A tool's slot wherever each tool has one of its own by name: the connections, the mapping's parts, `Meta.writable`. */
+export const SOURCE_SLOT = { jira: "jira", "azure-devops": "azureDevOps" } as const satisfies Record<Source, string>;
+
 export const kindSchema = z.enum(["epic", "feature", "story", "task", "bug"]);
 export type Kind = z.infer<typeof kindSchema>;
 
@@ -120,7 +129,7 @@ export const relationSchema = z.strictObject({
   type: relationTypeSchema,
   comment: z.string().optional(),
   source: z.strictObject({
-    system: z.enum(["jira", "azure-devops", "app"]),
+    system: z.enum([...sourceSchema.options, "app"]),
     /** "System.LinkTypes.Dependency-Forward", "Blocks", ... */
     rawType: z.string(),
     /** Jira link id. Azure DevOps links have none. */

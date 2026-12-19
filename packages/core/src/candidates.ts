@@ -7,7 +7,7 @@
  * within one project.
  */
 import { z } from "zod";
-import { SOURCE_LABELS } from "./board";
+import { SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { pairKey } from "./duplicates";
 import type { Kind, Relation, WorkItem } from "./schemas";
 
@@ -121,7 +121,7 @@ export function selectCandidates(found: ReadonlyMap<string, FoundPair>, facts: P
     const first = firstId ? facts.items.get(firstId) : undefined;
     const second = secondId ? facts.items.get(secondId) : undefined;
     if (!first || !second) continue;
-    const [a, b] = first.source.system === "azure-devops" && second.source.system === "jira" ? [second, first] : [first, second];
+    const [a, b] = SOURCE_ORDER[first.source.system] > SOURCE_ORDER[second.source.system] ? [second, first] : [first, second];
     const verdict = judgePair(a, b, facts, links);
     if (verdict.kind === "never") continue;
     candidates.push({

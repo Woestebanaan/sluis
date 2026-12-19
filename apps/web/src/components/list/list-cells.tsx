@@ -19,6 +19,7 @@ import { useChanges } from "@/lib/changes";
 import { FocusLink } from "@/lib/details";
 import { assignablePeople, canWrite, statesOf } from "@/lib/editing";
 import { useMeta } from "@/lib/queries";
+import { stateLabel } from "@/lib/tools";
 import { cn } from "@/lib/utils";
 
 const NONE = "—";
@@ -285,7 +286,7 @@ const EditableState = memo(function EditableState({ item }: { item: WorkItem }) 
     <MenuCell
       item={item}
       shown={item.source.state}
-      label={`${item.source.system === "jira" ? "Status" : "State"} of ${item.source.externalId}`}
+      label={`${stateLabel(item.source.system)} of ${item.source.externalId}`}
       value={item.source.state}
       options={options}
       toFields={(state) => ({ state })}

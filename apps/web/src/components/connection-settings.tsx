@@ -11,7 +11,7 @@
  * connection's and its part of the mapping, since field ids chosen for one site are wrong for
  * another. Its secrets stay saved.
  */
-import { connectedTools, connectionNeeds, listWords, SOURCE_LABELS, tokenSecretOf, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
+import { connectedTools, connectionNeeds, listWords, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
 import { useState, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
@@ -25,7 +25,7 @@ import { useChangeSettings, useSecrets, useSettings } from "@/lib/queries";
 import { connectionSettings, mappingSettings, valuesOf } from "@/lib/setting-rows";
 
 /** A tool as its settings' ids start. */
-const PREFIX = { jira: "jira", "azure-devops": "azureDevOps" } as const satisfies Record<Source, string>;
+const PREFIX = SOURCE_SLOT;
 
 /** "Connected", "Read-only", or what's still missing, also when only a token was given. The secrets are left out of it until they're read. */
 function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {

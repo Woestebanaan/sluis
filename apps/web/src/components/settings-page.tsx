@@ -126,8 +126,9 @@ const SECTIONS: Record<SettingsSection, Section> = {
     description: "Which of your tools' fields hold what, and which boards are read. sluis fills this in from the tool; change it when it guessed wrong, which reads everything again.",
     // A tool's mapping shows once the tool is connected.
     parts: (values) => {
-      const connected = connectedTools(values);
-      return partsOf("mapping").filter(({ key }) => (key === "jira" ? connected.jira : connected.azureDevOps));
+      // A part of the mapping is named as its tool's connection is.
+      const connected: Partial<Record<string, unknown>> = { ...connectedTools(values) };
+      return partsOf("mapping").filter(({ key }) => Boolean(connected[key]));
     },
     content: () => <MappingSettings />,
   },

@@ -92,6 +92,7 @@ import {
   type FieldRun,
   type Relation,
   type TagsInUse,
+  WEB_LINK_TYPE,
 } from "@planner/core";
 import { convertSchemaToJsonSchema, toolDefinition } from "@tanstack/ai";
 import { z } from "zod";
@@ -157,7 +158,7 @@ function relationOf(op: { from: string; to: string; type: Relation["type"]; comm
       to: op.to,
       type: op.type,
       ...(op.comment ? { comment: op.comment } : {}),
-      source: { system, rawType: op.type === "link" ? (system === "jira" ? "Remote link" : "Hyperlink") : op.type },
+      source: { system, rawType: op.type === "link" ? (system === "app" ? "Hyperlink" : WEB_LINK_TYPE[system]) : op.type },
     },
     local,
   };

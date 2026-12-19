@@ -3,8 +3,8 @@
  * way the activity, the toasts and the agent's answers say it.
  */
 import { dayText, END_DATE_LABELS } from "../dates";
-import { displayId, PRIORITY_LABELS, SOURCE_LABELS } from "../board";
-import type { Draft, DraftOp, DraftTarget, EditableFields, Person, Relation, Source, SprintRef, WorkItem } from "../schemas";
+import { displayId, displayIdOf, PRIORITY_LABELS, SOURCE_LABELS, STATE_WORD } from "../board";
+import { systemOfItemId, type Draft, type DraftOp, type DraftTarget, type EditableFields, type Person, type Relation, type Source, type SprintRef, type WorkItem } from "../schemas";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
 
 export interface CopyContext {
@@ -15,18 +15,10 @@ export interface CopyContext {
 }
 
 const NEW_ITEM_NAMES: Record<Source, string> = { jira: "issue", "azure-devops": "work item" };
-const STATE_WORD: Record<Source, string> = { jira: "status", "azure-devops": "state" };
 const LINK_WORD: Record<Source, string> = { jira: "a remote link", "azure-devops": "a hyperlink" };
 
-const systemOfId = (id: string): Source | undefined =>
-  id.startsWith("jira:") ? "jira" : id.startsWith("ado:") ? "azure-devops" : undefined;
-
 /** "SHOP-14" or "#1207" from an item id. Anything else, such as a URL or a draft's temp id, as it is. */
-function shortId(id: string): string {
-  if (id.startsWith("jira:")) return id.slice("jira:".length);
-  if (id.startsWith("ado:")) return `#${id.slice("ado:".length)}`;
-  return id;
-}
+const shortId = displayIdOf;
 
 /** Writes one op as words. */
 class Phrases {
@@ -68,7 +60,7 @@ class Phrases {
 
   /** "Jira SHOP-14" for an item in a tool; a URL as it is. */
   private linkTarget(to: string): string {
-    const system = systemOfId(to);
+    const system = systemOfItemId(to);
     return system ? `${SOURCE_LABELS[system]} ${shortId(to)}` : to;
   }
 
@@ -189,7 +181,7 @@ function describe(draft: Draft, context: CopyContext, phrases: Phrases): string 
     case "add-attachment": {
       const id = itemOf(draft);
       const item = context.items.get(id);
-      const system = item?.source.system ?? systemOfId(id) ?? "jira";
+      const system = item?.source.system ?? systemOfItemId(id) ?? "jira";
       const title = item ? ` ${item.title}` : "";
       return `${itemName(id, context)}${title}: ${phrases.changeOnItem(op, system)}.`;
     }

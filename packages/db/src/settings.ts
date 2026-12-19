@@ -47,6 +47,7 @@ import {
   type SettingsReader,
   type SettingsValues,
   type Source,
+  SOURCE_SLOT,
   type ToolAccess,
 } from "@planner/core";
 import { count, eq, inArray } from "drizzle-orm";
@@ -101,7 +102,7 @@ export function fromSettings<T>(db: Db, settings: SettingsReader, build: () => P
 // ---------------------------------------------------------------------------
 
 const meFoundSchema = z.object({ jira: z.string().min(1).nullable().optional(), azureDevOps: z.string().min(1).nullable().optional() });
-const PART: Record<Source, "jira" | "azureDevOps"> = { jira: "jira", "azure-devops": "azureDevOps" };
+const PART = SOURCE_SLOT;
 
 /** What the worker found in each tool the last time it looked. */
 export async function readMappingFound(db: Db): Promise<MappingFound> {

@@ -15,6 +15,8 @@ import {
   type EditableFields,
   type Relation,
   type Source,
+  sourceSchema,
+  systemOfItemId,
   type WorkItem,
   workItemSchema,
 } from "../schemas";
@@ -55,7 +57,7 @@ export type ConflictRow = z.infer<typeof conflictRowSchema>;
  */
 const aboutTheChange = {
   summary: z.string().optional(),
-  system: z.enum(["jira", "azure-devops", "app"]).optional(),
+  system: z.enum([...sourceSchema.options, "app"]).optional(),
   /** The work item the toast opens in the details (itemToFocus). Left out when there's none to open. */
   focusId: z.string().optional(),
 };
@@ -110,9 +112,6 @@ export type RevertResponse = z.infer<typeof revertResponseSchema>;
 // ---------------------------------------------------------------------------
 // What an op is about
 // ---------------------------------------------------------------------------
-
-export const systemOfItemId = (id: string): Source | undefined =>
-  id.startsWith("jira:") ? "jira" : id.startsWith("ado:") ? "azure-devops" : undefined;
 
 /** "SHOP-14" from "jira:SHOP-14", "1207" from "ado:1207". */
 export const externalIdOf = (itemId: string): string => itemId.slice(itemId.indexOf(":") + 1);

@@ -9,7 +9,7 @@
  * part of the mapping, so a tool that has none yet gets a stand-in for the look; nothing is read
  * with it but what `discover` reads.
  */
-import { adoMappingSchema, jiraMappingSchema, NO_MAPPING, type MappingFound, type Source, type ToolAccess } from "@planner/core";
+import { adoMappingSchema, jiraMappingSchema, NO_MAPPING, SOURCE_SLOT, type MappingFound, type Source, type ToolAccess } from "@planner/core";
 import type { FetchLike } from "./http";
 import { errorText, type Discovery } from "./reader";
 import { createReaders } from "./readers";
@@ -52,7 +52,7 @@ export async function findMapping(access: ToolAccess, env: Record<string, string
 
   const found: MappingFound = {};
   for (const reader of built.readers) {
-    const part = reader.system === "jira" ? "jira" : "azureDevOps";
+    const part = SOURCE_SLOT[reader.system];
     let discovery: Discovery;
     try {
       // Not each project's own fields: the mapping doesn't use them, and the full sync reads them.

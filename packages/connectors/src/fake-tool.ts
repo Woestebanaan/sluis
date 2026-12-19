@@ -11,6 +11,8 @@
 import {
   normalizeRelation,
   relationKey,
+  SOURCE_LABELS,
+  SOURCE_PREFIX,
   type BoardSnapshot,
   type DraftTarget,
   type EditableFields,
@@ -55,12 +57,58 @@ const STATUS_PREFIX = "status:";
 /** Jira's status id in the pretend tool: the sample boards list their statuses this way. */
 const fakeStatusId = (state: string) => `${STATUS_PREFIX}${state}`;
 
-export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
+/** The tools there's a pretend one of. */
+export type PretendSystem = Source;
+
+/** What the two pretend tools do differently, a tool at a time. */
+interface PretendWays {
+  /** The number its first new item gets, less one. */
+  firstNumber: number;
+  /** An item's own id: Jira's has its project's key, Azure DevOps' is a number. */
+  externalId(project: string, number: number): string;
+  url(project: string, externalId: string): string;
+  /** An item's revision after a change at `at`: Jira's is when it changed, Azure DevOps counts. */
+  revision(at: string, before: string | undefined): string;
+  /** Why a state that isn't the type's is refused. */
+  noSuchState(from: string, state: string, type: string): string;
+  /** Whether an attachment says its kind of file and who added it. */
+  attachmentHasAuthor: boolean;
+  /** Whether images for a description are kept in the project. */
+  keepsImages: boolean;
+  /** Whether a link gets an id of its own when it's made. */
+  linksHaveIds: boolean;
+}
+
+const WAYS: Record<PretendSystem, PretendWays> = {
+  jira: {
+    firstNumber: 900,
+    externalId: (project, number) => `${project}-${number}`,
+    url: (_project, externalId) => `https://example.atlassian.net/browse/${externalId}`,
+    revision: (at) => at,
+    noSuchState: (from, state) => `Jira's workflow has no transition from ${from} to ${state}.`,
+    attachmentHasAuthor: true,
+    keepsImages: false,
+    linksHaveIds: true,
+  },
+  "azure-devops": {
+    firstNumber: 9000,
+    externalId: (_project, number) => String(number),
+    url: (project, externalId) => `https://dev.azure.com/example/${project}/_workitems/edit/${externalId}`,
+    revision: (_at, before) => String(Number(before || "0") + 1),
+    noSuchState: (_from, state, type) => `Azure DevOps refused the state ${state}: ${type} has no such state.`,
+    attachmentHasAuthor: false,
+    keepsImages: true,
+    linksHaveIds: false,
+  },
+};
+
+export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeTool {
+  const ways = WAYS[system];
   const items = new Map<string, FakeItem>();
   const links = new Map<string, Relation>();
   const now = seed.now ?? (() => new Date());
   let lastTime = 0;
-  let nextNumber = system === "jira" ? 900 : 9000;
+  let nextNumber = ways.firstNumber;
   let nextRemoteLink = 1;
 
   /** A moment later than any change before it, so revisions always move forward. */
@@ -93,7 +141,15 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
 
   /** The raw response a real tool would give, as far as the app reads it: what placements need. */
   function rawOf(item: FakeItem, boards: readonly BoardSnapshot[]): unknown {
-    if (system === "jira") return { fields: { status: { id: fakeStatusId(item.workItem.source.state), name: item.workItem.source.state } } };
+    switch (system) {
+      case "jira":
+        return { fields: { status: { id: fakeStatusId(item.workItem.source.state), name: item.workItem.source.state } } };
+      case "azure-devops":
+        return adoRawOf(item, boards);
+    }
+  }
+
+  function adoRawOf(item: FakeItem, boards: readonly BoardSnapshot[]): unknown {
     // The type too: a board shows only the types its columns map (placements.ts).
     const fields: Record<string, unknown> = { "System.WorkItemType": item.workItem.source.type };
     for (const board of boards) {
@@ -123,7 +179,7 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
   function touch(item: FakeItem): void {
     const at = tick();
     item.workItem.updatedAt = at;
-    item.workItem.source.revision = system === "jira" ? at : String(Number(item.workItem.source.revision || "0") + 1);
+    item.workItem.source.revision = ways.revision(at, item.workItem.source.revision);
   }
 
   async function setState(item: FakeItem, state: string): Promise<void> {
@@ -133,11 +189,7 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
     const target = info?.states.find((s) => s.name === state);
     const known = info?.states.find((s) => s.name === from);
     if (info && !target) {
-      throw new WriteRefusedError(
-        system === "jira"
-          ? `Jira's workflow has no transition from ${from} to ${state}.`
-          : `Azure DevOps refused the state ${state}: ${item.workItem.source.type} has no such state.`,
-      );
+      throw new WriteRefusedError(ways.noSuchState(from, state, item.workItem.source.type));
     }
     // A typical Jira workflow: work starts before it can be done.
     if (system === "jira" && known?.category === "todo" && target?.category === "done") {
@@ -207,12 +259,19 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
 
   /** A rank that sorts between two others. Azure DevOps ranks are numbers, Jira's are text. */
   function rankBetween(after?: string, before?: string): string {
-    if (system === "azure-devops") {
-      const a = after !== undefined ? Number(after) : undefined;
-      const b = before !== undefined ? Number(before) : undefined;
-      if (a !== undefined && b !== undefined) return String((a + b) / 2);
-      return String(a !== undefined ? a + 10 : (b ?? 0) - 10);
+    switch (system) {
+      case "azure-devops": {
+        const a = after !== undefined ? Number(after) : undefined;
+        const b = before !== undefined ? Number(before) : undefined;
+        if (a !== undefined && b !== undefined) return String((a + b) / 2);
+        return String(a !== undefined ? a + 10 : (b ?? 0) - 10);
+      }
+      case "jira":
+        return jiraRankBetween(after, before);
     }
+  }
+
+  function jiraRankBetween(after?: string, before?: string): string {
     if (after !== undefined) {
       const candidate = `${after}V`;
       return before === undefined || candidate < before ? candidate : `${after}0`;
@@ -246,7 +305,7 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
     // refuses some kinds of file: here, programs, so a refusal can be seen too.
     async addAttachment(current, file) {
       const item = await existing(current);
-      if (/\.(exe|bat|cmd)$/i.test(file.name)) throw new WriteRefusedError(`The pretend ${system === "jira" ? "Jira" : "Azure DevOps"} doesn't take programs like ${file.name}.`);
+      if (/\.(exe|bat|cmd)$/i.test(file.name)) throw new WriteRefusedError(`The pretend ${SOURCE_LABELS[system]} doesn't take programs like ${file.name}.`);
       const number = nextAttachment++;
       const origin = new URL(item.workItem.source.url).origin;
       const attachment: ItemAttachment = {
@@ -254,7 +313,7 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
         itemId: item.workItem.id,
         name: file.name,
         size: file.content.byteLength,
-        ...(system === "jira" ? { mimeType: file.contentType, author: { name: "You, in the pretend tool" } } : {}),
+        ...(ways.attachmentHasAuthor ? { mimeType: file.contentType, author: { name: "You, in the pretend tool" } } : {}),
         url: `${origin}/pretend-attachments/${number}/${encodeURIComponent(file.name)}`,
         createdAt: tick(),
       };
@@ -264,7 +323,7 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
     },
 
     // Azure DevOps keeps images for descriptions in the project; Jira has no such store.
-    ...(system === "azure-devops"
+    ...(ways.keepsImages
       ? {
           async uploadImage(project: string, file: AttachmentUpload) {
             if (!file.contentType.startsWith("image/")) throw new WriteRefusedError(`The pretend Azure DevOps only takes images in a description, not ${file.name}.`);
@@ -275,7 +334,7 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
       : {}),
 
     async readItem(externalId) {
-      const item = await get(`${system === "jira" ? "jira" : "ado"}:${externalId}`);
+      const item = await get(`${SOURCE_PREFIX[system]}:${externalId}`);
       return item ? synced(item) : null;
     },
 
@@ -297,14 +356,21 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
       const { config } = target.board;
       const column = config.columns.find((c) => c.name === target.column);
       if (!column) throw new WriteRefusedError(`${target.board.name} has no column ${target.column}.`);
-      if (config.tool === "jira") {
-        const statusId = (column as { statusIds?: string[] }).statusIds?.[0];
-        const state = statusId?.startsWith(STATUS_PREFIX) ? statusId.slice(STATUS_PREFIX.length) : column.name;
-        await setState(item, state);
-      } else if (config.tool === "azure-devops") {
-        const state = config.columns.find((c) => c.name === target.column)?.stateMappings[item.workItem.source.type];
-        if (state) await setState(item, state);
-        item.columns.set(target.board.id, { column: target.column });
+      switch (config.tool) {
+        case "jira": {
+          const statusId = (column as { statusIds?: string[] }).statusIds?.[0];
+          const state = statusId?.startsWith(STATUS_PREFIX) ? statusId.slice(STATUS_PREFIX.length) : column.name;
+          await setState(item, state);
+          break;
+        }
+        case "azure-devops": {
+          const state = config.columns.find((c) => c.name === target.column)?.stateMappings[item.workItem.source.type];
+          if (state) await setState(item, state);
+          item.columns.set(target.board.id, { column: target.column });
+          break;
+        }
+        default:
+          config satisfies never;
       }
       touch(item);
       return { item: await synced(item), response: { pretend: true, column: target.column } };
@@ -323,8 +389,8 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
     async create(target: DraftTarget, fields, context) {
       const info = await seed.typeInfo(target.project, target.type);
       if (!info) throw new WriteRefusedError(`${target.project} has no type ${target.type}.`);
-      const externalId = system === "jira" ? `${target.project}-${++nextNumber}` : String(++nextNumber);
-      const id = `${system === "jira" ? "jira" : "ado"}:${externalId}`;
+      const externalId = ways.externalId(target.project, ++nextNumber);
+      const id = `${SOURCE_PREFIX[system]}:${externalId}`;
       const at = tick();
       const first = info.states[0];
       const workItem: WorkItem = {
@@ -339,10 +405,10 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
           system,
           project: target.project,
           externalId,
-          url: system === "jira" ? `https://example.atlassian.net/browse/${externalId}` : `https://dev.azure.com/example/${target.project}/_workitems/edit/${externalId}`,
+          url: ways.url(target.project, externalId),
           type: target.type,
           state: first?.name ?? "New",
-          revision: system === "jira" ? at : "1",
+          revision: ways.revision(at, undefined),
         },
       };
       const item: FakeItem = { workItem, columns: new Map(), comments: [], attachments: [] };
@@ -381,7 +447,7 @@ export function createFakeTool(system: Source, seed: FakeToolSeed): FakeTool {
         source: {
           system,
           rawType: relation.source.rawType,
-          ...(system === "jira" ? { linkId: String(relation.type === "link" ? nextRemoteLink++ : 20_000 + nextRemoteLink++) } : {}),
+          ...(ways.linksHaveIds ? { linkId: String(relation.type === "link" ? nextRemoteLink++ : 20_000 + nextRemoteLink++) } : {}),
         },
       });
       links.set(relationKey(stored), stored);

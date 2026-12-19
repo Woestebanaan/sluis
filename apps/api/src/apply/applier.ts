@@ -87,6 +87,7 @@ import {
   readAppliedChangesFor,
   readBatchDrafts,
   readDrafts,
+  accountIn,
   readPeopleAccounts,
   readItem,
   readItemPlacements,
@@ -179,7 +180,7 @@ export function createApplier(deps: ApplierDeps): Applier {
       person(id) {
         const found = accounts.get(id);
         if (!found) return undefined;
-        const account = system === "jira" ? found.jiraAccountId : found.adoUniqueName;
+        const account = accountIn(found, system);
         return { name: found.name, ...(account ? { account } : {}) };
       },
     };

@@ -4,7 +4,7 @@
  * geometry in the chart's own pixels (x from the axis' first day, y from the first row), so it
  * can be tested without a page.
  */
-import { addDays, dayNumber, type Meta, type PlanSpan } from "@planner/core";
+import { addDays, dayNumber, sprintGroup, type Meta, type PlanSpan } from "@planner/core";
 import { xOfDay, type TimeScale } from "./time-scale";
 
 export const ROW_HEIGHT = 34;
@@ -98,13 +98,12 @@ export function sprintStrips(sprints: Meta["sprints"], inView: ReadonlySet<strin
   for (const sprint of sprints) {
     if (!sprint.start || !sprint.end) continue;
     if (sprint.source === "azure-devops" && ids.some((other) => other.startsWith(`${sprint.id}\\`))) continue;
-    const project = sprint.source === "azure-devops" ? (sprint.id.replace(/^ado:/, "").split("\\")[0] ?? "") : "";
-    const key = sprint.source === "azure-devops" ? `azure-devops:${project}` : "jira";
+    const { key, label } = sprintGroup(sprint);
     if (!inView.has(key)) continue;
     const start = dayNumber(sprint.start.slice(0, 10));
     const end = dayNumber(sprint.end.slice(0, 10));
     if (end < start) continue;
-    const strip = strips.get(key) ?? { label: sprint.source === "azure-devops" ? project : "Jira", bands: [] };
+    const strip = strips.get(key) ?? { label, bands: [] };
     strip.bands.push({ id: sprint.id, name: sprint.name, start, end, running: start <= today && today <= end });
     strips.set(key, strip);
   }

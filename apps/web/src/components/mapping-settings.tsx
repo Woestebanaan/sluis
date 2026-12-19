@@ -11,7 +11,7 @@
  * or Azure DevOps; it starts a full sync, since every item is read differently with another
  * mapping.
  */
-import { connectedTools, mappingOf, SOURCE_LABELS, type Source } from "@planner/core";
+import { connectedTools, mappingOf, SOURCE_LABELS, SOURCE_SLOT, type Source } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
@@ -66,7 +66,7 @@ function Looked({ tool, at, problems, missing }: { tool: Source; at: string | un
 }
 
 /** A tool's part of the section: its settings' ids name it as they name the tool. */
-const PART = { jira: "jira", "azure-devops": "azureDevOps" } as const satisfies Record<Source, string>;
+const PART = SOURCE_SLOT;
 
 /** A tool's rows in its box, as the connections have theirs. */
 function ToolBox({ tool, inUse, children }: { tool: Source; inUse: boolean; children: ReactNode }) {

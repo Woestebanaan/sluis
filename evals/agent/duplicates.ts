@@ -20,7 +20,7 @@
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createReaders } from "@planner/connectors";
-import { effortSchema, pairKey, SUGGESTED_VERDICTS, type WorkItem } from "@planner/core";
+import { displayId, effortSchema, pairKey, SUGGESTED_VERDICTS, type WorkItem } from "@planner/core";
 import { duplicateCandidates, readToolAccess, rowToItem, seedSampleData, selectItems } from "@planner/db";
 import { openDataFolder } from "../../apps/desktop/src/cli/data-folder";
 import { z } from "zod";
@@ -87,7 +87,7 @@ const items = new Map((await selectItems(db, { omitDescription: true })).map(row
 const byTitle = (title: string): WorkItem | undefined => [...items.values()].find((item) => item.title.toLowerCase() === title.toLowerCase());
 const label = (id: string) => {
   const item = items.get(id);
-  return item ? `${item.source.system === "jira" ? item.source.externalId : `#${item.source.externalId}`} ${item.title}` : id;
+  return item ? `${displayId(item)} ${item.title}` : id;
 };
 
 // docs/notes/duplicate-test-data.md, by title, since ids can drift.

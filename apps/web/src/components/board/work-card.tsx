@@ -11,7 +11,7 @@ import { GripVertical } from "lucide-react";
 import { memo } from "react";
 import { DraftBadge, draftClasses, draftOf, shownId } from "@/components/draft-mark";
 import { TagChips } from "@/components/tag-chips";
-import { initials, ItemTypeIcon, itemTypeStyle, StateBadge } from "@/components/tool-style";
+import { initials, ItemTypeIcon, itemTypeStyle, StateBadge, TOOL_LOOK } from "@/components/tool-style";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { FocusLink } from "@/lib/details";
 import { cn } from "@/lib/utils";
@@ -78,7 +78,7 @@ export const WorkCard = memo(function WorkCard({
   const mark = draftOf(item);
   // A real card stays where the tool has it; its ghost shows where a draft takes it.
   const moving = !ghost && mark && !mark.isNew && (mark.changed.includes("column") || mark.changed.includes("state"));
-  const jira = item.source.system === "jira";
+  const flat = TOOL_LOOK[item.source.system] === "flat";
   const id = shownId(item);
 
   const title = (
@@ -88,7 +88,7 @@ export const WorkCard = memo(function WorkCard({
       title={item.title}
       className={cn(
         "line-clamp-2 text-sm leading-snug font-medium outline-none hover:underline",
-        item.status === "done" && jira && "text-muted-foreground",
+        item.status === "done" && flat && "text-muted-foreground",
         // The whole card is the link, with the handle and the tool's link above it. The selected item's link is active, and rings the card.
         "after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 data-[status=active]:after:ring-2 data-[status=active]:after:ring-primary",
       )}
@@ -119,17 +119,17 @@ export const WorkCard = memo(function WorkCard({
       className={cn(
         "group/card relative flex flex-col gap-1.5 rounded-md border bg-card px-3 py-2.5 text-card-foreground transition-colors",
         cardHover,
-        jira ? "shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]" : "border-l-4 shadow-sm",
+        flat ? "shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)]" : "border-l-4 shadow-sm",
         item.status === "done" && "opacity-75",
         overlay && "cursor-grabbing shadow-lg ring-1 ring-ring/30",
         stack?.open && "ring-1 ring-ring/20",
         draftClasses(ghost ? mark : moving ? undefined : mark, { ghost: Boolean(ghost) }),
       )}
-      style={jira ? undefined : { borderLeftColor: itemTypeStyle(item).color }}
+      style={flat ? undefined : { borderLeftColor: itemTypeStyle(item).color }}
     >
       {handleRef && <DragHandle item={item} handleRef={handleRef} />}
       {(ghost || !moving) && <DraftBadge mark={mark} className="absolute -top-2.5 right-2 z-10 h-5 px-1.5 text-[10px]" />}
-      {jira ? (
+      {flat ? (
         <>
           <div className="flex items-start gap-1">
             <div className="min-w-0 flex-1">{title}</div>

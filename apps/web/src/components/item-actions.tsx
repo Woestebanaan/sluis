@@ -9,7 +9,7 @@
  * with New terminal open on this item as its task. Nothing starts before my Start there. A button
  * of its own at the left, apart from the group that changes the item (2026-12-18).
  */
-import { closeStates, displayId, SOURCE_LABELS, type WorkItem } from "@planner/core";
+import { closeStates, displayId, SOURCE_LABELS, type Source, type WorkItem } from "@planner/core";
 import { Link } from "@tanstack/react-router";
 import { SquareTerminal, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -18,6 +18,14 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import { useChanges, type ChangeOutcome } from "@/lib/changes";
 import { canWrite, statesOf } from "@/lib/editing";
 import { useMeta, useSetting } from "@/lib/queries";
+import { stateLabel } from "@/lib/tools";
+
+/** What a delete does in each tool, and what its button says. */
+const DELETE_MEANS: Record<Source, string> = {
+  jira: "Jira deletes are permanent. It can't be undone, from here or in Jira, and its comments and history go with it.",
+  "azure-devops": "It goes to the Azure DevOps Recycle Bin, where it can be restored. This app can't restore it for you.",
+};
+const DELETE_BUTTON: Record<Source, string> = { jira: "Delete from Jira for good", "azure-devops": "Delete from Azure DevOps" };
 
 export function Problem({ text }: { text: string | null }) {
   if (!text) return null;
@@ -76,7 +84,6 @@ export function ItemActions({
 
   if (item.status === "removed" || (!apply && !writable && !terminals)) return null;
 
-  const jira = system === "jira";
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -109,10 +116,7 @@ export function ItemActions({
             Delete {displayId(item)} from {tool}?
           </h2>
           <p>
-            {jira
-              ? "Jira deletes are permanent. It can't be undone, from here or in Jira, and its comments and history go with it."
-              : "It goes to the Azure DevOps Recycle Bin, where it can be restored. This app can't restore it for you."}{" "}
-            {closeTo ? `Setting its ${jira ? "Status" : "State"} to ${closeTo} keeps everything and is usually enough.` : ""}
+            {DELETE_MEANS[system]} {closeTo ? `Setting its ${stateLabel(system)} to ${closeTo} keeps everything and is usually enough.` : ""}
           </p>
           <div className="flex gap-2">
             <Button
@@ -128,7 +132,7 @@ export function ItemActions({
                 })
               }
             >
-              {jira ? "Delete from Jira for good" : "Delete from Azure DevOps"}
+              {DELETE_BUTTON[system]}
             </Button>
             <Button size="sm" variant="outline" disabled={change.busy} onClick={() => setConfirming(false)}>
               Keep it

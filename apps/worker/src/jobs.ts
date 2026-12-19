@@ -6,7 +6,7 @@
  * These are plain functions, so they run the same from pg-boss, the CLI and tests.
  */
 import { placementPlan, type ToolReader } from "@planner/connectors";
-import { NOTIFY_MAX_AGE_MS, spotNotifications, type NotifyJob, type SkippedItem, type Source, type SyncedItem, type SyncObservation, type VersionJob } from "@planner/core";
+import { NOTIFY_MAX_AGE_MS, SOURCE_SLOT, spotNotifications, type NotifyJob, type SkippedItem, type Source, type SyncedItem, type SyncObservation, type VersionJob } from "@planner/core";
 import {
   countActiveItems,
   forgetUnseenFinished,
@@ -377,7 +377,7 @@ export async function detectMe(deps: Pick<JobDeps, "db" | "readers" | "now">, op
   const before = (await readFound(deps.db)).me;
   let changed = false;
   for (const system of new Set(deps.readers.map((reader) => reader.system))) {
-    const known = system === "jira" ? before.jira : before.azureDevOps;
+    const known = before[SOURCE_SLOT[system]];
     if (options.onlyNeverAsked && known !== undefined) continue;
     const reader = deps.readers.find((candidate) => candidate.system === system);
     const person = await reader?.whoAmI().catch(() => undefined);

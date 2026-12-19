@@ -24,15 +24,17 @@ const SAMPLE_ADO_STATES: Record<string, string> = { New: "New", Approved: "Appro
 const SAMPLE_ADO_TYPES = ["User Story", "Bug"];
 
 function sampleBoardConfig(board: NativeBoard): BoardConfig {
-  return board.system === "jira"
-    ? {
+  switch (board.system) {
+    case "jira":
+      return {
         tool: "jira",
         type: "scrum",
         projects: ["SHOP"],
         columns: board.columns.map((column) => ({ ...column, statusIds: [`status:${column.name}`] })),
         url: "https://example.atlassian.net/secure/RapidBoard.jspa?rapidView=42&projectKey=SHOP",
-      }
-    : {
+      };
+    case "azure-devops":
+      return {
         tool: "azure-devops",
         project: "Phoenix",
         team: "Phoenix Team",
@@ -49,6 +51,7 @@ function sampleBoardConfig(board: NativeBoard): BoardConfig {
         ],
         url: "https://dev.azure.com/example/Phoenix/_boards/board/t/Phoenix%20Team/Stories",
       };
+  }
 }
 
 const JIRA_STATES: WorkflowState[] = [

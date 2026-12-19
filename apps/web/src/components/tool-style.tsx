@@ -73,9 +73,22 @@ const JIRA_KINDS: Record<Kind, TypeStyle> = {
   bug: JIRA_TYPES.Bug!,
 };
 
+/**
+ * The two ways a tool's items are drawn: Jira's flat card, with a square type icon and a lozenge
+ * for its status, and Azure Boards' card with its type's color down the edge and a dot for its state.
+ */
+export type ToolLook = "flat" | "edged";
+export const TOOL_LOOK: Record<Source, ToolLook> = { jira: "flat", "azure-devops": "edged" };
+
+const TYPE_STYLES: Record<Source, { types: Record<string, TypeStyle>; kinds: Record<Kind, TypeStyle> }> = {
+  jira: { types: JIRA_TYPES, kinds: JIRA_KINDS },
+  "azure-devops": { types: ADO_TYPES, kinds: ADO_KINDS },
+};
+
 /** The tool's style for a type, by its name in the tool, or by kind for a type it doesn't know. */
 function typeStyle(system: Source, type: string, kind: Kind): TypeStyle {
-  return system === "jira" ? (JIRA_TYPES[type] ?? JIRA_KINDS[kind]) : (ADO_TYPES[type] ?? ADO_KINDS[kind]);
+  const styles = TYPE_STYLES[system];
+  return styles.types[type] ?? styles.kinds[kind];
 }
 
 export const itemTypeStyle = (item: WorkItem): TypeStyle => typeStyle(item.source.system, item.source.type, item.kind);
@@ -83,7 +96,7 @@ export const itemTypeStyle = (item: WorkItem): TypeStyle => typeStyle(item.sourc
 export function TypeIcon({ system, type, kind, className }: { system: Source; type: string; kind: Kind; className?: string }) {
   const style = typeStyle(system, type, kind);
   const Icon = style.icon;
-  if (system === "jira") {
+  if (TOOL_LOOK[system] === "flat") {
     return (
       <span
         aria-hidden
@@ -119,7 +132,7 @@ const JIRA_LOZENGE: Record<ItemStatus, string> = {
 
 /** The item's state the way its tool shows it. */
 export function StateBadge({ item, className }: { item: WorkItem; className?: string }) {
-  if (item.source.system === "jira") {
+  if (TOOL_LOOK[item.source.system] === "flat") {
     return (
       <span className={cn("max-w-32 truncate rounded-[3px] px-1 text-[11px] leading-4 font-bold tracking-wide uppercase", JIRA_LOZENGE[item.status], className)}>
         {item.source.state}

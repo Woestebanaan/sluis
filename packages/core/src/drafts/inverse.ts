@@ -107,9 +107,22 @@ function restoredFields(changed: EditableFields, before: WorkItem): EditableFiel
   return fields;
 }
 
+/** What a delete does in each tool: what reverting a create comes to, and why a delete can't be reverted here. */
+const DELETE_DOES: Record<Source, string> = {
+  jira: "Jira deletes are permanent.",
+  "azure-devops": "It goes to the Azure DevOps Recycle Bin.",
+};
+const DELETED: Record<Source, string> = {
+  jira: `${SOURCE_LABELS.jira} deletes are permanent, so this can't be reverted.`,
+  "azure-devops": `The item is in the ${SOURCE_LABELS["azure-devops"]} Recycle Bin. Restore it there.`,
+};
+
 /** Works out the draft that undoes an applied change, or says why there can't be one. */
 export function inverseOf(change: AppliedChange): InverseResult {
   const { op, before, after } = change;
+  // A change to this app's own tables has no tool; none of those creates, deletes, comments or attaches.
+  const tool = change.system === "app" ? undefined : change.system;
+  const toolName = tool ? SOURCE_LABELS[tool] : "the tool";
   const baseRevision = after.item?.source.revision;
   const withBase = baseRevision !== undefined ? { baseRevision } : {};
 
@@ -153,13 +166,11 @@ export function inverseOf(change: AppliedChange): InverseResult {
       return {
         revertible: true,
         op: { kind: "delete", itemId: change.itemId },
-        reason: `Deletes the item created by this change. ${change.system === "jira" ? "Jira deletes are permanent." : "It goes to the Azure DevOps Recycle Bin."}`,
+        reason: `Deletes the item created by this change.${tool ? ` ${DELETE_DOES[tool]}` : ""}`,
         ...withBase,
       };
     case "delete":
-      return change.system === "azure-devops"
-        ? { revertible: false, reason: `The item is in the ${SOURCE_LABELS["azure-devops"]} Recycle Bin. Restore it there.` }
-        : { revertible: false, reason: `${SOURCE_LABELS.jira} deletes are permanent, so this can't be reverted.` };
+      return { revertible: false, reason: tool ? DELETED[tool] : "A deleted item can't be brought back from here." };
     case "add-link":
     case "local-link":
       // The tool may have given the link an id when it was created. Removing it needs that id.
@@ -175,8 +186,8 @@ export function inverseOf(change: AppliedChange): InverseResult {
           }
         : { revertible: false, reason: "There was no earlier decision to go back to. Decide on the pair again if you changed your mind." };
     case "add-comment":
-      return { revertible: false, reason: `This app doesn't delete comments. Edit or delete it in ${SOURCE_LABELS[change.system === "jira" ? "jira" : "azure-devops"]} itself.` };
+      return { revertible: false, reason: `This app doesn't delete comments. Edit or delete it in ${toolName} itself.` };
     case "add-attachment":
-      return { revertible: false, reason: `This app doesn't remove attachments. Delete the file in ${SOURCE_LABELS[change.system === "jira" ? "jira" : "azure-devops"]} itself.` };
+      return { revertible: false, reason: `This app doesn't remove attachments. Delete the file in ${toolName} itself.` };
   }
 }

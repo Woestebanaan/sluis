@@ -4,7 +4,7 @@
  * POST /api/drafts/apply.
  */
 import { z } from "zod";
-import { draftAuthorSchema, draftOpInputSchema, draftOpSchema, draftStateSchema, workItemSchema, type DraftOp } from "../schemas";
+import { draftAuthorSchema, draftOpInputSchema, draftOpSchema, draftStateSchema, sourceSchema, workItemSchema, type DraftOp } from "../schemas";
 import { activityItemSchema } from "../views";
 
 // ---------------------------------------------------------------------------
@@ -25,7 +25,7 @@ export const draftEntrySchema = z.object({
   /** The change in words, as the activity says it. */
   summary: z.string(),
   /** Where it goes: a tool, or this app for its own links and decisions. */
-  system: z.enum(["jira", "azure-devops", "app"]),
+  system: z.enum([...sourceSchema.options, "app"]),
   /** The item it's about. Missing for a new item, and for an item the sync no longer has. */
   item: activityItemSchema.optional(),
 });

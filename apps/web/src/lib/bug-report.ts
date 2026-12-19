@@ -6,7 +6,7 @@
  * Reports are public, so the details name no project, person or item, and the page goes in
  * without its filters.
  */
-import { lastSyncAt, SOURCE_LABELS, type Meta, type Source } from "@planner/core";
+import { lastSyncAt, SOURCE_LABELS, SOURCE_SLOT, type Meta, type Source } from "@planner/core";
 import type { RecentError } from "./recent-errors";
 import type { TitleBar } from "./title-bar";
 
@@ -104,7 +104,7 @@ export interface ReportFacts {
 
 const SYSTEMS: Record<TitleBar, string> = { mac: "macOS", windows: "Windows", linux: "Linux" };
 const TOOLS: readonly Source[] = ["jira", "azure-devops"];
-const WRITABLE: Record<Source, keyof Meta["writable"]> = { jira: "jira", "azure-devops": "azureDevOps" };
+const WRITABLE: Record<Source, keyof Meta["writable"]> = SOURCE_SLOT;
 const onOff = (on: boolean) => (on ? "on" : "off");
 
 /** One tool's line: how many projects it reads and whether changes can be applied, never their names. */

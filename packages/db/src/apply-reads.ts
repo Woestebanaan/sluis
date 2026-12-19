@@ -64,6 +64,15 @@ export interface PersonAccounts {
   adoUniqueName: string | null;
 }
 
+/** Where a person's account in each tool is kept: what the tool knows them by. */
+const ACCOUNT: Record<Source, (person: Omit<PersonAccounts, "name">) => string | null> = {
+  jira: (person) => person.jiraAccountId,
+  "azure-devops": (person) => person.adoUniqueName,
+};
+
+/** A person's account in a tool; null when they haven't been seen there. */
+export const accountIn = (person: Omit<PersonAccounts, "name">, system: Source): string | null => ACCOUNT[system](person);
+
 export async function readPeopleAccounts(db: Db, ids: readonly string[]): Promise<Map<string, PersonAccounts>> {
   if (ids.length === 0) return new Map();
   const rows = await db.select().from(people).where(inArray(people.id, [...ids]));

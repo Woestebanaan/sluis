@@ -9,9 +9,9 @@
  * Which parents an item may move under follows each tool's backlog levels. Everything
  * comes in as arguments, so this stays pure.
  */
-import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS } from "./board";
+import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { isTempId } from "./drafts/apply";
-import { kindSchema, type Kind, type Source, type WorkItem } from "./schemas";
+import { kindSchema, sourceSchema, type Kind, type Source, type WorkItem } from "./schemas";
 
 /** A group of items without a parent, such as Jira's bugs without an epic. */
 export interface TreeGroup {
@@ -58,8 +58,6 @@ function plural(type: string): string {
   return /[^aeiou]y$/i.test(type) ? `${type.slice(0, -1)}ies` : `${type}s`;
 }
 
-const SYSTEM_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1 };
-
 /** The group of one tool's items of one kind without a parent, named after their type when they share one. */
 export function treeGroup(system: Source, kind: Kind, memberTypes: Iterable<string>): TreeGroup {
   const types = new Set(memberTypes);
@@ -68,15 +66,16 @@ export function treeGroup(system: Source, kind: Kind, memberTypes: Iterable<stri
 }
 
 /** Every group there can be, in the graph's order: Jira's first, then by backlog level. */
-export const TREE_GROUP_IDS: readonly string[] = (["jira", "azure-devops"] as const).flatMap((system) =>
+export const TREE_GROUP_IDS: readonly string[] = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]).flatMap((system) =>
   (["epic", "feature", "story", "bug", "task"] as const).map((kind) => groupIdFor(system, kind)),
 );
 
 /** "group:jira:bug" to its tool and kind. Undefined for anything else. */
 export function parseGroupId(id: string): { system: Source; kind: Kind } | undefined {
-  const [prefix, system, kind] = id.split(":");
-  if (prefix !== "group" || (system !== "jira" && system !== "azure-devops")) return undefined;
-  return kind && kind in PLURAL_KINDS ? { system, kind: kind as Kind } : undefined;
+  const [prefix, tool, kind] = id.split(":");
+  const system = sourceSchema.safeParse(tool);
+  if (prefix !== "group" || !system.success) return undefined;
+  return kind && kind in PLURAL_KINDS ? { system: system.data, kind: kind as Kind } : undefined;
 }
 
 export function buildTree(items: readonly WorkItem[]): WorkTree {
@@ -131,7 +130,7 @@ export function buildTree(items: readonly WorkItem[]): WorkTree {
     ...tops.map((id) => ({ id, system: byId.get(id)!.source.system, group: 0 })),
     ...[...groups.values()].map((group) => ({ id: group.id, system: group.system, group: 1 })),
   ]
-    .sort((a, b) => SYSTEM_ORDER[a.system] - SYSTEM_ORDER[b.system] || a.group - b.group)
+    .sort((a, b) => SOURCE_ORDER[a.system] - SOURCE_ORDER[b.system] || a.group - b.group)
     .map((root) => root.id);
 
   const depth = new Map<string, number>();
@@ -210,7 +209,11 @@ export interface HierarchyOptions {
   hasFeatures?: (system: Source, project: string) => boolean;
 }
 
-const defaultHasFeatures = (system: Source) => system === "azure-devops";
+/** Each tool's usual levels: whether Feature sits between Epic and Story, and whether a bug may sit under a story. */
+export const TOOL_HAS_FEATURES: Record<Source, boolean> = { jira: false, "azure-devops": true };
+const BUG_UNDER_STORY: Record<Source, boolean> = { jira: false, "azure-devops": true };
+
+const defaultHasFeatures = (system: Source) => TOOL_HAS_FEATURES[system];
 
 /**
  * The kinds an item may sit under, one backlog level up. Bugs in Azure DevOps can also
@@ -227,7 +230,7 @@ export function allowedParentKinds(item: Pick<WorkItem, "kind" | "source">, opti
     case "story":
       return [requirementParent];
     case "bug":
-      return item.source.system === "azure-devops" ? [requirementParent, "story"] : [requirementParent];
+      return BUG_UNDER_STORY[item.source.system] ? [requirementParent, "story"] : [requirementParent];
     case "task":
       return ["story", "bug"];
   }

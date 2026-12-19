@@ -17,8 +17,12 @@ type Column = BoardSnapshot["config"]["columns"][number];
 function boardHolds(board: BoardSnapshot, item: WorkItem): boolean {
   if (board.source !== item.source.system) return false;
   const { config } = board;
-  if (config.tool === "jira") return config.projects.includes(item.source.project);
-  return config.project === item.source.project && config.columns.some((column) => column.stateMappings[item.source.type] !== undefined);
+  switch (config.tool) {
+    case "jira":
+      return config.projects.includes(item.source.project);
+    case "azure-devops":
+      return config.project === item.source.project && config.columns.some((column) => column.stateMappings[item.source.type] !== undefined);
+  }
 }
 
 /**
@@ -29,12 +33,19 @@ function boardHolds(board: BoardSnapshot, item: WorkItem): boolean {
 export function columnForState(board: BoardSnapshot, item: Pick<WorkItem, "source">, category: StatusCategory | undefined): Column | undefined {
   const { config } = board;
   const state = item.source.state;
-  if (config.tool === "azure-devops") {
-    const mapped = config.columns.find((column) => column.stateMappings[item.source.type] === state);
-    if (mapped) return mapped;
-  } else {
-    const named = config.columns.find((column) => column.name.toLowerCase() === state.toLowerCase());
-    if (named) return named;
+  switch (config.tool) {
+    case "azure-devops": {
+      const mapped = config.columns.find((column) => column.stateMappings[item.source.type] === state);
+      if (mapped) return mapped;
+      break;
+    }
+    case "jira": {
+      const named = config.columns.find((column) => column.name.toLowerCase() === state.toLowerCase());
+      if (named) return named;
+      break;
+    }
+    default:
+      config satisfies never;
   }
   return category ? config.columns.find((column) => column.category === category) : undefined;
 }

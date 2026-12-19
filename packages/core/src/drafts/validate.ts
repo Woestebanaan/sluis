@@ -7,11 +7,11 @@
  * Nothing here reaches a tool: the facts are what the last sync stored.
  */
 import { dayText, END_DATE_LABELS } from "../dates";
-import { SOURCE_LABELS, type Placement } from "../board";
+import { SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD, type Placement } from "../board";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
-import type { AttachmentFile, DraftOp, EditableFields, Relation, Source, WorkItem } from "../schemas";
+import { systemOfItemId, type AttachmentFile, type DraftOp, type EditableFields, type Relation, type Source, type WorkItem } from "../schemas";
 import type { BoardSnapshot, WorkflowState } from "../sync";
-import { isTempId, opProblem, systemOfItemId, targetItemId } from "./apply";
+import { isTempId, opProblem, targetItemId } from "./apply";
 import { draftItemProblem } from "./draft-item";
 import { labelsProblems } from "../labels";
 import { relationKey } from "./overlay";
@@ -44,8 +44,6 @@ const LINK_TYPES_BY_TOOL: Record<Source, ReadonlySet<Relation["type"]>> = {
   jira: new Set(["blocks", "duplicates", "relates", "clones", "link"]),
   "azure-devops": new Set(["blocks", "duplicates", "relates", "tests", "link"]),
 };
-
-const STATE_WORD: Record<Source, string> = { jira: "status", "azure-devops": "state" };
 
 const list = (values: readonly string[], most = 12) =>
   values.length > most ? `${values.slice(0, most).join(", ")} and ${values.length - most} more` : values.join(", ");
@@ -102,8 +100,8 @@ class Checker {
       const sprint = this.facts.sprints.get(fields.sprintId);
       if (!sprint) problems.push(`There's no sprint ${fields.sprintId}.`);
       else if (sprint.source !== target.system) problems.push(`The sprint ${sprint.name} is in ${SOURCE_LABELS[sprint.source]}, not ${tool}.`);
-      else if (target.system === "azure-devops" && !fields.sprintId.startsWith(`ado:${target.project}\\`)) {
-        problems.push(`The iteration ${sprint.name} belongs to another project than ${target.project}.`);
+      else if (!sprintIsFor({ id: fields.sprintId, source: sprint.source }, target.system, target.project)) {
+        problems.push(`The ${SPRINT_WORD[target.system]} ${sprint.name} belongs to another project than ${target.project}.`);
       }
     }
     if (fields.labels !== undefined) problems.push(...labelsProblems(target.system, fields.labels));

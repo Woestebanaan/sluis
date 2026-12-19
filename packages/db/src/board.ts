@@ -27,6 +27,7 @@ import {
   boardRevealRequestSchema,
   compareItems,
   compileQuery,
+  displayIdOf,
   draftEdgeChanges,
   draftedItemIds,
   ghostPlacements,
@@ -811,7 +812,7 @@ export async function readBoard(db: Db, input: BoardRequest): Promise<Board> {
     unplaced: unshown + view.drafted.unplaced,
     unmapped: {
       count: unmappedCount,
-      examples: examples.map((row) => ({ id: row.id, label: row.source === "azure-devops" ? `#${row.externalId}` : row.externalId, column: row.column })),
+      examples: examples.map((row) => ({ id: row.id, label: displayIdOf(row.id), column: row.column })),
     },
     lanes,
     cells,

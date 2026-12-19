@@ -1,5 +1,5 @@
 /** The sprint filter: both tools' sprints as one list. */
-import { SOURCE_LABELS, type Meta, type SprintState } from "@planner/core";
+import { sprintGroup, type Meta, type SprintState } from "@planner/core";
 
 export interface SprintOption {
   value: string;
@@ -17,11 +17,7 @@ const GROUPS: { state: SprintState | null; label: string }[] = [
 type Sprint = Meta["sprints"][number];
 
 /** Where a sprint belongs. An Azure DevOps sprint id is its path, which starts with the project. */
-function whereFrom(sprint: Sprint): string {
-  if (sprint.source !== "azure-devops") return SOURCE_LABELS[sprint.source];
-  const project = sprint.id.replace(/^ado:/, "").split("\\")[0];
-  return project || SOURCE_LABELS[sprint.source];
-}
+const whereFrom = (sprint: Sprint): string => sprintGroup(sprint).label;
 
 /**
  * What's running first, then what's next, then what's finished, newest first. Every
