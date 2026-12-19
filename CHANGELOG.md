@@ -10,6 +10,11 @@ shown beside it.
 
 ## Unreleased
 
+## 0.69.1 — 2026-12-19
+
+- **Two quick changes in Settings keep both.** A change made right after another, such as a kind of terminal's
+  longest run and then its setup, could take the first out again. Now each is kept.
+
 ## 0.69.0 — 2026-12-19
 
 - **Reset is simpler.** Settings › Reset has a switch for each kind of data sluis keeps in its database (work items,
