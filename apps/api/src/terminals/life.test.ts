@@ -862,6 +862,20 @@ describe("a running terminal", () => {
   });
 });
 
+describe("a command sluis ended for its memory", () => {
+  const WORDS = "sluis ended greedy, which used 3.4 GB, since this terminal was close to its 4 GB of memory. If it needs that much, give its pod more under Memory, in Settings, under Terminals.";
+
+  it("is said while the terminal goes on, and once it ended", async () => {
+    const { started, until, type } = world();
+    const terminal = await started();
+    expect((await until(terminal.id, (now) => now.state === "running")).said).toBeUndefined();
+    await type(terminal.id, "greedy\r");
+    expect(await until(terminal.id, (now) => now.said !== undefined)).toMatchObject({ state: "running", said: WORDS });
+    await type(terminal.id, "exit 0\r");
+    expect(await until(terminal.id, (now) => now.state === "ended")).toMatchObject({ exitCode: 0, said: WORDS });
+  });
+});
+
 describe("a context I switched off, and terminals with the last one", () => {
   it("is asked to remove one alone, at the address it was started on; when that can't be, Remove says so and offers the list alone", async () => {
     const pretend = pretendClusters();

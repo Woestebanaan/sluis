@@ -1111,6 +1111,33 @@ For M33's kind test (taken out again on 2026-12-19), a `busybox:1.37.0` pod on M
   got `http://192.168.64.1:9931/v1`, its test reached that, and Qwen Code answered a sum 18 seconds
   after Start, with no secret in the kind.
 
+## A guard on a container's memory, on Minikube (2026-12-19)
+
+- **Why one is needed**: the kubelet sets `memory.oom.group` on a container's cgroup v2 unless `singleProcessOOMKill` is on
+  (https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/), so the kernel ends everything in it at the
+  limit. The file was 1 in the container, and `/sys/fs/cgroup` couldn't be written from inside.
+- **What a program sees**: `/proc/meminfo` and Node's `os.totalmem()` gave the whole machine's 6 GB in a container of 1.
+  `/sys/fs/cgroup/memory.max` and Node's `process.constrainedMemory()` gave the limit, and Node had set its own heap to half.
+- **A limit on Node isn't one on the container**: with `NODE_OPTIONS=--max-old-space-size=256` plain objects ended at it,
+  buffers went on past 700 MB, two child processes had a limit of their own each, and Perl used 1.4 GB.
+- **The guard**, with a harness of 150 MB beside each command, in Qwen Code's image:
+
+| Container | The command | What happened |
+|---|---|---|
+| 4 GB | Python, 20 MB at a time as fast as it can, 3 times | Ended at 3.4 GB each time; the harness lived |
+| 4 GB | Python, one text of 8 GB, 3 times | Ended at 3.5 to 3.6 GB each time; the harness lived |
+| 1.5 GB | Four Node workers of one command | All ended together at 1.4 GB; the harness lived |
+| 1.5 GB | Python in the harness's own process group | Ended alone at 1.2 GB; the harness lived |
+| 1.5 GB | The two instant Python ones above | Got past it: the cluster ended the container |
+
+- 900 MB of files written and read in a container of 512 MB ended nothing: the kernel's copies don't count.
+- It took 50 ms of a processor in 10 seconds, and 130 ms over half the limit, where it looks every 0.05 seconds.
+- **The whole of it**: a terminal through `packages/clusters` with Qwen Code 0.30.6 and a stand-in for its model, which asked
+  for a Python command that takes 8 GB. The command was ended at 3.2 GB, Qwen Code was told "Signal: 9", answered, and ended
+  with code 0. Qwen Code runs a command in a process group of its own.
+- Debian's and busybox's `sh` ran the guard with nothing said as errors. Not tried: an image without `/bin/sleep`'s parts of
+  a second, where it looks once a second.
+
 ## What a cluster gives one terminal (2026-12-19)
 
 - A namespace's quota is `GET /api/v1/namespaces/<ns>/resourcequotas`, `spec.hard["limits.memory"]`, and a machine's room

@@ -811,7 +811,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
             value={kind.memoryGb}
             unit=" GB"
             empty={DEFAULT_MEMORY_GB}
-            hint="A terminal that needs more is ended, and its files go with it."
+            hint="Close to it, sluis ends the program that uses the most."
             of="memoryGb"
             onSave={(value) => without("memoryGb", value)}
           />

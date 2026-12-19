@@ -4,6 +4,7 @@
  */
 export { ClusterError, type ContainerStream } from "./client";
 export { clustersOfKubectl, sameAddress, type Clusters } from "./clusters";
+export { endedForMemoryWords } from "./memory-guard";
 export { KubeconfigError } from "./kubeconfig";
 export { namespaceYaml } from "./namespace-yaml";
 export { pretendClusters } from "./pretend";

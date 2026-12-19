@@ -219,7 +219,7 @@ export const terminalSchema = z.object({
   hasTask: z.boolean(),
   state: z.enum(TERMINAL_STATES),
   stage: z.enum(TERMINAL_STAGES).optional(),
-  /** Why it failed, or what the cluster says it's waiting for, in the cluster's words where it has any. */
+  /** Why it failed, or what the cluster says it's waiting for, in the cluster's words where it has any. Of one that runs or ended: what sluis ended in it for its memory. */
   said: z.string().optional(),
   startedAt: moment,
   endedAt: moment.optional(),

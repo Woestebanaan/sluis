@@ -5483,6 +5483,18 @@ the namespace):
    its command may run: the lines end it then and wait as after any end, so its files are still
    there.
 
+**A terminal's memory** (2026-12-19; asked "How can I make qwen-code be 'aware' that it has a limit
+on memory", with "I expect other harnasses to run into the same problem", and a yes to "the guard
+into sluis for every terminal, whichever harness runs in it"). A cluster ends a container at its
+limit whole, with the harness and every file in it, whichever command used it up. So beside
+sluis's lines in each container runs a guard (`packages/clusters/src/memory-guard.ts`): it looks at
+what all its programs use together, and close to the limit it ends the command that uses the most,
+with all that one started. The harness's own program is ended only when no command is to blame.
+What it ended, and how much that used, is said over the terminal while it runs and once it ended.
+A limit on Node alone wouldn't do: it holds for one program at a time, not for its buffers, and not
+for a Python one. The guard is sluis's lines acting in the container I started, as the longest run
+is: nothing in sluis reaches in to end a program but my Stop.
+
 A row in a table `terminals` (an additive migration) keeps what the cluster doesn't: the item,
 the profile, the cluster, what was copied in, when it started and ended.
 

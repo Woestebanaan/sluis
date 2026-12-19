@@ -273,7 +273,11 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   the network chosen won't let through is said in amber (a private address with the internet;
   localhost, which is the container itself). Choose another network there, or in its pod in
   Settings › Terminals. A server that answers but refuses the key, a 401, is on the terminal's screen.
-- **A terminal ran out of memory.** The cluster ends a container at the most it may use (its pod's Memory, 4 GB when
+- **A command in a terminal was ended, with "Killed", code 137 or signal 9.** Close to the terminal's memory limit the
+  guard in its container ends the command that uses the most (`packages/clusters/src/memory-guard.ts`). The page says
+  which; in the container, `/sluis/ended-for-memory` has them all, each with when, in seconds since 1970, and how many MB.
+- **A terminal ran out of memory.** The guard above couldn't keep up, or isn't there: one that 0.70.5 or an earlier
+  version started has none, nor has a machine with cgroup v1. The cluster ends a container at the most it may use (its pod's Memory, 4 GB when
   empty), and its files go with it. `kubectl -n sluis describe pod -l sluis/terminal` says `OOMKilled` for a minute
   after; then the Job is tidied up. "The cluster ended it, since its machine ran short" is another thing: the
   machine was full, and a terminal that uses more than the 256 MB it reserves goes early. A terminal that

@@ -823,6 +823,17 @@ test.describe("Terminals", () => {
     await expect(page.getByRole("status").filter({ hasText: "It ran out of memory, and the cluster ended it. It may use 4 GB: give its pod more under Memory, in Settings, under Terminals. Its container is gone from sluis-pretend, with what was in it." })).toBeVisible();
   });
 
+  test("says which command sluis ended for its memory, over a terminal that goes on", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    await type(page, "greedy");
+    await expect(page.getByRole("status").filter({ hasText: "sluis ended greedy, which used 3.4 GB, since this terminal was close to its 4 GB of memory." })).toBeVisible();
+    await type(page, "echo still here");
+    await expect(screen(page)).toContainText("still here");
+    await expect(list(page).getByRole("heading", { name: "Ended 1" })).toHaveCount(0);
+  });
+
   test("says how a program ended, and stops one from its row in the list", async ({ page, request }) => {
     await switchOn(request);
     await open(page);

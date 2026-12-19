@@ -135,6 +135,12 @@ describe("sluis's lines", () => {
     expect(LINES).toContain("sleep 0.2 2>/dev/null || sleep 1");
   });
 
+  it("run the guard on its memory from the setup on", () => {
+    expect(LINES.indexOf("guard 2>/dev/null &")).toBeGreaterThan(LINES.indexOf("cd /workspace"));
+    expect(LINES.indexOf("guard 2>/dev/null &")).toBeLessThan(LINES.indexOf('sh -c "$SLUIS_SETUP"'));
+    expect(spawnSync("sh", ["-n", "-c", LINES]).status).toBe(0);
+  });
+
   it("end, and say so, when they're never told to go on in the time to come up", () => {
     const waiting = LINES.slice(0, LINES.indexOf("cd /workspace"));
     expect(waiting).toContain('-ge "$SLUIS_START" ]; then printf \'\\n[sluis] Ended: sluis never told it to go on.\\n\'; exit 1; fi');
@@ -352,6 +358,7 @@ describe("in a terminal's container", () => {
     expect(await at("\nrunning\n")).toEqual({ running: true, tooLong: false });
     expect(await at("129\nrunning\n")).toEqual({ running: true, tooLong: false, exit: 129 });
     expect(await at("143\nrunning\ntoo-long\n")).toEqual({ running: true, tooLong: true, exit: 143 });
+    expect(await at("\nrunning\nmemory 1797711196 3436 python3\n")).toEqual({ running: true, tooLong: false, endedForMemory: { at: 1797711196, mb: 3436, name: "python3" } });
     expect(await at("1\n")).toEqual({ running: false, tooLong: false, exit: 1 });
   });
 

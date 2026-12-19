@@ -37,6 +37,7 @@ import {
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ClusterError, type ClusterConnection, type ContainerStream } from "./client";
+import { endedForMemoryOf, MEMORY_GUARD, SAY_ENDED_FOR_MEMORY, type EndedForMemory } from "./memory-guard";
 import { COMMAND, HOLD, holdLine, isSessionName, MCP_COMMAND_PATH, mcpConfig, REFUSE, SERVE, SERVE_NAME, serverEnvironment, SESSION, type McpOpening } from "./mcp";
 
 /** The container's name in the pod, and the label every part of a terminal carries. */
@@ -59,7 +60,7 @@ const END_ALL = "trap '' TERM HUP; kill -TERM -1; kill -HUP -1; sleep 3; kill -K
 /**
  * sluis's lines, the container's first program. `sleep` takes a part of a second in most
  * images and whole ones in every one. The longest run ends every program but these lines, as
- * Stop does, and says so.
+ * Stop does, and says so. From the setup on, the guard on its memory runs beside them.
  */
 export const LINES = `
 mkdir -p ${SLUIS_FOLDER} ${WORKSPACE}
@@ -69,6 +70,7 @@ until [ -e ${SLUIS_FOLDER}/go ]; do
   sleep 0.2 2>/dev/null || sleep 1
 done
 cd ${WORKSPACE}
+${MEMORY_GUARD}
 if [ -n "\${SLUIS_SETUP:-}" ]; then sh -c "$SLUIS_SETUP"; code=$?; else code=0; fi
 if [ "$code" -eq 0 ]; then
   : > ${SLUIS_FOLDER}/running
@@ -412,6 +414,8 @@ export interface Progress {
   exit?: number;
   /** It was ended for running as long as its kind may. */
   tooLong: boolean;
+  /** What the guard on its memory ended last, when it did (memory-guard.ts). */
+  endedForMemory?: EndedForMemory;
 }
 
 interface RunOptions {
@@ -568,12 +572,16 @@ const cut = (text: string | undefined) => (text ? text.slice(0, 600) : undefined
  */
 const WRITE_CONFIG_FILE = `p="$0"; case "$p" in "~/"*) p="\${HOME:-/root}/\${p#??}";; esac; d="\${p%/*}"; { [ -z "$d" ] || mkdir -p "$d"; } && cat > "$p"`;
 
-const PROGRESS = `cat ${SLUIS_FOLDER}/exit 2>/dev/null || echo; [ -e ${SLUIS_FOLDER}/running ] && echo running; [ -e ${SLUIS_FOLDER}/too-long ] && echo too-long; true`;
+const PROGRESS = `cat ${SLUIS_FOLDER}/exit 2>/dev/null || echo; [ -e ${SLUIS_FOLDER}/running ] && echo running; [ -e ${SLUIS_FOLDER}/too-long ] && echo too-long
+${SAY_ENDED_FOR_MEMORY}`;
 /** The same, said when it changes: it ignores Stop's first two signals, so it mostly lives to say the end. */
 const WATCH = `trap '' TERM HUP
 until [ -e ${SLUIS_FOLDER}/running ] || [ -e ${SLUIS_FOLDER}/exit ]; do sleep 1; done
 if [ -e ${SLUIS_FOLDER}/running ]; then echo running; fi
-until [ -e ${SLUIS_FOLDER}/exit ]; do sleep 1; done
+until [ -e ${SLUIS_FOLDER}/exit ]; do
+sleep 1
+${SAY_ENDED_FOR_MEMORY}
+done
 if [ -e ${SLUIS_FOLDER}/too-long ]; then echo too-long; fi
 echo "exit $(cat ${SLUIS_FOLDER}/exit)"`;
 /**
@@ -644,7 +652,8 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
   const progress = async (pod: string): Promise<Progress> => {
     const [first = "", ...words] = (await run(pod, ["sh", "-c", PROGRESS], { maxOutput: 4096 })).out.toString("utf8").split("\n");
     const exit = exitOf(first);
-    return { running: words.includes("running"), tooLong: words.includes("too-long"), ...(exit !== undefined ? { exit } : {}) };
+    const ended = endedForMemoryOf(words.find((word) => word.startsWith("memory "))?.slice(7) ?? "");
+    return { running: words.includes("running"), tooLong: words.includes("too-long"), ...(exit !== undefined ? { exit } : {}), ...(ended ? { endedForMemory: ended } : {}) };
   };
 
   return {
@@ -894,6 +903,11 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
           for (const line of lines) {
             if (line === "running") seen.running = true;
             else if (line === "too-long") seen.tooLong = true;
+            else if (line.startsWith("memory ")) {
+              const guarded = endedForMemoryOf(line.slice(7));
+              if (!guarded) continue;
+              seen.endedForMemory = guarded;
+            }
             else if (line.startsWith("exit ")) {
               const exit = exitOf(line.slice(5));
               if (exit === undefined) continue;

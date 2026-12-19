@@ -175,6 +175,10 @@ export function pretendClusters(): Clusters {
       terminal.outOfMemory = true;
       for (const close of [...terminal.closers]) close();
       return;
+    } else if (command === "greedy") {
+      // As the guard on its memory ends a command: the shell says so, and the terminal goes on.
+      terminal.progress = { ...terminal.progress, endedForMemory: { name: "greedy", mb: 3480, at: Math.floor(Date.now() / 1000) } };
+      write(terminal, "Killed\r\n");
     } else if (command === "exit") {
       end(terminal, /^\d{1,3}$/.test(rest[0] ?? "") ? Number(rest[0]) : 0);
       return;

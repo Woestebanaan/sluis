@@ -296,7 +296,7 @@ test.describe("Settings, Terminals", () => {
     // An empty field says what counts then: no limit for two of them, and a number for its memory (2026-12-19).
     await expect(shell.getByLabel("Shell: memory", { exact: true })).toHaveAttribute("placeholder", "4");
     for (const none of ["longest run", "processors"]) await expect(shell.getByLabel(`Shell: ${none}`, { exact: true })).toHaveAttribute("placeholder", "No limit");
-    await expect(shell).toContainText("A terminal that needs more is ended, and its files go with it.");
+    await expect(shell).toContainText("Close to it, sluis ends the program that uses the most.");
     // Nor does a slider stand anywhere else: at 4 GB, and at its end, which is no limit.
     const memory = shell.getByRole("slider", { name: "Shell: memory, slider" });
     const processors = shell.getByRole("slider", { name: "Shell: processors, slider" });

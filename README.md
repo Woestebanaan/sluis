@@ -1056,8 +1056,10 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    gives one terminal. You can type a higher number. sluis reads the quota with its own account only where Make it ready ran
    since 0.71.0, and a machine's processors only with a sign-in that may list nodes; where it can't, the sliders end at 24 GB
    and 8 processors. Processors has no limit when you leave it empty.
-   **Memory** is the most a terminal of the pod may use: 4 GB when you leave it empty. One that needs more is ended by the
-   cluster, and its files go with it, so give a pod that builds or tests a big project more. What all terminals on
+   **Memory** is the most a terminal of the pod may use: 4 GB when you leave it empty. Close to it, sluis ends the command
+   that uses the most, and says which on the page; the rest of the terminal goes on. A command that fills what's left in
+   an instant can be faster than that: the cluster then ends the whole terminal, and its files go with it. So give a pod
+   that builds or tests a big project more. What all terminals on
    a cluster may have together is a quota Make it ready sets: 24 GB, counting what each *may* use, and 16 terminals.
    With room for more on your cluster, raise `limits.memory` in it, signed in as someone who may:
    `kubectl -n sluis edit resourcequota sluis-terminals`. Running Make it ready again sets it back.
@@ -1194,6 +1196,7 @@ How well the agent uses a browser was measured on one model (`docs/notes/agent-e
 | Settings, Terminals: "isn't made ready for terminals" | Make it ready's first command wasn't run on that cluster, or ran on another one: step 19, part 3 |
 | A terminal, or a cluster's line in Settings, says its cluster "doesn't hold a terminal to its network" | The cluster accepts a NetworkPolicy and does nothing with it: a container reached the cluster's own API, which no pod's network allows, the internet included. Until it has a network plugin that enforces them, a terminal there can only have the internet. On Minikube, make it again with `--cni=calico` (that removes what's on it), then **Test again** under the cluster |
 | Settings, Terminals: "Couldn't test its network" | The test container didn't run or didn't finish: the cluster couldn't fetch `busybox`'s image, or had no room. What was known before stays. **Test again** once the cluster is ready |
+| "sluis ended …, since this terminal was close to its … of memory" | One command in it used the most as its memory ran out, so sluis ended that one, and the terminal goes on. If it needs that much, give the pod more under **Memory** in Settings, Terminals, and start a new terminal; or have the command do less at once, such as a test run with fewer workers |
 | A terminal "ran out of memory, and the cluster ended it" | Its programs needed more than its pod may use. Give the pod more under **Memory** in Settings, Terminals, and start it again: one that runs keeps what it started with |
 | A terminal doesn't start: "has no room for it" | The namespace's quota is given out. Remove a terminal you're done with, also one that ended, give its pod less memory, or raise the quota: step 19, part 4 |
 | A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |

@@ -31,6 +31,10 @@ shown beside it.
   memory limit; until then the slider ends at 24 GB, and the one for processors at 8.
 - **Memory and processors are a limit, and no longer reserved.** A pod with 12 GB can start, where the cluster refused
   it, and one with 6 GB no longer takes most of the room for the others.
+- **One greedy command no longer takes a whole terminal with it.** Close to a terminal's memory limit sluis ends the
+  command that uses the most, a Python script or a test run for example, and the rest goes on with its files. The page
+  says which command and how much it used. This works for every pod, whichever program runs in it. Terminals that run now
+  don't have it; new ones do.
 - **A terminal that ran out of memory says so,** with how much it might use and where to give it more. One that doesn't
   fit on its cluster says what's given out and what you can do.
 - **A terminal left on a cluster you switched off can still be removed,** in Settings › Terminals or from the list.

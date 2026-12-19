@@ -318,6 +318,8 @@ function StateLines({ terminal }: { terminal: Terminal }) {
   if (network) lines.push({ text: network.text, tone: network.held ? "green" : "amber" });
   if (terminal.state === "starting") lines.push({ text: `${terminal.stage ? TERMINAL_STAGE_WORDS[terminal.stage] : "Starting"}…${terminal.said ? ` ${terminal.said}` : ""}`, tone: "plain" });
   if (terminal.state === "failed") lines.push({ text: terminal.said ?? "It didn't start, and the cluster didn't say why.", tone: "red" });
+  // What the guard on its memory ended, while it runs and once it ended.
+  if ((terminal.state === "running" || terminal.state === "ended") && terminal.said) lines.push({ text: terminal.said, tone: "amber" });
   if (terminal.state === "ended") {
     const count = terminal.secrets.length + (terminal.fileSecrets?.length ?? 0);
     const secrets = count > 0 ? ` Its ${count === 1 ? "secret stays" : "secrets stay"} in it until then; Remove takes ${count === 1 ? "it" : "them"} away now.` : "";

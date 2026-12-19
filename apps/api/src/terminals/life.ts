@@ -36,7 +36,7 @@
  * from on my Update originals (home.ts), and on nothing else.
  */
 import { createHmac, randomBytes } from "node:crypto";
-import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
+import { ClusterError, endedForMemoryWords, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
 import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, DEFAULT_MEMORY_GB, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile, terminalsOn } from "@planner/core";
 import {
   changeTerminal,
@@ -307,19 +307,22 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const took = async (id: string, progress: Progress): Promise<void> => {
     const row = await readTerminal(db, id);
     if (!row) return;
+    // What the guard on its memory ended last, said for as long as the terminal is there.
+    const memory = progress.endedForMemory ? endedForMemoryWords(progress.endedForMemory, row.profile.memoryGb ?? DEFAULT_MEMORY_GB) : null;
     if (progress.exit !== undefined) {
       if (row.state !== "starting" && row.state !== "running") return;
       const unseen = wantsMe(id);
       if (!progress.running) {
-        const failed = await change(id, { state: "failed", stage: null, endedAt: now(), exitCode: progress.exit, said: `The setup ended with an error (${progress.exit}), so the program wasn't started. What it wrote is on the screen.`, ...unseen });
+        const failed = await change(id, { state: "failed", stage: null, endedAt: now(), exitCode: progress.exit, said: `The setup ended with an error (${progress.exit}), so the program wasn't started. What it wrote is on the screen.${memory ? ` ${memory}` : ""}`, ...unseen });
         if (failed && unseen.rangAt) tell(failed, "failed");
         stopRelay(id);
         return;
       }
       stopRelay(id);
-      const ended = await change(id, { state: "ended", stage: null, said: null, endedAt: now(), exitCode: progress.exit, ranTooLong: progress.tooLong, ...unseen });
+      const ended = await change(id, { state: "ended", stage: null, said: memory, endedAt: now(), exitCode: progress.exit, ranTooLong: progress.tooLong, ...unseen });
       if (ended && unseen.rangAt) tell(ended, "ended", progress.exit);
-    } else if (progress.running && row.state === "starting") await change(id, { state: "running", stage: null, said: null });
+    } else if (progress.running && row.state === "starting") await change(id, { state: "running", stage: null, said: memory });
+    else if (memory && row.state === "running" && row.said !== memory) await change(id, { said: memory });
   };
 
   const lookIn = (id: string, ms: number) => {
