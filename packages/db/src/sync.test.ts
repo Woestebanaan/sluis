@@ -165,6 +165,21 @@ describe("upsertSyncedItems", () => {
     expect(await links()).toEqual([]);
   });
 
+  it("keeps the rank it stored for an item whose place a read didn't see, and replaces it when a read did (PLAN.md M34)", async () => {
+    await upsertSyncedItems(db, [synced("gh:acme/shop#1", { rank: "000004" })], NOW);
+    // A read of what changed: a new title, and no place in the list.
+    await upsertSyncedItems(db, [{ ...synced("gh:acme/shop#1", { revision: "r2", title: "Renamed" }), rankUnread: true }], NOW);
+    expect(await item("gh:acme/shop#1")).toMatchObject({ title: "Renamed", rank: "000004" });
+    // A whole read again: the place it has now, and none when the tool has none for it.
+    await upsertSyncedItems(db, [synced("gh:acme/shop#1", { revision: "r3", rank: "000001" })], NOW);
+    expect((await item("gh:acme/shop#1"))?.rank).toBe("000001");
+    await upsertSyncedItems(db, [synced("gh:acme/shop#1", { revision: "r4" })], NOW);
+    expect((await item("gh:acme/shop#1"))?.rank).toBeNull();
+    // An item first seen in a read of what changed has no rank yet, and sorts last until a whole read.
+    await upsertSyncedItems(db, [{ ...synced("gh:acme/shop#2"), rankUnread: true }], NOW);
+    expect((await item("gh:acme/shop#2"))?.rank).toBeNull();
+  });
+
   it("keeps the newest when one item appears twice in a page", async () => {
     await upsertSyncedItems(
       db,

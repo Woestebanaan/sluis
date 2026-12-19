@@ -12,7 +12,7 @@
  */
 import { z } from "zod";
 import { isTimeZone } from "./dates";
-import { kindSchema, prioritySchema } from "./schemas";
+import { kindSchema, prioritySchema, statusCategorySchema, type StatusCategory } from "./schemas";
 
 const kindsSchema = z.record(z.string(), kindSchema);
 const fieldId = (what: string) => z.string().trim().min(1, { error: `Name ${what}.` });
@@ -70,12 +70,31 @@ export const adoMappingSchema = z.strictObject({
 });
 
 /**
- * GitHub's part. So far only the kinds, by an issue type's or a label's name (PLAN.md M34, choice
- * 10); each Status option's category and the Project's fields come with its reader.
+ * GitHub's part (PLAN.md M34). Every setting has an answer when it's left out, so a Project is
+ * read before anything is filled in. The Project's fields for sprints, priority, points and dates
+ * come later, each a step of its own.
  */
 const githubMappingSchema = z.strictObject({
+  /** An issue type's name to its kind. A type that isn't named is a task, and Bug a bug (USUAL_KINDS). */
   kinds: kindsSchema.default({}),
+  /** A label's name to the kind an issue without a type gets from it, such as { bug: "bug", epic: "epic" } (choice 10). */
+  kindLabels: kindsSchema.default({}),
+  /** A Status option's name to what it means, for an option whose name doesn't say (statusCategoryByName). */
+  statuses: z.record(z.string(), statusCategorySchema).default({}),
 });
+export type GithubMapping = z.output<typeof githubMappingSchema>;
+
+/**
+ * What a Status option means, by its name, until Mapping says otherwise: GitHub's own three are
+ * Todo, In Progress and Done, and a Project's own options are usually named after them. A name
+ * that says nothing is to do, so its cards show as open work rather than as finished.
+ */
+export function statusCategoryByName(name: string): StatusCategory {
+  const words = name.toLowerCase();
+  if (/\b(done|closed|complete|completed|finished|shipped|released|merged)\b/.test(words)) return "done";
+  if (/\b(in progress|progress|doing|review|active|started|ongoing|testing|wip)\b/.test(words)) return "in_progress";
+  return "todo";
+}
 
 /** A tool's part is needed only when that tool is connected, and can be left out otherwise. */
 export const mappingSchema = z.strictObject({
@@ -130,8 +149,15 @@ const adoFoundSchema = z.object({
 });
 export type AdoFound = z.infer<typeof adoFoundSchema>;
 
-/** What a GitHub Project has to pick from. So far only when it was looked in: the rest comes with GitHub's reader. */
-const githubFoundSchema = z.object({ ...lookSchema });
+/** What the connected GitHub Projects have to map: their Status options and the issue types and labels their issues can have. */
+const githubFoundSchema = z.object({
+  ...lookSchema,
+  /** Every Status option's name, over the Projects, in their order. */
+  statuses: z.array(z.string()).default([]),
+  /** The issue types' names. */
+  types: z.array(z.string()).default([]),
+});
+export type GithubFound = z.infer<typeof githubFoundSchema>;
 
 export const mappingFoundSchema = z.object({ jira: jiraFoundSchema.optional(), azureDevOps: adoFoundSchema.optional(), github: githubFoundSchema.optional() });
 export type MappingFound = z.infer<typeof mappingFoundSchema>;

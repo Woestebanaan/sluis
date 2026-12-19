@@ -89,6 +89,12 @@ export interface SyncedItem {
    */
   changedBy?: { id: string; name: string };
   /**
+   * True when the reader didn't read the item's place this time, so the rank the sync stored
+   * stays as it is: a GitHub item's place is where it comes in its Project's whole list, and a
+   * read of what changed has only those items (PLAN.md M34).
+   */
+  rankUnread?: true;
+  /**
    * The item's discussion, oldest first, when the reader read it: the sync replaces what it
    * stored. Undefined leaves the stored comments as they are.
    */
@@ -169,8 +175,20 @@ interface AdoBoardConfig {
   url?: string | undefined;
 }
 
+interface GithubBoardConfig {
+  tool: "github";
+  /** The Project the board is: its owner and number, "acme/1". */
+  project: string;
+  /** The Project's Status field: its id in GitHub, and its name there. */
+  field: { id: string; name: string };
+  /** The Status field's options, in the Project's order. An item without a Status is on no column. */
+  columns: (BoardColumn & { optionId: string })[];
+  /** The Project on GitHub, for a link. */
+  url?: string | undefined;
+}
+
 /** A board's own settings, as the sync stores them (boards.config). Nothing validates them: only the connectors write them. */
-export type BoardConfig = JiraBoardConfig | AdoBoardConfig;
+export type BoardConfig = JiraBoardConfig | AdoBoardConfig | GithubBoardConfig;
 
 export interface BoardSnapshot {
   id: string;

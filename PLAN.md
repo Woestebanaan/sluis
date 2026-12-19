@@ -6829,7 +6829,7 @@ Asked on 2026-12-13: "can you make a plan to implement:
 https://github.com/Woestebanaan/sluis/issues/7", my own proposal there ("Proposal: GitHub
 Projects as a third tool"), whose table, gaps and seven choices this takes as its start.
 **Being built since 2026-12-19, the first version first** (below). Built so far: room for a
-third tool; GitHub has no reader yet, so it shows nowhere. What the spike finds goes in
+third tool, and GitHub's reader, which nothing calls yet, so GitHub still shows nowhere. What the spike finds goes in
 `docs/notes/github-api.md`.
 
 What it's for: sluis reads the issues of one or more GitHub Projects, shows them in the graph,
@@ -6985,8 +6985,8 @@ Later, each a step of its own:
 What a poll costs (as the spike found it, 2026-12-19): the items' list takes the Project's own
 filter, and `updated:>=<day>` gives what changed since that day, by the item's own change
 time, which moves with its issue and with a field. So a poll asks for what changed since the
-day before the last one, which is one request while little changed: 30 an hour at a poll every
-2 minutes, of the 5,000. Two things it doesn't see, and a whole read does, 100 a page (a
+day before the last one, which is two requests while little changed (the Project's fields, to
+find Status, and the filter): 60 an hour at a poll every 2 minutes, of the 5,000. Two things it doesn't see, and a whole read does, 100 a page (a
 Project of 500 issues is 5 requests): an item taken out of the Project, which just stops
 coming, and a card moved within its column, if that leaves its change time alone (not seen).
 How often the whole read runs is the reading box's to say.
@@ -7083,6 +7083,34 @@ closing when its Status becomes Done, which is tried from the app's window.
   GitHub item, with `pnpm eval:agent` no lower than before. Done when my project is read into
   the app with every count per type matching GitHub's (`pnpm sync:verify`), and the budgets
   hold.
+  *So far (2026-12-19): the reader itself, which nothing calls yet.*
+  `packages/connectors/src/github/reader.ts` and `map.ts` read a Project over REST: every issue
+  in the Project's own order, its place as its rank, its Status as its state and its column,
+  open or closed, the kind (choice 10), labels, the first assignee, the description and the
+  comments; the catalog (a board for each Project with its Status options as columns, the
+  organization's issue types and "Issue" for one without a type); `countByType`, `discover`,
+  `whoAmI` and one issue by `owner/repo#12`. The readers' HTTP client pages with GitHub's `Link`
+  header, never to another address, and waits out GitHub's limits. Tried on my Project, reading
+  only: 94 issues and 35 comments in 20 requests and 3.4 s, every count as GitHub has it.
+  - **A read of what changed** asks the Project's filter by the day and hands on what changed
+    after the moment, without a rank: an item's place is known from the whole list alone, so
+    the sync keeps the rank it stored for it (`SyncedItem.rankUnread`). A card reordered on
+    GitHub shows after the next whole read. Two requests when nothing changed (the fields, then
+    the filter), so 60 an hour at a poll every 2 minutes.
+  - **The comments are read an issue at a time**, four at once, for issues that have any, as
+    Azure DevOps' are. That's a request for each such issue on a whole read, so the budget of
+    60 requests for 2,000 items doesn't hold as it was proposed; it's for me to set again.
+  - **The mapping** has `kinds`, `kindLabels` and `statuses`, each empty until set: a type is
+    the kind its name says (Bug, Feature, Epic, Story, Task), and a Status option means what
+    its name says (`statusCategoryByName`).
+  - **The fixture** (`fixtures/github.json`) is my Project's real answers with every name,
+    login, id, address and text replaced by a script, and the cases my Project lacks added by
+    hand, as its note says.
+  - *Still open in this box:* the connection in Settings and the readers' wiring; `pnpm
+    fixtures:record` and `scrub.ts` for GitHub; the fake tool's GitHub side; `tool = github`,
+    the filter's Tool, the color and the words; the agent's prompt, tools and evals; `pnpm
+    sync:verify`. And what my issues have none of, so its shape is unseen: a parent, links,
+    iterations, and the Project's own fields beyond Status.
 - [ ] **Writing**: `packages/connectors/src/github/writer.ts`, reached only through the apply
   path. A field edit (title, body, labels, assignee, type, parent as a sub-issue, the project's
   fields), a move (choice 9), a rank (GraphQL's `updateProjectV2ItemPosition`), a create

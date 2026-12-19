@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createHttpClient, parseRetryAfter, ToolRequestError, type FetchLike, type HttpClientOptions } from "./http";
+import { createHttpClient, limitWait, nextLink, parseRetryAfter, ToolRequestError, type FetchLike, type HttpClientOptions } from "./http";
 
 const TOKEN_HEADER = "Basic c2VjcmV0LXRva2Vu";
 const schema = z.object({ ok: z.boolean() });
@@ -142,7 +142,7 @@ describe("concurrency", () => {
 describe("it only reads", () => {
   it("has no method that could write", () => {
     const { client } = setup([]);
-    expect(Object.keys(client).sort()).toEqual(["get", "getOrNull", "post"]);
+    expect(Object.keys(client).sort()).toEqual(["get", "getOrNull", "getPage", "post"]);
   });
 
   it("refuses a POST outside the read-only list without sending it", async () => {
@@ -211,5 +211,82 @@ describe("getOrNull", () => {
     const { client } = setup([json({}, 404), json({}, 401)]);
     await expect(client.getOrNull("/x", schema)).resolves.toBeNull();
     await failure(client.getOrNull("/x", schema));
+  });
+});
+
+describe("a list paged with a Link header (GitHub, PLAN.md M34)", () => {
+  const BASE = "https://example.atlassian.net";
+
+  it("gives the next page's path, and null on the last page", async () => {
+    const { client, requests } = setup([
+      json({ ok: true }, 200, { link: `<${BASE}/organizations/7/items?per_page=100&after=abc>; rel="next"` }),
+      json({ ok: false }, 200, { link: `<${BASE}/organizations/7/items?per_page=100&before=abc>; rel="prev"` }),
+    ]);
+    const first = await client.getPage("/orgs/acme/items?per_page=100", schema);
+    expect(first).toEqual({ data: { ok: true }, next: "/organizations/7/items?per_page=100&after=abc" });
+    const last = await client.getPage(first.next ?? "", schema);
+    expect(last).toEqual({ data: { ok: false }, next: null });
+    expect(requests.map((request) => request.url)).toEqual([`${BASE}/orgs/acme/items?per_page=100`, `${BASE}/organizations/7/items?per_page=100&after=abc`]);
+  });
+
+  it("refuses a next page at another address, so the token never goes there", async () => {
+    const { client, requests } = setup([json({ ok: true }, 200, { link: '<https://elsewhere.example/items?after=abc>; rel="next"' })]);
+    const error = await failure(client.getPage("/items", schema));
+    expect(error.message).toContain("another address");
+    expect(requests).toHaveLength(1);
+    // A lookalike that only starts the same is another address too.
+    const lookalike = setup([json({ ok: true }, 200, { link: `<${BASE}.evil.example/items>; rel="next"` })]);
+    await failure(lookalike.client.getPage("/items", schema));
+  });
+
+  it("finds the next among several links, with or without quotes", () => {
+    expect(nextLink('<https://a/x?page=1>; rel="prev", <https://a/x?page=3>; rel="next", <https://a/x?page=9>; rel="last"')).toBe("https://a/x?page=3");
+    expect(nextLink("<https://a/x?after=c>; rel=next")).toBe("https://a/x?after=c");
+    expect(nextLink('<https://a/x?page=1>; rel="prev"')).toBeUndefined();
+    expect(nextLink(null)).toBeUndefined();
+  });
+});
+
+describe("GitHub's limits", () => {
+  const NOW = Date.parse("2026-12-19T12:00:00Z");
+
+  it("reads how long to wait: retry-after first, else until the hour's limit resets", () => {
+    expect(limitWait(new Headers({ "retry-after": "60" }), NOW)).toBe(60_000);
+    // Thirty seconds to the reset, and a second so it has passed.
+    expect(limitWait(new Headers({ "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(NOW / 1000 + 30) }), NOW)).toBe(31_000);
+    // Requests are left, so a 403 is about something else.
+    expect(limitWait(new Headers({ "x-ratelimit-remaining": "4990", "x-ratelimit-reset": String(NOW / 1000 + 30) }), NOW)).toBeUndefined();
+    expect(limitWait(new Headers(), NOW)).toBeUndefined();
+  });
+
+  it("waits out a 403 that says the limit is used up, then goes on", async () => {
+    const soon = String(Math.floor(Date.now() / 1000) + 20);
+    const { client, requests, waits } = setup([json({ message: "API rate limit exceeded" }, 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": soon }), json({ ok: true })]);
+    await expect(client.get("/x", schema)).resolves.toEqual({ ok: true });
+    expect(requests).toHaveLength(2);
+    expect(waits[0]).toBeGreaterThan(15_000);
+    expect(waits[0]).toBeLessThan(30_000);
+  });
+
+  it("gives up with why when the reset is too far off to hold a job open", async () => {
+    const far = String(Math.floor(Date.now() / 1000) + 45 * 60);
+    const { client, requests } = setup([json({}, 403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": far })]);
+    const error = await failure(client.get("/x", schema));
+    expect(error.message).toContain("too long to hold a job open");
+    expect(requests).toHaveLength(1);
+  });
+
+  it("takes a 403 with requests left for what it is: no permission, and doesn't try again", async () => {
+    const { client, requests, waits } = setup([json({ message: "Resource not accessible" }, 403, { "x-ratelimit-remaining": "4990" })]);
+    const error = await failure(client.get("/x", schema));
+    expect(error.message).toContain("no permission");
+    expect(requests).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it("sends the headers a tool asks for with every request, and never loses the token's", async () => {
+    const { client, requests } = setup([json({ ok: true })], { headers: { accept: "application/vnd.github+json", "x-github-api-version": "2026-03-10" } });
+    await client.get("/x", schema);
+    expect(requests[0]?.init.headers).toMatchObject({ authorization: TOKEN_HEADER, accept: "application/vnd.github+json", "x-github-api-version": "2026-03-10" });
   });
 });

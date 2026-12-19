@@ -255,6 +255,18 @@ repositories added to it, one a second, none refused. Then read back over REST.
   had all 94.
 - 94 items with every field are 1.6 MB.
 
+- **One issue of a Project** is found with the filter: `q=repo:owner/name #5` gave that issue
+  alone. It's a search for the words, so it may bring one that mentions it too; the reader
+  picks the exact one. `number:5` gives nothing, and `repo:` wants the owner with the name.
+- **An issue's comments**, `GET /repos/{owner}/{repo}/issues/{n}/comments`, 100 a page: each
+  has `id`, `body`, `user`, `created_at`, `updated_at` and `html_url`.
+- **My own account shows no name and no email** (`GET /user`), so the token's owner is known
+  by a login alone and can't be matched by email with the same person in Jira or Azure DevOps.
+- **sluis's reader on it** (2026-12-19, reading only, the login's token in the process's
+  environment and nowhere else): 94 issues and 35 comments in 20 requests and 3.4 seconds (the
+  owner, the fields, one page of items, 16 issues' comments and one person), and 2 requests
+  for a read of what changed when nothing did.
+
 **Still not seen**, since my issues have none: a draft and a pull request among the items; an
 archived item; a text, a number and an iteration's value; a filled assignees, type, milestone,
 parent and sub-issues field; a personal account's Project, and which tokens read one (the

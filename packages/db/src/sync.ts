@@ -87,7 +87,7 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
     const existing = new Map(
       (
         await tx
-          .select({ id: workItems.id, revision: workItems.revision, updatedAt: workItems.updatedAt, assigneeId: workItems.assigneeId })
+          .select({ id: workItems.id, revision: workItems.revision, updatedAt: workItems.updatedAt, assigneeId: workItems.assigneeId, rank: workItems.rank })
           .from(workItems)
           .where(inArray(workItems.id, [...newest.keys()]))
       ).map((row) => [row.id, row]),
@@ -109,7 +109,16 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
     for (const batch of chunks(fresh)) {
       await tx
         .insert(workItems)
-        .values(batch.map((item) => ({ ...itemToRow(item.workItem), raw: item.raw, syncedAt: now, removedAt: null })))
+        .values(
+          batch.map((item) => ({
+            ...itemToRow(item.workItem),
+            // A read that didn't see the item's place keeps the rank it has (core's SyncedItem.rankUnread). A new item has none yet.
+            ...(item.rankUnread ? { rank: existing.get(item.workItem.id)?.rank ?? null } : {}),
+            raw: item.raw,
+            syncedAt: now,
+            removedAt: null,
+          })),
+        )
         .onConflictDoUpdate({
           target: workItems.id,
           set: {

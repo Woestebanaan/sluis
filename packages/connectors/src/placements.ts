@@ -6,7 +6,9 @@
  * work item itself, in fields whose names differ per board; but its board shows
  * only the types its columns map states for (one backlog level), and an item of
  * another type can still carry a column, for example a User Story turned into a
- * Task. So such an item isn't on the board, as in Azure DevOps.
+ * Task. So such an item isn't on the board, as in Azure DevOps. A GitHub Project's
+ * columns are its Status field's options, and an item carries the option it has:
+ * github/map.ts keeps each field's value by the field's id, under `values`.
  */
 import type { BoardSnapshot, Placement } from "@planner/core";
 
@@ -22,21 +24,36 @@ export interface PlacementPlan {
 
 export function placementPlan(board: BoardSnapshot): PlacementPlan {
   const { config } = board;
-
-  if (config.tool === "jira") {
-    const columnOfStatus = new Map(
-      config.columns.flatMap((column) => column.statusIds.map((id) => [id, column.name] as const)),
-    );
-    return {
-      projects: config.projects,
-      paths: { status: ["fields", "status", "id"] },
-      toPlacement(itemId, values) {
-        const column = values.status ? columnOfStatus.get(values.status) : undefined;
-        return column ? { itemId, boardId: board.id, column } : null;
-      },
-    };
+  switch (config.tool) {
+    case "jira": {
+      const columnOfStatus = new Map(config.columns.flatMap((column) => column.statusIds.map((id) => [id, column.name] as const)));
+      return {
+        projects: config.projects,
+        paths: { status: ["fields", "status", "id"] },
+        toPlacement(itemId, values) {
+          const column = values.status ? columnOfStatus.get(values.status) : undefined;
+          return column ? { itemId, boardId: board.id, column } : null;
+        },
+      };
+    }
+    case "github": {
+      const columnOfOption = new Map(config.columns.map((column) => [column.optionId, column.name] as const));
+      return {
+        projects: [config.project],
+        paths: { option: ["values", config.field.id, "id"] },
+        toPlacement(itemId, values) {
+          // An item without a Status, or with an option added after the board was read, is on no column.
+          const column = values.option ? columnOfOption.get(values.option) : undefined;
+          return column ? { itemId, boardId: board.id, column } : null;
+        },
+      };
+    }
+    case "azure-devops":
+      return adoPlacementPlan(board.id, config);
   }
+}
 
+function adoPlacementPlan(boardId: string, config: Extract<BoardSnapshot["config"], { tool: "azure-devops" }>): PlacementPlan {
   const { fields } = config;
   const splitColumns = new Set(config.columns.filter((column) => column.isSplit).map((column) => column.name));
   // The types the board shows. A board read without them takes every type, as before they were read.
@@ -56,7 +73,7 @@ export function placementPlan(board: BoardSnapshot): PlacementPlan {
       if (types.size > 0 && (!values.type || !types.has(values.type))) return null;
       return {
         itemId,
-        boardId: board.id,
+        boardId,
         column,
         ...(splitColumns.has(column) ? { doneHalf: values.done === "true" } : {}),
       };

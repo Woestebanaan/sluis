@@ -132,3 +132,29 @@ describe("columnForState", () => {
     expect(columnForState(boards[0]!, item, undefined)).toBeUndefined();
   });
 });
+
+describe("a GitHub Project's board (PLAN.md M34)", () => {
+  const board: BoardSnapshot = {
+    id: "gh:acme/1",
+    source: "github",
+    name: "Shop work",
+    config: {
+      tool: "github",
+      project: "acme/1",
+      field: { id: "3", name: "Status" },
+      columns: [
+        { name: "Todo", category: "todo", optionId: "f75ad846" },
+        { name: "In review", category: "in_progress", optionId: "47fc9ee4" },
+        { name: "Done", category: "done", optionId: "98236657" },
+      ],
+    },
+  };
+  const issue = (state: string) => ({ source: { system: "github" as const, project: "acme/1", externalId: "acme/shop#2", url: "", type: "Issue", state, revision: "1" } });
+
+  it("puts a drafted state in the column of the Status option it names, else in the first of its category", () => {
+    expect(columnForState(board, issue("In review"), "in_progress")?.name).toBe("In review");
+    // A state that isn't an option, such as an item without a Status: by what the state means.
+    expect(columnForState(board, issue("No Status"), "todo")?.name).toBe("Todo");
+    expect(columnForState(board, issue("No Status"), undefined)).toBeUndefined();
+  });
+});

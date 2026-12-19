@@ -22,13 +22,16 @@ function boardHolds(board: BoardSnapshot, item: WorkItem): boolean {
       return config.projects.includes(item.source.project);
     case "azure-devops":
       return config.project === item.source.project && config.columns.some((column) => column.stateMappings[item.source.type] !== undefined);
+    case "github":
+      return config.project === item.source.project;
   }
 }
 
 /**
  * The column an item in a state sits in. Azure DevOps boards map each type's states to
  * columns. Jira's columns hold status ids, which drafts don't have, so a column named
- * like the status wins, then the first column of the status's category.
+ * like the status wins, then the first column of the status's category. A GitHub Project's
+ * columns are its Status options, and an item's state is the option's name.
  */
 export function columnForState(board: BoardSnapshot, item: Pick<WorkItem, "source">, category: StatusCategory | undefined): Column | undefined {
   const { config } = board;
@@ -42,6 +45,11 @@ export function columnForState(board: BoardSnapshot, item: Pick<WorkItem, "sourc
     case "jira": {
       const named = config.columns.find((column) => column.name.toLowerCase() === state.toLowerCase());
       if (named) return named;
+      break;
+    }
+    case "github": {
+      const option = config.columns.find((column) => column.name === state);
+      if (option) return option;
       break;
     }
     default:

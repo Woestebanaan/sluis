@@ -1,6 +1,6 @@
-/** What the worker needs from either tool. Both readers implement this, and only read. */
+/** What the worker needs from a tool. Each tool's reader implements this, and only reads. */
 import { z } from "zod";
-import { normalizeSprintState, type AdoFound, type ItemPage, type JiraFound, type PersonSighting, type Source, type SprintState, type SyncedItem, type ToolCatalog } from "@planner/core";
+import { normalizeSprintState, type AdoFound, type GithubFound, type ItemPage, type JiraFound, type PersonSighting, type Source, type SprintState, type SyncedItem, type ToolCatalog } from "@planner/core";
 
 interface CheckLine {
   label: string;
@@ -16,13 +16,14 @@ interface CheckLine {
 /** What a tool offers for the mapping, without when it was looked in: the caller knows the time. */
 export type FoundInJira = Omit<JiraFound, "at" | "problems">;
 export type FoundInAdo = Omit<AdoFound, "at" | "problems">;
+type FoundInGithub = Omit<GithubFound, "at" | "problems">;
 
 export interface Discovery {
   checks: CheckLine[];
   /** What was found, as lines in mapping.yaml's shape with comments, for `pnpm sync:check` to print. */
   mappingHints: string[];
   /** The same as values, for the settings page to offer and for a first mapping (core's mapping.ts). */
-  found: { jira?: FoundInJira; azureDevOps?: FoundInAdo };
+  found: { jira?: FoundInJira; azureDevOps?: FoundInAdo; github?: FoundInGithub };
 }
 
 export interface ToolReader {

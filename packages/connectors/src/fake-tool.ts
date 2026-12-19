@@ -369,6 +369,9 @@ export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeT
           item.columns.set(target.board.id, { column: target.column });
           break;
         }
+        case "github":
+          // The pretend tool is Jira and Azure DevOps (PretendSystem): it holds no GitHub board.
+          throw new WriteRefusedError(`${target.board.name} is a GitHub Project, which the pretend tool doesn't have.`);
         default:
           config satisfies never;
       }
