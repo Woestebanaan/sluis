@@ -217,6 +217,17 @@ describe("a line of a setting there no longer is (ai.enabled, which sluis wrote 
     expect(readSettingsText(await fileText()).values).toMatchObject({ "ai.enabled": false, "planning.days": "working" });
   });
 
+  it("is the same for terminals.enabled, which was the switch for terminals until 2026-12-19", async () => {
+    await save('{\n  "terminals.enabled": true,\n  "planning.days": "working"\n}\n');
+    const store = await open();
+    expect(store.state().problems).toEqual([]);
+    await store.change({ set: { "jobs.fullSync.at": "04:00" } });
+    expect(await fileText()).not.toContain("terminals.enabled");
+    await save('{\n  "terminals.enabled": false\n}\n');
+    const again = await open();
+    expect(again.state().problems).toMatchObject([{ id: "terminals.enabled", line: 2, message: expect.stringContaining("they're on while a cluster is switched on") }]);
+  });
+
   it("can't be written from the app any more", async () => {
     const store = await open();
     expect(await refusal(store.change({ set: { "ai.enabled": true } }))).toMatch(/There's no setting ai\.enabled/);

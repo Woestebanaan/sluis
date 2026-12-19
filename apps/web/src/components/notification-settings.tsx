@@ -15,7 +15,7 @@ import { Setting } from "@/components/setting";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useSetting } from "@/lib/queries";
+import { useTerminalsOn } from "@/lib/queries";
 import { useUpdates } from "@/lib/updates";
 
 /** Each kind's setting, in the kinds' own order. */
@@ -25,7 +25,7 @@ export function NotificationSettings() {
   // The shell is there when the page can ask it about updates: only the app's own window can.
   const inTheApp = useUpdates() !== undefined;
   const test = useMutation({ mutationFn: api.testNotification });
-  const terminalsOn = useSetting("terminals.enabled").value;
+  const terminalsOn = useTerminalsOn().value;
 
   return (
     <div className="flex flex-col gap-4">

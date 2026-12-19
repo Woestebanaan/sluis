@@ -49,7 +49,7 @@ import { useFocusId, useSelectItem } from "@/lib/details";
 import { itemRefText } from "@/lib/editing";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
-import { useAiOn, useMemories, useMeta, useSetting, useSettings } from "@/lib/queries";
+import { useAiOn, useMemories, useMeta, useSettings, useTerminalsOn } from "@/lib/queries";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
@@ -88,7 +88,7 @@ export function CommandMenu() {
   const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
   const syncing = useSyncing();
-  const terminalsOn = useSetting("terminals.enabled").value;
+  const terminalsOn = useTerminalsOn().value;
 
   // Ctrl/⌘+K anywhere, and "/" when not typing, as in most apps with a menu like this.
   // On the board and the list, Ctrl/⌘+F too: only the cards and rows on screen are in the page,

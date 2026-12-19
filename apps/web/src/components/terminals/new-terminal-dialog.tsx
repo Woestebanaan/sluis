@@ -7,8 +7,8 @@
  *
  * The task is a work item, searched for here, or the one it was opened on, which I can change
  * or clear; and Context, my own words, at the top of its task's file, or its task when there's
- * no item (2026-12-18). The kind's config files are in Settings › Terminals alone, and no longer
- * shown here (2026-12-19); a secret one names is, under Environment. The network is the kind's to start with, and
+ * no item (2026-12-18). What starts is a kind by its name, with a button to Settings › Terminals,
+ * where its image, command and config files are: they're no longer shown here (2026-12-19); a secret one names is, under Environment. The network is the kind's to start with, and
  * mine to choose for this start, with names in its list as well as addresses, and a warning
  * when none is listed (2026-12-18). On a cluster that doesn't hold a terminal to its network, a
  * list can't be chosen, and Start waits for the internet (2026-12-18). What the kind needs that the
@@ -34,7 +34,7 @@
 import { COPIES_ASK_BYTES, secretsInFiles, type FolderLook, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronsUpDown, FileText, Folder, Loader2, X } from "lucide-react";
+import { ChevronsUpDown, FileText, Folder, Loader2, Settings, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Code } from "@/components/code";
 import { ItemSearch, PICKER_BUTTON } from "@/components/parent-search";
@@ -428,9 +428,9 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
           </Row>
           <Row label="Start" htmlFor="terminal-kind">
             {kind ? (
-              <>
+              <div className="flex items-center gap-2">
                 <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setNetworkChoice(undefined))}>
-                  <SelectTrigger id="terminal-kind" className="w-full">
+                  <SelectTrigger id="terminal-kind" className="min-w-0 flex-1">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -441,11 +441,14 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="truncate font-mono text-xs text-muted-foreground" title={kind.command}>
-                  {kind.command}
-                </p>
-                <p className="truncate text-xs text-muted-foreground">in {kind.image}</p>
-              </>
+                {/* What a kind is, its command and image among it, is said there. */}
+                <Button asChild variant="outline">
+                  <Link to="/settings" search={{ section: "terminals", setting: "terminals.kinds" }}>
+                    <Settings />
+                    Terminal settings
+                  </Link>
+                </Button>
+              </div>
             ) : (
               <p className="pt-2 text-sm text-muted-foreground">
                 No kind of terminal yet. Add one in{" "}

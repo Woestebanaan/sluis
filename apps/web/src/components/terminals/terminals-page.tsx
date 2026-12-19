@@ -5,7 +5,7 @@
  *
  * Every button here is my own click: New terminal's Start, and the list's Stop and Remove, which
  * show on the selected row and on a row the pointer or the focus is on; Remove takes its container off the cluster with the files in
- * it (CLAUDE.md, hard rule 9). While terminals are switched off the page says so and asks the api
+ * it (CLAUDE.md, hard rule 9). While terminals are off the page says so and asks the api
  * nothing.
  */
 import { displayId, endWords, inListOrder, TERMINAL_STAGE_WORDS, terminalIsThere, terminalName, terminalNetworkLine, terminalTakesInput, type Terminal, type TerminalItem } from "@planner/core";
@@ -25,7 +25,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { api } from "@/lib/api";
 import { FocusLink } from "@/lib/details";
 import { dateTime, errorMessage, timeAgo } from "@/lib/format";
-import { queryKeys, useItem, useSetting, useTerminalClusters, useTerminalProposal, useTerminals } from "@/lib/queries";
+import { queryKeys, useItem, useTerminalClusters, useTerminalProposal, useTerminals, useTerminalsOn } from "@/lib/queries";
 
 const settingsLink = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
@@ -390,7 +390,7 @@ function Message({ children }: { children: React.ReactNode }) {
 export function TerminalsPage() {
   const search = useSearch({ from: "/_site/terminals" });
   const navigate = useNavigate();
-  const on = useSetting("terminals.enabled");
+  const on = useTerminalsOn();
   const list = useTerminals();
   const clusters = useTerminalClusters().data;
   const now = useNow();
@@ -414,7 +414,7 @@ export function TerminalsPage() {
     return (
       <Message>
         <p>
-          Terminals are switched off. Switch them on in{" "}
+          Terminals are off. Switch a cluster on in{" "}
           <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
             Settings, under Terminals
           </Link>

@@ -276,7 +276,7 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
 - **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
   **Take it off the list alone** when the cluster can't take the removal; the container is then
   the cluster's to remove (it does, the hours set under Terminals after its program ended).
-- **Terminals switched off with some still there.** Settings, Terminals says how many and where,
+- **A cluster switched off with terminals still there.** Settings, Terminals says how many and where,
   and **Remove them** takes them away. Left alone they run on, and each goes the hours set after
   its program ends. While off, a removal is the one thing sluis asks a cluster.
 - **What a container holds.** Its secrets stay in it until it's removed: Remove takes them away

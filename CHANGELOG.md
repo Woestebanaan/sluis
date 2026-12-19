@@ -13,7 +13,12 @@ shown beside it.
 - **A kind of terminal has an Environment instead of Secrets.** Each name its programs look for is a text, one of your
   variables or a secret, so `OPENAI_MODEL` can be `${variable:sluis.chatModel}` without a config file. The secrets you
   added stay as they are. New terminal shows all of it before you start, and you can leave any of it out of one start.
-- **New terminal no longer shows the kind's config files.** They're in Settings › Terminals, as before.
+- **New terminal is shorter.** It names the kind that starts, with a **Terminal settings** button beside it, and no longer
+  repeats its command, image and config files, which are in Settings › Terminals, as before.
+- **Terminals are on while a cluster is switched on, and off without one.** The switch for terminals as a whole is gone,
+  as AI has none: switch a cluster on under Settings › Terminals, which still looks first whether it answers and is made
+  ready. If you had switched terminals off and left a cluster on, they're on after this update: switch that cluster off.
+- **A terminal left on a cluster you switched off can still be removed,** in Settings › Terminals or from the list.
 
 ## 0.70.5 — 2026-12-19
 

@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { clusterNetworkSchema, clustersViewSchema, DEFAULT_SETTINGS, terminalReadAnswerSchema, terminalReadSchema, homeLookSchema, homeResultSchema, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
-import { ClusterError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
+import { ClusterError, KubeconfigError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
 import { proposeTerminal, readTerminalManifest, readTerminalProposal, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
@@ -28,7 +28,6 @@ const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian
 const HARNESS: TerminalProfile = { ...SHELL, name: "Harness", setup: "install it", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }], network: "internet", longestRunHours: 4, memoryGb: 2 };
 const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.io/library/no-such-image:1" };
 const ON: Partial<SettingsValues> = {
-  "terminals.enabled": true,
   "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }],
   "terminals.kinds": [SHELL, HARNESS, NO_IMAGE],
 };
@@ -151,12 +150,12 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
 
 describe("a start", () => {
   it("is refused while terminals are switched off, and nothing is asked of a cluster", async () => {
-    settings = { ...ON, "terminals.enabled": false };
+    settings = { ...ON, "terminals.clusters.contexts": [] };
     const { clusters, asked } = keeping();
     const { start, list } = world(clusters);
     const response = await start();
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: "Terminals are switched off. Switch them on in Settings, under Terminals." });
+    expect(await response.json()).toEqual({ error: "Terminals are off: no cluster is switched on. Switch one on in Settings, under Terminals." });
     expect(asked).toEqual([]);
     expect(await list()).toEqual([]);
   });
@@ -531,9 +530,9 @@ describe("whether a cluster holds a terminal to its network (PLAN.md M31)", () =
     const { clusters, asked } = keeping();
     const { json } = world(clusters);
     expect((await json("POST", "/api/terminals/clusters/network", { name: "sluis-pretend", server: "https://elsewhere.example.com" })).status).toBe(409);
-    settings = { ...ON, "terminals.enabled": false };
+    settings = { ...ON, "terminals.clusters.contexts": [] };
     const off = await tested(json);
-    expect([off.status, await off.json()]).toEqual([409, { error: TERMINALS_OFF }]);
+    expect([off.status, await off.json()]).toEqual([409, { error: `sluis-pretend isn't switched on at ${ADDRESS}. Switch it on in Settings, under Terminals.` }]);
     expect(asked).toEqual([]);
   });
 });
@@ -696,7 +695,7 @@ describe("copies of my folders", () => {
     const look = await json("POST", "/api/terminals/folder", { path: path.join(mine, "shop") });
     expect(await look.json()).toMatchObject({ name: "shop", files: 4, signIns: { addresses: 1, headers: 0 } });
     expect((await json("POST", "/api/terminals/folder", { path: path.join(mine, "data") })).status).toBe(400);
-    settings = { ...settings, "terminals.enabled": false };
+    settings = { ...settings, "terminals.clusters.contexts": [] };
     expect((await json("POST", "/api/terminals/folder", { path: path.join(mine, "shop") })).status).toBe(409);
   });
 });
@@ -851,21 +850,27 @@ describe("a running terminal", () => {
   });
 });
 
-describe("a context I switched off, and terminals switched off", () => {
-  it("isn't reached: Remove says so and offers the list alone, which takes it", async () => {
-    const { clusters, asked } = keeping();
+describe("a context I switched off, and terminals with the last one", () => {
+  it("is asked to remove one alone, at the address it was started on; when that can't be, Remove says so and offers the list alone", async () => {
+    const pretend = pretendClusters();
+    let moved = false;
+    const clusters: Clusters = {
+      read: pretend.read,
+      on: (files, context) => {
+        if (moved) throw new KubeconfigError("kubectl's file now has another address for it.");
+        return pretend.on(files, context);
+      },
+    };
     const { started, until, json, list } = world(clusters);
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
     settings = { ...ON, "terminals.clusters.contexts": [] };
-    asked.length = 0;
+    const stopped = await json("POST", `/api/terminals/${terminal.id}/stop`);
+    expect([stopped.status, await stopped.json()]).toEqual([409, { error: "The context sluis-pretend isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals." }]);
+    moved = true;
     const refused = await json("DELETE", `/api/terminals/${terminal.id}`);
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { error: string }).error).toBe(
-      "The context sluis-pretend isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals. It's still on its cluster, which removes it by itself once its time is over. You can take it off the list alone.",
-    );
-    expect((await json("POST", `/api/terminals/${terminal.id}/stop`)).status).toBe(409);
-    expect(asked).toEqual([]);
+    expect(((await refused.json()) as { error: string }).error).toBe("kubectl's file now has another address for it. It's still on its cluster, which removes it by itself once its time is over. You can take it off the list alone.");
     expect((await json("DELETE", `/api/terminals/${terminal.id}?forget=true`)).status).toBe(200);
     expect(await list()).toEqual([]);
   });
@@ -874,7 +879,7 @@ describe("a context I switched off, and terminals switched off", () => {
     const { started, until, life, app } = world();
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
-    settings = { ...ON, "terminals.enabled": false };
+    settings = { ...ON, "terminals.clusters.contexts": [] };
     await life.resume();
     expect(life.session(terminal.id)).toBeUndefined();
     expect((await app.request(`/api/terminals/${terminal.id}/stream`)).status).toBe(409);
@@ -890,25 +895,18 @@ describe("a context I switched off, and terminals switched off", () => {
     const { started, until } = world(fetching);
     const terminal = await started();
     await until(terminal.id, (now) => now.stage === "fetching");
-    settings = { ...ON, "terminals.enabled": false };
-    expect((await until(terminal.id, (now) => now.state === "failed")).said).toBe(TERMINALS_OFF);
+    settings = { ...ON, "terminals.clusters.contexts": [] };
+    expect((await until(terminal.id, (now) => now.state === "failed")).said).toMatch(/^The context sluis-pretend isn't switched on/);
     const asked = looks;
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(looks).toBe(asked);
-
-    // The same for its context alone.
-    settings = { ...ON };
-    const other = await started();
-    await until(other.id, (now) => now.stage === "fetching");
-    settings = { ...ON, "terminals.clusters.contexts": [] };
-    expect((await until(other.id, (now) => now.state === "failed")).said).toMatch(/^The context sluis-pretend isn't switched on/);
   });
 
   it("are still listed while terminals are off, and Remove reaches their clusters then, and nothing else does", async () => {
     const { started, until, list, json, app } = world();
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
-    settings = { ...ON, "terminals.enabled": false };
+    settings = { ...ON, "terminals.clusters.contexts": [] };
     expect((await list()).map((one) => one.id)).toEqual([terminal.id]);
     expect((await json("POST", `/api/terminals/${terminal.id}/stop`)).status).toBe(409);
     expect((await app.request(`/api/terminals/${terminal.id}/files`)).status).toBe(409);
@@ -1244,7 +1242,7 @@ describe("a terminal's screen, read by the agent once for each yes (PLAN.md M33)
     const terminal = await started();
     for (let n = 0; n < 3; n++) await reads.ask({ terminal: terminal.id });
     expect(await reads.ask({ terminal: terminal.id })).toEqual({ error: "Other reads of a terminal are still waiting for the person: wait for their answer first.", status: 409 });
-    settings = { ...settings, "terminals.enabled": false };
+    settings = { ...settings, "terminals.clusters.contexts": [] };
     expect(await reads.ask({ terminal: terminal.id })).toEqual({ error: TERMINALS_OFF, status: 409 });
     reads.close();
   });

@@ -14,7 +14,7 @@
  * refused on one that doesn't hold it (PLAN.md M31, "Does the cluster hold the network?"). A screen I allowed the
  * agent to read is the lines of the screen held here, with the value of every saved secret blanked
  * out (`readScreen`, for reads.ts; PLAN.md M33). It asks no cluster anything
- * while terminals are switched off but to remove one on my click, and none whose context isn't
+ * while terminals are off but to remove one on my click, and none whose context isn't
  * switched on at the address a terminal was started on.
  *
  * A secret's value is read for a start, handed to the cluster, and kept nowhere here (hard
@@ -37,7 +37,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile } from "@planner/core";
+import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile, terminalsOn } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -176,7 +176,7 @@ export interface Terminals {
   close(): void;
 }
 
-export const TERMINALS_OFF = "Terminals are switched off. Switch them on in Settings, under Terminals.";
+export const TERMINALS_OFF = "Terminals are off: no cluster is switched on. Switch one on in Settings, under Terminals.";
 const CUT_SHORT = "sluis stopped while this terminal was starting, so it never got its files. Remove it and start it again.";
 /** How much of what a terminal wrote before is asked of its cluster when sluis takes hold of it again. */
 const WRITTEN_BEFORE_BYTES = 256 * 1024;
@@ -262,20 +262,19 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
   /**
    * The settings, while they let sluis reach this terminal's cluster; a refusal when they don't.
-   * Also asked between the steps of a start, so one whose terminals or context were switched off
+   * Also asked between the steps of a start, so one whose context was switched off
    * meanwhile goes no further and asks its cluster nothing more: its container then ends by
    * itself at the time it had to come up.
    */
   const stillOn = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): SettingsValues => {
     const values = deps.values();
-    if (!values["terminals.enabled"] && !removing) throw new TerminalRefusal(409, TERMINALS_OFF);
-    const enabled = values["terminals.clusters.contexts"].find((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
-    if (!enabled) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
+    const enabled = values["terminals.clusters.contexts"].some((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
+    if (!enabled && !removing) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
     return values;
   };
   /**
    * The cluster a terminal is on, while its context is still switched on at the address it was
-   * started on. With terminals switched off only for a removal, on my click in Settings (rule 9:
+   * started on. Switched off only for a removal, on my click and at that same address (rule 9:
    * off, none starts; what I started I can still take away).
    */
   const clusterOf = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): TerminalCluster => {
@@ -673,7 +672,6 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
     testNetwork: async (context) => {
       const values = deps.values();
-      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
       const enabled = values["terminals.clusters.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
       if (!enabled) throw new TerminalRefusal(409, `${context.name} isn't switched on at ${context.server}. Switch it on in Settings, under Terminals.`);
       let found: ClusterNetwork;
@@ -706,7 +704,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
     start: async (request) => {
       const values = deps.values();
-      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
+      if (!terminalsOn(values)) throw new TerminalRefusal(409, TERMINALS_OFF);
       if (!values["terminals.kinds"].some((kind) => kind.name === request.kind)) throw new TerminalRefusal(404, `There's no kind of terminal named ${request.kind}. Settings, under Terminals, lists the kinds.`);
       const context = values["terminals.clusters.contexts"].find((one) => one.name === request.context);
       if (!context) throw new TerminalRefusal(409, `${request.context} isn't a cluster you switched on. Switch it on in Settings, under Terminals.`);
@@ -1005,7 +1003,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
     folder: async (wanted) => {
       const values = deps.values();
-      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
+      if (!terminalsOn(values)) throw new TerminalRefusal(409, TERMINALS_OFF);
       try {
         const { path, name, files, bytes, leftOut, signIns } = await readFolder(wanted, await guardedNow(values["terminals.clusters.kubeconfig"]));
         return { path, name, files, bytes, ...(leftOut ? { leftOut } : {}), ...(signIns ? { signIns } : {}) };
@@ -1021,12 +1019,12 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (closing) return;
       if (!resumed) {
         resumed = true;
-        // A context switched off or on, terminals switched off or on: what's held follows the settings.
+        // A context switched off or on, and terminals with the last or the first: what's held follows the settings.
         stopHearing = deps.events.subscribe((event) => {
           if (event.type === "settings.changed") void resume().catch((error: unknown) => log.warn(`The terminals couldn't follow a change of the settings: ${safeErrorText(error)}`));
         });
       }
-      if (!deps.values()["terminals.enabled"]) {
+      if (!terminalsOn(deps.values())) {
         // Switched off: nothing is held and no cluster is asked. What runs, runs on.
         for (const id of [...sessions.keys(), ...watches.keys(), ...tries.keys(), ...relays.keys()]) letGo(id);
         return;

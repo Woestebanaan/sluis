@@ -38,7 +38,7 @@ test.afterAll(async ({ request }) => {
 
 /** Terminals on, on the pretend cluster that's made ready, with the kinds given. */
 async function switchOn(request: APIRequestContext, kinds: unknown[] = [SHELL]) {
-  const set = { "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.kinds": kinds };
+  const set = { "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.kinds": kinds };
   const answer = await request.patch(`${API}/api/settings`, { data: { set } });
   expect(answer.ok(), await answer.text()).toBe(true);
 }
@@ -86,7 +86,7 @@ const terminals = async (request: APIRequestContext) => ((await (await request.g
 test.describe("Terminals", () => {
   test("off: no button in the menu, and the page says where to switch them on", async ({ page }) => {
     await open(page);
-    await expect(page.getByText("Terminals are switched off.")).toBeVisible();
+    await expect(page.getByText("Terminals are off. Switch a cluster on in Settings, under Terminals.")).toBeVisible();
     await expect(menuButton(page)).toHaveCount(0);
     await page.getByRole("link", { name: "Settings, under Terminals" }).click();
     await expect(page).toHaveURL(/\/settings\?section=terminals/);
@@ -100,10 +100,11 @@ test.describe("Terminals", () => {
     await expect(list(page)).toContainText("sluis-pretend");
 
     await list(page).getByRole("button", { name: "New terminal" }).click();
-    // All it gets, before it starts: no task, the kind's command and image, the cluster, no secret, no network.
+    // All it gets, before it starts: no task, the kind, the cluster, no secret, no network. What the kind is, Settings says.
     await expect(dialog(page).getByRole("combobox", { name: "Task" })).toHaveText("No work item. Choose one…");
-    await expect(dialog(page)).toContainText("bash");
-    await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
+    await expect(dialog(page).getByRole("combobox", { name: "Start" })).toHaveText("Shell");
+    await expect(dialog(page)).not.toContainText("docker.io/library/debian:13");
+    await expect(dialog(page).getByRole("link", { name: "Terminal settings" })).toHaveAttribute("href", /\/settings\?section=terminals&setting=terminals\.kinds$/);
     await expect(dialog(page).getByRole("combobox", { name: "Where" })).toContainText("sluis-pretend");
     await expect(dialog(page).getByRole("combobox", { name: "Network" })).toHaveText("The addresses listed");
     await expect(dialog(page).getByRole("textbox", { name: "Addresses and names for this start" })).toHaveValue("");
@@ -166,7 +167,7 @@ test.describe("Terminals", () => {
     await open(page);
     await list(page).getByRole("button", { name: "New terminal" }).click();
     // The kind's config file is Settings' alone.
-    await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
+    await expect(dialog(page).getByRole("combobox", { name: "Start" })).toHaveText("Configured");
     await expect(dialog(page)).not.toContainText("settings.json");
 
     // A task chosen here, by searching, and taken back again.
@@ -550,7 +551,7 @@ test.describe("Terminals", () => {
     await switchOn(request);
     await open(page);
     await start(page);
-    const answer = await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": false } } });
+    const answer = await request.patch(`${API}/api/settings`, { data: { set: { "terminals.clusters.contexts": [] } } });
     expect(answer.ok()).toBe(true);
     await page.goto("/settings?section=terminals");
     const still = page.getByRole("status").filter({ hasText: "still on sluis-pretend" });

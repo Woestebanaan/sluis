@@ -637,7 +637,7 @@ test.describe("settings.jsonc and the page", () => {
 
   test("a list that waits shows only what differs, and both whole when I ask", async ({ page, request }) => {
     const kind = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] };
-    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": true, "terminals.kinds": [kind] } } })).ok()).toBe(true);
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.kinds": [kind] } } })).ok()).toBe(true);
     const before = await fileLines(request);
     await openListening(page, "/settings");
     await writeFile(request, { ...before, "terminals.kinds": [{ ...kind, command: "sh", addresses: [...kind.addresses, "pypi.org:443", "github.com:443"] }] });
@@ -922,8 +922,8 @@ test.describe("settings.jsonc and the page", () => {
 
 test.describe("the Settings page's sections", () => {
   test("show every setting's row in the section and the part its id names, as settings.jsonc's headings do (M36)", async ({ page, request }) => {
-    // Terminals on, as the window would switch them on, so their parts show.
-    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": true } } })).ok()).toBe(true);
+    // Terminals on, as the window would switch a cluster on, so their notification shows.
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://pretend.example.com:6443" }] } } })).ok()).toBe(true);
     await page.goto("/settings");
     await expect(connections(page)).toBeVisible();
     await expect(page.locator('[data-setting="jobs.dailyCheck.at"]')).toBeVisible();

@@ -75,7 +75,7 @@ import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
 import { isWindows } from "@/lib/keys";
 import { useSavedKey } from "@/lib/model-server";
-import { queryKeys, useSecrets, useSetting, useTerminalClusters, useVariables } from "@/lib/queries";
+import { queryKeys, useSecrets, useTerminalClusters, useVariables } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 import { titleBar } from "@/lib/title-bar";
 
@@ -233,7 +233,6 @@ function Context({
   several,
   namespace,
   yaml,
-  off,
   busy,
   onSwitch,
   testing,
@@ -244,7 +243,6 @@ function Context({
   several: boolean;
   namespace: string;
   yaml: string;
-  off: boolean;
   busy: boolean;
   onSwitch: (on: boolean, done: (look: ClusterLook | Error | undefined) => void) => void;
   testing: boolean;
@@ -308,8 +306,8 @@ function Context({
         {looking && <Loader2 aria-hidden className="mt-1.5 size-4 animate-spin text-muted-foreground" />}
         <Switch
           checked={used}
-          // One that can't be used can still be switched off, and nothing is switched on while terminals are off.
-          disabled={busy || looking || (!row.enabled && (row.cant !== undefined || off))}
+          // One that can't be used can still be switched off.
+          disabled={busy || looking || (!row.enabled && row.cant !== undefined)}
           aria-label={`Terminals on ${row.name}`}
           className="mt-1"
           onCheckedChange={(on) => {
@@ -334,7 +332,6 @@ function Context({
  */
 export function ContextsControl({ value, pending, save }: SettingControlProps) {
   const clusters = useTerminalClusters();
-  const on = useSetting("terminals.enabled").value;
   const look = useMutation({ mutationFn: api.lookAtCluster });
   const queryClient = useQueryClient();
   // On my click alone: right after a switch-on, and on Test again. It can take a minute, for its image.
@@ -373,7 +370,6 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
               several={view.files.length > 1}
               namespace={view.namespace}
               yaml={view.namespaceYaml}
-              off={!on}
               busy={pending !== undefined}
               onSwitch={(to, done) => flip(row, to, done)}
               testing={test.isPending && test.variables.name === row.name}
@@ -383,7 +379,7 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
           ))}
         </ul>
       )}
-      <p className="text-xs text-muted-foreground">{on ? "For one that isn't listed, sign in to it with kubectl." : "Switch terminals on to choose where they run."}</p>
+      <p className="text-xs text-muted-foreground">For one that isn&apos;t listed, sign in to it with kubectl.</p>
     </div>
   );
 }

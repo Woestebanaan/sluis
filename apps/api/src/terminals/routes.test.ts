@@ -20,7 +20,6 @@ function appWith(settings: Partial<SettingsValues>, clusters?: Clusters) {
   const look = (body: unknown) => app.request("/api/terminals/clusters/look", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return { app, view, look };
 }
-const ON = { "terminals.enabled": true } as const;
 
 /** Clusters that count how often one is asked, on top of the pretend ones. */
 function counting(): { clusters: Clusters; asked: string[] } {
@@ -40,7 +39,7 @@ function counting(): { clusters: Clusters; asked: string[] } {
 
 describe("GET /api/terminals/clusters", () => {
   it("lists the contexts of kubectl's files, each with where it is and how it signs in", async () => {
-    const view = await appWith(ON).view();
+    const view = await appWith({}).view();
     expect(view.files).toEqual([{ path: "~/.kube/config" }]);
     expect(view).toMatchObject({ namespace: "sluis" });
     expect(view.namespaceYaml).toContain("kind: Namespace");
@@ -61,35 +60,27 @@ describe("GET /api/terminals/clusters", () => {
   });
 
   it("names the program a context signs in through, which sluis doesn't run", async () => {
-    const work = (await appWith(ON).view()).contexts.find((row) => row.name === "work");
+    const work = (await appWith({}).view()).contexts.find((row) => row.name === "work");
     expect(work).toMatchObject({ signIn: ["program"], cant: "It signs in through a program, aws, which sluis doesn't run yet.", enabled: false });
   });
 
   it("asks only an enabled context's cluster whether it answers and is made ready", async () => {
     const { clusters, asked } = counting();
-    const view = await appWith({ ...ON, "terminals.clusters.contexts": [READY] }, clusters).view();
+    const view = await appWith({ "terminals.clusters.contexts": [READY] }, clusters).view();
     expect(asked).toEqual(["sluis-pretend"]);
     expect(view.contexts.map((row) => [row.name, row.enabled, row.state])).toEqual([["sluis-pretend", true, "ready"], ["pretend", false, undefined], ["work", false, undefined]]);
   });
 
-  it("asks no cluster anything while terminals are switched off", async () => {
-    const { clusters, asked } = counting();
-    const view = await appWith({ "terminals.clusters.contexts": [READY] }, clusters).view();
-    expect(asked).toEqual([]);
-    expect(view.contexts[0]).toMatchObject({ enabled: true, moved: false });
-    expect(view.contexts[0]?.state).toBeUndefined();
-  });
-
   it("doesn't use a context whose address is no longer the one I enabled", async () => {
     const { clusters, asked } = counting();
-    const view = await appWith({ ...ON, "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://elsewhere.example.com" }] }, clusters).view();
+    const view = await appWith({ "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://elsewhere.example.com" }] }, clusters).view();
     expect(asked).toEqual([]);
     expect(view.contexts[0]).toMatchObject({ enabled: true, moved: true, server: ADDRESS });
     expect(view.contexts[0]?.state).toBeUndefined();
   });
 
   it("keeps a context I enabled that kubectl's file no longer has, so it can be switched off", async () => {
-    const view = await appWith({ ...ON, "terminals.clusters.contexts": [{ name: "old", server: "https://old.example.com" }] }).view();
+    const view = await appWith({ "terminals.clusters.contexts": [{ name: "old", server: "https://old.example.com" }] }).view();
     expect(view.contexts.at(-1)).toMatchObject({ name: "old", server: "https://old.example.com", enabled: true, cant: "kubectl's file no longer has this context." });
   });
 
@@ -99,33 +90,25 @@ describe("GET /api/terminals/clusters", () => {
       read: pretend.read,
       on: () => ({ ...pretend.on([], READY), look: async () => Promise.reject(new KubeconfigError("sluis can't use the context sluis-pretend: the file kubectl's file names for its client key couldn't be read.")) }),
     };
-    const view = await appWith({ ...ON, "terminals.clusters.contexts": [READY] }, clusters).view();
+    const view = await appWith({ "terminals.clusters.contexts": [READY] }, clusters).view();
     expect(view.contexts[0]).toMatchObject({ state: "silent", said: "sluis can't use the context sluis-pretend: the file kubectl's file names for its client key couldn't be read." });
   });
 
   it("writes the files as the variable KUBECONFIG does on this system", async () => {
-    expect((await appWith({ ...ON, "terminals.clusters.kubeconfig": ["~/.kube/config", "~/.kube/homelab.yaml"] }).view()).separator).toBe(process.platform === "win32" ? ";" : ":");
+    expect((await appWith({ "terminals.clusters.kubeconfig": ["~/.kube/config", "~/.kube/homelab.yaml"] }).view()).separator).toBe(process.platform === "win32" ? ";" : ":");
   });
 });
 
 describe("POST /api/terminals/clusters/look, on my click on a context's switch", () => {
   it("says a namespace is made ready, or that it isn't", async () => {
-    const { look } = appWith(ON);
+    const { look } = appWith({});
     expect(await (await look(READY)).json()).toEqual({ state: "ready" });
     expect(await (await look({ name: "pretend", server: ADDRESS })).json()).toEqual({ state: "notReady" });
   });
 
-  it("looks at no cluster while terminals are switched off", async () => {
-    const { clusters, asked } = counting();
-    const answer = await appWith({}, clusters).look(READY);
-    expect(answer.status).toBe(409);
-    expect(await answer.json()).toEqual({ error: "Terminals are switched off. Switch them on in Settings, under Terminals." });
-    expect(asked).toEqual([]);
-  });
-
   it("refuses a context kubectl's file doesn't have, one sluis can't use, and one at another address than the list showed", async () => {
     const { clusters, asked } = counting();
-    const { look } = appWith(ON, clusters);
+    const { look } = appWith({}, clusters);
     expect((await look({ name: "nowhere", server: ADDRESS })).status).toBe(404);
     const work = await look({ name: "work", server: "https://k8s.work.example.com" });
     expect(work.status).toBe(409);

@@ -544,12 +544,6 @@ export const SETTINGS = {
   // Terminals (PLAN.md M31): a shell in a short-lived container on a Kubernetes cluster. Off
   // until switched on. Which clusters is decided here; their sign-ins stay in kubectl's files.
   // -------------------------------------------------------------------------
-  "terminals.enabled": setting({
-    title: "Terminals",
-    description: "Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.",
-    schema: z.boolean().default(false),
-    restricted: true,
-  }),
   "terminals.clusters.kubeconfig": setting({
     was: ["terminals.kubeconfig"],
     title: "kubectl's file",
@@ -686,11 +680,16 @@ export const SETTINGS = {
  *
  * ai.enabled (until 2026-12-12) turned AI on. Now AI is on while a chat model is set, so a line
  * that says true says nothing new. One that says false no longer keeps AI off, and that is said.
+ * terminals.enabled (until 2026-12-19) did the same for terminals, which are on while a cluster is.
  */
 export const GONE_SETTINGS: Readonly<Record<string, (value: unknown) => string | undefined>> = {
   "ai.enabled": (value) =>
     value === false
       ? "ai.enabled is no longer a setting, so this line doesn't keep AI off: AI is on while a chat model is set, its address and its name. To keep it off, take the chat model's name out in Settings, under AI. Then take this line out."
+      : undefined,
+  "terminals.enabled": (value) =>
+    value === false
+      ? "terminals.enabled is no longer a setting, so this line doesn't keep terminals off: they're on while a cluster is switched on. To keep them off, switch each cluster off in Settings, under Terminals. Then take this line out."
       : undefined,
 };
 

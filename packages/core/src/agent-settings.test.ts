@@ -43,7 +43,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     const reading = agentSettingsOverviewSchema.parse(
       agentSettingsReading(
         facts({
-          values: { ...DEFAULT_SETTINGS, "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }], "terminals.kinds": [QWEN] },
+          values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }], "terminals.kinds": [QWEN] },
           held: { "connections.jira.address": "https://elsewhere.example.com" },
           problems: [
             { id: "planning.days", line: 4, message: "Give a number of days." },

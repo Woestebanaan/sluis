@@ -10,8 +10,8 @@
  * ready, which the page writes into the kubectl to copy. Neither changes a setting or a cluster,
  * and no answer holds a sign-in. POST /api/terminals/clusters/network tests whether an enabled
  * one holds a terminal to its network, on my click: a small container there, removed again,
- * and what it found is kept for the list to carry. While terminals are switched off, no cluster is asked anything but to remove
- * a terminal, on my click in Settings, where the section offers it for those still there.
+ * and what it found is kept for the list to carry. A cluster that
+ * isn't switched on is asked nothing but that look, and to remove a terminal still there, each on my click.
  *
  * The terminals themselves (life.ts): GET /api/terminals lists them; POST /api/terminals starts
  * one, on my click in New terminal; POST /api/terminals/:id/stop ends its program; DELETE
@@ -60,7 +60,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { jsonBody } from "../input";
 import { clustersView, lookAt } from "./clusters-view";
-import { TerminalRefusal, TERMINALS_OFF, type Terminals } from "./life";
+import { TerminalRefusal, type Terminals } from "./life";
 import type { ReadRefused, TerminalReads } from "./reads";
 
 export interface TerminalRouteDeps {
@@ -81,7 +81,6 @@ export interface TerminalRouteDeps {
 /** The clusters sluis uses: kubectl's own, or the pretend ones on sample data, where no cluster is reached. */
 export const clustersFor = (sampleData: boolean): Clusters => (sampleData ? pretendClusters() : clustersOfKubectl());
 
-const OFF = TERMINALS_OFF;
 /** A terminal's id, as sluis makes them: nothing else is looked up. */
 const ID = /^[a-z0-9]{6,24}$/;
 /** The most that's typed in one go: a paste. More is sent in pieces by the page. */
@@ -113,13 +112,12 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   app.get("/api/terminals/clusters", async (c) => {
     const values = deps.values();
     const networks = await deps.life?.clusterNetworks();
-    return c.json((await clustersView(clusters, { files: values["terminals.clusters.kubeconfig"], enabled: values["terminals.clusters.contexts"], separator, on: values["terminals.enabled"], ...(networks ? { networks } : {}) })) satisfies ClustersView);
+    return c.json((await clustersView(clusters, { files: values["terminals.clusters.kubeconfig"], enabled: values["terminals.clusters.contexts"], separator, ...(networks ? { networks } : {}) })) satisfies ClustersView);
   });
 
   // My click on a context's switch: is its cluster there, and was its namespace made ready? The page enables it only then.
   app.post("/api/terminals/clusters/look", async (c) => {
     const values = deps.values();
-    if (!values["terminals.enabled"]) return c.json({ error: OFF }, 409);
     const context = await jsonBody(c, enabledContextSchema, "context");
     if ("response" in context) return context.response;
     const files = values["terminals.clusters.kubeconfig"];

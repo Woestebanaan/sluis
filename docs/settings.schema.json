@@ -974,12 +974,6 @@
       "deprecated": true,
       "deprecationMessage": "This is called ai.duplicates.judgeEffort now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
-    "terminals.enabled": {
-      "title": "Terminals",
-      "description": "Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.",
-      "default": false,
-      "type": "boolean"
-    },
     "terminals.clusters.kubeconfig": {
       "title": "kubectl's file",
       "description": "Where sluis reads the clusters and their sign-ins from: kubectl's own file, or several, read in this order as the variable KUBECONFIG lists them. sluis keeps no copy of a sign-in and never writes these files. The variable itself isn't read.",

@@ -1,5 +1,5 @@
 /** Query keys and the hooks shared across the app. */
-import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, type AgentName, type AgentPlace, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
+import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, terminalsOn, type AgentName, type AgentPlace, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
@@ -310,12 +310,18 @@ export function useTerminalClusters({ waitingFor }: { waitingFor?: string } = {}
   });
 }
 
+/** Whether terminals are on: a cluster is switched on for them in Settings (core's `terminalsOn`). */
+export function useTerminalsOn(): { value: boolean; loaded: boolean } {
+  const contexts = useSetting("terminals.clusters.contexts");
+  return { value: terminalsOn({ "terminals.clusters.contexts": contexts.value }), loaded: contexts.loaded };
+}
+
 /**
  * The terminals I started (PLAN.md M31), for the page and the menu's count. Asked only while
- * terminals are switched on; live updates read it again when one changes.
+ * terminals are on; live updates read it again when one changes.
  */
 export function useTerminals({ evenWhenOff = false }: { evenWhenOff?: boolean } = {}) {
-  const on = useSetting("terminals.enabled");
+  const on = useTerminalsOn();
   // Settings asks while terminals are off too: it says which are still on their clusters.
   return useQuery({ queryKey: queryKeys.terminals, queryFn: api.terminals, enabled: on.loaded && (on.value || evenWhenOff) });
 }

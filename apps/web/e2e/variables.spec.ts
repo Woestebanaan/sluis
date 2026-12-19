@@ -68,7 +68,7 @@ test("one of mine: added, named in a setting that shows it as written with what 
 });
 
 test("Qwen Code's kind is added on sluis's own chat model, with nothing of this computer typed", async ({ page, request }) => {
-  const set = { "terminals.enabled": true, "ai.chat.address": "http://127.0.0.1:9931/v1", "ai.chat.model": "qwen", "terminals.kinds": [] };
+  const set = { "ai.chat.address": "http://127.0.0.1:9931/v1", "ai.chat.model": "qwen", "terminals.kinds": [] };
   expect((await request.patch(`${API}/api/settings`, { data: { set } })).ok()).toBe(true);
   await page.goto("/settings?section=terminals&setting=terminals.kinds");
   await page.getByRole("button", { name: "Add a kind" }).click();

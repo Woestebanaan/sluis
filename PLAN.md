@@ -1813,8 +1813,8 @@ terminal's overwrites it. Download all of /workspace is an icon in the panel's l
 
 **New terminal** shows whole what a terminal gets before my Start: the task (a work item, the one
 it opened on or one I search for, or none; the agent's proposal's text; and Context, my own
-words, at the top of the task's file or its task without an item), the kind of terminal with its
-command and image, the cluster, the
+words, at the top of the task's file or its task without an item), the kind of terminal by its
+name, with a button to its settings, where its command and image are, the cluster, the
 folders whose copies go in (picked in the system's dialog in the app, typed in a browser, each
 looked at first), its environment (the kind's texts, and the secrets by name) with Leave out, and Add for a secret, the network, and the MCP servers:
 sluis's own and each one I added, a tree of tools each, off at every start, with a line for each
@@ -1823,8 +1823,8 @@ page, from Open a terminal in an item's details, from the command menu, and from
 terminal the chat agent proposed, whose card under the agent's answer shows it whole with Start…
 and Don't start.
 
-**Settings › Terminals** has the switch for terminals as a whole, kubectl's files, the clusters
-with the look before one is switched on and the kubectl that makes its namespace ready, to
+**Settings › Terminals** has kubectl's files, the clusters (terminals are on while one is switched
+on, and there's no other switch) with the look before one is switched on and the kubectl that makes its namespace ready, to
 copy, the kinds of terminal with their environment (texts, and secrets by name) and their config
 files, and how long an ended one stays.
 Switched off while terminals are still on their clusters, it says how many, where, and when each
@@ -5378,13 +5378,20 @@ What holds them:
   no `~/.kube`. Whether picking the file once in the system's own dialog is enough, when the
   file points at others as Minikube's does, is the first box's to try. The cask's shape, which I
   run, and Windows and Linux read it where it is.
-- **Off until I switch it on** (2026-12-13: "make the terminals feature configurable in settings
-  if you want to use terminals or not"). `terminals.enabled`, off to start with and
-  `restricted`. Off, there's no Terminals button in the menu, no New terminal in the command
+- **Off until I switch a cluster on** (2026-12-19: "dont enable terminals unless a (valid)
+  cluster is enabled similar as with AI"). Terminals are on while a cluster is switched on
+  (`terminalsOn` in `packages/core/src/terminals.ts`), and there's no other switch. A cluster is
+  switched on by my click in the app's own window alone, after a look that finds it answering and
+  its namespace made ready; its line is `restricted`, so one written into the file waits for my
+  yes. One that doesn't answer later leaves terminals on, as a model server that sleeps leaves AI
+  on. Until then `terminals.enabled` was a switch of its own (2026-12-13: "make the terminals
+  feature configurable in settings if you want to use terminals or not"); its line is passed
+  over, and said when it's `false` (`GONE_SETTINGS`). Off, there's no Terminals button in the menu, no New terminal in the command
   menu and no Open a terminal in an item's details; the page, reached by its address, says
   terminals are off and where to switch them on; the terminals' routes refuse a start; and the
-  agent isn't given the tool that proposes one. Switched off while terminals still run, the
-  settings page says how many and offers to stop and remove them. Left alone they run on, and
+  agent isn't given the tool that proposes one. A cluster switched off while terminals still run
+  on it, the settings page says how many and offers to remove them: that, on my click and at the
+  address they were started on, is all a switched-off cluster is asked. Left alone they run on, and
   the cluster removes each one a day after it ended.
 - **kubectl's file, the contexts I enabled and the profiles are `restricted` settings** (M28): a
   line written outside the app's window waits for my yes on the page.
@@ -5417,8 +5424,7 @@ up in sluis: it's a context of kubectl's file that I enabled (above). Its namesp
 context's, and `default` when it names none, as with kubectl; the row says which, since that's
 where its terminals run. A context whose namespace wasn't made ready (below) can't be enabled:
 my click on its switch has sluis look at its cluster, and it's saved as enabled only when the
-look finds the namespace ready. No cluster is asked anything before that click, and none while
-terminals are switched off.
+look finds the namespace ready. No cluster is asked anything before that click.
 On Minikube that's kubectl's own context, in `default`, and the one to enable is a second
 context with the same sign-in and the namespace `sluis`. "Is it there" asks for what's in that
 namespace and no more: a sign-in for one namespace can't list them. All of it is HTTPS, the
@@ -5483,9 +5489,9 @@ On the list a terminal is in one of five states: starting (waiting for room on t
 fetching its image, copying, setting up), running, ended, failed (it didn't come up, with the
 cluster's own words for why: a quota, an image that isn't there, a setup that ended with an
 error), and gone, when the cluster no longer has it and only the row is left. Its cluster is
-asked only while terminals are switched on and its context is still enabled at the address it
-was started on. Otherwise nothing is asked of it, and Remove offers to take it off the list
-alone.
+asked only while its context is still enabled at the address it was started on. Otherwise nothing
+is asked of it but to remove the terminal, on my click; when that can't be, Remove offers to take
+it off the list alone.
 
 **Between the window and the backend** (built 2026-12-13). The backend holds each terminal's
 stream to its cluster and keeps its screen (`@xterm/headless`, MIT, with the 2,000 lines above
@@ -5650,7 +5656,7 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 **On the page** (the prototype's picture, 2026-12-12):
 
 - **The menu**: a third group between Planning and Activity, one button with a terminal icon,
-  there only while terminals are switched on. It carries a count, amber as Activity's, of the
+  there only while terminals are on. It carries a count, amber as Activity's, of the
   terminals that rang their bell since I looked at them: a program that asks me something.
 - **`/terminals`**: on the left the terminals, running ones first and ended ones under them,
   each with a dot (running, rang its bell, ended), its item in its tool's style or the profile's
@@ -5706,7 +5712,6 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 
 | Setting | What | |
 |---|---|---|
-| `terminals.enabled` | Whether sluis has terminals at all: the menu's button, the page, a start, and the agent's proposal | `restricted`. Off |
 | `terminals.clusters.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
 | `terminals.clusters.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
 | `terminals.kinds` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run. Not the MCP servers of sluis's a terminal reaches: those are ticked at each start (2026-12-14) | `restricted`. None to start with |
@@ -7223,7 +7228,7 @@ in the names.
   The secrets keep their names: `${secret:…}` names a secret, not a setting.
 
 **The new names** (unchanged: `mapping.*`, `ai.chat.*`, the other `ai.memories.*`,
-`terminals.enabled`, `terminals.removeAfterHours`, `planning.days`, `notifications.*`):
+`terminals.enabled` (gone since 2026-12-19), `terminals.removeAfterHours`, `planning.days`, `notifications.*`):
 
 | Section › part | Was | Becomes |
 |---|---|---|

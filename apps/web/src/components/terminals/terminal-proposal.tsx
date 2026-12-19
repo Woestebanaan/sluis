@@ -15,14 +15,14 @@ import { TypeIcon } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
-import { queryKeys, useSetting, useTerminalProposal, useTerminals } from "@/lib/queries";
+import { queryKeys, useTerminalProposal, useTerminals, useTerminalsOn } from "@/lib/queries";
 
 const LINK = "font-medium text-foreground underline underline-offset-2 hover:no-underline";
 
 function ProposalView({ proposal }: { proposal: TerminalProposal }) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const on = useSetting("terminals.enabled");
+  const on = useTerminalsOn();
   const started = useTerminals().data?.terminals.find((terminal) => terminal.id === proposal.terminalId);
   const decline = useMutation({
     mutationFn: () => api.declineTerminalProposal(proposal.id),
@@ -60,9 +60,9 @@ function ProposalView({ proposal }: { proposal: TerminalProposal }) {
           <span className="text-xs text-muted-foreground">
             {on.loaded && !on.value ? (
               <>
-                Terminals are switched off:{" "}
+                Terminals are off:{" "}
                 <Link to="/settings" search={{ section: "terminals" }} className={LINK}>
-                  switch them on
+                  switch a cluster on
                 </Link>
                 .
               </>

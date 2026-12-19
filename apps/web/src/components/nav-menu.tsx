@@ -16,7 +16,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
-import { useAiOn, useDrafts, useMemories, useSetting, useSkills, useTerminals } from "@/lib/queries";
+import { useAiOn, useDrafts, useMemories, useSkills, useTerminals, useTerminalsOn } from "@/lib/queries";
 import { partSearch } from "@/lib/settings-sections";
 import { rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 
@@ -121,11 +121,11 @@ function SettingsItem({ current }: { current: boolean }) {
 
 /**
  * Terminals, with how many want me: the ones that rang their bell or ended since I looked at
- * them. Not there while terminals are switched off (PLAN.md M31). Live updates refresh the
+ * them. Not there while terminals are off (PLAN.md M31). Live updates refresh the
  * list, so the count follows a bell.
  */
 function TerminalsItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
-  const on = useSetting("terminals.enabled").value;
+  const on = useTerminalsOn().value;
   const wantMe = terminalsWantingMe(useTerminals().data?.terminals ?? []);
   if (!on) return null;
   const label = !wantMe ? "Terminals" : `Terminals: ${wantMe} ${wantMe === 1 ? "wants" : "want"} you`;

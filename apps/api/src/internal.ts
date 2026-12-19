@@ -58,6 +58,7 @@ import {
   readSettingsInputSchema,
   settingsProposalRequestSchema,
   TERMINAL_READ_POLL_MS,
+  terminalsOn,
   terminalReadRequestSchema,
   type TerminalReadAnswer,
   type TerminalReadRequest,
@@ -271,7 +272,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The kinds of terminal, while terminals are on (PLAN.md M31): the agent then has the tool that proposes one. Their names and commands, never their secrets.
   app.get("/internal/terminal-kinds", (c) => {
     const settings = values();
-    return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.kinds"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
+    return c.json({ kinds: terminalsOn(settings) ? settings["terminals.kinds"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
   });
 
   // sluis's own settings, a section of the page or a line for each (PLAN.md M33): read-only, with what sluis last found.
@@ -417,7 +418,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const body = await jsonBody(c, terminalProposalRequestSchema, "proposed terminal");
     if ("response" in body) return body.response;
     const settings = values();
-    if (!settings["terminals.enabled"]) return c.json({ error: "Terminals are switched off, so there's no terminal to propose. The person switches them on in Settings, under Terminals." }, 409);
+    if (!terminalsOn(settings)) return c.json({ error: "Terminals are off, so there's no terminal to propose. They're on once the person switches a cluster on in Settings, under Terminals." }, 409);
     const kinds = settings["terminals.kinds"];
     const kind = kinds.find((one) => one.name.toLowerCase() === body.value.kind.toLowerCase());
     if (!kind) {

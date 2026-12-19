@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { useChanges, type ChangeOutcome } from "@/lib/changes";
 import { canWrite, statesOf } from "@/lib/editing";
-import { useMeta, useSetting } from "@/lib/queries";
+import { useMeta, useTerminalsOn } from "@/lib/queries";
 
 export function Problem({ text }: { text: string | null }) {
   if (!text) return null;
@@ -72,7 +72,7 @@ export function ItemActions({
   const writable = canWrite(meta, system);
   const closeTo = item.status === "done" ? undefined : closeStates(statesOf(meta, system, item.source.project, type)).find((s) => s.name !== item.source.state)?.name;
 
-  const terminals = useSetting("terminals.enabled").value;
+  const terminals = useTerminalsOn().value;
 
   if (item.status === "removed" || (!apply && !writable && !terminals)) return null;
 

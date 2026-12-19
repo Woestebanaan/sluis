@@ -998,13 +998,13 @@ signed in (`gh auth login`) with the right to write the repository's releases.
 A terminal is a shell in a short-lived container on a Kubernetes cluster you switched on, for a task: an item's
 text, or what the agent proposed (PLAN.md M31, `CLAUDE.md` hard rule 9). Copies of the folders you pick go in;
 nothing of yours is mounted, and files come out only as downloads when you ask. sluis signs in to a cluster as
-`kubectl` does, from kubectl's own files, and keeps none of it. Terminals are off until you switch them on.
+`kubectl` does, from kubectl's own files, and keeps none of it. Terminals are on while a cluster is switched on for them, and off until then.
 
 1. **A cluster on this machine.** On a Mac, Minikube with its VFkit driver needs nothing else:
    `brew install minikube kubectl vfkit`, then `minikube start --driver=vfkit --cni=calico`. Calico is what makes
    a kind's network limit hold; without it Minikube accepts the limit and does nothing with it, and a terminal
    started there says so above its screen. `kubectl config get-contexts` then lists `minikube`.
-2. **Switch terminals on**: **Settings**, **Terminals**, the switch at the top. **kubectl's files** is
+2. **Find the cluster**: **Settings**, **Terminals**. **kubectl's files** is
    `~/.kube/config` to start with, written as `KUBECONFIG` is, so several files go with `:` between them
    (`;` on Windows, where `~` is your user folder, `C:\Users\<you>`). The
    clusters of those files are listed below it, each with what it signs in with, never the sign-in itself.
@@ -1014,7 +1014,7 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    together, root that stays inside a container, and no network but what a kind lists; the second adds a
    context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
    then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
-   first and says whether the namespace is ready.
+   first and says whether the namespace is ready. With it on, terminals are on: **Terminals** is in the menu.
 4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code or Qwen
    Code: an image, a setup that runs once, a command, its environment, and its network (the
    internet, or the addresses and names you list, such as `model.example.com:443`; with none listed it reaches

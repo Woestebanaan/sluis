@@ -324,14 +324,6 @@
   // model's levels, or off for no thinking at all, which is the fastest.
   // "ai.duplicates.judgeEffort": "off",
 
-  // ── Terminals ──────────────────────────────────────────────────────────────────────────────
-
-  // Terminals
-  // Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A
-  // terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "terminals.enabled": false,
-
   // ── Terminals › Clusters ───────────────────────────────────────────────────────────────────
 
   // kubectl's file

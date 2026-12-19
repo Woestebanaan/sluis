@@ -21,7 +21,7 @@ describe("the list of settings", () => {
       // With three parts the middle one is a part of the section; with two it's a setting of the section, or a part that's one setting.
       if (third !== undefined) expect(settingPart(id), id).toBe(second);
     }
-    expect([settingPart("terminals.kinds"), settingPart("terminals.enabled"), settingPart("planning.days")]).toEqual(["kinds", undefined, undefined]);
+    expect([settingPart("terminals.kinds"), settingPart("terminals.removeAfterHours"), settingPart("planning.days")]).toEqual(["kinds", undefined, undefined]);
     expect([settingPlaceWords("ai.mcp.servers"), settingPlaceWords("terminals.kinds"), settingPlaceWords("planning.days"), settingPlaceWords("mcp.servers")]).toEqual([
       "AI › MCP servers",
       "Terminals › Kinds of terminal",
@@ -114,7 +114,6 @@ describe("the list of settings", () => {
       "ai.memories.fieldAgentCalls": "auto",
       "ai.duplicates.enabled": false,
       "ai.duplicates.judgeEffort": "off",
-      "terminals.enabled": false,
       "terminals.clusters.kubeconfig": ["~/.kube/config"],
       "terminals.clusters.contexts": [],
       "terminals.kinds": [],
@@ -195,7 +194,6 @@ describe("the list of settings", () => {
       "ai.mcp.sluisToolsOff",
       "ai.duplicates.embeddingsAddress",
       "ai.duplicates.embeddingsKey",
-      "terminals.enabled",
       "terminals.clusters.kubeconfig",
       "terminals.clusters.contexts",
       "terminals.kinds",

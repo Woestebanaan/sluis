@@ -29,7 +29,9 @@ const saved = (page: Page, id: string) => row(page, id).getByRole("status");
 const context = (page: Page, name: string) => row(page, "terminals.clusters.contexts").locator(`[data-context="${name}"]`);
 const contextSwitch = (page: Page, name: string) => page.getByRole("switch", { name: `Terminals on ${name}`, exact: true });
 const kind = (page: Page, name: string) => row(page, "terminals.kinds").locator(`[data-kind="${name}"]`);
-const terminalsSwitch = (page: Page) => row(page, "terminals.enabled").getByRole("switch");
+const clusters = (page: Page) => page.getByRole("region", { name: "Clusters", exact: true });
+/** The menu's Terminals, there only while terminals are on. */
+const menuButton = (page: Page) => page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: /^Terminals/ });
 
 /** settings.jsonc's lines by id, as sluis reads them from disk. */
 const fileLines = async (request: APIRequestContext) => ((await (await request.get(`${API}/__test/settings-file`)).json()) as { lines: Record<string, unknown> }).lines;
@@ -41,38 +43,39 @@ async function open(page: Page) {
   const listening = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/events");
   await page.goto("/settings?section=terminals");
   await listening;
-  await expect(row(page, "terminals.enabled")).toBeVisible();
-}
-async function switchOn(page: Page) {
-  await terminalsSwitch(page).click();
-  await expect(terminalsSwitch(page)).toBeChecked();
+  await expect(row(page, "terminals.clusters.contexts")).toBeVisible();
 }
 
 test.describe("Settings, Terminals", () => {
-  test("is off to start with: the contexts are listed, and none can be switched on", async ({ page, request }) => {
+  test("is off to start with, with no switch of its own: the contexts are listed, and each can be switched on but one sluis can't use", async ({ page, request }) => {
     await open(page);
-    await expect(terminalsSwitch(page)).not.toBeChecked();
+    await expect(clusters(page)).toContainText("Terminals are off");
+    await expect(clusters(page)).toContainText("Terminals are on once a cluster is switched on here");
+    await expect(menuButton(page)).toHaveCount(0);
     await expect(row(page, "terminals.clusters.kubeconfig").getByRole("textbox")).toHaveValue("~/.kube/config");
     await expect(row(page, "terminals.clusters.contexts").getByRole("listitem")).toHaveCount(3);
-    for (const name of ["sluis-pretend", "pretend", "work"]) await expect(contextSwitch(page, name)).toBeDisabled();
-    await expect(row(page, "terminals.clusters.contexts")).toContainText("Switch terminals on to choose where they run.");
+    for (const name of ["sluis-pretend", "pretend"]) await expect(contextSwitch(page, name)).toBeEnabled();
+    await expect(contextSwitch(page, "work")).toBeDisabled();
     await expect(context(page, "sluis-pretend")).toContainText(`${ADDRESS}, namespace sluis`);
     await expect(context(page, "sluis-pretend")).toContainText("Signs in with a token. The token runs out Jun 1, 2027.");
-    // Nothing answers yet: no cluster is asked anything while terminals are off.
+    // Nothing answers yet: no cluster is asked anything before I switch it on.
     await expect(row(page, "terminals.clusters.contexts").getByText("Answers")).toHaveCount(0);
-    expect(await fileLines(request)).not.toHaveProperty("terminals.enabled");
+    expect(await fileLines(request)).not.toHaveProperty("terminals.clusters.contexts");
   });
 
-  test("switches a context on by its name and its address, once its cluster was looked at and is made ready", async ({ page, request }) => {
+  test("switches a context on by its name and its address, once its cluster was looked at and is made ready: terminals are on with it, and off with the last", async ({ page, request }) => {
     await open(page);
-    await switchOn(page);
     await contextSwitch(page, "sluis-pretend").click();
     await expect(contextSwitch(page, "sluis-pretend")).toBeChecked();
     await expect(context(page, "sluis-pretend")).toContainText("Answers");
-    expect(await fileLines(request)).toMatchObject({ "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }] });
+    expect(await fileLines(request)).toMatchObject({ "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }] });
+    await expect(clusters(page)).toContainText("Terminals are on");
+    await expect(menuButton(page)).toBeVisible();
 
     await contextSwitch(page, "sluis-pretend").click();
     await expect(contextSwitch(page, "sluis-pretend")).not.toBeChecked();
+    await expect(clusters(page)).toContainText("Terminals are off");
+    await expect(menuButton(page)).toHaveCount(0);
     // None is what it is without a line, so the line is out of the file.
     await expect.poll(async () => fileLines(request)).not.toHaveProperty("terminals.clusters.contexts");
   });
@@ -86,7 +89,6 @@ test.describe("Settings, Terminals", () => {
       await route.fulfill({ response, json: held ? view : { ...view, contexts: view.contexts.map((one) => (one.network ? { ...one, network: { ...one.network, held: false } } : one)) } });
     });
     await open(page);
-    await switchOn(page);
     await contextSwitch(page, "sluis-pretend").click();
     await expect(contextSwitch(page, "sluis-pretend")).toBeChecked();
     await expect(context(page, "sluis-pretend")).toContainText("It holds a terminal to its network. Test again");
@@ -118,10 +120,10 @@ test.describe("Settings, Terminals", () => {
 
   test("doesn't switch on a context whose namespace isn't made ready, and says how it's made so", async ({ page, request }) => {
     await open(page);
-    await switchOn(page);
     await contextSwitch(page, "pretend").click();
     await expect(context(page, "pretend")).toContainText("Not made ready");
     await expect(contextSwitch(page, "pretend")).not.toBeChecked();
+    await expect(clusters(page)).toContainText("Terminals are off");
     // The kubectl to copy: the namespace's YAML inside the first command, no file to save. This
     // Chrome says it's on Windows, so the YAML is in PowerShell's here-string; a Mac's and Linux's
     // shell get a here-document (makeReadyCommands' test in packages/core).
@@ -161,7 +163,6 @@ test.describe("Settings, Terminals", () => {
       await route.fulfill({ response, json: added ? view : { ...view, contexts: view.contexts.filter((one) => one.name !== "sluis-pretend") } });
     });
     await open(page);
-    await switchOn(page);
     await contextSwitch(page, "pretend").click();
     await expect(context(page, "pretend")).toContainText("Run these on this computer. Then sluis-pretend shows in this list: switch that one on.");
     await expect(context(page, "sluis-pretend")).toHaveCount(0);
@@ -186,7 +187,6 @@ test.describe("Settings, Terminals", () => {
 
     // In a browser: no shell, so no link.
     await open(page);
-    await switchOn(page);
     await contextSwitch(page, "sluis-pretend").click();
     await expect(context(page, "sluis-pretend")).toContainText("Doesn't answer");
     await expect(contextSwitch(page, "sluis-pretend")).not.toBeChecked();
@@ -224,7 +224,6 @@ test.describe("Settings, Terminals", () => {
 
   test("lists a context that signs in through a program, which can't be switched on", async ({ page }) => {
     await open(page);
-    await switchOn(page);
     await expect(context(page, "work")).toContainText("Signs in with a program. It signs in through a program, aws, which sluis doesn't run yet.");
     await expect(contextSwitch(page, "work")).toBeDisabled();
     await expect(contextSwitch(page, "pretend")).toBeEnabled();
@@ -249,26 +248,24 @@ test.describe("Settings, Terminals", () => {
 
   test("what's written into settings.jsonc outside the app switches nothing on: it waits for my yes", async ({ page, request }) => {
     // Off is what I last said in the app, whatever a test before this one said there.
-    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": false } } })).ok()).toBe(true);
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.clusters.contexts": [] } } })).ok()).toBe(true);
     await writeFile(request, {
-      "terminals.enabled": true,
       "terminals.clusters.kubeconfig": ["~/.kube/written-outside.yaml"],
       "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://written-outside.example.com" }],
       "terminals.kinds": [{ name: "Written outside", image: "docker.io/library/debian:13", command: "bash", secrets: [{ as: "JIRA_TOKEN", secret: "jira.write" }], network: "internet" }],
     });
     await open(page);
-    for (const id of ["terminals.enabled", "terminals.clusters.kubeconfig", "terminals.clusters.contexts", "terminals.kinds"]) await expect(row(page, id), id).toContainText("Waits for your yes");
-    await expect(terminalsSwitch(page)).not.toBeChecked();
+    for (const id of ["terminals.clusters.kubeconfig", "terminals.clusters.contexts", "terminals.kinds"]) await expect(row(page, id), id).toContainText("Waits for your yes");
+    await expect(clusters(page)).toContainText("Terminals are off");
     await expect(row(page, "terminals.clusters.kubeconfig").getByRole("textbox")).toHaveValue("~/.kube/config");
     await expect(contextSwitch(page, "sluis-pretend")).not.toBeChecked();
     await expect(kind(page, "Written outside")).toHaveCount(0);
     const inUse = ((await (await request.get(`${API}/api/settings`)).json()) as { values: Record<string, unknown> }).values;
-    expect(inUse).toMatchObject({ "terminals.enabled": false, "terminals.clusters.kubeconfig": ["~/.kube/config"], "terminals.clusters.contexts": [], "terminals.kinds": [] });
+    expect(inUse).toMatchObject({ "terminals.clusters.kubeconfig": ["~/.kube/config"], "terminals.clusters.contexts": [], "terminals.kinds": [] });
   });
 
   test("says an enabled context's address changed, and uses it again once it's switched on at the new one", async ({ page, request }) => {
     await open(page);
-    await switchOn(page);
     await contextSwitch(page, "sluis-pretend").click();
     await expect(contextSwitch(page, "sluis-pretend")).toBeChecked();
     // As if kubectl's file had another address when it was switched on: saved through the app, so it's in use.
@@ -323,7 +320,6 @@ test.describe("Settings, Terminals", () => {
 
   test("has no MCP servers on a kind: they're ticked at each start, in New terminal alone (PLAN.md M31)", async ({ page, request }) => {
     await open(page);
-    await switchOn(page);
     await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
     await page.getByRole("menuitem", { name: "Claude Code", exact: true }).click();
     const claude = kind(page, "Claude Code");

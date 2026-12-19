@@ -41,7 +41,6 @@ describe("a new settings.jsonc", () => {
       "AI › Skills",
       "AI › MCP servers",
       "AI › Duplicate detection",
-      "Terminals",
       "Terminals › Clusters",
       "Terminals › Kinds of terminal",
       "Terminals",

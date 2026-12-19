@@ -345,6 +345,7 @@ describe("AI as its users take it", () => {
     expect(aiOn(aiSettingsOf(valuesOf({ "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "bge-m3" })))).toBe(false);
     expect(aiOn(aiSettingsOf(DEFAULT_SETTINGS))).toBe(false);
     expect(Object.keys(SETTINGS)).not.toContain("ai.enabled");
+    expect(Object.keys(SETTINGS)).not.toContain("terminals.enabled");
   });
 });
 

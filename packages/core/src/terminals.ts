@@ -680,6 +680,14 @@ export const enabledContextSchema = z
   .strict();
 export type EnabledContext = z.infer<typeof enabledContextSchema>;
 
+/**
+ * Whether terminals are on: a cluster is switched on for them. There's no other switch (decided
+ * 2026-12-19, as for AI; until then `terminals.enabled` was one). A cluster is switched on by my
+ * click alone, after a look that found it answering and its namespace made ready. One that's
+ * silent later doesn't turn terminals off, as a model server that sleeps doesn't turn AI off.
+ */
+export const terminalsOn = (settings: { "terminals.clusters.contexts": readonly EnabledContext[] }): boolean => settings["terminals.clusters.contexts"].length > 0;
+
 export const enabledContextsSchema = z
   .array(enabledContextSchema)
   .max(64, { error: "That's more clusters than sluis takes: enable at most 64." })
