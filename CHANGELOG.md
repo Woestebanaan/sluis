@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.70.4 — 2026-12-19
+
 - **Each view remembers its own tools.** The board's **Lanes** and **Options**, the list's **Group by**, **Columns** and
   sorting, and the Planning chart's zoom and switches stay as you left them when you go to another page and come back.
 - **A folder of any size can go into a terminal.** The limit of 200 MB is gone. New terminal says how big a folder is,
