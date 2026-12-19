@@ -29,7 +29,7 @@ const HARNESS: TerminalProfile = { ...SHELL, name: "Harness", setup: "install it
 const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.io/library/no-such-image:1" };
 const ON: Partial<SettingsValues> = {
   "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }],
-  "terminals.kinds": [SHELL, HARNESS, NO_IMAGE],
+  "terminals.pods": [SHELL, HARNESS, NO_IMAGE],
 };
 
 let db: Db;
@@ -163,7 +163,7 @@ describe("a start", () => {
   it("says which choice it can't take: a kind that isn't there, a cluster I didn't switch on, an item that isn't synced", async () => {
     const { start } = world();
     const kind = await start({ kind: "Nothing" });
-    expect([kind.status, await kind.json()]).toEqual([404, { error: "There's no kind of terminal named Nothing. Settings, under Terminals, lists the kinds." }]);
+    expect([kind.status, await kind.json()]).toEqual([404, { error: "There's no pod named Nothing. Settings, under Terminals, lists the pods." }]);
     const context = await start({ context: "pretend" });
     expect([context.status, await context.json()]).toEqual([409, { error: "pretend isn't a cluster you switched on. Switch it on in Settings, under Terminals." }]);
     const item = await start({ itemId: "jira:NONE-1" });
@@ -184,15 +184,15 @@ describe("a start", () => {
 
   it("gets its kind's variables as its own cluster has them, and nothing starts while one has no value (PLAN.md M38)", async () => {
     const naming = (address: string): TerminalProfile => ({ ...SHELL, command: `run http://${address}:9931/v1`, network: "addresses", addresses: [`${address}:9931`] });
-    settings = { ...ON, "terminals.kinds": [naming("192.0.2.10")] };
+    settings = { ...ON, "terminals.pods": [naming("192.0.2.10")] };
     const { clusters, specs } = keeping();
     const asked: string[] = [];
-    const { started } = world(clusters, undefined, undefined, undefined, async (cluster) => (asked.push(cluster), { ...DEFAULT_SETTINGS, ...settings, "terminals.kinds": [naming("192.0.2.1")] }));
+    const { started } = world(clusters, undefined, undefined, undefined, async (cluster) => (asked.push(cluster), { ...DEFAULT_SETTINGS, ...settings, "terminals.pods": [naming("192.0.2.1")] }));
     expect(await started()).toMatchObject({ command: "run http://192.0.2.1:9931/v1" });
     expect(asked).toEqual([ADDRESS]);
     expect(JSON.stringify(specs)).not.toContain("192.0.2.10");
 
-    settings = { ...ON, "terminals.kinds": [naming("${variable:model.host}")] };
+    settings = { ...ON, "terminals.pods": [naming("${variable:model.host}")] };
     const without = keeping();
     const refused = world(without.clusters);
     const response = await refused.start();
@@ -350,7 +350,7 @@ describe("a start", () => {
 
   it("writes the kind's config files at their paths before the setup, and names them on its screen", async () => {
     const settingsFile = { path: "~/.claude/settings.json", text: '{\n  "env": { "DISABLE_TELEMETRY": "1" }\n}\n' };
-    settings = { ...ON, "terminals.kinds": [SHELL, { ...SHELL, name: "Configured", files: [settingsFile, { path: "/etc/app.conf", text: "a = 1\n" }] }] };
+    settings = { ...ON, "terminals.pods": [SHELL, { ...SHELL, name: "Configured", files: [settingsFile, { path: "/etc/app.conf", text: "a = 1\n" }] }] };
     const { started, until, type, screenUntil } = world();
     const terminal = await started({ kind: "Configured" });
     expect(terminal.configFiles).toEqual(["~/.claude/settings.json", "/etc/app.conf"]);
@@ -365,7 +365,7 @@ describe("a start", () => {
 
   it("fills in the secrets a config file names in the container alone, and starts nothing without one", async () => {
     const file = { path: "~/.qwen/settings.json", text: '{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" } }' };
-    settings = { ...ON, "terminals.kinds": [{ ...SHELL, name: "Qwen Code", files: [file] }] };
+    settings = { ...ON, "terminals.pods": [{ ...SHELL, name: "Qwen Code", files: [file] }] };
     const { clusters, specs } = keeping();
     const { start, started, until, type, screenUntil } = world(clusters);
     const refused = await start({ kind: "Qwen Code" });
@@ -1015,7 +1015,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   };
 
   it("goes in with a start I ticked it for: its token in the Secret, /sluis/mcp.json, and a program's session answered, with the terminal's name", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP] };
     const { asked, answer } = server();
     const kept = keeping();
     const w = world(kept.clusters, 60_000, answer);
@@ -1040,7 +1040,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("is refused at a start that ticks a tool of it I switched off in Settings, and nothing starts", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP], "ai.mcp.sluisToolsOff": ["propose_changes", "edit_draft"] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP], "ai.mcp.sluisToolsOff": ["propose_changes", "edit_draft"] };
     const { asked, answer } = server();
     const kept = keeping();
     const w = world(kept.clusters, 60_000, answer);
@@ -1058,7 +1058,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("is off for a start I didn't tick it for: no token, nothing in /sluis/mcp.json, and a program reaches no server", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP] };
     const { asked, answer } = server();
     const kept = keeping();
     const w = world(kept.clusters, 60_000, answer);
@@ -1081,7 +1081,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("isn't held again and again when its hold ends before it's ready, and not at all when the container can never take it", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP] };
     const { answer } = server();
     const pretend = pretendClusters();
     let said = "The hold on its MCP servers ended.";
@@ -1109,7 +1109,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("passes a server I added through, checked at my Start: its line, the tools my last look saw and its secrets, which never go into the container's Secret", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL] };
+    settings = { ...ON, "terminals.pods": [SHELL] };
     const servers: TerminalsDeps["servers"] = {
       terminalLine: async (name) =>
         name === "scripted"
@@ -1157,7 +1157,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("is refused at a start where sluis has no MCP server to pass through, and nothing starts", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP] };
     const kept = keeping();
     const w = world(kept.clusters);
     const response = await w.start({ kind: "With MCP", mcp: TICKED });

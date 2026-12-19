@@ -637,11 +637,11 @@ test.describe("settings.jsonc and the page", () => {
 
   test("a list that waits shows only what differs, and both whole when I ask", async ({ page, request }) => {
     const kind = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] };
-    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.kinds": [kind] } } })).ok()).toBe(true);
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.pods": [kind] } } })).ok()).toBe(true);
     const before = await fileLines(request);
     await openListening(page, "/settings");
-    await writeFile(request, { ...before, "terminals.kinds": [{ ...kind, command: "sh", addresses: [...kind.addresses, "pypi.org:443", "github.com:443"] }] });
-    const kinds = waitingFor(page, "Kinds of terminal");
+    await writeFile(request, { ...before, "terminals.pods": [{ ...kind, command: "sh", addresses: [...kind.addresses, "pypi.org:443", "github.com:443"] }] });
+    const kinds = waitingFor(page, "Pods");
     await expect(waiting(page)).toContainText("This setting decides what a terminal runs and reaches, so sluis asks first.");
     await expect(kinds.getByRole("listitem")).toHaveText(["−bash", "+sh", "+pypi.org:443", "+github.com:443"]);
     await expect(kinds).toContainText("Shell, command");
@@ -652,10 +652,10 @@ test.describe("settings.jsonc and the page", () => {
     await kinds.getByRole("button", { name: "Hide the full text" }).click();
     await expect(kinds).not.toContainText("docker.io/library/debian:13");
     // The row says there's a change, and doesn't print it again.
-    await expect(row(page, "terminals.kinds")).toContainText("settings.jsonc has a change here, which isn't used until you say so, above.");
+    await expect(row(page, "terminals.pods")).toContainText("settings.jsonc has a change here, which isn't used until you say so, above.");
     await kinds.getByRole("button", { name: "Use it" }).click();
     await expect(waiting(page)).toHaveCount(0);
-    expect((await inUse(request))["terminals.kinds"]).toMatchObject([{ command: "sh" }]);
+    expect((await inUse(request))["terminals.pods"]).toMatchObject([{ command: "sh" }]);
   });
 
   test("several lines that wait are used one by one or all at once, and a line that wasn't set goes out again when put back", async ({ page, request }) => {

@@ -993,7 +993,7 @@ apt takes 0.67.0-beta.1 for newer than 0.67.0, so there you install 0.67.0's `.d
 A published release's files don't change: a fix is a new version. `pnpm release` needs GitHub's command line
 signed in (`gh auth login`) with the right to write the repository's releases.
 
-### 19. Terminals: a first cluster, a kind and a terminal
+### 19. Terminals: a first cluster, a pod and a terminal
 
 A terminal is a shell in a short-lived container on a Kubernetes cluster you switched on, for a task: an item's
 text, or what the agent proposed (PLAN.md M31, `CLAUDE.md` hard rule 9). Copies of the folders you pick go in;
@@ -1002,7 +1002,7 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
 
 1. **A cluster on this machine.** On a Mac, Minikube with its VFkit driver needs nothing else:
    `brew install minikube kubectl vfkit`, then `minikube start --driver=vfkit --cni=calico`. Calico is what makes
-   a kind's network limit hold; without it Minikube accepts the limit and does nothing with it, and a terminal
+   a pod's network limit hold; without it Minikube accepts the limit and does nothing with it, and a terminal
    started there says so above its screen. `kubectl config get-contexts` then lists `minikube`.
 2. **Find the cluster**: **Settings**, **Terminals**. **kubectl's files** is
    `~/.kube/config` to start with, written as `KUBECONFIG` is, so several files go with `:` between them
@@ -1011,21 +1011,21 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
 3. **Make its namespace ready, once.** At `minikube`, **Make it ready** shows two commands of kubectl: copy
    them with the button in their corner and run them in a terminal on this computer (PowerShell on Windows). The
    first makes the namespace `sluis`, from the YAML written inside it, with a limit on what its terminals use
-   together, root that stays inside a container, and no network but what a kind lists; the second adds a
+   together, root that stays inside a container, and no network but what a pod lists; the second adds a
    context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
    then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
    first and says whether the namespace is ready. With it on, terminals are on: **Terminals** is in the menu.
-4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code or Qwen
+4. **A first pod.** A pod is what a terminal starts from. Under **Pods**, **Add a pod** starts from Shell, Claude Code or Qwen
    Code: an image, a setup that runs once, a command, its environment, and its network (the
    internet, or the addresses and names you list, such as `model.example.com:443`; with none listed it reaches
-   nothing). A kind's network is where New
+   nothing). A pod's network is where New
    terminal starts, and you can choose another there for one start.
    **Environment** is what its programs find under a name, such as `OPENAI_MODEL`: a text, one of your
    variables, or a secret. A secret is one of **Settings**, **Secrets**, under the name the program looks
-   for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
+   for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the pod or to one start.
    A text is kept in `settings.jsonc` as it is, so a key is always a secret: sluis refuses a text that holds a
    saved one.
-   Claude Code's start names `claude-code.token`: while it isn't saved, the kind says so, and its link opens
+   Claude Code's start names `claude-code.token`: while it isn't saved, the pod says so, and its link opens
    Secrets with that secret's Add ready for the token.
    **Config files** are the program's own settings, written in at their paths before the setup: Claude Code's
    start has `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json`, both with telemetry off. Change
@@ -1033,27 +1033,28 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    strict JSON, without comments. Never write a key itself in one: the file is kept in `settings.jsonc` as it is,
    and sluis refuses one that holds a saved secret. Name the secret instead, as in
    `"OPENAI_API_KEY": "${secret:chat.key}"`: it's filled in when a terminal starts, in the container's copy alone.
-   A Qwen Code kind added before 0.68.2
-   copies `/sluis/mcp.json` over its settings in its setup, and the kind says so: add it again from its start,
+   A Qwen Code pod added before 0.68.2
+   copies `/sluis/mcp.json` over its settings in its setup, and the pod says so: add it again from its start,
    or take the copy out of its setup and put `QWEN_CODE_SYSTEM_SETTINGS_PATH=/sluis/mcp.json` in front of its
    command.
    **Qwen Code** starts from the Qwen team's own image, `ghcr.io/qwenlm/qwen-code` with a version, so nothing is
-   installed at each start. It asks the chat model you set under **AI**: its settings file names that one's
-   address, name and context size as variables (`${variable:sluis.chatAddress}`), so there's nothing to fill in. A model server
+   installed at each start. It asks the chat model you set under **AI**. Its environment has that one's address
+   and name as variables, `OPENAI_BASE_URL` as `${variable:sluis.chatAddress}` and `OPENAI_MODEL` as
+   `${variable:sluis.chatModel}`, and, when a key is saved for the chat model, `OPENAI_API_KEY` from that secret,
+   `chat.key`. So there's nothing to fill in. A model server
    on this computer has to listen on your network, not only on `localhost`, for a container to reach it. For
-   another server, put its address, ending in `/v1`, in `OPENAI_BASE_URL` under `env`, and its model in
-   `OPENAI_MODEL`; without that line the setup uses the first model the server lists. Put how many tokens that
-   model's context holds in `contextWindowSize`, as a number: Qwen Code goes by the model's name otherwise. A
-   Qwen Code kind you added before this has no such line yet: add
-   `"model": { "generationConfig": { "contextWindowSize": "${variable:sluis.chatContext}" } }` to its settings file. When the chat model has a
-   key, the kind names a secret for it, as `OPENAI_API_KEY`; to use the chat model's own, choose `chat.key`. It
+   another server, change those three: its address, ending in `/v1`, its model, and a secret with its key. Without
+   `OPENAI_MODEL` the setup uses the first model the server lists. Then put how many tokens that
+   model's context holds in `contextWindowSize` in its settings file, as a number: Qwen Code goes by the model's
+   name otherwise. A Qwen Code pod you added before this keeps the address and the model in its settings file, which
+   still works; an `OPENAI_BASE_URL` in the environment counts before one in the file. It
    starts in yolo mode: it asks you about nothing, so what it does in
    the container, it does at once. Its network is that server alone, listed as
    `${variable:sluis.chatServer}`, so it follows the chat model you set. Only when no cluster you switched on
-   holds a terminal to its network does the kind start with the internet, since a list can't be chosen there.
+   holds a terminal to its network does the pod start with the internet, since a list can't be chosen there.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
-   before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
-   the MCP servers. **Network** starts at the kind's, and what you choose there is for this start alone; on a
+   before you start it: the task, the pod it starts from, the cluster, the folders to copy in, the secrets, the network and
+   the MCP servers. **Network** starts at the pod's, and what you choose there is for this start alone; on a
    cluster that doesn't hold a terminal to its network, only the internet can be chosen. A folder goes in as a copy,
    without what its `.gitignore` leaves out; above 1 GB, **Start** waits until you say it goes in. A name
    in its list is looked up inside the container once it's up, as its programs would, and its first lines say
@@ -1062,7 +1063,7 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    With neither, the file says there's no task. **MCP** has sluis's own MCP server as a tree of its tools, off at every start: tick the ones
    this start's program may use, and the line says about how many tokens of its context they take. Ticking the
    server gives every tool but `show_view`. A tool you switched off under **Settings**, **AI**, **MCP servers** isn't
-   in the tree. Its program finds it in `/sluis/mcp.json` (Claude Code's kind has
+   in the tree. Its program finds it in `/sluis/mcp.json` (Claude Code's pod has
    `claude --mcp-config /sluis/mcp.json -- "…"`), reads work items and drafts changes, which you apply. It needs
    no network and works while sluis runs. The MCP servers you added (step 20) are listed under it.
    **Start**, and the screen comes up when the container runs. From an item, **Open a terminal** in its details
@@ -1126,7 +1127,7 @@ changing them. sluis adds no server and switches on no tool by itself. A termina
    `/sluis/mcp.json`, and sluis passes every message on, so a tool you didn't tick is neither listed nor called.
    A server at an address is reached by sluis, and its key never enters the container. A server that has a
    command is started in the container by sluis, so the container's image needs what the command does: for
-   Playwright MCP, add the kind **Claude Code** and put this in its **Setup**, which installs the server and
+   Playwright MCP, add the pod **Claude Code** and put this in its **Setup**, which installs the server and
    its browser at every start:
 
    ```bash
@@ -1182,7 +1183,7 @@ How well the agent uses a browser was measured on one model (`docs/notes/agent-e
 | A dialog says someone changed the item since you opened it | Someone edited it in the tool, or the sync brought in a newer version. It shows both versions: apply yours anyway, or discard it |
 | Settings, Terminals: a cluster "Doesn't answer" | The cluster isn't running (`minikube status`; `minikube start` again), or kubectl's file now has another address for it: switch it on again |
 | Settings, Terminals: "isn't made ready for terminals" | Make it ready's first command wasn't run on that cluster, or ran on another one: step 19, part 3 |
-| A terminal, or a cluster's line in Settings, says its cluster "doesn't hold a terminal to its network" | The cluster accepts a NetworkPolicy and does nothing with it: a container reached the cluster's own API, which no kind's network allows, the internet included. Until it has a network plugin that enforces them, a terminal there can only have the internet. On Minikube, make it again with `--cni=calico` (that removes what's on it), then **Test again** under the cluster |
+| A terminal, or a cluster's line in Settings, says its cluster "doesn't hold a terminal to its network" | The cluster accepts a NetworkPolicy and does nothing with it: a container reached the cluster's own API, which no pod's network allows, the internet included. Until it has a network plugin that enforces them, a terminal there can only have the internet. On Minikube, make it again with `--cni=calico` (that removes what's on it), then **Test again** under the cluster |
 | Settings, Terminals: "Couldn't test its network" | The test container didn't run or didn't finish: the cluster couldn't fetch `busybox`'s image, or had no room. What was known before stays. **Test again** once the cluster is ready |
 | A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |
 | An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |

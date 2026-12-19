@@ -50,6 +50,7 @@ import {
   TERMINAL_NETWORK_WORDS,
   TERMINAL_NETWORKS,
   TERMINAL_PROFILE_TEMPLATES,
+  secretNameOf,
   secretsInFiles,
   type TerminalConfigFile,
   type TerminalNetworkKind,
@@ -75,7 +76,7 @@ import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
 import { isWindows } from "@/lib/keys";
 import { useSavedKey } from "@/lib/model-server";
-import { queryKeys, useSecrets, useTerminalClusters, useVariables } from "@/lib/queries";
+import { queryKeys, useSecrets, useSetting, useTerminalClusters, useVariables } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 import { titleBar } from "@/lib/title-bar";
 
@@ -167,7 +168,7 @@ function MakeReady({ row, namespace, yaml }: { row: ClusterRow; namespace: strin
       {more && (
         <p className="text-xs text-muted-foreground">
           The first command makes the namespace <span className="font-mono">{namespace}</span> on that cluster: a limit on what its terminals use together, root that stays inside a container, and no network
-          but what a kind of terminal lists.{itself ? "" : " The second adds a context to kubectl's file that points at it, with the sign-in you have."} sluis runs none of it: you do, once.
+          but what a pod lists.{itself ? "" : " The second adds a context to kubectl's file that points at it, with the sign-in you have."} sluis runs none of it: you do, once.
         </p>
       )}
       <Code code={commands.join("\n")} language={shell === "powershell" ? "powershell" : "bash"} label={`The kubectl that makes ${row.name} ready`} className="max-h-72" />
@@ -385,7 +386,7 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Kinds of terminal
+// Pods: a kind of terminal each, and called a kind in the code
 // ---------------------------------------------------------------------------
 
 /** A line of a kind: its name, one short sentence, and its field. */
@@ -495,7 +496,7 @@ function KindEnvironment({ kind, onSave }: { kind: TerminalProfile; onSave: (cha
   };
   const aboutText = (text: string) => {
     const missing = variables ? variablesNamedIn(text).filter((one) => !variables.some((variable) => variable.name === one && variable.value !== null)) : [];
-    return missing.length > 0 && <p className={amber}>{missing.join(" and ")} has no value under Variables, so no terminal of this kind starts.</p>;
+    return missing.length > 0 && <p className={amber}>{missing.join(" and ")} has no value under Variables, so no terminal starts from this pod.</p>;
   };
   const takeOut = (label: string, out: () => void) => (
     <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={`Take ${label} out of ${kind.name}`} onClick={out}>
@@ -736,7 +737,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
             <KindFiles kind={kind} onSave={setFiles} />
           </Field>
           {/* Added is in: what's listed goes into every terminal of this kind, and nothing else of Secrets does. */}
-          <Field label="Environment" hint="Every terminal of this kind gets these, and no other secret. A text may name variables, as ${variable:name}.">
+          <Field label="Environment" hint="Every terminal of this pod gets these, and no other secret. A text may name variables, as ${variable:name}.">
             <KindEnvironment kind={kind} onSave={onSave} />
           </Field>
           <Field label="Network" hint={`${cantHold || nothing ? "" : `${networkDescription(network, unheld ? { held: false } : undefined, "no cluster you switched on keeps anything back")} `}New terminal starts with it, and can choose another for one start.`}>
@@ -791,7 +792,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
               </>
             ) : (
               <Button type="button" size="xs" variant="ghost" className="text-muted-foreground" onClick={() => setSure(true)}>
-                Remove this kind…
+                Remove this pod…
               </Button>
             )}
           </div>
@@ -801,10 +802,11 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
   );
 }
 
-/** The kinds of terminal, each opening to its lines, and Add a kind, which starts from one of a few as text to change. */
+/** The pods, each opening to its lines, and Add a pod, which starts from one of a few as text to change. */
 export function ProfilesControl({ value, pending, save }: SettingControlProps) {
   const kinds = value as TerminalProfile[];
-  const chatHasKey = useSavedKey("chat") !== null;
+  const chatKeyName = secretNameOf(useSetting("ai.chat.key").value);
+  const chatKey = useSavedKey("chat") ? chatKeyName : undefined;
   const unheld = useUnheld();
   // A change builds on what's on its way, while one is being saved: a second change made before the first is back doesn't put back what the first changed.
   const latest = (pending?.value ?? value) as TerminalProfile[];
@@ -819,7 +821,7 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
       {kinds.length === 0 ? (
         <p className="text-xs text-muted-foreground">None yet. Add one to start a terminal.</p>
       ) : (
-        <ul aria-label="Kinds of terminal" className="flex flex-col gap-2">
+        <ul aria-label="Pods" className="flex flex-col gap-2">
           {kinds.map((kind, index) => (
             // By its place and name: a kind that's renamed is drawn again, closed fields and all.
             <Kind
@@ -848,12 +850,12 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
           <DropdownMenuTrigger asChild>
             <Button type="button" size="sm" variant="outline">
               <Plus />
-              Add a kind
+              Add a pod
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             {TERMINAL_PROFILE_TEMPLATES.map((template) => (
-              <DropdownMenuItem key={template.name} onSelect={() => add(kindOfTemplate(template, { chatHasKey, unheld }))}>
+              <DropdownMenuItem key={template.name} onSelect={() => add(kindOfTemplate(template, { chatKey, unheld }))}>
                 {template.name}
               </DropdownMenuItem>
             ))}

@@ -1055,7 +1055,8 @@ to Alibaba's Model Studio, the package was read: `npm pack @qwen-code/qwen-code@
 - **Variables.** `loadEnvironment` reads `~/.env` and `~/.qwen/.env`, and then the settings'
   `env`, each only where a variable isn't set yet; `OPENAI_BASE_URL` and `OPENAI_MODEL` aren't
   among the ones it refuses. So `OPENAI_BASE_URL` under `env` in `settings.json` and a line the
-  setup adds to `~/.qwen/.env` both count, and a secret of the kind's comes first.
+  setup adds to `~/.qwen/.env` both count, and what's in the container's environment, a pod's texts and
+  secrets, comes first. Since 2026-12-19 a Qwen Code pod has the address and the model there, not in its file.
 - **Approval.** `--approval-mode`, then `--yolo`, then `tools.approvalMode`, and `auto` (a
   classifier of its own) when none is set. A folder that isn't trusted forces `default`, but
   folder trust is off unless `security.folderTrust.enabled` says so. There's no check for root.

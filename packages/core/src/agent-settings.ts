@@ -215,14 +215,14 @@ function terminalLine(terminal: AgentTerminalFact): string {
   const parts = [`is ${terminal.state}${terminal.stage ? ` (${terminal.stage})` : ""}`];
   if (terminal.endedAt) parts.push(`ended ${terminal.endedAt}`);
   if (terminal.exitCode !== undefined) parts.push(`its program's exit code ${terminal.exitCode}`);
-  if (terminal.ranTooLong) parts.push("it ran longer than its kind allows");
+  if (terminal.ranTooLong) parts.push("it ran longer than its pod allows");
   if (terminal.stopped) parts.push("stopped by the person");
   if (terminal.networkHeld === false) parts.push("its cluster didn't hold it to its network");
   return `${head}: ${parts.join(", ")}.${terminal.said ? ` Said: ${terminal.said}` : ""}`;
 }
 
 const kindsOf = (facts: AgentSettingsFacts): TerminalProfile[] => {
-  const kinds = facts.values["terminals.kinds"];
+  const kinds = facts.values["terminals.pods"];
   return Array.isArray(kinds) ? (kinds as TerminalProfile[]) : [];
 };
 
@@ -346,7 +346,7 @@ export function settingPlace(id: string): { section: AgentSettingsSection; setti
 }
 
 export const showSettingInputSchema = z.strictObject({
-  id: z.string().max(80).describe("The setting's id, as read_settings gives it, such as terminals.kinds."),
+  id: z.string().max(80).describe("The setting's id, as read_settings gives it, such as terminals.pods."),
 });
 export type ShowSettingInput = z.infer<typeof showSettingInputSchema>;
 export const showSettingOutputSchema = z.union([z.object({ opened: z.literal(true), section: z.string() }), z.object({ error: z.string() })]);

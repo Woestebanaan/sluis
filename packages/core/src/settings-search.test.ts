@@ -33,7 +33,7 @@ describe("searching the settings", () => {
   });
 
   it("finds a setting by an id it had before, as an older file names it (M36)", () => {
-    expect(searchSettings(SETTINGS, "terminals.profiles")).toEqual(["terminals.kinds"]);
+    expect(searchSettings(SETTINGS, "terminals.profiles")).toEqual(["terminals.pods"]);
     expect(searchSettings(SETTINGS, "mcp.sluis.toolsOff")).toEqual(["ai.mcp.sluisToolsOff"]);
   });
 

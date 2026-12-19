@@ -256,7 +256,7 @@ function AddedServerWords({ server }: { server: McpServerView }) {
 }
 
 export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPending = false, proposal, onStarted }: Props) {
-  const kinds = useSetting("terminals.kinds").value;
+  const kinds = useSetting("terminals.pods").value;
   /** The MCP servers I added, each with the tools sluis's last look at it saw: listed, never started, by asking. */
   const added = useMcpServers({ enabled: open }).data?.servers ?? [];
   const clusters = useTerminalClusters().data;
@@ -443,15 +443,15 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                 </Select>
                 {/* What a kind is, its command and image among it, is said there. */}
                 <Button asChild variant="outline">
-                  <Link to="/settings" search={{ section: "terminals", setting: "terminals.kinds" }}>
+                  <Link to="/settings" search={{ section: "terminals", setting: "terminals.pods" }}>
                     <Settings />
-                    Terminal settings
+                    Pod settings
                   </Link>
                 </Button>
               </div>
             ) : (
               <p className="pt-2 text-sm text-muted-foreground">
-                No kind of terminal yet. Add one in{" "}
+                No pod yet. Add one in{" "}
                 <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
                   Settings, under Terminals
                 </Link>

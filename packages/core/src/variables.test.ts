@@ -127,21 +127,21 @@ describe("a setting that names a variable", () => {
 
   it("keeps the other kinds of terminal in use when one names a variable without a value, in its network too", () => {
     const qwen = TERMINAL_PROFILE_TEMPLATES.at(-1)!;
-    const { values, problems } = read({ "terminals.kinds": [shell, qwen] }, { system: machineVariables(FACTS) });
-    expect(values["terminals.kinds"].map((kind) => kind.name)).toEqual(["Shell", "Qwen Code"]);
-    expect(variablesNamedIn(values["terminals.kinds"][1])).toEqual(["sluis.chatAddress", "sluis.chatModel", "sluis.chatContext", "sluis.chatServer"]);
-    expect(problems).toMatchObject([{ kind: "variable", id: "terminals.kinds" }]);
+    const { values, problems } = read({ "terminals.pods": [shell, qwen] }, { system: machineVariables(FACTS) });
+    expect(values["terminals.pods"].map((kind) => kind.name)).toEqual(["Shell", "Qwen Code"]);
+    expect(variablesNamedIn(values["terminals.pods"][1])).toEqual(["sluis.chatContext", "sluis.chatAddress", "sluis.chatModel", "sluis.chatServer"]);
+    expect(problems).toMatchObject([{ kind: "variable", id: "terminals.pods" }]);
     expect(problems[0]?.message).toContain("choose a chat model in Settings, under AI");
   });
 
   it("reads a kind saved with the network None as one that lists nothing, its earlier list's variable too, and asks for no yes by that", () => {
-    const file = { "terminals.kinds": [{ ...shell, network: "none", addresses: ["${variable:host}"], command: "ssh ${variable:host}" }] };
+    const file = { "terminals.pods": [{ ...shell, network: "none", addresses: ["${variable:host}"], command: "ssh ${variable:host}" }] };
     // What I said yes to, as a sluis with None kept it: my own variables filled in.
-    const confirmed = { "terminals.kinds": [{ ...shell, network: "none", addresses: ["models.example.com"], command: "ssh models.example.com" }] };
+    const confirmed = { "terminals.pods": [{ ...shell, network: "none", addresses: ["models.example.com"], command: "ssh models.example.com" }] };
     const { values, written, held, problems } = read(file, { confirmed });
-    expect(values["terminals.kinds"]).toEqual([{ ...shell, command: "ssh models.example.com" }]);
+    expect(values["terminals.pods"]).toEqual([{ ...shell, command: "ssh models.example.com" }]);
     // As the page has it to change: the list is empty there too, so a change of the kind doesn't bring it back.
-    expect(written["terminals.kinds"]).toEqual([{ ...shell, command: "ssh ${variable:host}" }]);
+    expect(written["terminals.pods"]).toEqual([{ ...shell, command: "ssh ${variable:host}" }]);
     expect([held, problems]).toEqual([{}, []]);
   });
 
@@ -163,32 +163,32 @@ describe("a setting that names a variable", () => {
   });
 
   it("follows the machine without another yes, and is asked about by sluis's names", () => {
-    const file = { "terminals.kinds": [{ ...shell, command: "ping ${variable:machine.address}" }] };
-    const confirmed = { "terminals.kinds": read(file).asks["terminals.kinds"] };
-    expect(confirmed["terminals.kinds"]).toMatchObject([{ command: "ping ${variable:machine.address}" }]);
+    const file = { "terminals.pods": [{ ...shell, command: "ping ${variable:machine.address}" }] };
+    const confirmed = { "terminals.pods": read(file).asks["terminals.pods"] };
+    expect(confirmed["terminals.pods"]).toMatchObject([{ command: "ping ${variable:machine.address}" }]);
     const after = read(file, { confirmed, system: { ...system, "machine.address": "198.51.100.7" } });
     expect(after.held).toEqual({});
-    expect(after.values["terminals.kinds"][0]?.command).toBe("ping 198.51.100.7");
+    expect(after.values["terminals.pods"][0]?.command).toBe("ping 198.51.100.7");
   });
 
   it("waits for my yes also when a variable that had no value gets one outside the app", () => {
-    const file = { "terminals.kinds": [{ ...shell, command: "run ${variable:later}" }] };
-    const confirmed = { "terminals.kinds": read(file).asks["terminals.kinds"] };
+    const file = { "terminals.pods": [{ ...shell, command: "run ${variable:later}" }] };
+    const confirmed = { "terminals.pods": read(file).asks["terminals.pods"] };
     expect(read(file, { confirmed }).held).toEqual({});
-    expect(read(file, { confirmed, mine: { later: "x" } }).held).toMatchObject({ "terminals.kinds": [{ command: "run x" }] });
+    expect(read(file, { confirmed, mine: { later: "x" } }).held).toMatchObject({ "terminals.pods": [{ command: "run x" }] });
   });
 });
 
 describe("the page's list", () => {
   it("has mine, the missing ones first, and then sluis's own, each with what names it", () => {
-    const users = variableUsers({ "ai.chat.address": "https://${variable:host}/v1", "terminals.kinds": [{ ...shell, command: "${variable:gone} ${variable:machine.name}" }] }, (id) => `Title of ${id}`);
+    const users = variableUsers({ "ai.chat.address": "https://${variable:host}/v1", "terminals.pods": [{ ...shell, command: "${variable:gone} ${variable:machine.name}" }] }, (id) => `Title of ${id}`);
     const view = variablesView({ host: "a.example", spare: "x" }, system, users);
     expect(view.slice(0, 3)).toEqual([
-      { name: "gone", value: null, system: false, usedBy: [{ id: "terminals.kinds", title: "Terminal: Shell" }] },
+      { name: "gone", value: null, system: false, usedBy: [{ id: "terminals.pods", title: "Terminal: Shell" }] },
       { name: "host", value: "a.example", system: false, usedBy: [{ id: "ai.chat.address", title: "Title of ai.chat.address" }] },
       { name: "spare", value: "x", system: false, usedBy: [] },
     ]);
     expect(view.slice(3).map((variable) => variable.name)).toEqual(Object.keys(SYSTEM_VARIABLES));
-    expect(view.find((variable) => variable.name === "machine.name")).toMatchObject({ value: "planner", system: true, usedBy: [{ id: "terminals.kinds" }] });
+    expect(view.find((variable) => variable.name === "machine.name")).toMatchObject({ value: "planner", system: true, usedBy: [{ id: "terminals.pods" }] });
   });
 });

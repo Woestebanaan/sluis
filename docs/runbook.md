@@ -96,7 +96,7 @@ when sluis next starts.
   what a change of yours writes, what the agent may do without asking, or what a terminal runs
   and reaches (a tool's address,
   the projects, which secret is a token, the mapping, the models' addresses, whether the agent
-  asks before it saves a memory or a skill, which skills are on, the kinds of terminal) count only as you said yes to them in the app. Changed
+  asks before it saves a memory or a skill, which skills are on, the pods of terminals) count only as you said yes to them in the app. Changed
   anywhere else, the line waits, which is no mistake: Settings asks at the top "Use your change to
   settings.jsonc?" and shows what differs. **Use it** makes it count, **Put it back** writes what was in use into the file again. What you said
   yes to is kept in the database, not in the file, so a `settings.jsonc` copied from elsewhere
@@ -269,9 +269,9 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   not running or not finishing (`kubectl -n sluis get jobs -l sluis/network-test`, and its
   events); what was known before stays.
 - **A terminal's program can't reach its model server, or anything else it needs.** Open New
-  terminal with its kind and cluster: under **Network**, what its config files and list name that
+  terminal with its pod and cluster: under **Network**, what its config files and list name that
   the network chosen won't let through is said in amber (a private address with the internet;
-  localhost, which is the container itself). Choose another network there, or in its kind in
+  localhost, which is the container itself). Choose another network there, or in its pod in
   Settings › Terminals. A server that answers but refuses the key, a 401, is on the terminal's screen.
 - **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
   **Take it off the list alone** when the cluster can't take the removal; the container is then
@@ -290,7 +290,7 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   /sluis/mcp sluis` asks it by hand. It needs `sh`, `cat`, `mkfifo` and `mktemp`; an image
   without one says so above its screen, and its program runs without the server. A changed
   `SLUIS_MCP_TOKEN` is refused: start the terminal again. A tool that "isn't found" isn't ticked
-  for it: the first lines on its screen say how many are, and the kind's tree in Settings which.
+  for it: the first lines on its screen say how many are, and New terminal's tree which.
 - **A reset** of Terminals, or a factory reset, says which terminals are still on their
   clusters and removes them first when I say so. kubectl's files are never touched.
 - **What sluis may not reach.** Only `apps/api/src/terminals` imports `packages/clusters`, and

@@ -43,7 +43,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     const reading = agentSettingsOverviewSchema.parse(
       agentSettingsReading(
         facts({
-          values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }], "terminals.kinds": [QWEN] },
+          values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }], "terminals.pods": [QWEN] },
           held: { "connections.jira.address": "https://elsewhere.example.com" },
           problems: [
             { id: "planning.days", line: 4, message: "Give a number of days." },
@@ -51,7 +51,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
           ],
           secrets: [
             { name: "jira.read", use: "read", saved: true, savedAt: "2026-12-01T00:00:00.000Z", expiresAt: "2026-12-20", usedBy: [{ id: "connections.jira.readToken", title: "Jira: read token" }] },
-            { name: "llama", use: "read", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "terminals.kinds", title: "Qwen Code" }] },
+            { name: "llama", use: "read", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "terminals.pods", title: "Qwen Code" }] },
           ],
           syncs: [{ source: "azure-devops", project: "Phoenix", lastPollAt: "2026-12-18T11:58:00.000Z", lastFullAt: null, lastError: "Azure DevOps rejected the read token (401)." }],
           jobs: [{ key: "full", last: { startedAt: "2026-12-18T02:00:00.000Z", finishedAt: "2026-12-18T02:01:00.000Z", outcome: "failed", problem: "Jira didn't answer." } }],
@@ -82,8 +82,8 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
 
   it("gives a kind's config file as it is, so a wrong address in it shows, and cuts a long text", () => {
     const long = { ...QWEN, name: "Long", files: [{ path: "~/.claude/settings.json", text: "x".repeat(AGENT_SETTING_TEXT_MAX + 50) }] };
-    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "terminals.kinds": [QWEN, long] } }), "terminals"));
-    const kinds = reading.settings.find((setting) => setting.id === "terminals.kinds")?.value as { files: { text: string }[] }[];
+    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "terminals.pods": [QWEN, long] } }), "terminals"));
+    const kinds = reading.settings.find((setting) => setting.id === "terminals.pods")?.value as { files: { text: string }[] }[];
     expect(kinds[0]?.files[0]?.text).toContain("http://localhost:9931/v1");
     expect(kinds[1]?.files[0]?.text).toMatch(/… \(cut: 50 characters more\)$/);
   });
@@ -113,7 +113,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
   it("says what a kind's network won't let through, from the settings alone, and nothing on a cluster that keeps nothing back", () => {
     const MINIKUBE = { name: "sluis-minikube", server: "https://192.168.64.2:8443" };
     const qwen = { ...QWEN, files: [{ path: "~/.qwen/settings.json", text: `{"env":{"OPENAI_BASE_URL":"http://192.168.64.1:9931/v1"}}` }] };
-    const withKinds = facts({ values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [MINIKUBE], "terminals.kinds": [qwen] } });
+    const withKinds = facts({ values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [MINIKUBE], "terminals.pods": [qwen] } });
     const reading = agentSettingsSectionSchema.parse(agentSettingsReading(withKinds, "terminals"));
     const found = reading.found.join("\n");
     expect(found).toContain("Qwen Code needs 192.168.64.1:9931 (from ~/.qwen/settings.json), and its network won't let it through: A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931.");
@@ -125,7 +125,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
   });
 
   it("says where the settings page shows a setting, and nothing for an id that isn't one", () => {
-    expect(settingPlace("terminals.kinds")).toEqual({ section: "terminals", setting: "terminals.kinds" });
+    expect(settingPlace("terminals.pods")).toEqual({ section: "terminals", setting: "terminals.pods" });
     expect(settingPlace("ai.skills.on")).toEqual({ section: "ai", setting: "ai.skills.on" });
     expect(settingPlace("no.such")).toBeUndefined();
   });
@@ -138,7 +138,7 @@ describe("what the agent may propose of its settings (PLAN.md M33)", () => {
   it("refuses a restricted setting, and one that sets the agent's own reach, with what to do instead", () => {
     expect(agentMayPropose("terminals.removeAfterHours")).toBeUndefined();
     expect(agentMayPropose("connections.jira.address")).toContain("only the person changes, on the settings page");
-    expect(agentMayPropose("terminals.kinds")).toContain("open it with show_setting");
+    expect(agentMayPropose("terminals.pods")).toContain("open it with show_setting");
     expect(agentMayPropose("ai.skills.enabled")).toContain("decides what you may reach yourself");
     expect(agentMayPropose("ai.memories.knowledge")).toContain("decides what you may reach yourself");
     expect(agentMayPropose("no.such")).toBe("There's no setting no.such. Use an id as read_settings gives it.");

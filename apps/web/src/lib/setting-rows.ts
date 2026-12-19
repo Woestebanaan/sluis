@@ -276,7 +276,7 @@ const KIND_FIELDS: Readonly<Record<string, string>> = { files: "", text: "", sec
 const placeWords = (id: SettingId, at: readonly string[]): string =>
   at
     // The kind's own name comes first, and is never a field's.
-    .map((part, index) => (id === "terminals.kinds" && index > 0 && Object.hasOwn(KIND_FIELDS, part) ? KIND_FIELDS[part]! : part))
+    .map((part, index) => (id === "terminals.pods" && index > 0 && Object.hasOwn(KIND_FIELDS, part) ? KIND_FIELDS[part]! : part))
     .filter(Boolean)
     .join(", ");
 

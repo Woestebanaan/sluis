@@ -162,6 +162,6 @@ describe("how a terminal's end reads", () => {
     expect(endWords({})).toBe("Ended");
     expect(endWords({ exitCode: 2 })).toBe("Ended with code 2");
     expect(endWords({ exitCode: 143, stopped: true })).toBe("Stopped");
-    expect(endWords({ exitCode: 143, ranTooLong: true, stopped: true })).toBe("Ended: it ran as long as its kind may");
+    expect(endWords({ exitCode: 143, ranTooLong: true, stopped: true })).toBe("Ended: it ran as long as its pod may");
   });
 });

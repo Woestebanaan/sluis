@@ -173,12 +173,12 @@ describe("a setting that names a variable", () => {
   it("has no value after a reset of the variables, and isn't taken for changed outside sluis", async () => {
     const store = await open({ confirmed: keeper() });
     await store.variables.change({ set: { tool: "x" } });
-    await store.change({ set: { "terminals.kinds": [{ name: "Shell", image: "debian", command: "run ${variable:tool}" }] } });
+    await store.change({ set: { "terminals.pods": [{ name: "Shell", image: "debian", command: "run ${variable:tool}" }] } });
     await store.variables.clear();
     await expect(text(VARIABLES_FILE)).rejects.toThrow();
     expect(store.state().held).toEqual({});
-    expect(store.state().values["terminals.kinds"][0]?.command).toBe("run ${variable:tool}");
-    expect(store.state().problems).toMatchObject([{ kind: "variable", id: "terminals.kinds" }]);
+    expect(store.state().values["terminals.pods"][0]?.command).toBe("run ${variable:tool}");
+    expect(store.state().problems).toMatchObject([{ kind: "variable", id: "terminals.pods" }]);
   });
 });
 
@@ -193,9 +193,9 @@ describe("sluis's own variables", () => {
 
   it("are another cluster's for a terminal on that one", async () => {
     const store = await open();
-    await store.change({ set: { "terminals.kinds": [{ name: "Shell", image: "debian", command: "ping ${variable:machine.clusterAddress}" }] } });
-    expect(store.state().values["terminals.kinds"][0]?.command).toBe("ping 192.0.2.10");
-    expect((await store.valuesFor("https://192.0.2.2:8443"))["terminals.kinds"][0]?.command).toBe("ping 192.0.2.1");
+    await store.change({ set: { "terminals.pods": [{ name: "Shell", image: "debian", command: "ping ${variable:machine.clusterAddress}" }] } });
+    expect(store.state().values["terminals.pods"][0]?.command).toBe("ping 192.0.2.10");
+    expect((await store.valuesFor("https://192.0.2.2:8443"))["terminals.pods"][0]?.command).toBe("ping 192.0.2.1");
   });
 });
 

@@ -297,7 +297,9 @@ export function renameSettingLines(text: string, renames: Readonly<Record<string
     const now = Object.hasOwn(renames, id) ? renames[id] : undefined;
     const key = property.children?.[0];
     if (now === undefined || !key) continue;
-    if (there.has(now)) takeOut.push(id);
+    // With two earlier ids of one setting in the file, the first in `renames` is the line that counts.
+    const counts = there.has(now) ? now : Object.keys(renames).find((earlier) => renames[earlier] === now && there.has(earlier));
+    if (counts !== id) takeOut.push(id);
     else edits.push({ offset: key.offset, length: key.length, content: JSON.stringify(now) });
   }
   for (const [earlier, now] of Object.entries(renames)) {

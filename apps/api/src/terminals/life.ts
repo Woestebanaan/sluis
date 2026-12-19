@@ -283,7 +283,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   };
 
   /** The kinds of terminal as one on this cluster gets them, their variables filled in. */
-  const kindsFor = async (context: { server: string }) => (deps.valuesFor ? await deps.valuesFor(context.server) : deps.values())["terminals.kinds"];
+  const kindsFor = async (context: { server: string }) => (deps.valuesFor ? await deps.valuesFor(context.server) : deps.values())["terminals.pods"];
 
   /** A terminal rang its bell or ended while no window looked at it: it wants me. */
   const wantsMe = (id: string): { rangAt?: Date } => (sessions.get(id)?.watched() ? {} : { rangAt: now() });
@@ -705,7 +705,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     start: async (request) => {
       const values = deps.values();
       if (!terminalsOn(values)) throw new TerminalRefusal(409, TERMINALS_OFF);
-      if (!values["terminals.kinds"].some((kind) => kind.name === request.kind)) throw new TerminalRefusal(404, `There's no kind of terminal named ${request.kind}. Settings, under Terminals, lists the kinds.`);
+      if (!values["terminals.pods"].some((kind) => kind.name === request.kind)) throw new TerminalRefusal(404, `There's no pod named ${request.kind}. Settings, under Terminals, lists the pods.`);
       const context = values["terminals.clusters.contexts"].find((one) => one.name === request.context);
       if (!context) throw new TerminalRefusal(409, `${request.context} isn't a cluster you switched on. Switch it on in Settings, under Terminals.`);
       const profile = (await kindsFor(context)).find((kind) => kind.name === request.kind);

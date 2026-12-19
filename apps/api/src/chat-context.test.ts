@@ -85,8 +85,8 @@ describe("the chat model's context", () => {
     const chat = await follow();
     await chat.look();
     [loaded, time] = [{ qwen: 131_072 }, time + 60_000];
-    await store.change({ set: { "terminals.kinds": [{ name: "Qwen", image: "qwen", setup: "", command: "qwen", files: [{ path: "~/.qwen/settings.json", text: '{ "size": "${variable:sluis.chatContext}" }' }], secrets: [], network: "addresses", addresses: [] }] } });
-    const [kind] = (await chat.valuesFor("https://192.0.2.2:8443"))["terminals.kinds"];
+    await store.change({ set: { "terminals.pods": [{ name: "Qwen", image: "qwen", setup: "", command: "qwen", files: [{ path: "~/.qwen/settings.json", text: '{ "size": "${variable:sluis.chatContext}" }' }], secrets: [], network: "addresses", addresses: [] }] } });
+    const [kind] = (await chat.valuesFor("https://192.0.2.2:8443"))["terminals.pods"];
     expect(kind?.files?.[0]?.text).toBe('{ "size": 131072 }');
     await chat.valuesFor("https://192.0.2.2:8443");
     expect(asked).toHaveLength(2);

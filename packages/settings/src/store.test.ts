@@ -772,10 +772,19 @@ describe("lines under an id their setting had before (M36)", () => {
     const before = store.state().values;
     const changes = heard(store);
     const after = await store.rename();
-    expect(await fileText()).toBe('{\n  // My servers\n  "ai.mcp.servers": { "web": { "command": "npx" } },\n  "terminals.kinds": [],\n  "planning.days": "working",\n}\n');
+    expect(await fileText()).toBe('{\n  // My servers\n  "ai.mcp.servers": { "web": { "command": "npx" } },\n  "terminals.pods": [],\n  "planning.days": "working",\n}\n');
     expect(await readFile(path.join(folder, RENAMED_COPY_FILE), "utf8")).toBe(OLD);
     expect([after.values, after.held, after.problems]).toEqual([before, {}, []]);
     expect(changes.flatMap((changed) => changed.ids)).toEqual([]);
+  });
+
+  it("takes the later of two earlier ids, in the file and in what I said yes to, and leaves one line", async () => {
+    const pod = (name: string) => [{ name, image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] }];
+    await save(JSON.stringify({ "terminals.profiles": pod("First"), "terminals.kinds": pod("Second") }));
+    const store = await open({ confirmed: keeper({ "terminals.profiles": pod("First"), "terminals.kinds": pod("Second") }) });
+    expect([store.state().held, store.state().values["terminals.pods"].map((one) => one.name)]).toEqual([{}, ["Second"]]);
+    const after = await store.rename();
+    expect([after.held, after.problems, JSON.parse(await fileText())]).toEqual([{}, [], { "terminals.pods": pod("Second") }]);
   });
 
   it("writes nothing, and keeps no copy, when no line has an earlier id", async () => {

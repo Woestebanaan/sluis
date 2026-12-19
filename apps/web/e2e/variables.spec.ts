@@ -11,7 +11,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
 });
 
-// One api serves every spec: the next one finds no variable, no kind and terminals switched off.
+// One api serves every spec: the next one finds no variable, no pod and terminals switched off.
 test.afterAll(async ({ request }) => {
   await request.post(`${API}/__test/reset`);
 });
@@ -68,17 +68,30 @@ test("one of mine: added, named in a setting that shows it as written with what 
 });
 
 test("Qwen Code's kind is added on sluis's own chat model, with nothing of this computer typed", async ({ page, request }) => {
-  const set = { "ai.chat.address": "http://127.0.0.1:9931/v1", "ai.chat.model": "qwen", "terminals.kinds": [] };
+  const set = { "ai.chat.address": "http://127.0.0.1:9931/v1", "ai.chat.model": "qwen", "terminals.pods": [] };
   expect((await request.patch(`${API}/api/settings`, { data: { set } })).ok()).toBe(true);
-  await page.goto("/settings?section=terminals&setting=terminals.kinds");
-  await page.getByRole("button", { name: "Add a kind" }).click();
+  await page.goto("/settings?section=terminals&setting=terminals.pods");
+  await page.getByRole("button", { name: "Add a pod" }).click();
   await page.getByRole("menuitem", { name: "Qwen Code" }).click();
   const kind = page.locator('[data-kind="Qwen Code"]');
-  await expect(kind.getByLabel("Qwen Code: ~/.qwen/settings.json")).toHaveValue(/\$\{variable:sluis\.chatAddress\}/);
+  await expect(kind.getByLabel("Qwen Code: OPENAI_BASE_URL")).toHaveValue("${variable:sluis.chatAddress}");
+  await expect(kind.getByLabel("Qwen Code: OPENAI_MODEL")).toHaveValue("${variable:sluis.chatModel}");
+  // No key is saved for the chat model here, so none is named: a pod that names one that isn't saved starts nothing.
+  await expect(kind).not.toContainText("OPENAI_API_KEY from");
   // It reaches that model's server and nothing else, by its variable too.
   await expect(kind.getByRole("combobox", { name: "Qwen Code: network" })).toHaveText("The addresses listed");
   await expect(kind.getByLabel("Qwen Code: addresses")).toHaveValue("${variable:sluis.chatServer}");
   await expect(kind.getByLabel("Qwen Code: ~/.qwen/settings.json")).toHaveValue(/"contextWindowSize": "\$\{variable:sluis\.chatContext\}"/);
   // What they are now is on the Variables page, not here.
   await expect(kind.getByRole("list", { name: "Variables in it" })).toHaveCount(0);
+
+  // With a key saved for the chat model, the next one added gets that secret, by its name.
+  expect((await request.put(`${API}/api/secrets/chat.key`, { data: { value: "made-up-chat-key-0123", use: "read" } })).ok()).toBe(true);
+  await page.reload();
+  await page.getByRole("button", { name: "Add a pod" }).click();
+  await page.getByRole("menuitem", { name: "Qwen Code" }).click();
+  const second = page.locator('[data-kind="Qwen Code 2"]');
+  await expect(second.getByRole("group", { name: "Environment" })).toContainText("OPENAI_API_KEYfrom chat.key");
+  await expect(second).not.toContainText("No secret is saved as chat.key yet.");
+  expect((await request.delete(`${API}/api/secrets/chat.key`)).ok()).toBe(true);
 });

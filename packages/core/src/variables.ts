@@ -126,7 +126,7 @@ export const SYSTEM_VARIABLES = {
   "machine.home": "Your home folder.",
   "machine.system": "macos, windows or linux.",
   "sluis.chatAddress": "Your chat model's address, as a terminal's container reaches it.",
-  "sluis.chatServer": "The same as a host and a port, for a kind's network.",
+  "sluis.chatServer": "The same as a host and a port, for a pod's network.",
   "sluis.chatModel": "Your chat model's name.",
   "sluis.chatContext": `How many tokens your chat model's context holds, as its server last said; ${CONTEXT_WHEN_UNSAID} until it has. A number in a .json file.`,
 } as const;
@@ -297,8 +297,8 @@ export const variableInputSchema = z.strictObject({ value: z.string().trim() });
 /** What names each variable, in the settings as they're written: a kind of terminal by its own name, anything else by its setting's title. */
 export function variableUsers(written: Readonly<Record<string, unknown>>, titleOf: (id: string) => string): (VariableUser & { name: string })[] {
   return Object.entries(written).flatMap(([id, value]) => {
-    if (id !== "terminals.kinds" || !Array.isArray(value)) return variablesNamedIn(value).map((name) => ({ name, id, title: titleOf(id) }));
-    return value.flatMap((kind: unknown) => variablesNamedIn(kind).map((name) => ({ name, id, title: `Terminal: ${String((kind as { name?: unknown } | null)?.name ?? "a kind")}` })));
+    if (id !== "terminals.pods" || !Array.isArray(value)) return variablesNamedIn(value).map((name) => ({ name, id, title: titleOf(id) }));
+    return value.flatMap((kind: unknown) => variablesNamedIn(kind).map((name) => ({ name, id, title: `Terminal: ${String((kind as { name?: unknown } | null)?.name ?? "a pod")}` })));
   });
 }
 

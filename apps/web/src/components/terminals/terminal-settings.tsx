@@ -96,8 +96,8 @@ export function TerminalSettings() {
         <Setting id="terminals.clusters.kubeconfig" />
         <Setting id="terminals.clusters.contexts" />
       </SettingsPart>
-      <SettingsPart section="terminals" part="kinds" detail="What New terminal offers under Start.">
-        <Setting id="terminals.kinds" />
+      <SettingsPart section="terminals" part="pods" detail="What New terminal offers under Start.">
+        <Setting id="terminals.pods" />
       </SettingsPart>
       <Setting id="terminals.removeAfterHours" />
     </div>

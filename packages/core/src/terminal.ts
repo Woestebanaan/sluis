@@ -325,9 +325,9 @@ export function firstLines(
   return lines.map((line) => `[sluis] ${line}`);
 }
 
-/** How a terminal's end reads: "Ended with code 2", "Stopped", "Ended: it ran as long as its kind may". */
+/** How a terminal's end reads: "Ended with code 2", "Stopped", "Ended: it ran as long as its pod may". */
 export function endWords(terminal: Pick<Terminal, "exitCode" | "ranTooLong" | "stopped">): string {
-  if (terminal.ranTooLong) return "Ended: it ran as long as its kind may";
+  if (terminal.ranTooLong) return "Ended: it ran as long as its pod may";
   if (terminal.stopped) return "Stopped";
   return terminal.exitCode === undefined || terminal.exitCode === 0 ? "Ended" : `Ended with code ${terminal.exitCode}`;
 }

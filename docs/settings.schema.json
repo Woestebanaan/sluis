@@ -1077,9 +1077,9 @@
       "deprecated": true,
       "deprecationMessage": "This is called terminals.clusters.contexts now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
-    "terminals.kinds": {
-      "title": "Kinds of terminal",
-      "description": "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.",
+    "terminals.pods": {
+      "title": "Pods",
+      "description": "What New terminal offers under Start: for each pod the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.",
       "default": [],
       "maxItems": 64,
       "type": "array",
@@ -1216,8 +1216,8 @@
         ]
       ]
     },
-    "terminals.profiles": {
-      "description": "This is called terminals.kinds now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+    "terminals.kinds": {
+      "description": "This is called terminals.pods now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "default": [],
       "maxItems": 64,
       "type": "array",
@@ -1341,7 +1341,134 @@
         "additionalProperties": false
       },
       "deprecated": true,
-      "deprecationMessage": "This is called terminals.kinds now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+      "deprecationMessage": "This is called terminals.pods now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "terminals.profiles": {
+      "description": "This is called terminals.pods now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": [],
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "image": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^\\S+$"
+          },
+          "setup": {
+            "default": "",
+            "type": "string",
+            "maxLength": 8000
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "files": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 64000
+                }
+              },
+              "required": [
+                "path",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "secrets": {
+            "default": [],
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "as": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                },
+                "secret": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                }
+              },
+              "required": [
+                "as",
+                "secret"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
+          "network": {
+            "default": "addresses",
+            "type": "string",
+            "enum": [
+              "addresses",
+              "internet"
+            ]
+          },
+          "addresses": {
+            "default": [],
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "memoryGb": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1024
+          },
+          "processors": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 256
+          },
+          "longestRunHours": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 720
+          }
+        },
+        "required": [
+          "name",
+          "image",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called terminals.pods now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "terminals.removeAfterHours": {
       "title": "Remove an ended terminal after",

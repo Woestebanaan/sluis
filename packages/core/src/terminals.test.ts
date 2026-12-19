@@ -235,7 +235,7 @@ describe("a kind of terminal", () => {
   });
 
   it("has a name no other kind has, whatever its capitals", () => {
-    expect(terminalProfilesSchema.safeParse([shell, { ...shell, name: "shell" }]).error?.issues[0]?.message).toBe("Two kinds have the same name. Give each its own.");
+    expect(terminalProfilesSchema.safeParse([shell, { ...shell, name: "shell" }]).error?.issues[0]?.message).toBe("Two pods have the same name. Give each its own.");
     expect(freeProfileName("Shell", ["shell", "Shell 2"])).toBe("Shell 3");
     expect(freeProfileName("Shell", ["Claude Code"])).toBe("Shell");
   });
@@ -249,7 +249,7 @@ describe("a kind of terminal", () => {
     for (const template of TERMINAL_PROFILE_TEMPLATES) expect(template.longestRunHours, template.name).toBeUndefined();
     expect(TERMINAL_PROFILE_TEMPLATES.flatMap((template) => template.secrets)).toEqual([
       { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" },
-      { as: "OPENAI_API_KEY", secret: "qwen-code.key" },
+      { as: "OPENAI_API_KEY", secret: "chat.key" },
     ]);
   });
 
@@ -262,13 +262,20 @@ describe("a kind of terminal", () => {
 
   it("adds Qwen Code's kind as this sluis needs it: only the model's server, or the internet where no cluster holds a network, and a secret only for a model with a key", () => {
     const [shellOne, , qwen] = TERMINAL_PROFILE_TEMPLATES;
-    const local = kindOfTemplate(qwen!, { chatHasKey: false, unheld: false });
+    const local = kindOfTemplate(qwen!, { chatKey: undefined, unheld: false });
+    // The server and the model in its environment, where I see them, and not in its file too (2026-12-19).
+    expect(local.env).toEqual({ OPENAI_BASE_URL: "${variable:sluis.chatAddress}", OPENAI_MODEL: "${variable:sluis.chatModel}" });
+    expect(local.files?.[0]?.text).not.toMatch(/OPENAI_BASE_URL|OPENAI_MODEL/);
+    // Added to another pod by itself, the file has them: without an address the key would go to another server.
+    expect(CONFIG_FILE_TEMPLATES.at(-1)?.file.text).toMatch(/"OPENAI_BASE_URL": "\$\{variable:sluis\.chatAddress\}"/);
     expect(local).toMatchObject({ secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] });
-    expect(kindOfTemplate(qwen!, { chatHasKey: true, unheld: false })).toEqual(qwen);
-    const unheld = kindOfTemplate(qwen!, { chatHasKey: false, unheld: true });
+    expect(kindOfTemplate(qwen!, { chatKey: "chat.key", unheld: false })).toEqual(qwen);
+    // The chat model's key under the name its setting gives it.
+    expect(kindOfTemplate(qwen!, { chatKey: "my-server.key", unheld: false }).secrets).toEqual([{ as: "OPENAI_API_KEY", secret: "my-server.key" }]);
+    const unheld = kindOfTemplate(qwen!, { chatKey: undefined, unheld: true });
     expect(unheld).toMatchObject({ secrets: [], network: "internet", addresses: [] });
     for (const kind of [local, unheld]) expect(terminalProfileSchema.parse(kind)).toEqual(kind);
-    expect(kindOfTemplate(shellOne!, { chatHasKey: true, unheld: true })).toBe(shellOne);
+    expect(kindOfTemplate(shellOne!, { chatKey: "chat.key", unheld: true })).toBe(shellOne);
   });
 
   it("writes its program's own config files, each at a path sluis may write, and a .json one as strict JSON", () => {
@@ -291,7 +298,7 @@ describe("a kind of terminal", () => {
     // Another kind of file is text as it is.
     expect(terminalProfileSchema.safeParse({ ...shell, files: [{ path: "~/.config/app.toml", text: "a = 1 # a comment" }] }).success).toBe(true);
     expect(terminalProfileSchema.safeParse({ ...shell, files: [settings, { ...settings, text: "{}" }] }).error?.issues[0]?.message).toBe("Two config files have the same path. Keep one of them.");
-    expect(terminalProfileSchema.safeParse({ ...shell, files: Array.from({ length: 9 }, (_, at) => ({ path: `~/f${at}`, text: "" })) }).error?.issues[0]?.message).toBe("That's more config files than a kind writes: keep at most 8.");
+    expect(terminalProfileSchema.safeParse({ ...shell, files: Array.from({ length: 9 }, (_, at) => ({ path: `~/f${at}`, text: "" })) }).error?.issues[0]?.message).toBe("That's more config files than a pod writes: keep at most 8.");
   });
 
   it("has the harnesses' settings files with telemetry off, and Qwen Code's MCP servers from its system settings", () => {
@@ -300,13 +307,13 @@ describe("a kind of terminal", () => {
     expect(JSON.parse(claude?.files?.[0]?.text ?? "")).toMatchObject({ env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" } });
     expect(claude?.files?.[0]?.path).toBe("~/.claude/settings.json");
     const qwenSettings = JSON.parse(qwen?.files?.[0]?.text ?? "") as Record<string, unknown>;
-    // Yolo, and a server to change, without which it would send the key to Alibaba's: no model, which the setup asks the server for.
+    // Yolo, and no server or model: those are in the pod's environment, which counts before this file.
     expect(qwenSettings).toEqual({
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
       security: { auth: { selectedType: "openai" } },
-      // sluis's own chat model, as the container reaches it (M38): the kind works as it comes.
-      env: { OPENAI_BASE_URL: "${variable:sluis.chatAddress}", OPENAI_MODEL: "${variable:sluis.chatModel}", OPENAI_API_KEY: "none" },
+      // What a server without keys takes: a secret in the environment counts before it.
+      env: { OPENAI_API_KEY: "none" },
       model: { generationConfig: { contextWindowSize: "${variable:sluis.chatContext}" } },
       tools: { approvalMode: "yolo" },
     });
@@ -325,7 +332,7 @@ describe("a kind of terminal", () => {
   it("says which config files its setup or command writes over, since the program then finds what the setup left there", () => {
     const files = [{ path: "~/.qwen/settings.json", text: "{}" }, { path: "/etc/app.conf", text: "" }];
     const over = (setup: string, command = "qwen") => configFilesOverwritten({ setup, command, files });
-    // A Qwen Code kind as Add a kind made it until 2026-12-18.
+    // A Qwen Code pod as it was added until 2026-12-18.
     expect(over("npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp /sluis/mcp.json ~/.qwen/settings.json")).toEqual(["~/.qwen/settings.json"]);
     expect(over('cp /sluis/mcp.json "$HOME/.qwen/settings.json"')).toEqual(["~/.qwen/settings.json"]);
     expect(over("mv /tmp/s.json ${HOME}/.qwen/settings.json; echo done")).toEqual(["~/.qwen/settings.json"]);
@@ -389,9 +396,9 @@ describe("a kind of terminal", () => {
     const named = { ...shell, name: "Named", secrets: [{ as: "KEY", secret: "chat.key" }], files: [{ path: "/etc/app.conf", text: "${secret:chat.key} ${secret:other}" }] };
     expect(secretsOfKinds([terminalProfileSchema.parse(named)]).map((one) => one.name)).toEqual(["chat.key", "other"]);
     expect(secretsOfKinds([terminalProfileSchema.parse(shell), terminalProfileSchema.parse(claude), terminalProfileSchema.parse(both)])).toEqual([
-      { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Claude Code" },
-      { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Both" },
-      { name: "jira.read", id: "terminals.kinds", title: "Terminal: Both" },
+      { name: "claude-code.token", id: "terminals.pods", title: "Terminal: Claude Code" },
+      { name: "claude-code.token", id: "terminals.pods", title: "Terminal: Both" },
+      { name: "jira.read", id: "terminals.pods", title: "Terminal: Both" },
     ]);
   });
 });

@@ -26,7 +26,7 @@ export const terminalProposalRequestSchema = z.strictObject({
     .trim()
     .min(1, { error: "Say what the terminal is for: the task, in the person's words." })
     .max(PROPOSED_TASK_MAX, { error: `A terminal's task is at most ${PROPOSED_TASK_MAX.toLocaleString("en-US")} characters. Say it shorter.` }),
-  kind: z.string().trim().min(1, { error: "Name the kind of terminal, as the list of kinds has it." }).max(60),
+  kind: z.string().trim().min(1, { error: "Name the pod, as the list of pods has it." }).max(60),
   itemId: z.string().min(1).max(200).optional(),
   /** The conversation it's proposed in. */
   threadId: z.string().max(200).optional(),

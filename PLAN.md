@@ -1813,10 +1813,10 @@ terminal's overwrites it. Download all of /workspace is an icon in the panel's l
 
 **New terminal** shows whole what a terminal gets before my Start: the task (a work item, the one
 it opened on or one I search for, or none; the agent's proposal's text; and Context, my own
-words, at the top of the task's file or its task without an item), the kind of terminal by its
+words, at the top of the task's file or its task without an item), the pod by its
 name, with a button to its settings, where its command and image are, the cluster, the
 folders whose copies go in (picked in the system's dialog in the app, typed in a browser, each
-looked at first), its environment (the kind's texts, and the secrets by name) with Leave out, and Add for a secret, the network, and the MCP servers:
+looked at first), its environment (the pod's texts, and the secrets by name) with Leave out, and Add for a secret, the network, and the MCP servers:
 sluis's own and each one I added, a tree of tools each, off at every start, with a line for each
 one I added that's ticked on how it reaches the program (M32). It opens from the
 page, from Open a terminal in an item's details, from the command menu, and from Start… on a
@@ -1825,7 +1825,7 @@ and Don't start.
 
 **Settings › Terminals** has kubectl's files, the clusters (terminals are on while one is switched
 on, and there's no other switch) with the look before one is switched on and the kubectl that makes its namespace ready, to
-copy, the kinds of terminal with their environment (texts, and secrets by name) and their config
+copy, the pods (a kind of terminal each: what one starts from) with their environment (texts, and secrets by name) and their config
 files, and how long an ended one stays.
 Switched off while terminals are still on their clusters, it says how many, where, and when each
 goes, and removes them behind a yes. A notification says when a terminal rang its bell or ended
@@ -5694,12 +5694,12 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
   inside it, a here-document, or PowerShell's here-string in Windows' window, since kubectl has
   no command of its own for most of what's in it; there's no file to save (2026-12-14: "can the
   sluis-namespace.yaml under the button Save sluis-namespace.yaml can it be rewritten as kubectl
-  commands?"); Kinds of terminal, each opening to
+  commands?"); Pods, as the kinds of terminal are called since 2026-12-19 ("rename it to Terminal Pods or Pods in short"; this plan and the code also say "kind"), each opening to
   its image, setup, command, config files, the secrets I added to it, its network and its longest run, where
-  Add a kind starts from Shell, Claude Code, Qwen Code or nothing, as lines of text I change,
+  Add a pod starts from Shell, Claude Code, Qwen Code or nothing, as lines of text I change,
   since a first kind is otherwise an image, a setup and a command to know by heart; and how long
   an ended terminal stays. No folders: those are New terminal's. A harness's start names its
-  secret as the connections' are named, `claude-code.token` and `qwen-code.key`, and sets no
+  secret as the connections' are named, `claude-code.token`, or the chat model's own for Qwen Code, `chat.key`, and sets no
   longest run (2026-12-15: "it should be called claude-code.token to have a similar naming
   convention as the rest of the secrets", "also set no limit for longest run by default"). A
   kind's secret that isn't saved links to Secrets, where that secret's Add is open with the
@@ -5714,7 +5714,7 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 |---|---|---|
 | `terminals.clusters.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
 | `terminals.clusters.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
-| `terminals.kinds` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run. Not the MCP servers of sluis's a terminal reaches: those are ticked at each start (2026-12-14) | `restricted`. None to start with |
+| `terminals.pods` (`terminals.kinds` until 2026-12-19) | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run. Not the MCP servers of sluis's a terminal reaches: those are ticked at each start (2026-12-14) | `restricted`. None to start with |
 | `terminals.removeAfterHours` | How long an ended terminal's container stays, for its files, in hours | 24, a day |
 | A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
 
@@ -5951,7 +5951,9 @@ the line to it does).
   permissions to read all files inside the container", and, with the network off, "Is it possible
   to load a container which already has qwen-code preinstalled?". So its start has the Qwen
   team's own image, `ghcr.io/qwenlm/qwen-code:<version>`, which its package names, with nothing
-  to install; `OPENAI_BASE_URL` under `env` in its settings file, an address to change; yolo,
+  to install; `OPENAI_BASE_URL` under `env` in its settings file, an address to change (in its
+  environment since 2026-12-19, with `OPENAI_MODEL` and the chat model's key, when one is saved, as
+  `OPENAI_API_KEY`: "add these environment settings"); yolo,
   which asks before nothing, a read outside `/workspace` included; and a setup that asks the
   server for its models and writes the first one's name into `~/.qwen/.env` unless
   `OPENAI_MODEL` names one, and stops the start, saying what to change, when it can't. The line
@@ -6018,7 +6020,8 @@ Terminals calls them Clusters, as I do, and this plan and the code say "cluster"
 is one line of that section: a kind of terminal I saved under a name, with the image it starts
 from, the lines that set it up, the command that runs, the network it gets and the secrets I
 added to it. Claude Code, Qwen Code and Shell in the prototype's Start are three. In New
-terminal it has no name: the row is Start. In Settings its part is Kinds of terminal.
+terminal it has no name: the row is Start. In Settings its part is Pods (2026-12-19; Kinds of terminal
+before), and New terminal's button to it Pod settings.
 
 **Answered, 2026-12-13**, of the seven points a read through all of it found:
 
@@ -7202,7 +7205,7 @@ in the names.
 
 - An id is `section.part.name`: the page's section, the part of it the setting is shown in, and
   its name; `section.name` for one a section shows outside its parts, and a part that is one
-  setting is that setting (`terminals.kinds`). The section and the part are read from the id,
+  setting is that setting (`terminals.pods`). The section and the part are read from the id,
   and `section` goes from the list: the page follows the file. A section's parts come from the
   ids in the list's order, each with its title. A test renders the page and holds every
   setting's row to the section and the part its id names, so they can't drift again.
@@ -7240,7 +7243,7 @@ in the names.
 | AI › Duplicate detection | `duplicates.enabled`, `duplicates.judgeEffort` | `ai.duplicates.enabled`, `ai.duplicates.judgeEffort` |
 | AI › Duplicate detection | `ai.embeddings.address`, `.model`, `.key` | `ai.duplicates.embeddingsAddress`, `ai.duplicates.embeddingsModel`, `ai.duplicates.embeddingsKey` |
 | Terminals › Clusters | `terminals.kubeconfig`, `terminals.contexts` | `terminals.clusters.kubeconfig`, `terminals.clusters.contexts` |
-| Terminals › Kinds of terminal | `terminals.profiles` | `terminals.kinds` |
+| Terminals › Pods | `terminals.profiles` | `terminals.kinds`, and `terminals.pods` since 2026-12-19 |
 | Background jobs › Sync changes | `sync.changes.enabled`, `sync.changes.everyMinutes` | `jobs.syncChanges.enabled`, `jobs.syncChanges.everyMinutes` |
 | Background jobs › Nightly full sync | `sync.full.enabled`, `sync.full.at` | `jobs.fullSync.enabled`, `jobs.fullSync.at` |
 | Background jobs › Daily check | `dailyCheck.enabled`, `dailyCheck.at` | `jobs.dailyCheck.enabled`, `jobs.dailyCheck.at` |
@@ -7362,7 +7365,7 @@ config file that ends in `.json` the value goes in as JSON text.
 | `machine.clusterAddress` | This computer's address as a terminal's container reaches it, for a server I run here |
 | `machine.address` | Its address on my network |
 | `machine.name`, `machine.user`, `machine.home`, `machine.system` | Its name, my user name, my home folder, and `macos`, `linux` or `windows` |
-| `sluis.chatAddress`, `sluis.chatServer`, `sluis.chatModel` | The chat model: its address as a container reaches it (localhost becomes `machine.clusterAddress`), the same as host and port for a kind's network, and its name |
+| `sluis.chatAddress`, `sluis.chatServer`, `sluis.chatModel` | The chat model: its address as a container reaches it (localhost becomes `machine.clusterAddress`), the same as host and port for a pod's network, and its name |
 | `sluis.chatContext` | How many tokens the chat model's context holds, as its server said it last; 64,000 while it never did, which is what sluis's own agent counts with then (`CONTEXT_WHEN_UNSAID`) |
 
 The addresses come from the system's own routes: a UDP socket "connected" towards the cluster's

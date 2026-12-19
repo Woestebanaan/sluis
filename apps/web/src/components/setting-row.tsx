@@ -241,7 +241,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
       </div>
       {!beside && <Control {...props} />}
       {/* Not for the kinds of terminal (2026-12-19): the Variables page says what each is. */}
-      {state.names && id !== "terminals.kinds" && <VariablesNow names={variablesNamedIn(state.written)} />}
+      {state.names && id !== "terminals.pods" && <VariablesNow names={variablesNamedIn(state.written)} />}
       {refused ? (
         <p role="alert" className="text-xs text-destructive">
           {refused}

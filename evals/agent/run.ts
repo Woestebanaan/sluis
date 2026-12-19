@@ -132,10 +132,10 @@ const FILE = { "connections.jira.me": "sanne@example.com", "connections.azureDev
 const settings = resolveSettings(SETTINGS, { file: FILE }).values;
 /** With terminals on (a case's `given.terminals`): two kinds, on a cluster nobody reaches here. */
 const TERMINALS = {
-  "terminals.enabled": true,
-  "terminals.kinds": [
+  "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.0.2.10:8443" }],
+  "terminals.pods": [
     { name: "Claude Code", image: "docker.io/library/node:24", setup: "npm install -g @anthropic-ai/claude-code", command: "claude", secrets: [], network: "internet", addresses: [] },
-    { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
+    { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] },
   ],
 };
 /** The settings of the case being asked: the run's, with terminals on when it says, and its own lines over them (`given.settings`). */

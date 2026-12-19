@@ -42,7 +42,7 @@ describe("controlOf", () => {
       "ai.mcp.servers",
       "ai.mcp.tools",
       "terminals.clusters.contexts",
-      "terminals.kinds",
+      "terminals.pods",
       "terminals.removeAfterHours",
     ]);
   });
@@ -189,13 +189,13 @@ describe("what the page lists", () => {
     const kind = { name: "Qwen Code", image: "qwen", setup: "", command: "qwen", secrets: [], network: "addresses", addresses: ["model.example.com:443"] };
     const written = { ...kind, addresses: ["${variable:sluis.chatServer}"], files: [{ path: "~/.qwen/settings.json", text: "one\ntwo" }] };
     const now = { ...written, addresses: [...written.addresses, "pypi.org:443"], files: [{ path: "~/.qwen/settings.json", text: "one\nthree" }] };
-    const [waiting] = waitingSettings(viewOf({ values: { "terminals.kinds": [kind] }, written: { "terminals.kinds": [written] }, held: { "terminals.kinds": [now] } }));
+    const [waiting] = waitingSettings(viewOf({ values: { "terminals.pods": [kind] }, written: { "terminals.pods": [written] }, held: { "terminals.pods": [now] } }));
     expect(waiting?.changes).toEqual([
       { place: "Qwen Code, network list", removed: [], added: ["pypi.org:443"] },
       { place: "Qwen Code, ~/.qwen/settings.json", removed: ["two"], added: ["three"] },
     ]);
     expect(waiting?.inUse).toBe(JSON.stringify([written], null, 2));
-    expect(whyAsked(["terminals.kinds"])).toBe("what a terminal runs and reaches");
+    expect(whyAsked(["terminals.pods"])).toBe("what a terminal runs and reaches");
     expect(whyAsked(["connections.jira.address", "mapping.jira.rankField", "ai.chat.address", "ai.skills.on"])).toBe("where a token is sent, what a change of yours writes and what the agent can do without asking");
   });
 

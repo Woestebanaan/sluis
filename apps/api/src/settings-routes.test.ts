@@ -219,19 +219,19 @@ describe("PATCH /api/settings", () => {
   it("refuses a kind of terminal's config file that holds a saved secret's value, and doesn't repeat it", async () => {
     await saveNamedSecret(db, keys, { name: "qwen-code.key", use: "read", value: "sk-made-up-qwen-key-0123" }, new Date());
     const kind = (text: string) => ({ name: "Qwen Code", image: "docker.io/library/node:22", command: "qwen", files: [{ path: "~/.qwen/settings.json", text }] });
-    const response = await change({ set: { "terminals.kinds": [kind('{ "security": { "auth": { "apiKey": "sk-made-up-qwen-key-0123" } } }')] } });
+    const response = await change({ set: { "terminals.pods": [kind('{ "security": { "auth": { "apiKey": "sk-made-up-qwen-key-0123" } } }')] } });
     expect(response.status).toBe(400);
     const text = await response.text();
     expect(text).not.toContain("sk-made-up-qwen-key-0123");
-    expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.kinds"]).toBe(
+    expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.pods"]).toBe(
       "~/.qwen/settings.json in Qwen Code holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Write ${secret:name} there instead, with the name it has under Secrets: sluis fills it in when a terminal starts.",
     );
     expect(existsSync(store.file)).toBe(false);
     // Naming the variable it comes in as is fine: Qwen Code reads it from its environment.
-    await viewOf(await change({ set: { "terminals.kinds": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
-    expect(lines()["terminals.kinds"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
+    await viewOf(await change({ set: { "terminals.pods": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
+    expect(lines()["terminals.pods"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
     // A text in its environment is refused the same way.
-    const written = await change({ set: { "terminals.kinds": [{ ...kind("{}"), env: { OPENAI_API_KEY: "sk-made-up-qwen-key-0123" } }] } });
+    const written = await change({ set: { "terminals.pods": [{ ...kind("{}"), env: { OPENAI_API_KEY: "sk-made-up-qwen-key-0123" } }] } });
     expect(written.status).toBe(400);
     const said = await written.text();
     expect(said).toContain("OPENAI_API_KEY in Qwen Code's environment holds the value of a saved secret");

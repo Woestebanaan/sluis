@@ -10,10 +10,16 @@ shown beside it.
 
 ## Unreleased
 
-- **A kind of terminal has an Environment instead of Secrets.** Each name its programs look for is a text, one of your
+- **Kinds of terminal are called Pods.** What a terminal starts from is a pod, in Settings › Terminals and in
+  `settings.jsonc`, where `terminals.kinds` is now `terminals.pods`. Your line still works; **Rename them**, at the top
+  of Settings, gives it its new name.
+- **Qwen Code's server and model are in its environment.** Adding Qwen Code puts in `OPENAI_BASE_URL`, `OPENAI_MODEL` and,
+  when a key is saved for your chat model, `OPENAI_API_KEY`, where you see and change them. A Qwen Code you added before
+  stays as it is: add it again for these.
+- **A pod has an Environment instead of Secrets.** Each name its programs look for is a text, one of your
   variables or a secret, so `OPENAI_MODEL` can be `${variable:sluis.chatModel}` without a config file. The secrets you
   added stay as they are. New terminal shows all of it before you start, and you can leave any of it out of one start.
-- **New terminal is shorter.** It names the kind that starts, with a **Terminal settings** button beside it, and no longer
+- **New terminal is shorter.** It names the pod it starts from, with a **Pod settings** button beside it, and no longer
   repeats its command, image and config files, which are in Settings › Terminals, as before.
 - **Terminals are on while a cluster is switched on, and off without one.** The switch for terminals as a whole is gone,
   as AI has none: switch a cluster on under Settings › Terminals, which still looks first whether it answers and is made

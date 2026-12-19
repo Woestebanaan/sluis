@@ -244,10 +244,8 @@ const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTINGS, id)
 const yesOfToday = (kept: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
   const yes: Record<string, unknown> = {};
   for (const [id, value] of Object.entries(kept)) if (!Object.hasOwn(EARLIER_SETTING_IDS, id)) yes[id] = value;
-  for (const [id, value] of Object.entries(kept)) {
-    const now = Object.hasOwn(EARLIER_SETTING_IDS, id) ? EARLIER_SETTING_IDS[id] : undefined;
-    if (now !== undefined && !Object.hasOwn(yes, now)) yes[now] = value;
-  }
+  // Of two earlier ids the later one counts, as in the file: a setting's `was` has it first.
+  for (const [earlier, now] of Object.entries(EARLIER_SETTING_IDS)) if (Object.hasOwn(kept, earlier) && !Object.hasOwn(yes, now)) yes[now] = kept[earlier];
   return yes;
 };
 /** Without the byte order mark some editors put at a file's start, which isn't JSON. */

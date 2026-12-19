@@ -74,7 +74,7 @@ if [ "$code" -eq 0 ]; then
   if [ -n "\${SLUIS_LONGEST:-}" ]; then ( sleep "$SLUIS_LONGEST" && : > ${SLUIS_FOLDER}/too-long && { ${END_ALL}; } ) & timer=$!; fi
   sh -c "$SLUIS_COMMAND"; code=$?
   if [ -n "\${timer:-}" ]; then kill "$timer" 2>/dev/null; fi
-  if [ -e ${SLUIS_FOLDER}/too-long ]; then printf '\\n[sluis] Ended: it ran as long as its kind of terminal may.\\n'; fi
+  if [ -e ${SLUIS_FOLDER}/too-long ]; then printf '\\n[sluis] Ended: it ran as long as its pod may.\\n'; fi
 else
   printf '\\n[sluis] The setup ended with an error (%s), so the program was not started.\\n' "$code"
 fi

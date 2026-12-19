@@ -38,7 +38,7 @@ test.afterAll(async ({ request }) => {
 
 /** Terminals on, on the pretend cluster that's made ready, with the kinds given. */
 async function switchOn(request: APIRequestContext, kinds: unknown[] = [SHELL]) {
-  const set = { "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.kinds": kinds };
+  const set = { "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.pods": kinds };
   const answer = await request.patch(`${API}/api/settings`, { data: { set } });
   expect(answer.ok(), await answer.text()).toBe(true);
 }
@@ -104,7 +104,7 @@ test.describe("Terminals", () => {
     await expect(dialog(page).getByRole("combobox", { name: "Task" })).toHaveText("No work item. Choose one…");
     await expect(dialog(page).getByRole("combobox", { name: "Start" })).toHaveText("Shell");
     await expect(dialog(page)).not.toContainText("docker.io/library/debian:13");
-    await expect(dialog(page).getByRole("link", { name: "Terminal settings" })).toHaveAttribute("href", /\/settings\?section=terminals&setting=terminals\.kinds$/);
+    await expect(dialog(page).getByRole("link", { name: "Pod settings" })).toHaveAttribute("href", /\/settings\?section=terminals&setting=terminals\.pods$/);
     await expect(dialog(page).getByRole("combobox", { name: "Where" })).toContainText("sluis-pretend");
     await expect(dialog(page).getByRole("combobox", { name: "Network" })).toHaveText("The addresses listed");
     await expect(dialog(page).getByRole("textbox", { name: "Addresses and names for this start" })).toHaveValue("");

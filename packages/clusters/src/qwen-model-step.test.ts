@@ -1,7 +1,7 @@
 /**
  * Qwen Code's model step (QWEN_CODE_MODEL_STEP in packages/core/src/terminals.ts), run as its
  * container runs it: by `sh` and Node, in a home of its own, against a server made here. It's
- * part of the setup of Add a kind's Qwen Code (PLAN.md M31), and core runs nothing.
+ * part of the setup of Add a pod's Qwen Code (PLAN.md M31), and core runs nothing.
  */
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -62,10 +62,13 @@ describe("Qwen Code's model step, as its container runs it", () => {
   it("stops the setup, saying what to change, when there's no server, it says no, or lists nothing", async () => {
     const nowhere = await step({ answer: () => listing });
     expect(nowhere.code).toBe(1);
-    expect(nowhere.errors).toBe("Qwen Code has no server to ask for its model. Its address is OPENAI_BASE_URL under env in ~/.qwen/settings.json, in Settings, Terminals.\n");
+    // With a model named too: Qwen Code alone would send the key to its own maker's server.
+    const named = await step({ answer: () => listing, environment: { OPENAI_MODEL: "mine" } });
+    expect([named.code, named.errors, named.asked]).toEqual([1, nowhere.errors, []]);
+    expect(nowhere.errors).toBe("Qwen Code has no model server. Its address is OPENAI_BASE_URL in the environment of its pod, in Settings, Terminals.\n");
     const refused = await step({ settings: { env: { OPENAI_BASE_URL: "@SERVER@" } }, answer: () => ({ status: 401, body: { error: "no" } }) });
     expect(refused.code).toBe(1);
-    expect(refused.errors).toContain(`${refused.base}/models answered 401: check the address, and the key under the kind\u2019s secrets.`);
+    expect(refused.errors).toContain(`${refused.base}/models answered 401: check the address, and the key in the environment of its pod.`);
     const empty = await step({ settings: { env: { OPENAI_BASE_URL: "@SERVER@" } }, answer: () => ({ status: 200, body: { data: [] } }) });
     expect(empty.errors).toContain(`${empty.base} lists no models.`);
     expect([refused.env, empty.env]).toEqual([undefined, undefined]);
@@ -76,6 +79,6 @@ describe("Qwen Code's model step, as its container runs it", () => {
     await new Promise((done) => closed.close(done));
     const unreachable = await step({ settings: { env: { OPENAI_BASE_URL: `http://127.0.0.1:${port}/v1` } }, answer: () => listing });
     expect(unreachable.code).toBe(1);
-    expect(unreachable.errors).toBe(`http://127.0.0.1:${port}/v1 did not answer (ECONNREFUSED). Its address is OPENAI_BASE_URL under env in ~/.qwen/settings.json, in Settings, Terminals.\n`);
+    expect(unreachable.errors).toBe(`http://127.0.0.1:${port}/v1 did not answer (ECONNREFUSED). Its address is OPENAI_BASE_URL in the environment of its pod, in Settings, Terminals.\n`);
   });
 });

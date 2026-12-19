@@ -36,7 +36,7 @@ const OWN_CONTROLS: Partial<Record<SettingId, SettingControl>> = {
   "ai.duplicates.judgeEffort": EffortControl,
   "terminals.clusters.kubeconfig": KubeconfigControl,
   "terminals.clusters.contexts": ContextsControl,
-  "terminals.kinds": ProfilesControl,
+  "terminals.pods": ProfilesControl,
   "terminals.removeAfterHours": HoursControl,
   "ai.mcp.servers": McpServersControl,
   "ai.mcp.tools": McpToolsControl,

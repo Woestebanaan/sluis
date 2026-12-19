@@ -77,9 +77,9 @@ describe("the page's list of secrets", () => {
 
   it("lists a name a kind of terminal uses after the settings', saved or not, which takes either use and so is never wrong", () => {
     const kinds = [
-      { name: "jira.write", id: "terminals.kinds", title: "Terminal: Claude Code" },
-      { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Claude Code" },
-      { name: "spare", id: "terminals.kinds", title: "Terminal: Shell" },
+      { name: "jira.write", id: "terminals.pods", title: "Terminal: Claude Code" },
+      { name: "claude-code.token", id: "terminals.pods", title: "Terminal: Claude Code" },
+      { name: "spare", id: "terminals.pods", title: "Terminal: Shell" },
     ];
     const view = secretsView([...saved, { name: "jira.write", use: "read", savedAt: "2026-12-03T10:00:00.000Z", expiresAt: null }], usages.slice(0, 1), kinds);
     expect(view.map((secret) => [secret.name, secret.use, secret.saved, secret.usedBy.map((by) => by.title), secret.problem])).toEqual([
@@ -90,7 +90,7 @@ describe("the page's list of secrets", () => {
     ]);
     // A setting's need still counts where a kind names the same secret.
     const [writing] = secretsView([], usages.slice(1), kinds.slice(0, 1));
-    expect(writing).toMatchObject({ name: "jira.write", use: "write", saved: false, usedBy: [{ id: "connections.jira.writeToken", title: "Jira: write token" }, { id: "terminals.kinds", title: "Terminal: Claude Code" }] });
+    expect(writing).toMatchObject({ name: "jira.write", use: "write", saved: false, usedBy: [{ id: "connections.jira.writeToken", title: "Jira: write token" }, { id: "terminals.pods", title: "Terminal: Claude Code" }] });
   });
 
   it("reads a list from before a secret had a day as one without days", () => {

@@ -21,10 +21,10 @@ describe("the list of settings", () => {
       // With three parts the middle one is a part of the section; with two it's a setting of the section, or a part that's one setting.
       if (third !== undefined) expect(settingPart(id), id).toBe(second);
     }
-    expect([settingPart("terminals.kinds"), settingPart("terminals.removeAfterHours"), settingPart("planning.days")]).toEqual(["kinds", undefined, undefined]);
-    expect([settingPlaceWords("ai.mcp.servers"), settingPlaceWords("terminals.kinds"), settingPlaceWords("planning.days"), settingPlaceWords("mcp.servers")]).toEqual([
+    expect([settingPart("terminals.pods"), settingPart("terminals.removeAfterHours"), settingPart("planning.days")]).toEqual(["pods", undefined, undefined]);
+    expect([settingPlaceWords("ai.mcp.servers"), settingPlaceWords("terminals.pods"), settingPlaceWords("planning.days"), settingPlaceWords("mcp.servers")]).toEqual([
       "AI › MCP servers",
-      "Terminals › Kinds of terminal",
+      "Terminals › Pods",
       "Planning",
       undefined,
     ]);
@@ -116,7 +116,7 @@ describe("the list of settings", () => {
       "ai.duplicates.judgeEffort": "off",
       "terminals.clusters.kubeconfig": ["~/.kube/config"],
       "terminals.clusters.contexts": [],
-      "terminals.kinds": [],
+      "terminals.pods": [],
       "terminals.removeAfterHours": 24,
       "ai.mcp.servers": {},
       "ai.mcp.tools": {},
@@ -196,7 +196,7 @@ describe("the list of settings", () => {
       "ai.duplicates.embeddingsKey",
       "terminals.clusters.kubeconfig",
       "terminals.clusters.contexts",
-      "terminals.kinds",
+      "terminals.pods",
     ]);
   });
 

@@ -8,7 +8,7 @@
  * - An id says where the Settings page shows it (M36, as VS Code's ids do): `section.part.name`,
  *   the page's section, the part of it the setting is in and its name, or `section.name` for one
  *   a section shows outside its parts. A part that is one setting is that setting
- *   (`terminals.kinds`). The section and the part are read from the id (`settingSection`,
+ *   (`terminals.pods`). The section and the part are read from the id (`settingSection`,
  *   `settingPart`); `SETTING_PARTS` has each section's parts, in the page's order, with their
  *   titles, which the page, the command bar, a new file's comments and the agent's reading take.
  *   The list's own order is the page's. In camelCase, and no id is the start of another, so the
@@ -64,7 +64,7 @@ export const SETTING_PARTS = {
   connections: { azureDevOps: "Azure DevOps", jira: "Jira" },
   mapping: { azureDevOps: "Azure DevOps", jira: "Jira" },
   ai: { chat: "Chat model", memories: "Memories", skills: "Skills", mcp: "MCP servers", duplicates: "Duplicate detection" },
-  terminals: { clusters: "Clusters", kinds: "Kinds of terminal" },
+  terminals: { clusters: "Clusters", pods: "Pods" },
   planning: {},
   notifications: {},
   jobs: { syncChanges: "Sync changes", fullSync: "Nightly full sync", dailyCheck: "Daily check" },
@@ -562,11 +562,12 @@ export const SETTINGS = {
     restricted: true,
     examples: [[{ name: "minikube", server: "https://192.168.64.2:8443" }]],
   }),
-  "terminals.kinds": setting({
-    was: ["terminals.profiles"],
-    title: "Kinds of terminal",
+  "terminals.pods": setting({
+    // The later of the two first: it counts when a file has both.
+    was: ["terminals.kinds", "terminals.profiles"],
+    title: "Pods",
     description:
-      "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.",
+      "What New terminal offers under Start: for each pod the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.",
     schema: terminalProfilesSchema.default([]),
     ofToday: kindsOfToday,
     restricted: true,

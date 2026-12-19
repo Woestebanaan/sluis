@@ -284,7 +284,7 @@ test("read_settings reads this app's own settings, and show_setting opens a sett
 
   await ask(page, "Check the settings for terminals");
   await expect(panel.getByText("Read the settings: Terminals")).toBeVisible();
-  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I read Terminals: 5 settings.");
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText("I read Terminals: 4 settings.");
 
   await ask(page, "Show the setting terminals.removeAfterHours");
   await expect(page).toHaveURL(/\/settings\?section=terminals&setting=terminals\.removeAfterHours/);

@@ -189,10 +189,10 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       }
     }
     // A kind of terminal's config file or environment would hold a secret as plain text in settings.jsonc: compared here, and never sent back.
-    if (Object.hasOwn(set, "terminals.kinds")) {
+    if (Object.hasOwn(set, "terminals.pods")) {
       const saved = await readTerminalSecrets(db, keys, (await listSecrets(db)).map((secret) => secret.name));
-      const written = secretWrittenOut(candidate["terminals.kinds"], saved.values.values());
-      if (written) fields["terminals.kinds"] = written;
+      const written = secretWrittenOut(candidate["terminals.pods"], saved.values.values());
+      if (written) fields["terminals.pods"] = written;
     }
     if (Object.keys(fields).length > 0) return { fields, status: 400 };
     // What's refused although every value passes its own check.

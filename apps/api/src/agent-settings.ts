@@ -64,7 +64,7 @@ export async function readAgentSettings(deps: AgentSettingsDeps, section?: Agent
       held: state.held,
       problems: state.problems,
       sampleData: deps.sampleData ?? false,
-      secrets: secretsView(secrets, secretsUsed(SETTINGS, values), secretsOfKinds(values["terminals.kinds"])),
+      secrets: secretsView(secrets, secretsUsed(SETTINGS, values), secretsOfKinds(values["terminals.pods"])),
       syncs: syncs.map((sync) => ({ source: sync.source, project: sync.project, lastPollAt: sync.lastPollAt?.toISOString() ?? null, lastFullAt: sync.lastFullAt?.toISOString() ?? null, lastError: sync.lastError })),
       jobs: JOB_KEYS.map((key) => {
         const run = runs.get(JOB_QUEUES[key]);

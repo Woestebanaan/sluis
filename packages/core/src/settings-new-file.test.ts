@@ -42,7 +42,7 @@ describe("a new settings.jsonc", () => {
       "AI › MCP servers",
       "AI › Duplicate detection",
       "Terminals › Clusters",
-      "Terminals › Kinds of terminal",
+      "Terminals › Pods",
       "Terminals",
       "Planning",
       "Notifications",

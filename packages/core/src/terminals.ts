@@ -227,7 +227,7 @@ export type TerminalConfigFile = z.infer<typeof terminalConfigFileSchema>;
 
 const terminalConfigFilesSchema = z
   .array(terminalConfigFileSchema)
-  .max(MOST_CONFIG_FILES, { error: `That's more config files than a kind writes: keep at most ${MOST_CONFIG_FILES}.` })
+  .max(MOST_CONFIG_FILES, { error: `That's more config files than a pod writes: keep at most ${MOST_CONFIG_FILES}.` })
   .refine((files) => new Set(files.map((file) => file.path)).size === files.length, { error: "Two config files have the same path. Keep one of them." });
 
 /** A path as a shell line can write it: as it is, and for one in the home folder by `$HOME` or root's. */
@@ -434,7 +434,7 @@ export function withMcpTools(mcp: TerminalMcp, server: string, tools: readonly s
  */
 export const terminalProfileSchema = z
   .strictObject({
-    name: z.string().trim().min(1, { error: "Give the kind a name, such as Shell." }).max(60, { error: "A kind's name is at most 60 characters." }),
+    name: z.string().trim().min(1, { error: "Give the pod a name, such as Shell." }).max(60, { error: "A pod's name is at most 60 characters." }),
     image: z
       .string()
       .trim()
@@ -462,8 +462,8 @@ export type TerminalProfile = z.infer<typeof terminalProfileSchema>;
 
 export const terminalProfilesSchema = z
   .array(terminalProfileSchema)
-  .max(64, { error: "That's more kinds than sluis takes: keep at most 64." })
-  .refine((profiles) => new Set(profiles.map((profile) => profile.name.toLowerCase())).size === profiles.length, { error: "Two kinds have the same name. Give each its own." });
+  .max(64, { error: "That's more pods than sluis takes: keep at most 64." })
+  .refine((profiles) => new Set(profiles.map((profile) => profile.name.toLowerCase())).size === profiles.length, { error: "Two pods have the same name. Give each its own." });
 
 /**
  * The kinds as a sluis before 2026-12-19 wrote them, in settings.jsonc or in what I said yes to,
@@ -526,29 +526,31 @@ const CLAUDE_CODE_SETTINGS: TerminalConfigFile = {
 
 /**
  * Qwen Code's settings file (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/):
- * usage statistics and telemetry off, the sign-in by an OpenAI-compatible key from its
- * environment, the server it asks and the model as `OPENAI_BASE_URL` and `OPENAI_MODEL` in its
- * `env`, which it reads where the variable isn't set, and yolo: it asks before nothing, a read outside /workspace such as
- * /sluis/task.md included (2026-12-18: "can you make it start in yolo mode? and it asks
- * permissions to read all files inside the container"). Without an address it sends the key to
- * Alibaba's Model Studio. The server and the model are sluis's own chat model by their variables
- * (M38), so the kind works as it comes; the key is one a server without keys takes, and a secret
- * of the kind's counts before it. With `OPENAI_MODEL` taken out, the setup asks the server for a
- * model (`QWEN_CODE_MODEL_STEP`). Its MCP servers come from /sluis/mcp.json, which its command names as its system settings file. As read in Qwen Code
- * 0.30.6's own code: docs/notes/terminals.md.
+ * usage statistics and telemetry off, the sign-in by an OpenAI-compatible key, and yolo: it asks
+ * before nothing, a read outside /workspace such as /sluis/task.md included (2026-12-18: "can you
+ * make it start in yolo mode? and it asks permissions to read all files inside the container").
+ * The server it asks and its model are in the pod's environment (2026-12-19: "add these
+ * environment settings"), which counts before this file's `env`: that has the key a server
+ * without keys takes, and, as `server`, the address and the model only in the file Add a file
+ * puts in another pod. Without an address Qwen Code sends its key to Alibaba's Model Studio. Its
+ * MCP servers come from /sluis/mcp.json, which its command names as its system settings file. As
+ * read in Qwen Code 0.30.6's own code: docs/notes/terminals.md.
  */
-const QWEN_CODE_SETTINGS: TerminalConfigFile = {
+const qwenCodeSettings = (server: Readonly<Record<string, string>>): TerminalConfigFile => ({
   path: "~/.qwen/settings.json",
   text: jsonText({
     privacy: { usageStatisticsEnabled: false },
     telemetry: { enabled: false },
     security: { auth: { selectedType: "openai" } },
-    env: { OPENAI_BASE_URL: variableReference("sluis.chatAddress"), OPENAI_MODEL: variableReference("sluis.chatModel"), OPENAI_API_KEY: "none" },
+    env: { ...server, OPENAI_API_KEY: "none" },
     // Without it Qwen Code goes by the model's name: any Qwen is 262,144 tokens, whatever its server was started with (2026-12-19).
     model: { generationConfig: { contextWindowSize: variableReference("sluis.chatContext") } },
     tools: { approvalMode: "yolo" },
   }),
-};
+});
+
+/** The server Qwen Code asks and its model: sluis's own chat model, by its variables (M38). */
+const QWEN_CODE_SERVER = { OPENAI_BASE_URL: variableReference("sluis.chatAddress"), OPENAI_MODEL: variableReference("sluis.chatModel") };
 
 /**
  * The image Qwen Code's package names as its own (`config.sandboxImageUri`), built by the Qwen
@@ -563,21 +565,22 @@ const QWEN_CODE_IMAGE = "ghcr.io/qwenlm/qwen-code:0.30.6";
  * `OPENAI_MODEL` is set, in its environment or in its settings' `env`, the setup asks the server
  * for its models and writes the first one's name into ~/.qwen/.env, which Qwen Code reads after
  * its environment and before its settings' `env`. Node is the image's; a failure ends the setup,
- * with what to change, so the program doesn't start without its model. No `'` in it: it goes to
+ * with what to change, so the program doesn't start without its model, nor without a server: it
+ * would send its key to Alibaba's. No `'` in it: it goes to
  * `node -e` inside one.
  */
 export const QWEN_CODE_MODEL_STEP = [
-  "# The model: OPENAI_MODEL under env in ~/.qwen/settings.json, or else the first one the server lists.",
+  "# The model: OPENAI_MODEL in the environment, or else the first one the server lists.",
   "node --input-type=module -e '",
   'import { appendFileSync, existsSync, readFileSync } from "node:fs";',
   "const home = process.env.HOME;",
   "const { env = {} } = existsSync(`${home}/.qwen/settings.json`) ? JSON.parse(readFileSync(`${home}/.qwen/settings.json`, \"utf8\")) : {};",
   "const server = (process.env.OPENAI_BASE_URL || env.OPENAI_BASE_URL || \"\").replace(/\\/+$/, \"\");",
-  "const stop = (why) => { console.error(`${why} Its address is OPENAI_BASE_URL under env in ~/.qwen/settings.json, in Settings, Terminals.`); process.exit(1); };",
+  "const stop = (why) => { console.error(`${why} Its address is OPENAI_BASE_URL in the environment of its pod, in Settings, Terminals.`); process.exit(1); };",
+  'if (!server) stop("Qwen Code has no model server.");',
   "if (!process.env.OPENAI_MODEL && !env.OPENAI_MODEL) {",
-  '  if (!server) stop("Qwen Code has no server to ask for its model.");',
   "  const answer = await fetch(`${server}/models`, { headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY ?? \"\"}` } }).catch((error) => stop(`${server} did not answer (${error.cause?.code ?? error.cause?.message ?? error.message}).`));",
-  "  if (!answer.ok) stop(`${server}/models answered ${answer.status}: check the address, and the key under the kind\u2019s secrets.`);",
+  "  if (!answer.ok) stop(`${server}/models answered ${answer.status}: check the address, and the key in the environment of its pod.`);",
   "  const model = (await answer.json()).data?.[0]?.id;",
   "  if (!model) stop(`${server} lists no models.`);",
   "  appendFileSync(`${home}/.qwen/.env`, `\\nOPENAI_MODEL=${model}\\n`);",
@@ -588,7 +591,7 @@ export const QWEN_CODE_MODEL_STEP = [
 const QWEN_CODE = "Qwen Code";
 
 /**
- * What Add a kind starts from, as text I change: a first kind is otherwise an image, a setup
+ * What Add a pod starts from, as text I change: a first kind is otherwise an image, a setup
  * and a command to know by heart. A harness's kind names the secret its program looks for; the
  * secret itself is saved under Secrets, and nothing goes in that isn't saved there. Its name
  * there is as the connections' are, what it's for and then what it is: `claude-code.token`. A
@@ -616,8 +619,9 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     setup: QWEN_CODE_MODEL_STEP,
     // Its MCP servers from sluis's file, as its system settings, over its own file: -i, the prompt, and then on in the terminal.
     command: `QWEN_CODE_SYSTEM_SETTINGS_PATH=${MCP_CONFIG_PATH} qwen -i "Read /sluis/task.md and start on it"`,
-    files: [QWEN_CODE_SETTINGS],
-    secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code.key" }],
+    files: [qwenCodeSettings({})],
+    env: QWEN_CODE_SERVER,
+    secrets: [{ as: "OPENAI_API_KEY", secret: "chat.key" }],
     // Its model's server and nothing else, whichever the chat model's is (2026-12-19: "Can you make this default?").
     network: "addresses",
     addresses: [variableReference("sluis.chatServer")],
@@ -625,16 +629,16 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
 ];
 
 /**
- * A template as Add a kind adds it on this sluis (M38). Qwen Code asks sluis's own chat model,
- * so its kind gets a secret only when that one has a key: named, for me to save. And it needs
- * nothing but that server, which is the one address it lists. Only where no cluster I switched
+ * A template as Add a pod adds it on this sluis (M38). Qwen Code asks sluis's own chat model,
+ * so its pod gets that one's key, by the name `ai.chat.key` gives it, and only when one is saved:
+ * a pod that names a secret that isn't starts nothing. And it needs nothing but that server, which is the one address it lists. Only where no cluster I switched
  * on holds a terminal to its network (`unheld`) is it the internet: a list can't be chosen there.
  */
-export function kindOfTemplate(template: TerminalProfile, here: { chatHasKey: boolean; unheld: boolean }): TerminalProfile {
+export function kindOfTemplate(template: TerminalProfile, here: { chatKey: string | undefined; unheld: boolean }): TerminalProfile {
   if (template.name !== QWEN_CODE) return template;
   return {
     ...template,
-    ...(here.chatHasKey ? {} : { secrets: [] }),
+    secrets: here.chatKey ? [{ as: "OPENAI_API_KEY", secret: here.chatKey }] : [],
     ...(here.unheld ? { network: "internet" as const, addresses: [] } : {}),
   };
 }
@@ -642,16 +646,16 @@ export function kindOfTemplate(template: TerminalProfile, here: { chatHasKey: bo
 /** What Add a file starts from in a kind: each harness's own config file, as its template has it. */
 export const CONFIG_FILE_TEMPLATES: readonly { label: string; file: TerminalConfigFile }[] = [
   { label: "Claude Code's settings", file: CLAUDE_CODE_SETTINGS },
-  { label: "Qwen Code's settings", file: QWEN_CODE_SETTINGS },
+  { label: "Qwen Code's settings", file: qwenCodeSettings(QWEN_CODE_SERVER) },
 ];
 
 /** The secrets the kinds name, in their config files too, each kind's once, for Settings › Secrets: a name none has saved is listed there to add. */
 export function secretsOfKinds(profiles: readonly TerminalProfile[]): SecretUser[] {
-  return profiles.flatMap((profile) => [...new Set([...profile.secrets, ...secretsInFiles(profile.files)].map((one) => one.secret))].map((name) => ({ name, id: "terminals.kinds", title: `Terminal: ${profile.name}` })));
+  return profiles.flatMap((profile) => [...new Set([...profile.secrets, ...secretsInFiles(profile.files)].map((one) => one.secret))].map((name) => ({ name, id: "terminals.pods", title: `Terminal: ${profile.name}` })));
 }
 
 /** A kind with nothing filled in but what has to be something. */
-export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
+export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New pod", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 
 /** A name for a new kind that none of the others has: "Shell", then "Shell 2". */
 export function freeProfileName(wanted: string, taken: readonly string[]): string {
