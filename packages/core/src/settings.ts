@@ -180,6 +180,9 @@ export type ModelEfforts = z.infer<typeof modelEffortsSchema>;
 export const modelEffortsFoundSchema = z.record(z.string(), z.object({ efforts: z.array(z.string()), at: z.string() }));
 export type ModelEffortsFound = z.infer<typeof modelEffortsFoundSchema>;
 
+/** The contexts model servers said, in tokens, kept for the same reason and by the same key: `sluis.chatContext` is the chat model's (variables.ts). */
+export const modelContextsFoundSchema = z.record(z.string(), z.object({ context: z.number().int().positive(), at: z.string() }));
+
 /**
  * What llama.cpp's server answers to GET /props, as far as it's read: what the model's chat
  * template can do, and a slot's context in tokens (docs/notes/llama-settings.md). Other servers

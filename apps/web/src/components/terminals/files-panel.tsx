@@ -131,7 +131,7 @@ function HomeLine({ result, onClose }: { result: HomeResult; onClose: () => void
         <ul className="ml-5 flex max-h-32 flex-col gap-0.5 overflow-y-auto text-muted-foreground">
           {skipped.map((one) => (
             <li key={`${one.path}:${one.why}`}>
-              {one.path && <span className="font-mono">{one.path}</span>} {one.why}
+              {one.path && <span className="font-mono wrap-anywhere">{one.path}</span>} {one.why}
             </li>
           ))}
         </ul>

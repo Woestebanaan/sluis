@@ -1,5 +1,5 @@
 /**
- * Settings' Reset on the page's side (PLAN.md milestone 26, "Reset"; components/reset-settings.tsx):
+ * Reset, in Settings › About, on the page's side (PLAN.md milestone 26, "Reset"; components/reset-settings.tsx):
  * this window's own choices, which only the page can forget, and the wait while sluis starts
  * again after a reset, which ends when another run answers GET /api/reset.
  */

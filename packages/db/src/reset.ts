@@ -18,7 +18,6 @@ import {
   boards,
   chatThreads,
   clusterNetworks,
-  kindTests,
   draftBatches,
   drafts,
   duplicateCandidates,
@@ -66,13 +65,13 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   // The same for skills, and how often each was used. The skills are a folder, which goes the same way.
   skills: [skillChanges, skillLoads],
   // The rows alone: what a terminal left on its cluster is the cluster's to remove (PLAN.md M31). The agent's proposals go with them, and what was found of each cluster's network.
-  terminals: [terminals, terminalProposals, clusterNetworks, kindTests],
+  terminals: [terminals, terminalProposals, clusterNetworks],
   jobs: [jobRuns],
 };
 
 /**
  * Empties what the parts hold, in one transaction. The new keys that go with the secrets are the
- * data folder's to make, and settings.jsonc, memories.jsonc and the skills folder are files:
+ * data folder's to make, and settings.jsonc, variables.jsonc, memories.jsonc and the skills folder are files:
  * whoever calls this does those once it's done (apps/desktop/src/desktop.ts).
  */
 export async function resetData(db: Db, parts: readonly ResetPart[], now: Date): Promise<void> {

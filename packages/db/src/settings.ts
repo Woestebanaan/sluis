@@ -32,6 +32,7 @@ import {
   type MappingFound,
   mappingFoundSchema,
   mappingOf,
+  modelContextsFoundSchema,
   type ModelAccess,
   type ModelEffortsFound,
   modelEffortsFoundSchema,
@@ -61,6 +62,7 @@ import { openSecret, sealSecret, type SettingsKeys } from "./secrets";
 const ME_FOUND = "me-found";
 const MAPPING_FOUND = "mapping-found";
 const MODEL_EFFORTS = "model-efforts";
+const MODEL_CONTEXTS = "model-contexts";
 const CONFIRMED = "settings-confirmed";
 const REVISION = "settings-revision";
 
@@ -311,9 +313,10 @@ export async function readToolAccess(db: Db, keys: SettingsKeys, values: Setting
  * the name it has under Secrets, opened with the key of the use it was saved for: one saved for
  * changing only where the key for those is, which is the app's own window's side and never the
  * jobs'. For the start of a terminal alone, which sends them to the cluster and keeps none. A
- * name that can't be opened is a problem in words, and no value comes back for it.
+ * name that can't be opened is a problem in words, and no value comes back for it; `orElse` is
+ * what to do besides saving it.
  */
-export async function readTerminalSecrets(db: Db, keys: SettingsKeys, names: readonly string[]): Promise<{ values: Map<string, string>; problems: string[] }> {
+export async function readTerminalSecrets(db: Db, keys: SettingsKeys, names: readonly string[], orElse = "leave it out of this start"): Promise<{ values: Map<string, string>; problems: string[] }> {
   const values = new Map<string, string>();
   const problems: string[] = [];
   const wanted = [...new Set(names)];
@@ -322,7 +325,7 @@ export async function readTerminalSecrets(db: Db, keys: SettingsKeys, names: rea
   for (const name of wanted) {
     const row = rows.find((candidate) => candidate.name === name);
     if (!row) {
-      problems.push(`No secret is saved as ${name}. Save it in ${SETTINGS_SECRETS}, or leave it out of this start.`);
+      problems.push(`No secret is saved as ${name}. Save it in ${SETTINGS_SECRETS}, or ${orElse}.`);
       continue;
     }
     const key = row.key === "write" ? keys.write : row.key === "settings" ? keys.settings : undefined;
@@ -424,9 +427,15 @@ export async function readAgentModel(db: Db, keys: SettingsKeys, values: Setting
 // What a model server said
 // ---------------------------------------------------------------------------
 
-/** How many models' levels are kept. More than I'll ever try; the oldest go first. */
-const MOST_MODEL_EFFORTS = 20;
-const effortsKey = (baseUrl: string, model: string) => `${baseUrl} ${model}`;
+/** How many models' levels and contexts are kept. More than I'll ever try; the oldest go first. */
+const MOST_MODELS = 20;
+const newest = <Said extends { at: string }>(found: Record<string, Said>): Record<string, Said> =>
+  Object.fromEntries(
+    Object.entries(found)
+      .sort(([, a], [, b]) => b.at.localeCompare(a.at))
+      .slice(0, MOST_MODELS),
+  );
+const modelKey = (baseUrl: string, model: string) => `${baseUrl} ${model}`;
 
 async function modelEffortsFound(db: Db): Promise<ModelEffortsFound> {
   const parsed = modelEffortsFoundSchema.safeParse((await stored(db, [MODEL_EFFORTS])).get(MODEL_EFFORTS));
@@ -436,7 +445,7 @@ async function modelEffortsFound(db: Db): Promise<ModelEffortsFound> {
 /** The effort levels the server at `baseUrl` named for `model` the last time it said. Undefined: it never did. */
 export async function readModelEfforts(db: Db, baseUrl: string, model: string): Promise<string[] | undefined> {
   const found = await modelEffortsFound(db);
-  const key = effortsKey(baseUrl, model);
+  const key = modelKey(baseUrl, model);
   return Object.hasOwn(found, key) ? found[key]?.efforts : undefined;
 }
 
@@ -448,18 +457,39 @@ export async function readModelEfforts(db: Db, baseUrl: string, model: string): 
 export async function saveModelEfforts(db: Db, baseUrl: string, model: string, efforts: string[], now: Date): Promise<void> {
   await db.transaction(async (tx) => {
     const found = await modelEffortsFound(tx);
-    const key = effortsKey(baseUrl, model);
+    const key = modelKey(baseUrl, model);
     const before = Object.hasOwn(found, key) ? found[key] : undefined;
     if (before && JSON.stringify(before.efforts) === JSON.stringify(efforts)) return;
-    const all = Object.entries({ ...found, [key]: { efforts, at: now.toISOString() } });
-    const newest = all.sort(([, a], [, b]) => b.at.localeCompare(a.at)).slice(0, MOST_MODEL_EFFORTS);
-    await put(tx, MODEL_EFFORTS, Object.fromEntries(newest), now);
+    await put(tx, MODEL_EFFORTS, newest({ ...found, [key]: { efforts, at: now.toISOString() } }), now);
   });
 }
 
-/** Forgets every level a server named. */
+async function modelContextsFound(db: Db) {
+  const parsed = modelContextsFoundSchema.safeParse((await stored(db, [MODEL_CONTEXTS])).get(MODEL_CONTEXTS));
+  return parsed.success ? parsed.data : {};
+}
+
+/** The context in tokens the server at `baseUrl` said `model` has, the last time it said. Undefined: it never did. */
+export async function readModelContext(db: Db, baseUrl: string, model: string): Promise<number | undefined> {
+  const found = await modelContextsFound(db);
+  const key = modelKey(baseUrl, model);
+  return Object.hasOwn(found, key) ? found[key]?.context : undefined;
+}
+
+/** Keeps the context a server said a model has, for while it can't say: llama.cpp's tells only while the model is loaded. */
+export async function saveModelContext(db: Db, baseUrl: string, model: string, context: number, now: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    const found = await modelContextsFound(tx);
+    const key = modelKey(baseUrl, model);
+    if (Object.hasOwn(found, key) && found[key]?.context === context) return;
+    await put(tx, MODEL_CONTEXTS, newest({ ...found, [key]: { context, at: now.toISOString() } }), now);
+  });
+}
+
+/** Forgets every level and context a server named. */
 export async function forgetModelEfforts(db: Db, now: Date): Promise<void> {
   await put(db, MODEL_EFFORTS, {}, now);
+  await put(db, MODEL_CONTEXTS, {}, now);
 }
 
 // ---------------------------------------------------------------------------
@@ -477,7 +507,7 @@ export async function forgetModelEfforts(db: Db, now: Date): Promise<void> {
  */
 export async function forgetSettings(tx: Db, what: { secrets: boolean; settings: boolean }, now: Date): Promise<void> {
   if (!what.secrets && !what.settings) return;
-  if (what.settings) await tx.delete(appSettings).where(inArray(appSettings.key, [MAPPING_FOUND, ME_FOUND, MODEL_EFFORTS, CONFIRMED]));
+  if (what.settings) await tx.delete(appSettings).where(inArray(appSettings.key, [MAPPING_FOUND, ME_FOUND, MODEL_EFFORTS, MODEL_CONTEXTS, CONFIRMED]));
   if (what.secrets) await tx.delete(appSecrets);
   await changed(tx, now);
 }

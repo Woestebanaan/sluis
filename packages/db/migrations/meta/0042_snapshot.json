@@ -1,6 +1,6 @@
 {
-  "id": "53dd5d0c-a382-4396-90c0-5ba6eaf13b58",
-  "prevId": "f83e4d7f-bef7-40e5-8dbc-9b7c65ce8a17",
+  "id": "ca3363b0-6055-4506-a2a5-6e4fa26d3c0a",
+  "prevId": "ba428a13-2efa-4dfc-b6bc-7a09d956ada6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -892,76 +892,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.kind_tests": {
-      "name": "kind_tests",
-      "schema": "",
-      "columns": {
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "context": {
-          "name": "context",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "server": {
-          "name": "server",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "network": {
-          "name": "network",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tried": {
-          "name": "tried",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "held": {
-          "name": "held",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "said": {
-          "name": "said",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "kind_tests_kind_context_server_pk": {
-          "name": "kind_tests_kind_context_server_pk",
-          "columns": [
-            "kind",
-            "context",
-            "server"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.local_links": {
       "name": "local_links",
       "schema": "",
@@ -1292,12 +1222,6 @@
         },
         "ado_unique_name": {
           "name": "ado_unique_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "github_login": {
-          "name": "github_login",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -2721,12 +2645,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "fields": {
-          "name": "fields",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "raw": {
           "name": "raw",
           "type": "jsonb",
@@ -2847,7 +2765,7 @@
               "nulls": "last"
             },
             {
-              "expression": "(CASE \"source\" WHEN 'jira' THEN 0 WHEN 'azure-devops' THEN 1 WHEN 'github' THEN 2 END)",
+              "expression": "(\"source\" = 'azure-devops')",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -3052,7 +2970,7 @@
               "nulls": "last"
             },
             {
-              "expression": "(CASE \"source\" WHEN 'jira' THEN 0 WHEN 'azure-devops' THEN 1 WHEN 'github' THEN 2 END)",
+              "expression": "(\"source\" = 'azure-devops')",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -3170,7 +3088,7 @@
               "nulls": "last"
             },
             {
-              "expression": "(CASE \"source\" WHEN 'jira' THEN 0 WHEN 'azure-devops' THEN 1 WHEN 'github' THEN 2 END)",
+              "expression": "(\"source\" = 'azure-devops')",
               "asc": true,
               "isExpression": true,
               "nulls": "last"

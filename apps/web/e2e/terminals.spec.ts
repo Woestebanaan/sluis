@@ -23,7 +23,7 @@ const API = "http://127.0.0.1:18080";
 const SCRIPTED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/mcp-servers/test/scripted-server.mjs");
 const SCRIPTED_KEY = "made-up-scripted-key";
 const ADDRESS = "https://pretend.example.com:6443";
-const SHELL = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+const SHELL = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 
 test.beforeEach(async ({ page, request }) => {
   page.on("pageerror", (error) => {
@@ -38,7 +38,7 @@ test.afterAll(async ({ request }) => {
 
 /** Terminals on, on the pretend cluster that's made ready, with the kinds given. */
 async function switchOn(request: APIRequestContext, kinds: unknown[] = [SHELL]) {
-  const set = { "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.kinds": kinds };
+  const set = { "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }], "terminals.pods": kinds };
   const answer = await request.patch(`${API}/api/settings`, { data: { set } });
   expect(answer.ok(), await answer.text()).toBe(true);
 }
@@ -86,7 +86,7 @@ const terminals = async (request: APIRequestContext) => ((await (await request.g
 test.describe("Terminals", () => {
   test("off: no button in the menu, and the page says where to switch them on", async ({ page }) => {
     await open(page);
-    await expect(page.getByText("Terminals are switched off.")).toBeVisible();
+    await expect(page.getByText("Terminals are off. Switch a cluster on in Settings, under Terminals.")).toBeVisible();
     await expect(menuButton(page)).toHaveCount(0);
     await page.getByRole("link", { name: "Settings, under Terminals" }).click();
     await expect(page).toHaveURL(/\/settings\?section=terminals/);
@@ -100,22 +100,23 @@ test.describe("Terminals", () => {
     await expect(list(page)).toContainText("sluis-pretend");
 
     await list(page).getByRole("button", { name: "New terminal" }).click();
-    // All it gets, before it starts: no task, the kind's command and image, the cluster, no secret, no network.
+    // All it gets, before it starts: no task, the kind, the cluster, no secret, no network. What the kind is, Settings says.
     await expect(dialog(page).getByRole("combobox", { name: "Task" })).toHaveText("No work item. Choose one…");
-    await expect(dialog(page)).toContainText("Shell has no config files.");
-    await expect(dialog(page)).toContainText("bash");
-    await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
+    await expect(dialog(page).getByRole("combobox", { name: "Start" })).toHaveText("Shell");
+    await expect(dialog(page)).not.toContainText("docker.io/library/debian:13");
+    await expect(dialog(page).getByRole("link", { name: "Pod settings" })).toHaveAttribute("href", /\/settings\?section=terminals&setting=terminals\.pods$/);
     await expect(dialog(page).getByRole("combobox", { name: "Where" })).toContainText("sluis-pretend");
-    await expect(dialog(page)).toContainText("It reaches nothing, and no name is looked up.");
-    await expect(dialog(page).getByRole("combobox", { name: "Network" })).toHaveText("None");
-    await expect(dialog(page)).toContainText("Nothing in it reaches the network: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.");
+    await expect(dialog(page).getByRole("combobox", { name: "Network" })).toHaveText("The addresses listed");
+    await expect(dialog(page).getByRole("textbox", { name: "Addresses and names for this start" })).toHaveValue("");
+    await expect(dialog(page)).toContainText("Nothing is listed, so it reaches nothing and looks no name up: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
 
     // sluis's own first lines, then the program's prompt.
     await expect(screen(page)).toContainText("[sluis] Image    docker.io/library/debian:13");
     await expect(screen(page)).toContainText("[sluis] Secrets  none");
-    await expect(screen(page)).toContainText("[sluis] Network  none");
+    await expect(screen(page)).toContainText("[sluis] Network  nothing: no address is listed");
+    await expect(page.getByText("Not allowed on the internet: it reaches nothing outside its container.")).toBeVisible();
     await expect(screen(page)).toContainText("/workspace #");
     await expect(list(page).getByRole("img", { name: "Running" })).toBeVisible();
     // The selected one is in the address.
@@ -160,15 +161,14 @@ test.describe("Terminals", () => {
     await expect(page.getByRole("dialog", { name: "The task it was given" }).getByLabel("The task's file")).toContainText("# The task: SHOP-14");
   });
 
-  test("its task is chosen in New terminal, with my own words, and the kind's config files are shown and written in", async ({ page, request }) => {
+  test("its task is chosen in New terminal, with my own words, and the kind's config files are written in and not shown there", async ({ page, request }) => {
     const settingsFile = { path: "~/.claude/settings.json", text: '{\n  "env": { "DISABLE_TELEMETRY": "1" }\n}\n' };
     await switchOn(request, [{ ...SHELL, name: "Configured", files: [settingsFile] }, SHELL]);
     await open(page);
     await list(page).getByRole("button", { name: "New terminal" }).click();
-    // The kind's config file, as Settings has it, read only.
-    await expect(dialog(page)).toContainText("Written in before the setup. Configured's own settings, its telemetry among them, are changed in Settings, under Terminals.");
-    await dialog(page).getByRole("button", { name: "Show ~/.claude/settings.json" }).click();
-    await expect(dialog(page).getByLabel("~/.claude/settings.json", { exact: true })).toContainText('"DISABLE_TELEMETRY": "1"');
+    // The kind's config file is Settings' alone.
+    await expect(dialog(page).getByRole("combobox", { name: "Start" })).toHaveText("Configured");
+    await expect(dialog(page)).not.toContainText("settings.json");
 
     // A task chosen here, by searching, and taken back again.
     await dialog(page).getByRole("combobox", { name: "Task" }).click();
@@ -196,6 +196,26 @@ test.describe("Terminals", () => {
     expect(task.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(task.text.indexOf("In their words"));
   });
 
+  test("a secret the kind's config file names is shown before Start, and filled in in the container", async ({ page, request }) => {
+    const file = { path: "~/.qwen/settings.json", text: '{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" } }' };
+    await switchOn(request, [{ ...SHELL, name: "Qwen Code", files: [file] }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("chat.keyin ~/.qwen/settings.json");
+    await expect(dialog(page)).toContainText("No secret is saved as chat.key. Save it under Secrets in Settings.");
+    expect((await request.put(`${API}/api/secrets/chat.key`, { data: { use: "read", value: "made-up-chat-key-0123" } })).ok()).toBe(true);
+    // Still open after a reload, and the secret is saved now.
+    await page.reload();
+    await expect(dialog(page)).toContainText("chat.keyin ~/.qwen/settings.json");
+    await expect(dialog(page)).not.toContainText("No secret is saved as chat.key");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("[sluis] Secrets  chat.key in a config file");
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "cat ~/.qwen/settings.json");
+    await expect(screen(page)).toContainText('"OPENAI_API_KEY": "made-up-chat-key-0123"');
+  });
+
   test("with my own words alone they're its task, and with nothing its file says so", async ({ page, request }) => {
     await switchOn(request);
     await open(page);
@@ -218,8 +238,8 @@ test.describe("Terminals", () => {
     await expect(screen(page)).toContainText("Ask them in the terminal what to do.");
   });
 
-  test("can't choose None or a list on a cluster that doesn't hold a terminal to its network, and starts there with the internet", async ({ page, request }) => {
-    await switchOn(request);
+  test("can't choose a list on a cluster that doesn't hold a terminal to its network, and starts there with the internet", async ({ page, request }) => {
+    await switchOn(request, [{ ...SHELL, files: [{ path: "~/.x.json", text: '{"baseUrl": "http://192.168.64.1:9931/v1"}' }] }]);
     // What a test container found there: the pretend cluster itself holds its terminals to their network.
     await page.route("**/api/terminals/clusters", async (route) => {
       const response = await route.fetch();
@@ -229,17 +249,23 @@ test.describe("Terminals", () => {
     await open(page);
     await list(page).getByRole("button", { name: "New terminal" }).click();
     const network = dialog(page).getByRole("combobox", { name: "Network" });
-    await expect(network).toHaveText("None");
-    await expect(dialog(page)).toContainText("sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start.");
+    await expect(network).toHaveText("The addresses listed");
+    await expect(dialog(page)).toContainText("sluis-pretend doesn't hold a terminal to its network, so a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start.");
+    // And only that: an empty list doesn't reach nothing there.
+    await expect(dialog(page)).not.toContainText("Nothing is listed");
     await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
     await network.click();
-    await expect(page.getByRole("option", { name: "None" })).toBeDisabled();
+    await expect(page.getByRole("option")).toHaveText(["The addresses listed", "The internet"]);
     await expect(page.getByRole("option", { name: "The addresses listed" })).toBeDisabled();
     await page.getByRole("option", { name: "The internet" }).click();
     await expect(dialog(page)).not.toContainText("doesn't hold a terminal to its network");
+    await expect(dialog(page)).toContainText("It reaches everything, your own network too: sluis-pretend keeps nothing back.");
+    // Nothing is kept from a server at home there, so there's no advice to list it, which can't be chosen.
+    await expect(dialog(page)).not.toContainText("which the internet leaves out");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(screen(page)).toContainText("[sluis] Network  the internet");
+    await expect(page.getByText("Not allowed on the internet")).toHaveCount(0);
   });
 
   test("chooses a network for one start, with names it looks up in its container, and starts the next from the kind's again", async ({ page, request }) => {
@@ -252,10 +278,10 @@ test.describe("Terminals", () => {
     await network.click();
     await page.getByRole("option", { name: "The addresses listed" }).click();
     await expect(dialog(page)).toContainText("Harness's own is the internet.");
-    // An empty list, or one with what isn't an address or a name, starts nothing.
+    // An empty list reaches nothing, which is said; one with what isn't an address or a name starts nothing.
     const addresses = dialog(page).getByRole("textbox", { name: "Addresses and names for this start" });
-    await expect(dialog(page)).toContainText("List at least one address or name, or choose another network.");
-    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
+    await expect(dialog(page)).toContainText("Nothing is listed, so it reaches nothing and looks no name up");
+    await expect(dialog(page).getByRole("button", { name: "Start" })).toBeEnabled();
     await addresses.fill("model.example.com:443, *.example.com");
     await expect(dialog(page)).toContainText("*.example.com: a name with * in it can't be looked up. List each name.");
     await expect(dialog(page).getByRole("button", { name: "Start" })).toBeDisabled();
@@ -264,19 +290,21 @@ test.describe("Terminals", () => {
     await expect(dialog(page)).toBeHidden();
     // The name's addresses, as its container found them, and what the cluster lets it reach.
     await expect(screen(page)).toContainText("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.128/25");
+    await expect(page.getByText("Not allowed on the internet: it reaches only model.example.com:443, 192.0.2.128/25.")).toBeVisible();
     await expect(screen(page)).toContainText("/workspace #");
     await type(page, "network");
     await expect(screen(page)).toContainText("192.0.2.128/25 192.0.2.10/32:443 192.0.2.11/32:443");
 
-    // The next start is the kind's again, and its warning for none is there when I choose none.
+    // The next start is the kind's again, and a list left empty is a start that reaches nothing.
     await list(page).getByRole("button", { name: "New terminal" }).click();
     await expect(network).toHaveText("The internet");
     await network.click();
-    await page.getByRole("option", { name: "None", exact: true }).click();
-    await expect(dialog(page)).toContainText("Nothing in it reaches the network");
+    await page.getByRole("option", { name: "The addresses listed" }).click();
+    await expect(dialog(page)).toContainText("Nothing is listed, so it reaches nothing");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
-    await expect(screen(page)).toContainText("[sluis] Network  none");
+    await expect(screen(page)).toContainText("[sluis] Network  nothing: no address is listed");
+    await expect(page.getByText("Not allowed on the internet: it reaches nothing outside its container.")).toBeVisible();
   });
 
   test("says what the kind needs that the chosen network won't let through, from its config files and the list (PLAN.md M33)", async ({ page, request }) => {
@@ -287,10 +315,27 @@ test.describe("Terminals", () => {
     await dialog(page).getByRole("combobox", { name: "Network" }).click();
     await page.getByRole("option", { name: "The addresses listed" }).click();
     const addresses = dialog(page).getByRole("textbox", { name: "Addresses and names for this start" });
+    await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: Nothing is listed. Add 192.168.64.1:9931.");
     await addresses.fill("192.168.64.1:443");
     await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: It's in the list for port 443 only. Add 192.168.64.1:9931.");
     await addresses.fill("192.168.64.1:9931");
     await expect(dialog(page)).not.toContainText("from ~/.qwen/settings.json");
+  });
+
+  test("a kind's texts are shown before Start with their variables filled in, go into its environment, and can be left out of one start", async ({ page, request }) => {
+    expect((await request.put(`${API}/api/variables/model.name`, { data: { value: "made-up-model" } })).ok()).toBe(true);
+    await switchOn(request, [{ ...SHELL, name: "Harness", env: { OPENAI_MODEL: "${variable:model.name}", MODE: "fast" } }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("OPENAI_MODELmade-up-model");
+    await dialog(page).getByRole("button", { name: "Leave MODE out of this terminal" }).click();
+    await expect(dialog(page)).not.toContainText("MODEfast");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "env");
+    await expect(screen(page)).toContainText("OPENAI_MODEL=made-up-model");
+    await expect(screen(page)).not.toContainText("MODE=fast");
   });
 
   test("a secret goes in by its name, can be left out of one start, and is never shown", async ({ page, request }) => {
@@ -321,6 +366,50 @@ test.describe("Terminals", () => {
     await expect(screen(page)).toContainText("[sluis] Secrets  none");
   });
 
+  test("asks before it copies more than a GB, by the folder's size, and refuses none for it", async ({ page, request }) => {
+    const mine = mkdtempSync(path.join(tmpdir(), "sluis-e2e-large-"));
+    try {
+      for (const name of ["golang", "notes"]) {
+        mkdirSync(path.join(mine, name));
+        writeFileSync(path.join(mine, name, "readme.md"), "# Here\n");
+      }
+      await switchOn(request);
+      // The first is said to be large: the copy itself is small.
+      await page.route("**/api/terminals/folder", async (route) => {
+        const { path: at } = route.request().postDataJSON() as { path: string };
+        if (path.basename(at) === "golang") await route.fulfill({ json: { path: at, name: "golang", files: 1, bytes: 1_400_000_000 } });
+        else await route.continue();
+      });
+      await open(page);
+      await list(page).getByRole("button", { name: "New terminal" }).click();
+      const folder = dialog(page).getByLabel("A folder to copy in");
+      const start = dialog(page).getByRole("button", { name: "Start" });
+      await folder.fill(path.join(mine, "golang"));
+      await folder.press("Enter");
+      await expect(dialog(page)).toContainText("1 file, 1.4 GB, to /workspace/golang");
+      await expect(dialog(page)).toContainText("1.4 GB is a lot to copy: it can take a while, and it takes that much of the cluster's disk.");
+      await expect(dialog(page)).not.toContainText("git");
+      await expect(start).toBeDisabled();
+      await dialog(page).getByRole("button", { name: "Copy it anyway" }).click();
+      await expect(dialog(page)).toContainText("1.4 GB goes in, which can take a while.");
+      await expect(start).toBeEnabled();
+      // Another folder is another size to say yes to.
+      await folder.fill(path.join(mine, "notes"));
+      await folder.press("Enter");
+      await expect(dialog(page)).toContainText("Together 1.4 GB.");
+      await expect(start).toBeDisabled();
+      await dialog(page).getByRole("button", { name: "Copy it anyway" }).click();
+      const sent = page.waitForRequest((one) => one.method() === "POST" && new URL(one.url()).pathname === "/api/terminals");
+      await start.click();
+      expect((await sent).postDataJSON()).toMatchObject({ largeCopies: true });
+      await expect(dialog(page)).toBeHidden();
+      await expect(screen(page)).toContainText("[sluis] Copy     /workspace/golang (1 file");
+    } finally {
+      await page.unrouteAll({ behavior: "wait" });
+      rmSync(mine, { recursive: true, force: true });
+    }
+  });
+
   test("copies a folder in, without what its .gitignore leaves out, and its .git's sign-in only when I say so", async ({ page, request }) => {
     const mine = mkdtempSync(path.join(tmpdir(), "sluis-e2e-folder-"));
     try {
@@ -346,6 +435,7 @@ test.describe("Terminals", () => {
       await dialog(page).getByLabel("A folder to copy in").press("Enter");
       await expect(dialog(page)).toContainText("4 files");
       await expect(dialog(page)).toContainText("to /workspace/shop");
+      await expect(dialog(page)).toContainText("Copies: yours stay as they are. Files your project ignores stay out.");
       await expect(dialog(page)).toContainText("Its .git/config goes in without 1 address with a sign-in.");
       await dialog(page).getByRole("button", { name: "Copy them too" }).click();
       await expect(dialog(page)).toContainText("Its .git/config goes in with 1 address with a sign-in.");
@@ -461,7 +551,7 @@ test.describe("Terminals", () => {
     await switchOn(request);
     await open(page);
     await start(page);
-    const answer = await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": false } } });
+    const answer = await request.patch(`${API}/api/settings`, { data: { set: { "terminals.clusters.contexts": [] } } });
     expect(answer.ok()).toBe(true);
     await page.goto("/settings?section=terminals");
     const still = page.getByRole("status").filter({ hasText: "still on sluis-pretend" });
@@ -723,6 +813,25 @@ test.describe("Terminals", () => {
     await menuButton(page).click();
     await expect(screen(page)).toContainText("Do you want to go on? (y/n)");
     await expect(page.getByTestId("terminals-count")).toHaveCount(0);
+  });
+
+  test("says it ran out of memory when its cluster ended it for that, and where to give it more", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    await type(page, "hog");
+    await expect(page.getByRole("status").filter({ hasText: "It ran out of memory, and the cluster ended it. It may use 4 GB: give its pod more under Memory, in Settings, under Terminals. Its container is gone from sluis-pretend, with what was in it." })).toBeVisible();
+  });
+
+  test("says which command sluis ended for its memory, over a terminal that goes on", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    await type(page, "greedy");
+    await expect(page.getByRole("status").filter({ hasText: "sluis ended greedy, which used 3.4 GB, since this terminal was close to its 4 GB of memory." })).toBeVisible();
+    await type(page, "echo still here");
+    await expect(screen(page)).toContainText("still here");
+    await expect(list(page).getByRole("heading", { name: "Ended 1" })).toHaveCount(0);
   });
 
   test("says how a program ended, and stops one from its row in the list", async ({ page, request }) => {

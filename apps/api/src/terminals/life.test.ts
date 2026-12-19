@@ -10,8 +10,8 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { clusterNetworkSchema, clustersViewSchema, DEFAULT_SETTINGS, kindTestSchema, terminalReadAnswerSchema, terminalReadSchema, homeLookSchema, homeResultSchema, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
-import { ClusterError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
+import { clusterNetworkSchema, clustersViewSchema, DEFAULT_SETTINGS, terminalReadAnswerSchema, terminalReadSchema, homeLookSchema, homeResultSchema, terminalSchema, terminalsViewSchema, type NotifyJob, type PlannerEvent, type SettingsValues, type Terminal, type TerminalProfile } from "@planner/core";
+import { ClusterError, KubeconfigError, pretendClusters, readTar, type Clusters, type TerminalSpec } from "@planner/clusters";
 import { proposeTerminal, readTerminalManifest, readTerminalProposal, saveNamedSecret, seedSampleData, terminals as terminalsTable, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
@@ -24,13 +24,12 @@ import { registerTerminalRoutes } from "./routes";
 
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 const ADDRESS = "https://pretend.example.com:6443";
-const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+const SHELL: TerminalProfile = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 const HARNESS: TerminalProfile = { ...SHELL, name: "Harness", setup: "install it", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }], network: "internet", longestRunHours: 4, memoryGb: 2 };
 const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.io/library/no-such-image:1" };
 const ON: Partial<SettingsValues> = {
-  "terminals.enabled": true,
   "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }],
-  "terminals.kinds": [SHELL, HARNESS, NO_IMAGE],
+  "terminals.pods": [SHELL, HARNESS, NO_IMAGE],
 };
 
 let db: Db;
@@ -82,7 +81,7 @@ function keeping(pretend: Clusters = pretendClusters()): { clusters: Clusters; s
   };
 }
 
-function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer, servers?: TerminalsDeps["servers"]) {
+function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer, servers?: TerminalsDeps["servers"], valuesFor?: TerminalsDeps["valuesFor"], copiesAskBytes?: number) {
   const events = createEventHub();
   const heard: PlannerEvent[] = [];
   events.subscribe((event) => void heard.push(event));
@@ -90,7 +89,7 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
   /** The notifications queued, with their keys. */
   const queued: { job: NotifyJob; key?: string }[] = [];
   const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
-  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}) });
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}), ...(valuesFor ? { valuesFor } : {}), ...(copiesAskBytes ? { copiesAskBytes } : {}) });
   made.push(life);
   const app = new Hono();
   registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
@@ -151,12 +150,12 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
 
 describe("a start", () => {
   it("is refused while terminals are switched off, and nothing is asked of a cluster", async () => {
-    settings = { ...ON, "terminals.enabled": false };
+    settings = { ...ON, "terminals.clusters.contexts": [] };
     const { clusters, asked } = keeping();
     const { start, list } = world(clusters);
     const response = await start();
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: "Terminals are switched off. Switch them on in Settings, under Terminals." });
+    expect(await response.json()).toEqual({ error: "Terminals are off: no cluster is switched on. Switch one on in Settings, under Terminals." });
     expect(asked).toEqual([]);
     expect(await list()).toEqual([]);
   });
@@ -164,7 +163,7 @@ describe("a start", () => {
   it("says which choice it can't take: a kind that isn't there, a cluster I didn't switch on, an item that isn't synced", async () => {
     const { start } = world();
     const kind = await start({ kind: "Nothing" });
-    expect([kind.status, await kind.json()]).toEqual([404, { error: "There's no kind of terminal named Nothing. Settings, under Terminals, lists the kinds." }]);
+    expect([kind.status, await kind.json()]).toEqual([404, { error: "There's no pod named Nothing. Settings, under Terminals, lists the pods." }]);
     const context = await start({ context: "pretend" });
     expect([context.status, await context.json()]).toEqual([409, { error: "pretend isn't a cluster you switched on. Switch it on in Settings, under Terminals." }]);
     const item = await start({ itemId: "jira:NONE-1" });
@@ -183,10 +182,31 @@ describe("a start", () => {
     expect([unready.status, await unready.json()]).toEqual([409, { error: "The namespace default of pretend isn't made ready for terminals. Settings, under Terminals, says how." }]);
   });
 
+  it("gets its kind's variables as its own cluster has them, and nothing starts while one has no value (PLAN.md M38)", async () => {
+    const naming = (address: string): TerminalProfile => ({ ...SHELL, command: `run http://${address}:9931/v1`, network: "addresses", addresses: [`${address}:9931`] });
+    settings = { ...ON, "terminals.pods": [naming("192.0.2.10")] };
+    const { clusters, specs } = keeping();
+    const asked: string[] = [];
+    const { started } = world(clusters, undefined, undefined, undefined, async (cluster) => (asked.push(cluster), { ...DEFAULT_SETTINGS, ...settings, "terminals.pods": [naming("192.0.2.1")] }));
+    expect(await started()).toMatchObject({ command: "run http://192.0.2.1:9931/v1" });
+    expect(asked).toEqual([ADDRESS]);
+    expect(JSON.stringify(specs)).not.toContain("192.0.2.10");
+
+    settings = { ...ON, "terminals.pods": [naming("${variable:model.host}")] };
+    const without = keeping();
+    const refused = world(without.clusters);
+    const response = await refused.start();
+    expect(response.status).toBe(409);
+    const { error } = (await response.json()) as { error: string };
+    expect(error).toContain("There's no variable model.host.");
+    expect(error).toContain("Nothing was started.");
+    expect(without.specs).toEqual([]);
+  });
+
   it("comes up through its stages to a prompt, with what it was given said first on its screen", async () => {
     const { started, until, screenUntil, heard, under } = world();
     const terminal = await started();
-    expect(terminal).toMatchObject({ kind: "Shell", image: "docker.io/library/debian:13", command: "bash", network: "none", context: "sluis-pretend", namespace: "sluis", state: "starting", stage: "waiting", secrets: [], folders: [], hasTask: false, wantsMe: false });
+    expect(terminal).toMatchObject({ kind: "Shell", image: "docker.io/library/debian:13", command: "bash", network: "addresses", addresses: [], context: "sluis-pretend", namespace: "sluis", state: "starting", stage: "waiting", secrets: [], folders: [], hasTask: false, wantsMe: false });
     expect(terminal.id).toMatch(/^[a-z0-9]{10}$/);
     // The rest of the start is handed over, so a stop of sluis waits for it.
     expect(under).toHaveLength(1);
@@ -198,7 +218,7 @@ describe("a start", () => {
     expect(text).toContain("[sluis] Image    docker.io/library/debian:13");
     expect(text).toContain("[sluis] Copy     nothing: /workspace is empty");
     expect(text).toContain("[sluis] Secrets  none");
-    expect(text).toContain("[sluis] Network  none");
+    expect(text).toContain("[sluis] Network  nothing: no address is listed");
     expect(text.indexOf("[sluis] Network")).toBeLessThan(text.indexOf("/workspace # "));
     expect(heard.filter((event) => event.type === "terminals.changed").length).toBeGreaterThan(2);
   });
@@ -218,6 +238,7 @@ describe("a start", () => {
       command: "bash",
       keepSeconds: 86_400,
       secrets: { HARNESS_TOKEN: "the-harness-value", JIRA_TOKEN: "the-write-value" },
+      env: {},
       network: { kind: "internet" },
       longestRunSeconds: 14_400,
       memoryGb: 2,
@@ -246,15 +267,15 @@ describe("a start", () => {
     const { text } = await screenUntil(chosen.id, (screen) => screen.includes("192.0.2.11/32:443"));
     expect(text).toContain("192.0.2.128/25 192.0.2.10/32:443 192.0.2.11/32:443\r\n");
     expect(text).toContain("[sluis] Network  the addresses listed: model.example.com:443 (192.0.2.10, 192.0.2.11), 192.0.2.128/25, gone.example.com (not found in the container)");
-    // None for one start of a kind whose own is the internet; the list goes with "addresses" alone.
-    const closed = await started({ kind: "Harness", network: "none", addresses: ["model.example.com"] });
-    expect(closed).toMatchObject({ network: "none", addresses: [] });
+    // Nothing listed for one start of a kind whose own is the internet: nothing is let through, the name server neither.
+    const closed = await started({ kind: "Harness", network: "addresses", addresses: [] });
+    expect(closed).toMatchObject({ network: "addresses", addresses: [] });
     expect(specs[1]?.network).toEqual({ kind: "none" });
     // Not said: the kind's.
     expect(await started({ kind: "Harness" })).toMatchObject({ network: "internet", addresses: [] });
     expect(specs[2]?.network).toEqual({ kind: "internet" });
-    // A list that's empty, or that has what's neither an address nor a name, starts nothing.
-    for (const body of [{ network: "addresses" }, { network: "addresses", addresses: ["*.example.com"] }]) expect((await start({ kind: "Harness", ...body })).status).toBe(400);
+    // A list that has what's neither an address nor a name starts nothing, nor does a network there isn't.
+    for (const body of [{ network: "none" }, { network: "addresses", addresses: ["*.example.com"] }]) expect((await start({ kind: "Harness", ...body })).status).toBe(400);
     expect(specs).toHaveLength(3);
   });
 
@@ -266,7 +287,7 @@ describe("a start", () => {
     expect(terminal.secrets).toEqual([]);
     expect(specs[0]?.secrets).toEqual({});
     const twice = await start({ kind: "Harness", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }] });
-    expect([twice.status, await twice.json()]).toEqual([400, { error: "Two secrets have the same name in the container. Leave one of them out." }]);
+    expect([twice.status, await twice.json()]).toEqual([400, { error: "HARNESS_TOKEN is in the container's environment twice. Leave one of them out." }]);
   });
 
   it("starts nothing when a secret I added can't be opened, and says which", async () => {
@@ -329,7 +350,7 @@ describe("a start", () => {
 
   it("writes the kind's config files at their paths before the setup, and names them on its screen", async () => {
     const settingsFile = { path: "~/.claude/settings.json", text: '{\n  "env": { "DISABLE_TELEMETRY": "1" }\n}\n' };
-    settings = { ...ON, "terminals.kinds": [SHELL, { ...SHELL, name: "Configured", files: [settingsFile, { path: "/etc/app.conf", text: "a = 1\n" }] }] };
+    settings = { ...ON, "terminals.pods": [SHELL, { ...SHELL, name: "Configured", files: [settingsFile, { path: "/etc/app.conf", text: "a = 1\n" }] }] };
     const { started, until, type, screenUntil } = world();
     const terminal = await started({ kind: "Configured" });
     expect(terminal.configFiles).toEqual(["~/.claude/settings.json", "/etc/app.conf"]);
@@ -340,6 +361,28 @@ describe("a start", () => {
     // One started before config files has none.
     const plain = await started();
     expect(plain.configFiles).toEqual([]);
+  });
+
+  it("fills in the secrets a config file names in the container alone, and starts nothing without one", async () => {
+    const file = { path: "~/.qwen/settings.json", text: '{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" } }' };
+    settings = { ...ON, "terminals.pods": [{ ...SHELL, name: "Qwen Code", files: [file] }] };
+    const { clusters, specs } = keeping();
+    const { start, started, until, type, screenUntil } = world(clusters);
+    const refused = await start({ kind: "Qwen Code" });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: "No secret is saved as chat.key. Save it in Settings, under Secrets, or take it out of Qwen Code's config files in Settings, under Terminals. Nothing was started." }]);
+    expect(specs).toEqual([]);
+
+    await saveNamedSecret(db, keys, { name: "chat.key", use: "read", value: "made-up-chat-key-0123" }, new Date());
+    const terminal = await started({ kind: "Qwen Code" });
+    expect(terminal.fileSecrets).toEqual(["chat.key"]);
+    await until(terminal.id, (now) => now.state === "running");
+    // In the file, and nowhere else: not in its environment, its row or sluis's lines on the screen.
+    expect(specs[0]?.secrets).toEqual({});
+    expect(JSON.stringify(await db.select().from(terminalsTable))).not.toContain("made-up-chat-key-0123");
+    const before = await screenUntil(terminal.id, (screen) => screen.includes("[sluis] Secrets  chat.key in a config file"));
+    expect(before.text).not.toContain("made-up-chat-key-0123");
+    await type(terminal.id, "cat ~/.qwen/settings.json\r");
+    await screenUntil(terminal.id, (screen) => screen.includes('{ "env": { "OPENAI_API_KEY": "made-up-chat-key-0123" } }'));
   });
 
   it("from the agent's proposal: its text, read where it's kept, goes in before the item's, and it's started once", async () => {
@@ -449,13 +492,13 @@ describe("whether a cluster holds a terminal to its network (PLAN.md M31)", () =
     expect((await rowOf(json))?.network).toMatchObject({ held: true, by: "test" });
   });
 
-  it("refuses a start with None or a list on a cluster that doesn't hold it, and takes the internet there", async () => {
+  it("refuses a start with a list, an empty one too, on a cluster that doesn't hold it, and takes the internet there", async () => {
     const { json, start, started } = world(finding(async () => false));
     expect(((await (await tested(json)).json()) as { held: boolean }).held).toBe(false);
-    const none = await start();
-    expect(none.status).toBe(409);
-    expect(((await none.json()) as { error: string }).error).toBe(
-      "sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.",
+    const empty = await start();
+    expect(empty.status).toBe(409);
+    expect(((await empty.json()) as { error: string }).error).toBe(
+      "sluis-pretend doesn't hold a terminal to its network, so a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies. Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.",
     );
     expect((await start({ network: "addresses", addresses: ["192.0.2.10"] })).status).toBe(409);
     expect((await started({ network: "internet" })).network).toBe("internet");
@@ -487,68 +530,9 @@ describe("whether a cluster holds a terminal to its network (PLAN.md M31)", () =
     const { clusters, asked } = keeping();
     const { json } = world(clusters);
     expect((await json("POST", "/api/terminals/clusters/network", { name: "sluis-pretend", server: "https://elsewhere.example.com" })).status).toBe(409);
-    settings = { ...ON, "terminals.enabled": false };
+    settings = { ...ON, "terminals.clusters.contexts": [] };
     const off = await tested(json);
-    expect([off.status, await off.json()]).toEqual([409, { error: TERMINALS_OFF }]);
-    expect(asked).toEqual([]);
-  });
-});
-
-describe("a kind tested on my click (PLAN.md M33)", () => {
-  /** Qwen Code as set up on 2026-12-18: its settings name the Mac's model server, and its list has a name too. */
-  const QWEN: TerminalProfile = {
-    ...SHELL,
-    name: "Qwen Code",
-    files: [{ path: "~/.qwen/settings.json", text: '{"security": {"auth": {"baseUrl": "http://192.168.64.1:9931/v1"}}}' }],
-    secrets: [{ as: "OPENAI_API_KEY", secret: "harness" }],
-    network: "addresses",
-    addresses: ["192.168.64.1:9931", "model.example.com:443", "gone.invalid:443"],
-  };
-  const tested = (json: ReturnType<typeof world>["json"], kind = "qwen code") => json("POST", "/api/terminals/kinds/test", { kind, context: { name: "sluis-pretend", server: ADDRESS } });
-
-  it("tries each address the kind needs in a container with its network, keeps what it found, and hands the cluster no secret", async () => {
-    settings = { ...ON, "terminals.kinds": [QWEN] };
-    const sent: unknown[] = [];
-    const pretend = pretendClusters();
-    const { json } = world({ read: pretend.read, on: (files, context) => ({ ...pretend.on(files, context), testKind: async (test) => (sent.push(test), pretend.on(files, context).testKind(test)) }) });
-    const response = await tested(json);
-    expect(response.status).toBe(200);
-    const test = kindTestSchema.parse(await response.json());
-    expect(test).toMatchObject({ kind: "Qwen Code", context: "sluis-pretend", server: ADDRESS, network: "addresses" });
-    expect(test.tried).toEqual([
-      { host: "192.168.64.1", port: 9931, from: ["~/.qwen/settings.json", "the network's list"], result: "reached" },
-      { host: "model.example.com", port: 443, from: ["the network's list"], found: ["192.0.2.10", "192.0.2.11"], result: "reached" },
-      { host: "gone.invalid", port: 443, from: ["the network's list"], result: "not-found" },
-    ]);
-    // The kind's network and the addresses, and nothing of its secrets.
-    expect(sent).toEqual([{ choice: { network: "addresses", addresses: QWEN.addresses }, tries: [{ host: "192.168.64.1", port: 9931 }, { host: "model.example.com", port: 443 }, { host: "gone.invalid", port: 443 }] }]);
-    expect(JSON.stringify(sent)).not.toMatch(/OPENAI_API_KEY|harness|settings\.json/);
-    expect(await (await json("GET", "/api/terminals/kinds/tests")).json()).toEqual({ tests: [test] });
-  });
-
-  it("keeps why it couldn't run, in place of what it found before", async () => {
-    settings = { ...ON, "terminals.kinds": [QWEN] };
-    let fails = false;
-    const pretend = pretendClusters();
-    const { json } = world({
-      read: pretend.read,
-      on: (files, context) => ({ ...pretend.on(files, context), testKind: async (test) => (fails ? Promise.reject(new ClusterError("failed", "The test container didn't run: pull access denied")) : pretend.on(files, context).testKind(test)) }),
-    });
-    await tested(json);
-    fails = true;
-    expect(await (await tested(json)).json()).toMatchObject({ tried: [], said: "The test container didn't run: pull access denied" });
-    expect(((await (await json("GET", "/api/terminals/kinds/tests")).json()) as { tests: unknown[] }).tests).toEqual([expect.objectContaining({ said: "The test container didn't run: pull access denied" })]);
-  });
-
-  it("asks no cluster for a kind that isn't there, one I didn't switch on, or while terminals are off", async () => {
-    settings = { ...ON, "terminals.kinds": [QWEN] };
-    const { clusters, asked } = keeping();
-    const { json } = world(clusters);
-    const none = await tested(json, "Nothing");
-    expect([none.status, await none.json()]).toEqual([404, { error: "There's no kind of terminal named Nothing. Look at the kinds again." }]);
-    expect((await json("POST", "/api/terminals/kinds/test", { kind: "Qwen Code", context: { name: "sluis-pretend", server: "https://elsewhere.example.com" } })).status).toBe(409);
-    settings = { ...settings, "terminals.enabled": false };
-    expect(await (await tested(json)).json()).toEqual({ error: TERMINALS_OFF });
+    expect([off.status, await off.json()]).toEqual([409, { error: `sluis-pretend isn't switched on at ${ADDRESS}. Switch it on in Settings, under Terminals.` }]);
     expect(asked).toEqual([]);
   });
 });
@@ -573,6 +557,20 @@ describe("copies of my folders", () => {
     // Without what's in a .git, which the Files list leaves out too.
     expect(manifest.map(([at]) => at).sort()).toEqual(["shop-2/notes.txt", "shop/.gitignore", "shop/readme.md", "shop/src/app.ts"]);
     expect((await one(terminal.id))?.folders).toHaveLength(2);
+  });
+
+  it("go in above the size sluis asks about only when I said so", async () => {
+    const { clusters, specs } = keeping();
+    const { start, started, until } = world(clusters, undefined, undefined, undefined, undefined, 20);
+    const folders = [{ path: path.join(mine, "shop") }];
+    for (const largeCopies of [undefined, false]) {
+      const refused = await start({ folders, largeCopies });
+      expect(refused.status).toBe(409);
+      expect(((await refused.json()) as { error: string }).error).toMatch(/^The copies are \d+ B\. Add the folders again in New terminal, and say there that they go in\. Nothing was started\.$/);
+    }
+    expect(specs).toEqual([]);
+    const terminal = await started({ folders, largeCopies: true });
+    await until(terminal.id, (now) => now.state === "running");
   });
 
   it("take a .git/config's sign-ins out, unless I said they go in", async () => {
@@ -697,7 +695,7 @@ describe("copies of my folders", () => {
     const look = await json("POST", "/api/terminals/folder", { path: path.join(mine, "shop") });
     expect(await look.json()).toMatchObject({ name: "shop", files: 4, signIns: { addresses: 1, headers: 0 } });
     expect((await json("POST", "/api/terminals/folder", { path: path.join(mine, "data") })).status).toBe(400);
-    settings = { ...settings, "terminals.enabled": false };
+    settings = { ...settings, "terminals.clusters.contexts": [] };
     expect((await json("POST", "/api/terminals/folder", { path: path.join(mine, "shop") })).status).toBe(409);
   });
 });
@@ -849,24 +847,56 @@ describe("a running terminal", () => {
     const gone = await until(terminal.id, (now) => now.state === "gone");
     expect(gone.goneAt).toBeDefined();
     expect(gone.wantsMe).toBe(false);
+    expect(gone.said).toBeUndefined();
+  });
+
+  it("says it ran out of memory when its cluster ended it for that, and how much it might use when its pod says nothing", async () => {
+    const { clusters, specs } = keeping();
+    const { started, until, type } = world(clusters);
+    const terminal = await started();
+    expect(specs[0]?.memoryGb).toBe(4);
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "hog\r");
+    const gone = await until(terminal.id, (now) => now.state === "gone");
+    expect(gone.said).toBe("It ran out of memory, and the cluster ended it. It may use 4 GB: give its pod more under Memory, in Settings, under Terminals.");
   });
 });
 
-describe("a context I switched off, and terminals switched off", () => {
-  it("isn't reached: Remove says so and offers the list alone, which takes it", async () => {
-    const { clusters, asked } = keeping();
+describe("a command sluis ended for its memory", () => {
+  const WORDS = "sluis ended greedy, which used 3.4 GB, since this terminal was close to its 4 GB of memory. If it needs that much, give its pod more under Memory, in Settings, under Terminals.";
+
+  it("is said while the terminal goes on, and once it ended", async () => {
+    const { started, until, type } = world();
+    const terminal = await started();
+    expect((await until(terminal.id, (now) => now.state === "running")).said).toBeUndefined();
+    await type(terminal.id, "greedy\r");
+    expect(await until(terminal.id, (now) => now.said !== undefined)).toMatchObject({ state: "running", said: WORDS });
+    await type(terminal.id, "exit 0\r");
+    expect(await until(terminal.id, (now) => now.state === "ended")).toMatchObject({ exitCode: 0, said: WORDS });
+  });
+});
+
+describe("a context I switched off, and terminals with the last one", () => {
+  it("is asked to remove one alone, at the address it was started on; when that can't be, Remove says so and offers the list alone", async () => {
+    const pretend = pretendClusters();
+    let moved = false;
+    const clusters: Clusters = {
+      read: pretend.read,
+      on: (files, context) => {
+        if (moved) throw new KubeconfigError("kubectl's file now has another address for it.");
+        return pretend.on(files, context);
+      },
+    };
     const { started, until, json, list } = world(clusters);
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
     settings = { ...ON, "terminals.clusters.contexts": [] };
-    asked.length = 0;
+    const stopped = await json("POST", `/api/terminals/${terminal.id}/stop`);
+    expect([stopped.status, await stopped.json()]).toEqual([409, { error: "The context sluis-pretend isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals." }]);
+    moved = true;
     const refused = await json("DELETE", `/api/terminals/${terminal.id}`);
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { error: string }).error).toBe(
-      "The context sluis-pretend isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals. It's still on its cluster, which removes it by itself once its time is over. You can take it off the list alone.",
-    );
-    expect((await json("POST", `/api/terminals/${terminal.id}/stop`)).status).toBe(409);
-    expect(asked).toEqual([]);
+    expect(((await refused.json()) as { error: string }).error).toBe("kubectl's file now has another address for it. It's still on its cluster, which removes it by itself once its time is over. You can take it off the list alone.");
     expect((await json("DELETE", `/api/terminals/${terminal.id}?forget=true`)).status).toBe(200);
     expect(await list()).toEqual([]);
   });
@@ -875,7 +905,7 @@ describe("a context I switched off, and terminals switched off", () => {
     const { started, until, life, app } = world();
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
-    settings = { ...ON, "terminals.enabled": false };
+    settings = { ...ON, "terminals.clusters.contexts": [] };
     await life.resume();
     expect(life.session(terminal.id)).toBeUndefined();
     expect((await app.request(`/api/terminals/${terminal.id}/stream`)).status).toBe(409);
@@ -891,25 +921,18 @@ describe("a context I switched off, and terminals switched off", () => {
     const { started, until } = world(fetching);
     const terminal = await started();
     await until(terminal.id, (now) => now.stage === "fetching");
-    settings = { ...ON, "terminals.enabled": false };
-    expect((await until(terminal.id, (now) => now.state === "failed")).said).toBe(TERMINALS_OFF);
+    settings = { ...ON, "terminals.clusters.contexts": [] };
+    expect((await until(terminal.id, (now) => now.state === "failed")).said).toMatch(/^The context sluis-pretend isn't switched on/);
     const asked = looks;
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(looks).toBe(asked);
-
-    // The same for its context alone.
-    settings = { ...ON };
-    const other = await started();
-    await until(other.id, (now) => now.stage === "fetching");
-    settings = { ...ON, "terminals.clusters.contexts": [] };
-    expect((await until(other.id, (now) => now.state === "failed")).said).toMatch(/^The context sluis-pretend isn't switched on/);
   });
 
   it("are still listed while terminals are off, and Remove reaches their clusters then, and nothing else does", async () => {
     const { started, until, list, json, app } = world();
     const terminal = await started();
     await until(terminal.id, (now) => now.state === "running");
-    settings = { ...ON, "terminals.enabled": false };
+    settings = { ...ON, "terminals.clusters.contexts": [] };
     expect((await list()).map((one) => one.id)).toEqual([terminal.id]);
     expect((await json("POST", `/api/terminals/${terminal.id}/stop`)).status).toBe(409);
     expect((await app.request(`/api/terminals/${terminal.id}/files`)).status).toBe(409);
@@ -1018,7 +1041,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   };
 
   it("goes in with a start I ticked it for: its token in the Secret, /sluis/mcp.json, and a program's session answered, with the terminal's name", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP] };
     const { asked, answer } = server();
     const kept = keeping();
     const w = world(kept.clusters, 60_000, answer);
@@ -1043,7 +1066,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("is refused at a start that ticks a tool of it I switched off in Settings, and nothing starts", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP], "ai.mcp.sluisToolsOff": ["propose_changes", "edit_draft"] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP], "ai.mcp.sluisToolsOff": ["propose_changes", "edit_draft"] };
     const { asked, answer } = server();
     const kept = keeping();
     const w = world(kept.clusters, 60_000, answer);
@@ -1061,7 +1084,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("is off for a start I didn't tick it for: no token, nothing in /sluis/mcp.json, and a program reaches no server", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP] };
     const { asked, answer } = server();
     const kept = keeping();
     const w = world(kept.clusters, 60_000, answer);
@@ -1084,7 +1107,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("isn't held again and again when its hold ends before it's ready, and not at all when the container can never take it", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP] };
     const { answer } = server();
     const pretend = pretendClusters();
     let said = "The hold on its MCP servers ended.";
@@ -1112,7 +1135,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("passes a server I added through, checked at my Start: its line, the tools my last look saw and its secrets, which never go into the container's Secret", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL] };
+    settings = { ...ON, "terminals.pods": [SHELL] };
     const servers: TerminalsDeps["servers"] = {
       terminalLine: async (name) =>
         name === "scripted"
@@ -1160,7 +1183,7 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
   });
 
   it("is refused at a start where sluis has no MCP server to pass through, and nothing starts", async () => {
-    settings = { ...ON, "terminals.kinds": [SHELL, WITH_MCP] };
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP] };
     const kept = keeping();
     const w = world(kept.clusters);
     const response = await w.start({ kind: "With MCP", mcp: TICKED });
@@ -1245,7 +1268,7 @@ describe("a terminal's screen, read by the agent once for each yes (PLAN.md M33)
     const terminal = await started();
     for (let n = 0; n < 3; n++) await reads.ask({ terminal: terminal.id });
     expect(await reads.ask({ terminal: terminal.id })).toEqual({ error: "Other reads of a terminal are still waiting for the person: wait for their answer first.", status: 409 });
-    settings = { ...settings, "terminals.enabled": false };
+    settings = { ...settings, "terminals.clusters.contexts": [] };
     expect(await reads.ask({ terminal: terminal.id })).toEqual({ error: TERMINALS_OFF, status: 409 });
     reads.close();
   });

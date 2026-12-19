@@ -43,13 +43,24 @@ function octal(value: number, length: number): string {
   return Math.max(0, Math.floor(value)).toString(8).padStart(length - 1, "0").slice(-(length - 1)) + "\0";
 }
 
+/** The most a header's size holds in octal: 8 GB less a byte. */
+const MOST_IN_OCTAL = 8 ** 11 - 1;
+/** A size in a header: in octal, or past 8 GB as a binary number marked by the first bit, as GNU tar writes it. */
+function sizeField(size: number): Buffer {
+  if (size <= MOST_IN_OCTAL) return Buffer.from(octal(size, 12), "latin1");
+  const field = Buffer.alloc(12);
+  field[0] = 0x80;
+  field.writeBigUInt64BE(BigInt(Math.floor(size)), 4);
+  return field;
+}
+
 function block(name: Buffer, type: string, size: number, mode: number, mtime: number, linkTo: Buffer): Buffer {
   const header = Buffer.alloc(BLOCK);
   name.copy(header, 0, 0, Math.min(name.length, 100));
   header.write(octal(mode, 8), 100, "latin1");
   header.write(octal(0, 8), 108, "latin1");
   header.write(octal(0, 8), 116, "latin1");
-  header.write(octal(size, 12), 124, "latin1");
+  sizeField(size).copy(header, 124);
   header.write(octal(mtime, 12), 136, "latin1");
   header.fill(" ", 148, 156);
   header.write(type, 156, "latin1");

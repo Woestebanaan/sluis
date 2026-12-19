@@ -26,6 +26,7 @@ import {
   type MappingPart,
 } from "@planner/core";
 import { scheduleWords } from "./jobs";
+import { valueChanges, type ValueChange } from "./value-changes";
 
 export const SETTING_IDS = Object.keys(SETTINGS) as SettingId[];
 
@@ -59,6 +60,10 @@ export interface SettingState<Id extends SettingId = SettingId> {
   loaded: boolean;
   /** The value in use. */
   value: SettingsValues[Id];
+  /** The same as its line has it, with the variables it names by name (PLAN.md M38): what a control shows and a change starts from. */
+  written: SettingsValues[Id];
+  /** Whether its line names a variable. */
+  names: boolean;
   /** Where it's from: its default, what sluis found in a tool, or settings.jsonc. */
   from: "default" | "found" | "file";
   /** What counts without its line in the file: what Reset goes back to. */
@@ -73,13 +78,18 @@ export interface SettingState<Id extends SettingId = SettingId> {
 /** A problem of the file that is about this setting, under its id of today or an earlier one. */
 const isAbout = (id: SettingId, problemId: string | undefined): boolean => problemId === id || (problemId !== undefined && (settingOfId(id).was ?? []).includes(problemId));
 
+/** A setting as its line has it, when that names variables, else its value in use. */
+export const writtenOf = (view: SettingsView, id: SettingId): unknown => (Object.hasOwn(view.written, id) ? view.written[id] : view.values[id]);
+
 export function settingOf<Id extends SettingId>(view: SettingsView | undefined, id: Id): SettingState<Id> {
-  if (!view) return { loaded: false, value: DEFAULT_SETTINGS[id], from: "default", withoutFile: DEFAULT_SETTINGS[id], held: false, heldValue: undefined, problem: undefined };
+  if (!view) return { loaded: false, value: DEFAULT_SETTINGS[id], written: DEFAULT_SETTINGS[id], names: false, from: "default", withoutFile: DEFAULT_SETTINGS[id], held: false, heldValue: undefined, problem: undefined };
   const { values, withoutFile } = typedOf(view);
   const held = Object.hasOwn(view.held, id);
   return {
     loaded: true,
     value: values[id],
+    written: writtenOf(view, id) as SettingsValues[Id],
+    names: Object.hasOwn(view.written, id),
     from: view.from[id] ?? "default",
     withoutFile: withoutFile[id],
     held,
@@ -252,11 +262,48 @@ export interface WaitingSetting {
   /** What counts meanwhile, and what the line says, in words. */
   inUse: string;
   fileSays: string;
+  /** What differs, place by place, for a list or an object. Not there for a single value: the two say it. */
+  changes?: WaitingChange[];
+}
+
+/** A place that differs, in words, such as "Qwen Code, network list". Empty for the setting itself. */
+export interface WaitingChange extends Omit<ValueChange, "at"> {
+  place: string;
+}
+
+/** A kind of terminal's fields as its page names them; nothing for one whose own name says enough, such as a config file's text. */
+const KIND_FIELDS: Readonly<Record<string, string>> = { files: "", text: "", secret: "", secrets: "secret", env: "environment", addresses: "network list", memoryGb: "memory (GB)", longestRunHours: "longest run (hours)" };
+
+const placeWords = (id: SettingId, at: readonly string[]): string =>
+  at
+    // The kind's own name comes first, and is never a field's.
+    .map((part, index) => (id === "terminals.pods" && index > 0 && Object.hasOwn(KIND_FIELDS, part) ? KIND_FIELDS[part]! : part))
+    .filter(Boolean)
+    .join(", ");
+
+/** What settings decide that makes sluis ask before it uses a line changed outside it, in words that end "These settings decide …". */
+export function whyAsked(ids: readonly SettingId[]): string {
+  const reasons = ids.map((id) => {
+    if (id.startsWith("terminals.")) return "what a terminal runs and reaches";
+    if (id.startsWith("mapping.")) return "what a change of yours writes";
+    if (/^ai\.(memories|skills|mcp)\./.test(id)) return "what the agent can do without asking";
+    return "where a token is sent";
+  });
+  const each = [...new Set(reasons)];
+  return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each.at(-1)}` : (each[0] ?? "");
 }
 
 export function waitingSettings(view: SettingsView): WaitingSetting[] {
   const values = valuesOf(view);
-  return SETTING_IDS.filter((id) => Object.hasOwn(view.held, id)).map((id) => ({ id, title: settingOfId(id).title, inUse: valueWords(id, values[id]), fileSays: valueWords(id, view.held[id]) }));
+  return SETTING_IDS.filter((id) => Object.hasOwn(view.held, id)).map((id) => {
+    const says = view.held[id];
+    const setting = { id, title: settingOfId(id).title };
+    if (says === null || typeof says !== "object") return { ...setting, inUse: valueWords(id, values[id]), fileSays: valueWords(id, says) };
+    // As it's written, with its variables by name on both sides: one filled in would look like a change.
+    const was = writtenOf(view, id);
+    const whole = (value: unknown) => (value === undefined ? "not set" : JSON.stringify(value, null, 2));
+    return { ...setting, inUse: whole(was), fileSays: whole(says), changes: valueChanges(was, says).map(({ at, ...change }) => ({ ...change, place: placeWords(id, at) })) };
+  });
 }
 
 /**
@@ -265,7 +312,7 @@ export function waitingSettings(view: SettingsView): WaitingSetting[] {
  * a value that isn't set can't be written.
  */
 export function putBack(view: SettingsView, id: SettingId): SettingsChange {
-  const inUse = view.values[id];
+  const inUse = writtenOf(view, id);
   return sameValue(inUse, view.withoutFile[id]) ? { reset: [id] } : { set: { [id]: inUse } };
 }
 

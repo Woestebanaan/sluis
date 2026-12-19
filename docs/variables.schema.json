@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "sluis variables",
+  "description": "Your own variables: a name and a text each, which a setting names as ${variable:name}. Plain text: a token or a key is saved in sluis, under Secrets.",
+  "type": "object",
+  "allowComments": true,
+  "allowTrailingCommas": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Where this file's schema is. sluis writes ./variables.schema.json beside the file."
+    }
+  },
+  "propertyNames": {
+    "pattern": "^(\\$schema|(?!(machine\\.|sluis\\.))[A-Za-z0-9][A-Za-z0-9._-]{0,63})$"
+  },
+  "additionalProperties": {
+    "type": [
+      "string",
+      "number"
+    ],
+    "minLength": 1,
+    "maxLength": 4000
+  }
+}

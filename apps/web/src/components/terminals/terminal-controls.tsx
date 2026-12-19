@@ -15,49 +15,62 @@
  * the local network that doesn't answer links to System Settings' Local Network (2026-12-18).
  * Once one is switched on, a test container there says whether it holds a terminal to its
  * network, and its line says what it found, with Test again. Where none I switched on does,
- * a kind can't choose None or a list (2026-12-18).
+ * a kind can't choose a list (2026-12-18).
  *
  * A kind's network is what New terminal starts with, and a start can choose another
  * (2026-12-18). A kind of terminal names a secret as it's saved under Secrets and as its program looks for
  * it. A value is never typed, shown or sent here. A kind has no MCP servers: they're ticked at
  * each start, in New terminal alone (2026-12-14). Its config files, its program's own settings
  * such as Claude Code's ~/.claude/settings.json, are text set here alone, and New terminal shows
- * them as they are (2026-12-18). Under a kind, what its network won't let through of what it needs,
- * and Test it, which tries that from the cluster (kind-test.tsx; PLAN.md M33).
+ * them as they are (2026-12-18). Any of its texts can name a variable: it shows as it's written,
+ * and the opened kind says what each is now (PLAN.md M38).
  */
 import {
+  type ClusterLimits,
   type ClusterLook,
   type ClusterRow,
   CONFIG_FILE_TEMPLATES,
   configFilesOverwritten,
+  DEFAULT_MEMORY_GB,
   EMPTY_TERMINAL_PROFILE,
   type EnabledContext,
   freeProfileName,
+  holdsKey,
+  kindOfTemplate,
   kubeconfigFiles,
   kubeconfigText,
+  limitScale,
+  limitScaleWords,
   makeReadyCommands,
   mayBeOnLocalNetwork,
+  NAMESPACE_MEMORY_GB,
   networkChoosable,
+  networkDescription,
   networkNotHeldWords,
   networkEntriesOf,
-  NO_NETWORK_WARNING,
+  NOTHING_LISTED_WARNING,
+  reachesNothing,
   sameValue,
   signInSentence,
   TERMINAL_NETWORK_WORDS,
   TERMINAL_NETWORKS,
   TERMINAL_PROFILE_TEMPLATES,
+  secretNameOf,
+  secretsInFiles,
   type TerminalConfigFile,
   type TerminalNetworkKind,
   type TerminalProfile,
+  variableReference,
+  variablesNamedIn,
   withContext,
 } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
-import { ChevronDown, Loader2, Plus, X } from "lucide-react";
+import { ChevronDown, KeyRound, Loader2, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Code } from "@/components/code";
-import { KindTestPart } from "@/components/terminals/kind-test";
 import { draftKeys, SecretsLink, useDraftText, type SettingControlProps } from "@/components/setting-row";
+import { LimitSlider } from "@/components/terminals/limit-slider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -68,7 +81,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
 import { isWindows } from "@/lib/keys";
-import { queryKeys, useSecrets, useSetting, useTerminalClusters } from "@/lib/queries";
+import { useSavedKey } from "@/lib/model-server";
+import { queryKeys, useSecrets, useSetting, useTerminalClusters, useVariables } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 import { titleBar } from "@/lib/title-bar";
 
@@ -118,7 +132,7 @@ export function KubeconfigControl({ value, changed, controlId, describedBy, inva
       />
       {problems.map((file) => (
         <p key={file.path} className="text-xs text-destructive">
-          <span className="font-mono">{file.path}</span>: {file.problem}
+          <span className="font-mono wrap-anywhere">{file.path}</span>: {file.problem}
         </p>
       ))}
     </div>
@@ -159,8 +173,8 @@ function MakeReady({ row, namespace, yaml }: { row: ClusterRow; namespace: strin
       </p>
       {more && (
         <p className="text-xs text-muted-foreground">
-          The first command makes the namespace <span className="font-mono">{namespace}</span> on that cluster: a limit on what its terminals use together, root that stays inside a container, and no network
-          but what a kind of terminal lists.{itself ? "" : " The second adds a context to kubectl's file that points at it, with the sign-in you have."} sluis runs none of it: you do, once.
+          The first command makes the namespace <span className="font-mono">{namespace}</span> on that cluster: a limit on what its terminals may use together ({NAMESPACE_MEMORY_GB} GB of memory, which you can change in it), root that stays inside a container, and no network
+          but what a pod lists.{itself ? "" : " The second adds a context to kubectl's file that points at it, with the sign-in you have."} sluis runs none of it: you do, once.
         </p>
       )}
       <Code code={commands.join("\n")} language={shell === "powershell" ? "powershell" : "bash"} label={`The kubectl that makes ${row.name} ready`} className="max-h-72" />
@@ -226,7 +240,6 @@ function Context({
   several,
   namespace,
   yaml,
-  off,
   busy,
   onSwitch,
   testing,
@@ -237,7 +250,6 @@ function Context({
   several: boolean;
   namespace: string;
   yaml: string;
-  off: boolean;
   busy: boolean;
   onSwitch: (on: boolean, done: (look: ClusterLook | Error | undefined) => void) => void;
   testing: boolean;
@@ -277,7 +289,7 @@ function Context({
               <span className="font-mono">{row.server}</span>, namespace <span className="font-mono">{row.namespace}</span>
               {several && (
                 <>
-                  , from <span className="font-mono">{row.file}</span>
+                  , from <span className="font-mono wrap-anywhere">{row.file}</span>
                 </>
               )}
             </p>
@@ -301,8 +313,8 @@ function Context({
         {looking && <Loader2 aria-hidden className="mt-1.5 size-4 animate-spin text-muted-foreground" />}
         <Switch
           checked={used}
-          // One that can't be used can still be switched off, and nothing is switched on while terminals are off.
-          disabled={busy || looking || (!row.enabled && (row.cant !== undefined || off))}
+          // One that can't be used can still be switched off.
+          disabled={busy || looking || (!row.enabled && row.cant !== undefined)}
           aria-label={`Terminals on ${row.name}`}
           className="mt-1"
           onCheckedChange={(on) => {
@@ -327,7 +339,6 @@ function Context({
  */
 export function ContextsControl({ value, pending, save }: SettingControlProps) {
   const clusters = useTerminalClusters();
-  const on = useSetting("terminals.enabled").value;
   const look = useMutation({ mutationFn: api.lookAtCluster });
   const queryClient = useQueryClient();
   // On my click alone: right after a switch-on, and on Test again. It can take a minute, for its image.
@@ -366,7 +377,6 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
               several={view.files.length > 1}
               namespace={view.namespace}
               yaml={view.namespaceYaml}
-              off={!on}
               busy={pending !== undefined}
               onSwitch={(to, done) => flip(row, to, done)}
               testing={test.isPending && test.variables.name === row.name}
@@ -376,13 +386,13 @@ export function ContextsControl({ value, pending, save }: SettingControlProps) {
           ))}
         </ul>
       )}
-      <p className="text-xs text-muted-foreground">{on ? "For one that isn't listed, sign in to it with kubectl." : "Switch terminals on to choose where they run."}</p>
+      <p className="text-xs text-muted-foreground">For one that isn&apos;t listed, sign in to it with kubectl.</p>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Kinds of terminal
+// Pods: a kind of terminal each, and called a kind in the code
 // ---------------------------------------------------------------------------
 
 /** A line of a kind: its name, one short sentence, and its field. */
@@ -420,7 +430,7 @@ function KindText({ label, value, onSave, mono = false, lines = false, placehold
   );
 }
 
-/** A number of a kind that may be left empty: its memory, its processors, its longest run. */
+/** A number of a kind that may be left empty, which is no limit: its longest run. */
 function KindNumber({ label, value, unit, onSave }: { label: string; value: number | undefined; unit: string; onSave: (value: number | undefined) => void }) {
   const stored = value === undefined ? "" : String(value);
   const draft = useDraftText(stored);
@@ -439,53 +449,147 @@ function KindNumber({ label, value, unit, onSave }: { label: string; value: numb
   );
 }
 
-/** The secrets I added to a kind: each under the name its program looks for, by the name it's saved under. Added is in. */
-function KindSecrets({ kind, onSave }: { kind: TerminalProfile; onSave: (secrets: TerminalProfile["secrets"]) => void }) {
+/** What a name in a kind's environment can be, in the choice's order, each with what its field asks for. */
+const ENVIRONMENT_WAYS = {
+  text: { label: "Text", asks: "its text", of: "text" },
+  variable: { label: "Variable", asks: "its name under Variables", of: "variable" },
+  secret: { label: "Secret", asks: "its name under Secrets", of: "secret" },
+} as const;
+type EnvironmentWay = keyof typeof ENVIRONMENT_WAYS;
+
+/**
+ * What I put in a kind's environment, each under the name its program looks for (2026-12-19:
+ * "change Secrets into Environment settings … so you can set variable and secrets"): a text, which
+ * may name variables of sluis's and is changed in place, or a secret by the name it's saved under.
+ * Added is in. The choice starts at Secret, so a key pasted without a look isn't kept as text.
+ */
+function KindEnvironment({ kind, onSave }: { kind: TerminalProfile; onSave: (change: (latest: TerminalProfile) => TerminalProfile) => void }) {
   const saved = useSecrets().data?.secrets ?? [];
+  const variables = useVariables().data?.variables;
   const [as, setAs] = useState("");
-  const [secret, setSecret] = useState("");
+  const [way, setWay] = useState<EnvironmentWay>("secret");
+  const [typed, setTyped] = useState("");
+  const texts = Object.entries(kind.env ?? {});
+  const name = as.trim();
+  const taken = kind.secrets.some((one) => one.as === name) || Object.hasOwn(kind.env ?? {}, name);
+  /** Without the key at all once the last is taken out, as a kind that never had one. */
+  const setTexts = (change: (env: Record<string, string>) => Record<string, string>) =>
+    onSave((latest) => {
+      const { env: before, ...rest } = latest;
+      const env = change(before ?? {});
+      return Object.keys(env).length > 0 ? { ...rest, env } : rest;
+    });
+  const ready = name !== "" && !taken && (way === "text" || typed.trim() !== "");
   const add = () => {
-    if (!as.trim() || !secret.trim()) return;
-    onSave([...kind.secrets, { as: as.trim(), secret: secret.trim() }]);
+    if (!ready) return;
+    // A secret written as a config file names one is that secret.
+    const secret = way === "secret" ? typed.trim() : /^\$\{secret:([^{}]+)\}$/.exec(typed.trim())?.[1];
+    if (secret !== undefined) onSave((latest) => ({ ...latest, secrets: [...latest.secrets, { as: name, secret }] }));
+    else setTexts((env) => ({ ...env, [name]: way === "variable" ? variableReference(typed.trim()) : typed }));
     setAs("");
-    setSecret("");
+    setTyped("");
   };
+  const amber = "text-xs text-amber-700 dark:text-amber-400";
+  const aboutSecret = (secret: string) => {
+    const known = saved.find((entry) => entry.name === secret && entry.saved);
+    if (!known)
+      return (
+        <p className={amber}>
+          No secret is saved as {secret} yet. Save it under <SecretsLink secret={secret}>Secrets</SecretsLink>.
+        </p>
+      );
+    return known.use === "write" && <p className={amber}>Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.</p>;
+  };
+  const aboutText = (text: string) => {
+    const missing = variables ? variablesNamedIn(text).filter((one) => !variables.some((variable) => variable.name === one && variable.value !== null)) : [];
+    return missing.length > 0 && <p className={amber}>{missing.join(" and ")} has no value under Variables, so no terminal starts from this pod.</p>;
+  };
+  const takeOut = (label: string, out: () => void) => (
+    <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={`Take ${label} out of ${kind.name}`} onClick={out}>
+      <X />
+    </Button>
+  );
+  const row = "grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-center gap-2";
+  const suggested = way === "secret" ? saved.map((entry) => entry.name) : way === "variable" ? (variables ?? []).filter((variable) => variable.value !== null).map((variable) => variable.name) : [];
   return (
     <>
-      {kind.secrets.map((one) => {
-        const known = saved.find((entry) => entry.name === one.secret && entry.saved);
-        return (
-          <div key={one.as} className="flex flex-col">
-            <div className="flex items-center gap-2 pt-1 text-sm">
-              <span className="font-mono text-xs">{one.as}</span>
-              <span className="text-xs text-muted-foreground">from {one.secret}</span>
-              <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={`Take ${one.as} out of ${kind.name}`} onClick={() => onSave(kind.secrets.filter((other) => other.as !== one.as))}>
-                <X />
-              </Button>
-            </div>
-            {!known ? (
-              <p className="text-xs text-amber-700 dark:text-amber-400">
-                No secret is saved as {one.secret} yet. Save it under <SecretsLink secret={one.secret}>Secrets</SecretsLink>.
-              </p>
-            ) : (
-              known.use === "write" && <p className="text-xs text-amber-700 dark:text-amber-400">Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.</p>
-            )}
+      {texts.map(([one, text]) => (
+        <div key={one} className="flex flex-col gap-0.5">
+          <div className={row}>
+            <span className="font-mono text-xs wrap-anywhere">{one}</span>
+            <KindText label={`${kind.name}: ${one}`} value={text} mono onSave={(next) => setTexts((env) => ({ ...env, [one]: next }))} />
+            {takeOut(one, () => setTexts((env) => Object.fromEntries(Object.entries(env).filter(([other]) => other !== one))))}
           </div>
-        );
-      })}
+          {aboutText(text)}
+        </div>
+      ))}
+      {kind.secrets.map((one) => (
+        <div key={one.as} className="flex flex-col gap-0.5">
+          <div className={row}>
+            <span className="font-mono text-xs wrap-anywhere">{one.as}</span>
+            <span className="flex h-8 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <KeyRound aria-hidden className="size-3.5 shrink-0" />
+              <span className="truncate">from {one.secret}</span>
+            </span>
+            {takeOut(one.as, () => onSave((latest) => ({ ...latest, secrets: latest.secrets.filter((other) => other.as !== one.as) })))}
+          </div>
+          {aboutSecret(one.secret)}
+        </div>
+      ))}
+      {/* Named in a config file: it goes in there, and is taken out there. */}
+      {secretsInFiles(kind.files).map(({ secret, paths }) => (
+        <div key={`file ${secret}`} className="flex flex-col gap-0.5">
+          <div className="flex h-8 items-center gap-1.5 text-xs text-muted-foreground">
+            <KeyRound aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0 wrap-anywhere">
+              {secret} in {paths.join(" and ")}
+            </span>
+          </div>
+          {aboutSecret(secret)}
+        </div>
+      ))}
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        <Input aria-label={`A secret's name in ${kind.name}'s container`} value={as} placeholder="NAME_IN_THE_CONTAINER" autoComplete="off" spellCheck={false} className="h-8 w-56 font-mono md:text-xs" onChange={(event) => setAs(event.target.value)} onKeyDown={(event) => event.key === "Enter" && add()} />
-        <span className="text-xs text-muted-foreground">from</span>
-        <Input aria-label={`The secret to add to ${kind.name}`} list={`secrets-for-${kind.name}`} value={secret} placeholder="its name under Secrets" autoComplete="off" spellCheck={false} className="h-8 w-48 md:text-sm" onChange={(event) => setSecret(event.target.value)} onKeyDown={(event) => event.key === "Enter" && add()} />
-        <datalist id={`secrets-for-${kind.name}`}>
-          {saved.map((entry) => (
-            <option key={entry.name} value={entry.name} />
+        <Input aria-label={`A name in ${kind.name}'s environment`} value={as} placeholder="NAME_IN_THE_CONTAINER" autoComplete="off" spellCheck={false} className="h-8 w-56 font-mono md:text-xs" onChange={(event) => setAs(event.target.value)} onKeyDown={(event) => event.key === "Enter" && add()} />
+        <Select
+          value={way}
+          onValueChange={(chosen) => {
+            setWay(chosen as EnvironmentWay);
+            setTyped("");
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={`What to add to ${kind.name}'s environment`} className="w-28">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(ENVIRONMENT_WAYS).map(([id, { label }]) => (
+              <SelectItem key={id} value={id}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Input
+          aria-label={`The ${ENVIRONMENT_WAYS[way].of} to add to ${kind.name}`}
+          {...(suggested.length > 0 ? { list: `environment-for-${kind.name}` } : {})}
+          value={typed}
+          placeholder={ENVIRONMENT_WAYS[way].asks}
+          autoComplete="off"
+          spellCheck={false}
+          className="h-8 w-56 md:text-sm"
+          onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => event.key === "Enter" && add()}
+        />
+        <datalist id={`environment-for-${kind.name}`}>
+          {suggested.map((one) => (
+            <option key={one} value={one} />
           ))}
         </datalist>
-        <Button type="button" variant="outline" size="xs" disabled={!as.trim() || !secret.trim()} onClick={add}>
+        <Button type="button" variant="outline" size="xs" disabled={!ready} onClick={add}>
           Add
         </Button>
       </div>
+      {taken && <p className={amber}>{name} is in it already. Take that one out first.</p>}
+      {way === "text" && holdsKey(name) && <p className="text-xs text-muted-foreground">A text is kept as it is in settings.jsonc. For a real key, choose Secret.</p>}
     </>
   );
 }
@@ -568,20 +672,50 @@ function KindFiles({ kind, onSave }: { kind: TerminalProfile; onSave: (change: (
 /** A kind's change, made to the kind as it's last been saved or is being saved. */
 type KindChange = (latest: TerminalProfile) => TerminalProfile;
 
-/** Whether no cluster I switched on holds a terminal to its network: then None and a list hold nowhere. */
-function useNoneHoldsNetwork(): boolean {
+/** Whether no cluster I switched on holds a terminal to its network, as far as is known: a list holds nowhere then. */
+function useUnheld(): boolean {
   const used = (useTerminalClusters().data?.contexts ?? []).filter((row) => row.enabled && !row.moved);
   return used.length > 0 && used.every((row) => row.network?.held === false);
 }
 
-function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange, saved?: () => void) => void; onRemove: () => void }) {
+/**
+ * A pod's Memory or Processors: its slider, which ends where the clusters I switched on do, and
+ * under it what the cluster allows (2026-12-19). Until the clusters have answered, nothing is
+ * said of them. What an empty one means stands in the field itself.
+ */
+function KindLimit({ title, label, value, unit = "", empty, hint, of, onSave }: { title: string; label: string; value: number | undefined; unit?: string; empty?: number; hint?: string; of: keyof ClusterLimits; onSave: (value: number | undefined) => void }) {
+  const rows = useTerminalClusters().data?.contexts;
+  const scale = limitScale(rows ?? [], of);
+  const said = rows && limitScaleWords(scale, value, unit);
+  return (
+    <Field
+      label={title}
+      hint={
+        (hint || said) && (
+          <>
+            {hint} {said && <span className={cn(said.over && "text-amber-700 dark:text-amber-400")}>{said.text}</span>}
+          </>
+        )
+      }
+    >
+      <LimitSlider label={label} value={value} unit={unit} scale={scale} onSave={onSave} {...(empty === undefined ? {} : { empty })} />
+    </Field>
+  );
+}
+
+/** `kind` as it's written, with its variables by name (PLAN.md M38). */
+function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange) => void; onRemove: () => void }) {
   const [open, setOpen] = useState(openAtFirst);
   const [sure, setSure] = useState(false);
-  // "The addresses listed", chosen before any is: saved once there's one, since a kind can't list none.
-  const [listing, setListing] = useState(false);
-  const network = listing ? "addresses" : kind.network;
-  const unheld = useNoneHoldsNetwork();
-  const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
+  const { network } = kind;
+  // Nothing listed: it reaches nothing at all, and only that is said.
+  const nothing = reachesNothing(kind);
+  const unheld = useUnheld();
+  // A list, where no cluster holds it: what it's for isn't so there, and only that is said.
+  const cantHold = unheld && !networkChoosable(network, { held: false });
+  const secretCount = kind.secrets.length + secretsInFiles(kind.files).length;
+  const textCount = Object.keys(kind.env ?? {}).length;
+  const secrets = secretCount === 0 ? "no secret" : secretCount === 1 ? "1 secret" : `${secretCount} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
   /** Without the key at all once the last is taken out, as a kind that never had one. */
   const setFiles = (change: (files: TerminalConfigFile[]) => TerminalConfigFile[]) =>
@@ -603,7 +737,8 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
         <span className="text-sm font-medium">{kind.name}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
           {kind.image}, {(kind.files?.length ?? 0) > 0 ? `${kind.files?.length === 1 ? "1 config file" : `${kind.files?.length} config files`}, ` : ""}
-          {secrets}, {TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}
+          {secrets}, {textCount > 0 ? `${textCount} ${textCount === 1 ? "text" : "texts"} in its environment, ` : ""}
+          {nothing ? "no network" : TERMINAL_NETWORK_WORDS[network].label.toLowerCase()}
         </span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
@@ -628,24 +763,20 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           </Field>
           <Field
             label="Config files"
-            hint="The program's own settings, such as Claude Code's or Qwen Code's settings.json, written in at each path before the setup; ~ is the container's home. No secret goes here: it's kept as plain text in settings.jsonc. A secret goes in from Secrets, below, as a variable the program reads."
+            hint="The program's own settings, such as Claude Code's or Qwen Code's settings.json, written in at each path before the setup; ~ is the container's home. It's kept as plain text in settings.jsonc, so name a secret here and never write one: ${secret:name} is filled in when a terminal starts, and so is ${variable:name}."
           >
             <KindFiles kind={kind} onSave={setFiles} />
           </Field>
           {/* Added is in: what's listed goes into every terminal of this kind, and nothing else of Secrets does. */}
-          <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">
-            <KindSecrets kind={kind} onSave={(next) => set({ secrets: next })} />
+          <Field label="Environment" hint="Every terminal of this pod gets these, and no other secret. A text may name variables, as ${variable:name}.">
+            <KindEnvironment kind={kind} onSave={onSave} />
           </Field>
-          <Field label="Network" hint={`${TERMINAL_NETWORK_WORDS[network].description} New terminal starts with it, and can choose another for one start.`}>
+          <Field label="Network" hint={`${cantHold || nothing ? "" : `${networkDescription(network, unheld ? { held: false } : undefined, "no cluster you switched on keeps anything back")} `}New terminal starts with it, and can choose another for one start.`}>
             <Select
               value={network}
               onValueChange={(chosen) => {
                 const next = chosen as TerminalNetworkKind;
-                if (next === "addresses" && kind.addresses.length === 0) setListing(true);
-                else {
-                  setListing(false);
-                  if (next !== kind.network) set({ network: next });
-                }
+                if (next !== network) set({ network: next });
               }}
             >
               <SelectTrigger size="sm" aria-label={`${kind.name}: network`} className="w-56">
@@ -659,35 +790,32 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
                 ))}
               </SelectContent>
             </Select>
-            {unheld && !networkChoosable(network, { held: false }) && <p className="text-xs text-amber-700 dark:text-amber-400">No cluster you switched on holds a terminal to its network, so this would let it reach anything. Choose the internet.</p>}
+            {cantHold && <p className="text-xs text-amber-700 dark:text-amber-400">No cluster you switched on holds a terminal to its network, so this would let it reach anything. Choose the internet.</p>}
             {network === "addresses" && (
               <KindText
                 label={`${kind.name}: addresses`}
                 value={kind.addresses.join(", ")}
                 mono
                 placeholder="model.example.com:443, 192.0.2.0/24"
-                onSave={(text) => {
-                  const addresses = networkEntriesOf(text);
-                  if (addresses.length === 0) return;
-                  // Still listing until it's saved: a refused address is there to be put right.
-                  onSave((latest) => ({ ...latest, network: "addresses", addresses }), () => setListing(false));
-                }}
+                onSave={(text) => set({ addresses: networkEntriesOf(text) })}
               />
             )}
-            {network === "none" && <p className="text-xs text-amber-700 dark:text-amber-400">{NO_NETWORK_WARNING}</p>}
-          </Field>
-          <Field label="Test" hint="Tries each address it needs from a small container with its network, on a cluster you switched on. No secret goes in.">
-            <KindTestPart kind={kind} />
+            {nothing && !cantHold && <p className="text-xs text-amber-700 dark:text-amber-400">{NOTHING_LISTED_WARNING}</p>}
           </Field>
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />
           </Field>
-          <Field label="Memory" hint="Empty: what the cluster's namespace gives.">
-            <KindNumber label={`${kind.name}: memory`} value={kind.memoryGb} unit="GB" onSave={(value) => without("memoryGb", value)} />
-          </Field>
-          <Field label="Processors">
-            <KindNumber label={`${kind.name}: processors`} value={kind.processors} unit="at most" onSave={(value) => without("processors", value)} />
-          </Field>
+          <KindLimit
+            title="Memory"
+            label={`${kind.name}: memory`}
+            value={kind.memoryGb}
+            unit=" GB"
+            empty={DEFAULT_MEMORY_GB}
+            hint="Close to it, sluis ends the program that uses the most."
+            of="memoryGb"
+            onSave={(value) => without("memoryGb", value)}
+          />
+          <KindLimit title="Processors" label={`${kind.name}: processors`} value={kind.processors} of="processors" onSave={(value) => without("processors", value)} />
           <div className="flex items-center gap-2">
             {sure ? (
               <>
@@ -700,7 +828,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
               </>
             ) : (
               <Button type="button" size="xs" variant="ghost" className="text-muted-foreground" onClick={() => setSure(true)}>
-                Remove this kind…
+                Remove this pod…
               </Button>
             )}
           </div>
@@ -710,9 +838,12 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
   );
 }
 
-/** The kinds of terminal, each opening to its lines, and Add a kind, which starts from one of a few as text to change. */
+/** The pods, each opening to its lines, and Add a pod, which starts from one of a few as text to change. */
 export function ProfilesControl({ value, pending, save }: SettingControlProps) {
   const kinds = value as TerminalProfile[];
+  const chatKeyName = secretNameOf(useSetting("ai.chat.key").value);
+  const chatKey = useSavedKey("chat") ? chatKeyName : undefined;
+  const unheld = useUnheld();
   // A change builds on what's on its way, while one is being saved: a second change made before the first is back doesn't put back what the first changed.
   const latest = (pending?.value ?? value) as TerminalProfile[];
   // The kind added last opens by itself.
@@ -726,14 +857,14 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
       {kinds.length === 0 ? (
         <p className="text-xs text-muted-foreground">None yet. Add one to start a terminal.</p>
       ) : (
-        <ul aria-label="Kinds of terminal" className="flex flex-col gap-2">
+        <ul aria-label="Pods" className="flex flex-col gap-2">
           {kinds.map((kind, index) => (
             // By its place and name: a kind that's renamed is drawn again, closed fields and all.
             <Kind
               key={`${index}:${kind.name}`}
               kind={kind}
               open={kind.name === added}
-              onSave={(change, saved) => {
+              onSave={(change) => {
                 const base = latest[index]?.name === kind.name ? latest : kinds;
                 const next = change(base[index]!);
                 save(
@@ -741,7 +872,6 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
                   {
                     onSuccess: () => {
                       if (next.name !== kind.name) setAdded(next.name);
-                      saved?.();
                     },
                   },
                 );
@@ -756,12 +886,12 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
           <DropdownMenuTrigger asChild>
             <Button type="button" size="sm" variant="outline">
               <Plus />
-              Add a kind
+              Add a pod
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             {TERMINAL_PROFILE_TEMPLATES.map((template) => (
-              <DropdownMenuItem key={template.name} onSelect={() => add(template)}>
+              <DropdownMenuItem key={template.name} onSelect={() => add(kindOfTemplate(template, { chatKey, unheld }))}>
                 {template.name}
               </DropdownMenuItem>
             ))}

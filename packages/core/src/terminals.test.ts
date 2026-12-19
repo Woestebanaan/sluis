@@ -1,12 +1,14 @@
 /** Terminals' shared shapes (terminals.ts): kubectl's files as text, a context I enabled, an address, and a kind of terminal. */
 import { describe, expect, it } from "vitest";
 import {
+  kindOfTemplate,
+  kindsOfToday,
   aboutTokens,
   CONFIG_FILE_TEMPLATES,
   configFilePathProblem,
+  fillFileSecrets,
   configFilesOverwritten,
   QWEN_CODE_MODEL_STEP,
-  secretInConfigFiles,
   defaultMcpTools,
   EMPTY_TERMINAL_PROFILE,
   enabledContextsSchema,
@@ -14,6 +16,8 @@ import {
   kubeconfigFiles,
   kubeconfigFilesSchema,
   kubeconfigText,
+  limitScale,
+  limitScaleWords,
   makeReadyCommands,
   mayBeOnLocalNetwork,
   networkChoosable,
@@ -30,6 +34,9 @@ import {
   networkNames,
   namesReach,
   networkOf,
+  reachesNothing,
+  secretsInFiles,
+  secretWrittenOut,
   secretsOfKinds,
   signInSentence,
   TERMINAL_PROFILE_TEMPLATES,
@@ -146,7 +153,7 @@ describe("a kind of terminal", () => {
   const shell = { name: "Shell", image: "docker.io/library/debian:13", command: "bash" };
 
   it("needs a name, an image and a command, and starts with no secret and no network", () => {
-    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "none", addresses: [] });
+    expect(terminalProfileSchema.parse(shell)).toEqual({ ...shell, setup: "", secrets: [], network: "addresses", addresses: [] });
     expect(terminalProfileSchema.safeParse({ ...shell, image: "debian 13" }).error?.issues[0]?.message).toBe("An image's name has no spaces: docker.io/library/debian:13.");
     expect(terminalProfileSchema.safeParse({ ...shell, command: " " }).success).toBe(false);
   });
@@ -210,8 +217,11 @@ describe("a kind of terminal", () => {
     expect(aboutTokens(10)).toBe(50);
   });
 
-  it("lists addresses and names, at least one when that's its network, and a name reaches the addresses it had at the start", () => {
-    expect(terminalProfileSchema.safeParse({ ...shell, network: "addresses" }).error?.issues[0]).toMatchObject({ path: ["addresses"], message: "List at least one address, or choose another network." });
+  it("lists addresses and names, or none to reach nothing at all, and a name reaches the addresses it had at the start", () => {
+    // An empty list isn't the same for the cluster as a list of names alone: those are looked up, so its name server is let through.
+    expect(networkOf(terminalProfileSchema.parse({ ...shell, network: "addresses" }))).toEqual({ kind: "none" });
+    expect(networkOf(terminalProfileSchema.parse({ ...shell, network: "addresses", addresses: ["model.example.com"] }))).toEqual({ kind: "addresses", to: [] });
+    expect([{ addresses: [] }, { addresses: ["192.0.2.1"] }, { network: "internet" }].map((one) => reachesNothing(terminalProfileSchema.parse({ ...shell, ...one })))).toEqual([true, false, false]);
     expect(terminalProfileSchema.safeParse({ ...shell, network: "addresses", addresses: ["*.example.com"] }).error?.issues[0]?.message).toBe("*.example.com: a name with * in it can't be looked up. List each name.");
     const named = terminalProfileSchema.parse({ ...shell, network: "addresses", addresses: ["model.example.com:443", "192.0.2.0/24", "Model.example.com", "other.example.org"] });
     expect(networkNames(named)).toEqual(["model.example.com", "other.example.org"]);
@@ -227,24 +237,47 @@ describe("a kind of terminal", () => {
   });
 
   it("has a name no other kind has, whatever its capitals", () => {
-    expect(terminalProfilesSchema.safeParse([shell, { ...shell, name: "shell" }]).error?.issues[0]?.message).toBe("Two kinds have the same name. Give each its own.");
+    expect(terminalProfilesSchema.safeParse([shell, { ...shell, name: "shell" }]).error?.issues[0]?.message).toBe("Two pods have the same name. Give each its own.");
     expect(freeProfileName("Shell", ["shell", "Shell 2"])).toBe("Shell 3");
     expect(freeProfileName("Shell", ["Claude Code"])).toBe("Shell");
   });
 
   it("starts from text that is itself a kind: every template, and the empty one", () => {
     for (const template of [...TERMINAL_PROFILE_TEMPLATES, EMPTY_TERMINAL_PROFILE]) expect(terminalProfileSchema.parse(template), template.name).toEqual(template);
-    expect(TERMINAL_PROFILE_TEMPLATES.map((template) => template.name)).toEqual(["Shell", "Claude Code", "Claude Code with a browser", "Qwen Code"]);
+    expect(TERMINAL_PROFILE_TEMPLATES.map((template) => template.name)).toEqual(["Shell", "Claude Code", "Qwen Code"]);
   });
 
   it("starts with no longest run, and names a harness's secret as the connections' are, what it's for and what it is", () => {
     for (const template of TERMINAL_PROFILE_TEMPLATES) expect(template.longestRunHours, template.name).toBeUndefined();
-    // Claude Code, Claude Code with a browser (M32), and Qwen Code.
     expect(TERMINAL_PROFILE_TEMPLATES.flatMap((template) => template.secrets)).toEqual([
       { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" },
-      { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" },
-      { as: "OPENAI_API_KEY", secret: "qwen-code.key" },
+      { as: "OPENAI_API_KEY", secret: "chat.key" },
     ]);
+  });
+
+  it("reads a kind whose network was None as one that lists nothing, without the list it may still have had", () => {
+    const before = [{ ...shell, network: "none", addresses: ["${variable:sluis.chatServer}", "192.0.2.1"] }, { ...shell, name: "Second", network: "none" }, { ...shell, name: "Third", network: "internet", addresses: ["192.0.2.1"] }];
+    expect(kindsOfToday(before)).toEqual([{ ...shell, network: "addresses", addresses: [] }, { ...shell, name: "Second", network: "addresses", addresses: [] }, before[2]]);
+    // What isn't a list of kinds is the check's to refuse.
+    for (const odd of [undefined, "none", { network: "none" }, [null, "none", 1]]) expect(kindsOfToday(odd)).toEqual(odd);
+  });
+
+  it("adds Qwen Code's kind as this sluis needs it: only the model's server, or the internet where no cluster holds a network, and a secret only for a model with a key", () => {
+    const [shellOne, , qwen] = TERMINAL_PROFILE_TEMPLATES;
+    const local = kindOfTemplate(qwen!, { chatKey: undefined, unheld: false });
+    // The server and the model in its environment, where I see them, and not in its file too (2026-12-19).
+    expect(local.env).toEqual({ OPENAI_BASE_URL: "${variable:sluis.chatAddress}", OPENAI_MODEL: "${variable:sluis.chatModel}" });
+    expect(local.files?.[0]?.text).not.toMatch(/OPENAI_BASE_URL|OPENAI_MODEL/);
+    // Added to another pod by itself, the file has them: without an address the key would go to another server.
+    expect(CONFIG_FILE_TEMPLATES.at(-1)?.file.text).toMatch(/"OPENAI_BASE_URL": "\$\{variable:sluis\.chatAddress\}"/);
+    expect(local).toMatchObject({ secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] });
+    expect(kindOfTemplate(qwen!, { chatKey: "chat.key", unheld: false })).toEqual(qwen);
+    // The chat model's key under the name its setting gives it.
+    expect(kindOfTemplate(qwen!, { chatKey: "my-server.key", unheld: false }).secrets).toEqual([{ as: "OPENAI_API_KEY", secret: "my-server.key" }]);
+    const unheld = kindOfTemplate(qwen!, { chatKey: undefined, unheld: true });
+    expect(unheld).toMatchObject({ secrets: [], network: "internet", addresses: [] });
+    for (const kind of [local, unheld]) expect(terminalProfileSchema.parse(kind)).toEqual(kind);
+    expect(kindOfTemplate(shellOne!, { chatKey: "chat.key", unheld: true })).toBe(shellOne);
   });
 
   it("writes its program's own config files, each at a path sluis may write, and a .json one as strict JSON", () => {
@@ -267,7 +300,7 @@ describe("a kind of terminal", () => {
     // Another kind of file is text as it is.
     expect(terminalProfileSchema.safeParse({ ...shell, files: [{ path: "~/.config/app.toml", text: "a = 1 # a comment" }] }).success).toBe(true);
     expect(terminalProfileSchema.safeParse({ ...shell, files: [settings, { ...settings, text: "{}" }] }).error?.issues[0]?.message).toBe("Two config files have the same path. Keep one of them.");
-    expect(terminalProfileSchema.safeParse({ ...shell, files: Array.from({ length: 9 }, (_, at) => ({ path: `~/f${at}`, text: "" })) }).error?.issues[0]?.message).toBe("That's more config files than a kind writes: keep at most 8.");
+    expect(terminalProfileSchema.safeParse({ ...shell, files: Array.from({ length: 9 }, (_, at) => ({ path: `~/f${at}`, text: "" })) }).error?.issues[0]?.message).toBe("That's more config files than a pod writes: keep at most 8.");
   });
 
   it("has the harnesses' settings files with telemetry off, and Qwen Code's MCP servers from its system settings", () => {
@@ -276,12 +309,14 @@ describe("a kind of terminal", () => {
     expect(JSON.parse(claude?.files?.[0]?.text ?? "")).toMatchObject({ env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" } });
     expect(claude?.files?.[0]?.path).toBe("~/.claude/settings.json");
     const qwenSettings = JSON.parse(qwen?.files?.[0]?.text ?? "") as Record<string, unknown>;
-    // Yolo, and a server to change, without which it would send the key to Alibaba's: no model, which the setup asks the server for.
+    // Yolo, and no server or model: those are in the pod's environment, which counts before this file.
     expect(qwenSettings).toEqual({
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
       security: { auth: { selectedType: "openai" } },
-      env: { OPENAI_BASE_URL: "https://your-model-server/v1" },
+      // What a server without keys takes: a secret in the environment counts before it.
+      env: { OPENAI_API_KEY: "none" },
+      model: { generationConfig: { contextWindowSize: "${variable:sluis.chatContext}" } },
       tools: { approvalMode: "yolo" },
     });
     expect(qwen?.files?.[0]?.path).toBe("~/.qwen/settings.json");
@@ -299,7 +334,7 @@ describe("a kind of terminal", () => {
   it("says which config files its setup or command writes over, since the program then finds what the setup left there", () => {
     const files = [{ path: "~/.qwen/settings.json", text: "{}" }, { path: "/etc/app.conf", text: "" }];
     const over = (setup: string, command = "qwen") => configFilesOverwritten({ setup, command, files });
-    // A Qwen Code kind as Add a kind made it until 2026-12-18.
+    // A Qwen Code pod as it was added until 2026-12-18.
     expect(over("npm install -g @qwen-code/qwen-code && mkdir -p ~/.qwen && cp /sluis/mcp.json ~/.qwen/settings.json")).toEqual(["~/.qwen/settings.json"]);
     expect(over('cp /sluis/mcp.json "$HOME/.qwen/settings.json"')).toEqual(["~/.qwen/settings.json"]);
     expect(over("mv /tmp/s.json ${HOME}/.qwen/settings.json; echo done")).toEqual(["~/.qwen/settings.json"]);
@@ -314,28 +349,65 @@ describe("a kind of terminal", () => {
     expect(configFilesOverwritten({ setup: "", command: "bash" })).toEqual([]);
   });
 
+  it("fills in the secrets a config file names, as JSON writes them in a JSON file, and leaves the kind's own as it is", () => {
+    const files = [
+      { path: "~/.qwen/settings.json", text: '{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" }, "auth": "Bearer ${secret:chat.key}" }' },
+      { path: "/etc/app.conf", text: "key = ${secret:other}\nagain = ${secret:chat.key}\nnone = ${secret:gone}" },
+    ];
+    expect(secretsInFiles(files)).toEqual([
+      { secret: "chat.key", paths: ["~/.qwen/settings.json", "/etc/app.conf"] },
+      { secret: "other", paths: ["/etc/app.conf"] },
+      { secret: "gone", paths: ["/etc/app.conf"] },
+    ]);
+    const value = 'made"up\\key$&';
+    const [json, conf] = fillFileSecrets(files, new Map([["chat.key", value], ["other", "two"]]));
+    expect(JSON.parse(json!.text)).toEqual({ env: { OPENAI_API_KEY: value }, auth: `Bearer ${value}` });
+    expect(conf).toEqual({ path: "/etc/app.conf", text: `key = two\nagain = ${value}\nnone = \${secret:gone}` });
+    expect(files[0]?.text).toContain("${secret:chat.key}");
+    expect([secretsInFiles(undefined), fillFileSecrets(undefined, new Map())]).toEqual([[], []]);
+  });
+
   it("finds a saved secret's value in a config file, which would be plain text in settings.jsonc", () => {
     const kinds = [{ name: "Shell" }, { name: "Qwen Code", files: [{ path: "~/.qwen/settings.json", text: '{ "security": { "auth": { "apiKey": "sk-made-up-key-1234" } } }' }] }];
-    expect(secretInConfigFiles(kinds, ["other-value-123", "sk-made-up-key-1234"])).toEqual({ kind: "Qwen Code", path: "~/.qwen/settings.json" });
-    expect(secretInConfigFiles(kinds, ["other-value-123"])).toBeUndefined();
+    expect(secretWrittenOut(kinds, ["other-value-123", "sk-made-up-key-1234"])).toMatch(/^~\/\.qwen\/settings\.json in Qwen Code holds the value of a saved secret, .* Write \$\{secret:name\} there instead/);
+    expect(secretWrittenOut(kinds, ["other-value-123"])).toBeUndefined();
     // A short value is in many a file by chance, and no key.
-    expect(secretInConfigFiles([{ name: "Qwen Code", files: [{ path: "~/a.json", text: '{ "on": true }' }] }], ["true"])).toBeUndefined();
+    expect(secretWrittenOut([{ name: "Qwen Code", files: [{ path: "~/a.json", text: '{ "on": true }' }] }], ["true"])).toBeUndefined();
+    // A text in its environment is plain text there as well.
+    const said = secretWrittenOut([{ name: "Shell", env: { MODE: "fast", KEY: "Bearer sk-made-up-key-1234" } }], ["sk-made-up-key-1234"]);
+    expect(said).toMatch(/^KEY in Shell's environment holds the value of a saved secret/);
+    expect(said).not.toContain("sk-made-up");
+  });
+
+  it("has texts in its environment beside its secrets, each name once and none of the container's own", () => {
+    const kind = { name: "Shell", image: "docker.io/library/debian:13", command: "bash" };
+    const problem = (change: object) => terminalProfileSchema.safeParse({ ...kind, ...change }).error?.issues[0]?.message;
+    const env = { OPENAI_BASE_URL: "${variable:sluis.chatAddress}", EMPTY: "" };
+    expect(terminalProfileSchema.parse({ ...kind, env }).env).toEqual(env);
+    expect(terminalProfileSchema.parse(kind)).not.toHaveProperty("env");
+    expect(problem({ env: { SLUIS_KEEP: "1" } })).toBe("That name is taken by the container itself. Choose another.");
+    expect(problem({ env: { "a-b": "1" } })).toContain("letters, digits and underscores");
+    expect(problem({ env: { KEY: "${secret:chat.key}" } })).toContain('A secret goes under "secrets" instead');
+    expect(problem({ env: { KEY: "x" }, secrets: [{ as: "KEY", secret: "chat.key" }] })).toBe("KEY is in its environment twice, as a secret and as a text. Take one of them out.");
+    expect(problem({ env: Object.fromEntries(Array.from({ length: 65 }, (_, at) => [`N${at}`, ""])) })).toContain("at most 64 texts");
   });
 
   it("says which secrets the kinds use, each kind's once, for Settings › Secrets", () => {
     const claude = { ...shell, name: "Claude Code", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "ANTHROPIC_API_KEY", secret: "claude-code.token" }] };
     const both = { ...shell, name: "Both", secrets: [{ as: "TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.read" }] };
+    const named = { ...shell, name: "Named", secrets: [{ as: "KEY", secret: "chat.key" }], files: [{ path: "/etc/app.conf", text: "${secret:chat.key} ${secret:other}" }] };
+    expect(secretsOfKinds([terminalProfileSchema.parse(named)]).map((one) => one.name)).toEqual(["chat.key", "other"]);
     expect(secretsOfKinds([terminalProfileSchema.parse(shell), terminalProfileSchema.parse(claude), terminalProfileSchema.parse(both)])).toEqual([
-      { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Claude Code" },
-      { name: "claude-code.token", id: "terminals.kinds", title: "Terminal: Both" },
-      { name: "jira.read", id: "terminals.kinds", title: "Terminal: Both" },
+      { name: "claude-code.token", id: "terminals.pods", title: "Terminal: Claude Code" },
+      { name: "claude-code.token", id: "terminals.pods", title: "Terminal: Both" },
+      { name: "jira.read", id: "terminals.pods", title: "Terminal: Both" },
     ]);
   });
 });
 
 describe("which network a start may choose on a cluster (PLAN.md M31, Does the cluster hold the network?)", () => {
   it("takes any where the cluster holds it or isn't known not to", () => {
-    for (const kind of ["none", "addresses", "internet"] as const) {
+    for (const kind of ["addresses", "internet"] as const) {
       expect(networkChoosable(kind, { held: true }), kind).toBe(true);
       expect(networkChoosable(kind, {}), kind).toBe(true);
       expect(networkChoosable(kind, undefined), kind).toBe(true);
@@ -344,7 +416,32 @@ describe("which network a start may choose on a cluster (PLAN.md M31, Does the c
 
   it("takes only the internet where the cluster is known not to hold it", () => {
     expect(networkChoosable("internet", { held: false })).toBe(true);
-    expect(networkChoosable("none", { held: false })).toBe(false);
     expect(networkChoosable("addresses", { held: false })).toBe(false);
+  });
+});
+
+describe("the scale of a pod's memory and processors", () => {
+  const row = (name: string, limits?: { memoryGb?: number; processors?: number }, more: { enabled?: boolean; moved?: boolean } = {}) => ({ name, enabled: true, moved: false, ...more, ...(limits ? { limits } : {}) });
+
+  it("ends at the most any cluster I switched on allows, in halves up to 8 and whole numbers above", () => {
+    const rows = [row("minikube", { memoryGb: 5.7, processors: 2 }), row("homelab", { memoryGb: 24, processors: 16 }), row("off", { memoryGb: 512 }, { enabled: false }), row("moved", { memoryGb: 512 }, { moved: true })];
+    expect(limitScale(rows, "memoryGb")).toEqual({ most: 24, step: 1, of: "homelab" });
+    expect(limitScale(rows, "processors")).toEqual({ most: 16, step: 1, of: "homelab" });
+    expect(limitScale(rows.slice(0, 1), "memoryGb")).toEqual({ most: 5.5, step: 0.5, of: "minikube" });
+    expect(limitScale([row("tiny", { memoryGb: 0.2 })], "memoryGb").most).toBe(0.5);
+  });
+
+  it("ends at what Make it ready gives, or a common machine's processors, when no cluster says", () => {
+    expect(limitScale([row("homelab")], "memoryGb")).toEqual({ most: 24, step: 1 });
+    expect(limitScale([row("homelab", { memoryGb: 24 })], "processors")).toEqual({ most: 8, step: 0.5 });
+    expect(limitScale([], "memoryGb").of).toBeUndefined();
+  });
+
+  it("says whose limit it is, when a pod asks for more, and when nobody said", () => {
+    const scale = { most: 24, step: 1, of: "homelab" };
+    expect(limitScaleWords(scale, undefined, " GB")).toEqual({ text: "homelab allows up to 24 GB.", over: false });
+    expect(limitScaleWords(scale, 24, " GB").over).toBe(false);
+    expect(limitScaleWords(scale, 32, " GB")).toEqual({ text: "homelab allows a terminal 24 GB at most.", over: true });
+    expect(limitScaleWords({ most: 8, step: 0.5 }, 12, "")).toEqual({ text: "No cluster says how much it allows, so the slider ends at 8. Type a higher number if yours has more.", over: false });
   });
 });

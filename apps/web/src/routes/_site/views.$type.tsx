@@ -1,7 +1,8 @@
 /**
  * The graph, the board, the list and the planning chart, at /views/graph, /views/board,
  * /views/list and /views/plan: one page with the filter bar over the view. The view is its address (lib/view-spec.ts), and the filters are
- * remembered in this browser for the next time a view opens without any. The view's own tools go at the end of the
+ * remembered in this browser for the next time a view opens without any. So are each view's own tools, such as the
+ * board's Lanes, for the next time that view opens. The view's own tools go at the end of the
  * filter bar's line: the page holds that place for the two (components/view-tools.tsx).
  */
 import type { ViewSpec } from "@planner/core";
@@ -15,21 +16,29 @@ import { ViewToolsContext } from "@/components/view-tools";
 import { WorkItemGraph } from "@/components/work-item-graph/work-item-graph";
 import { ProblemNotice } from "@/components/problem-notice";
 import { Button } from "@/components/ui/button";
-import { parseViewSearch, rememberedFilters, rememberView, toSearch, viewTypeSchema, type ViewSearch, type ViewType } from "@/lib/view-spec";
+import { parseViewSearch, rememberedFilters, rememberedTools, rememberTools, rememberView, toolsIn, toSearch, viewTypeSchema, type ViewSearch, type ViewType } from "@/lib/view-spec";
 
 /** Whether a view was opened yet since the page loaded. */
 let opened = false;
 
 export const Route = createFileRoute("/_site/views/$type")({
   // The first time, an address without filters (a bookmark, a link to an item) gets the ones I used
-  // last. After that, no filters is everything: I cleared them.
+  // last, and one without the view's tools gets those too. After that, no filters is everything: I cleared them.
   beforeLoad: ({ params, search, preload }) => {
-    if (!viewTypeSchema.safeParse(params.type).success) throw notFound();
-    if (opened || preload) return;
+    const type = viewTypeSchema.safeParse(params.type);
+    if (!type.success) throw notFound();
+    if (preload) return;
+    const parsed = parseViewSearch(type.data, search);
+    // An address that sets a tool counts as my choice. One that sets none says nothing about them: setting the last one back is remembered where I do it (`update`).
+    const tools = parsed.ok ? toolsIn(toSearch(parsed.spec)) : {};
+    if (Object.keys(tools).length > 0) rememberTools(type.data, tools);
+    if (opened) return;
     opened = true;
-    if (search.query !== undefined) return;
+    if (search.query !== undefined || !parsed.ok) return;
     const query = rememberedFilters();
-    if (Object.keys(query).length > 0) throw redirect({ to: "/views/$type", params, search: { ...search, query }, replace: true });
+    const kept = Object.keys(toolsIn(search)).length > 0 ? {} : rememberedTools(type.data);
+    if (Object.keys(query).length === 0 && Object.keys(kept).length === 0) return;
+    throw redirect({ to: "/views/$type", params, search: { ...search, ...kept, ...(Object.keys(query).length > 0 ? { query } : {}) }, replace: true });
   },
   validateSearch: (search: Record<string, unknown>): ViewSearch => search,
   component: ViewPage,
@@ -65,8 +74,13 @@ function ViewContent({ type, spec }: { type: ViewType; spec: ViewSpec }) {
 
   // `replace`: for what a view changes on its own, such as an exception for an item it was asked to show, so Back skips it.
   const update = useCallback(
-    (next: ViewSpec, options: { replace?: boolean } = {}) => void navigate({ to: "/views/$type", params: { type: next.view }, search: toSearch(next), replace: options.replace === true }),
-    [navigate],
+    (next: ViewSpec, options: { replace?: boolean } = {}) => {
+      const changed = toSearch(next);
+      // A tool I set back leaves no trace in the address, so it's remembered here.
+      if (JSON.stringify(toolsIn(changed)) !== JSON.stringify(toolsIn(search))) rememberTools(next.view, changed);
+      void navigate({ to: "/views/$type", params: { type: next.view }, search: changed, replace: options.replace === true });
+    },
+    [navigate, search],
   );
 
   // Each view reads its own data a page at a time: the graph a level, the board a cell, the list a page of rows.

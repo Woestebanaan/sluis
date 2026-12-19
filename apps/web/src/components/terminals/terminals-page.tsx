@@ -5,14 +5,14 @@
  *
  * Every button here is my own click: New terminal's Start, and the list's Stop and Remove, which
  * show on the selected row and on a row the pointer or the focus is on; Remove takes its container off the cluster with the files in
- * it (CLAUDE.md, hard rule 9). While terminals are switched off the page says so and asks the api
+ * it (CLAUDE.md, hard rule 9). While terminals are off the page says so and asks the api
  * nothing.
  */
-import { displayId, endWords, inListOrder, TERMINAL_STAGE_WORDS, terminalIsThere, terminalName, terminalTakesInput, type Terminal, type TerminalItem } from "@planner/core";
+import { displayId, endWords, inListOrder, TERMINAL_STAGE_WORDS, terminalIsThere, terminalName, terminalNetworkLine, terminalTakesInput, type Terminal, type TerminalItem } from "@planner/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, FileText, FolderOpen, Plus, Server, Square, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
+import { Bell, FileText, FolderOpen, Plus, Server, ShieldCheck, Square, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Code } from "@/components/code";
 import { FilesPanel } from "@/components/terminals/files-panel";
@@ -25,7 +25,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { api } from "@/lib/api";
 import { FocusLink } from "@/lib/details";
 import { dateTime, errorMessage, timeAgo } from "@/lib/format";
-import { queryKeys, useItem, useSetting, useTerminalClusters, useTerminalProposal, useTerminals } from "@/lib/queries";
+import { queryKeys, useItem, useTerminalClusters, useTerminalProposal, useTerminals, useTerminalsOn } from "@/lib/queries";
 
 const settingsLink = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
@@ -309,24 +309,29 @@ function TerminalBar({ terminal, onFiles }: { terminal: Terminal; onFiles: () =>
   );
 }
 
-/** What's to say about a terminal that its screen doesn't: where its start is, how it ended, and what the cluster didn't do. */
+/** What's to say about a terminal that its screen doesn't: whether it's kept off the internet, where its start is and how it ended. */
 function StateLines({ terminal }: { terminal: Terminal }) {
-  const lines: { text: string; tone: "plain" | "amber" | "red" }[] = [];
+  const clusters = useTerminalClusters();
+  const lines: { text: string; tone: "plain" | "green" | "amber" | "red" }[] = [];
+  const cluster = clusters.data?.contexts.find((one) => one.name === terminal.context && one.enabled && !one.moved);
+  const network = terminalIsThere(terminal.state) && terminal.state !== "failed" ? terminalNetworkLine(terminal, cluster?.network?.held) : undefined;
+  if (network) lines.push({ text: network.text, tone: network.held ? "green" : "amber" });
   if (terminal.state === "starting") lines.push({ text: `${terminal.stage ? TERMINAL_STAGE_WORDS[terminal.stage] : "Starting"}…${terminal.said ? ` ${terminal.said}` : ""}`, tone: "plain" });
   if (terminal.state === "failed") lines.push({ text: terminal.said ?? "It didn't start, and the cluster didn't say why.", tone: "red" });
+  // What the guard on its memory ended, while it runs and once it ended.
+  if ((terminal.state === "running" || terminal.state === "ended") && terminal.said) lines.push({ text: terminal.said, tone: "amber" });
   if (terminal.state === "ended") {
-    const secrets = terminal.secrets.length > 0 ? ` Its ${terminal.secrets.length === 1 ? "secret stays" : "secrets stay"} in it until then; Remove takes ${terminal.secrets.length === 1 ? "it" : "them"} away now.` : "";
+    const count = terminal.secrets.length + (terminal.fileSecrets?.length ?? 0);
+    const secrets = count > 0 ? ` Its ${count === 1 ? "secret stays" : "secrets stay"} in it until then; Remove takes ${count === 1 ? "it" : "them"} away now.` : "";
     lines.push({ text: `${endWords(terminal)}.${terminal.removedAfter ? ` ${terminal.context} removes its container ${dateTime(terminal.removedAfter)}.${secrets}` : ""}`, tone: "plain" });
   }
-  if (terminal.state === "gone") lines.push({ text: `Its container is gone from ${terminal.context}, with what was in it.`, tone: "plain" });
-  if (terminal.networkHeld === false && terminalIsThere(terminal.state)) {
-    lines.push({ text: `${terminal.context} doesn't hold it to its network: it reached the cluster's own API, which no network of a kind allows, the internet included. So it can reach anything. The cluster needs a network plugin that enforces NetworkPolicies.`, tone: "amber" });
-  }
+  if (terminal.state === "gone") lines.push({ text: `${terminal.said ? `${terminal.said} ` : ""}Its container is gone from ${terminal.context}, with what was in it.`, tone: terminal.said ? "amber" : "plain" });
   if (lines.length === 0) return null;
   return (
     <div className="flex flex-col border-b text-xs">
       {lines.map((line) => (
-        <p key={line.text} role={line.tone === "red" ? "alert" : "status"} className={cn("px-3 py-1.5", line.tone === "plain" && "text-muted-foreground", line.tone === "amber" && "bg-amber-500/10 text-amber-800 dark:text-amber-300", line.tone === "red" && "bg-destructive/5 text-destructive")}>
+        <p key={line.text} role={line.tone === "red" ? "alert" : "status"} className={cn("flex items-start gap-1.5 px-3 py-1.5 wrap-anywhere", line.tone === "plain" && "text-muted-foreground", line.tone === "green" && "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300", line.tone === "amber" && "bg-amber-500/10 text-amber-800 dark:text-amber-300", line.tone === "red" && "bg-destructive/5 text-destructive")}>
+          {line.tone === "green" && <ShieldCheck aria-hidden className="mt-px size-3.5 shrink-0" />}
           {line.text}
         </p>
       ))}
@@ -387,7 +392,7 @@ function Message({ children }: { children: React.ReactNode }) {
 export function TerminalsPage() {
   const search = useSearch({ from: "/_site/terminals" });
   const navigate = useNavigate();
-  const on = useSetting("terminals.enabled");
+  const on = useTerminalsOn();
   const list = useTerminals();
   const clusters = useTerminalClusters().data;
   const now = useNow();
@@ -411,7 +416,7 @@ export function TerminalsPage() {
     return (
       <Message>
         <p>
-          Terminals are switched off. Switch them on in{" "}
+          Terminals are off. Switch a cluster on in{" "}
           <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
             Settings, under Terminals
           </Link>

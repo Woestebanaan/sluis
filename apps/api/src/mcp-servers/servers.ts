@@ -37,7 +37,9 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
   agentToolNameOf,
+  asWritten,
   checkMcpServer,
+  fillVariables,
   isCommandServer,
   mcpServersAddSchema,
   mcpCallProblemText,
@@ -53,6 +55,7 @@ import {
   MCP_TRY_SHOWN_CHARS,
   secretsOfTerminalForm,
   terminalFormOf,
+  variablesMissing,
   type AgentMcpAnswer,
   type AgentMcpCall,
   type AgentMcpTool,
@@ -162,6 +165,8 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     ...(deps.version ? { version: deps.version } : {}),
   });
   const servers = (): Record<string, McpServer> => deps.values()[SERVERS];
+  /** The same as the file has them, with their variables by name (M38): what a change is made to. */
+  const written = (): Record<string, McpServer> => (deps.store.state().written?.[SERVERS] as Record<string, McpServer> | undefined) ?? servers();
   const toolsOn = (): Record<string, string[]> => deps.values()[TOOLS];
   const lineOf = (name: string): McpServer => {
     const line = servers()[name];
@@ -251,7 +256,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     const [looks, seen, calls] = await Promise.all([readMcpLooks(db), readMcpToolsSeen(db), listMcpCalls(db)]);
     const on = toolsOn();
     return {
-      servers: Object.entries(servers()).map(([name, line]) => serverView(name, line, looks[name], seen[name] ?? {}, on[name] ?? [])),
+      servers: Object.entries(servers()).map(([name, line]) => serverView(name, written()[name] ?? line, looks[name], seen[name] ?? {}, on[name] ?? [])),
       calls,
       folder: deps.folder,
     };
@@ -283,9 +288,11 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       const nameProblem = serverNameProblem(name);
       if (nameProblem) problems.push(nameProblem);
       else if (options.replacing === undefined && there.includes(name.toLowerCase())) problems.push(`There's a server called ${name} already. Give this one another name, or remove that one first.`);
-      const result = checkMcpServer(line);
+      // Checked as it would be used, and kept as it's written.
+      const { mine = {}, system = {} } = deps.store.state().variables ?? {};
+      const result = checkMcpServer(fillVariables(line, { ...mine, ...system }));
       if ("problems" in result) problems.push(...result.problems.map((problem) => `${name}: ${problem}`));
-      else checked[name] = result.line;
+      else checked[name] = asWritten(line, result.line) as McpServer;
     }
     const named = new Set(Object.values(checked).flatMap(secretsOfMcpServer));
     const saved = new Set((await listSecrets(db)).map((secret) => secret.name));
@@ -449,7 +456,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     async add(body) {
       notHeld(SERVERS);
       const { lines, secrets } = await checkedBody(body, {});
-      await saveWith(secrets, { [SERVERS]: { ...servers(), ...lines } });
+      await saveWith(secrets, { [SERVERS]: { ...written(), ...lines } });
       return view();
     },
 
@@ -457,14 +464,14 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       lineOf(name);
       notHeld(SERVERS);
       const { lines, secrets } = await checkedBody(body, { replacing: name });
-      await saveWith(secrets, { [SERVERS]: { ...servers(), ...lines } });
+      await saveWith(secrets, { [SERVERS]: { ...written(), ...lines } });
       return view();
     },
 
     async remove(name) {
       lineOf(name);
       notHeld(TOOLS);
-      const { [name]: _line, ...others } = servers();
+      const { [name]: _line, ...others } = written();
       const { [name]: _tools, ...othersOn } = toolsOn();
       await write({ [SERVERS]: others, [TOOLS]: othersOn });
       await saveMcpToolsSeen(db, name, {}, now());
@@ -549,6 +556,8 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
       const look = (await readMcpLooks(db))[name];
       if (!look) return { problem: `sluis hasn't looked at ${name} yet, so it doesn't know its tools. Look at it in Settings, under AI, MCP servers.` };
       const form = terminalFormOf(line);
+      const missing = variablesMissing(form);
+      if (missing) return { problem: `${name}: ${missing}` };
       return { form, secrets: secretsOfTerminalForm(form), tools: look.tools.map((tool) => tool.name) };
     },
 

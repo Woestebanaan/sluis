@@ -1,5 +1,5 @@
 /** Query keys and the hooks shared across the app. */
-import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, type AgentName, type AgentPlace, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
+import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, terminalsOn, type AgentName, type AgentPlace, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
@@ -28,12 +28,12 @@ export const queryKeys = {
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
   secrets: ["settings", "secrets"] as const,
+  // Under "settings" too: changing a variable changes the settings that name it, and a change of one says who uses which.
+  variables: ["settings", "variables"] as const,
   // Under "settings" too: the MCP servers and their tools that are on are settings.
   mcpServers: ["settings", "mcp-servers"] as const,
   // Under "settings" too: which contexts are switched on and which files are read are settings.
   terminalClusters: ["settings", "terminal-clusters"] as const,
-  // Under "settings": a kind's last tests show under the kind.
-  kindTests: ["settings", "kind-tests"] as const,
   terminals: ["terminals"] as const,
   terminalReads: ["terminals", "reads"] as const,
   reset: ["reset"] as const,
@@ -263,6 +263,7 @@ async function showSettings(client: QueryClient, view: SettingsView): Promise<vo
   void client.invalidateQueries({ queryKey: queryKeys.meta });
   void client.invalidateQueries({ queryKey: queryKeys.jobs });
   void client.invalidateQueries({ queryKey: queryKeys.secrets });
+  void client.invalidateQueries({ queryKey: queryKeys.variables });
   void client.invalidateQueries({ queryKey: queryKeys.terminalClusters });
   // Whether fields have their agents is a setting.
   void client.invalidateQueries({ queryKey: queryKeys.memories });
@@ -301,12 +302,6 @@ const WAITING_FOR_A_CONTEXT_MS = 3000;
  * `waitingFor`: a context kubectl's files don't have yet, asked for again every few seconds
  * until they do, since I add it in a terminal of my own and nothing tells sluis.
  */
-/** Each kind's last test on each cluster (PLAN.md M33): asked only while terminals are on. */
-export function useKindTests() {
-  const on = useSetting("terminals.enabled").value;
-  return useQuery({ queryKey: queryKeys.kindTests, queryFn: api.kindTests, enabled: on === true });
-}
-
 export function useTerminalClusters({ waitingFor }: { waitingFor?: string } = {}) {
   return useQuery({
     queryKey: queryKeys.terminalClusters,
@@ -315,12 +310,18 @@ export function useTerminalClusters({ waitingFor }: { waitingFor?: string } = {}
   });
 }
 
+/** Whether terminals are on: a cluster is switched on for them in Settings (core's `terminalsOn`). */
+export function useTerminalsOn(): { value: boolean; loaded: boolean } {
+  const contexts = useSetting("terminals.clusters.contexts");
+  return { value: terminalsOn({ "terminals.clusters.contexts": contexts.value }), loaded: contexts.loaded };
+}
+
 /**
  * The terminals I started (PLAN.md M31), for the page and the menu's count. Asked only while
- * terminals are switched on; live updates read it again when one changes.
+ * terminals are on; live updates read it again when one changes.
  */
 export function useTerminals({ evenWhenOff = false }: { evenWhenOff?: boolean } = {}) {
-  const on = useSetting("terminals.enabled");
+  const on = useTerminalsOn();
   // Settings asks while terminals are off too: it says which are still on their clusters.
   return useQuery({ queryKey: queryKeys.terminals, queryFn: api.terminals, enabled: on.loaded && (on.value || evenWhenOff) });
 }
@@ -328,6 +329,25 @@ export function useTerminals({ evenWhenOff = false }: { evenWhenOff?: boolean } 
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */
 export function useSecrets() {
   return useQuery({ queryKey: queryKeys.secrets, queryFn: api.secrets });
+}
+
+/** Settings, Variables (PLAN.md M38): mine and sluis's own with their values, and which settings name each. */
+export function useVariables(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.variables, queryFn: api.variables, enabled: options.enabled ?? true });
+}
+
+/** Writes one of my variables, or takes it out (`value: null`). What names it follows: the settings, and what goes by them. */
+export function useChangeVariable() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, value }: { name: string; value: string | null }) => (value === null ? api.removeVariable(name) : api.saveVariable(name, value)),
+    onSuccess: async (view) => {
+      await client.cancelQueries({ queryKey: queryKeys.variables });
+      client.setQueryData(queryKeys.variables, view);
+      void client.invalidateQueries({ queryKey: queryKeys.settings, predicate: (query) => query.queryKey[1] !== "variables" });
+      void client.invalidateQueries({ queryKey: queryKeys.meta });
+    },
+  });
 }
 
 /** Settings › AI › MCP servers: each server with how it is now and its tools, and the calls the agents made. */
@@ -338,7 +358,7 @@ export function useMcpServers(options: { enabled?: boolean } = {}) {
 
 /**
  * Which run of sluis answers, for Settings' Reset. Only the desktop app answers it: Playwright's
- * api has no such route, so the question fails there once, isn't asked again, and the page lists no Reset.
+ * api has no such route, so the question fails there once, isn't asked again, and About has no Reset.
  */
 export function useResetStatus() {
   return useQuery({ queryKey: queryKeys.reset, queryFn: api.resetStatus, retry: false, staleTime: Infinity });

@@ -1,6 +1,6 @@
 {
-  "id": "f83e4d7f-bef7-40e5-8dbc-9b7c65ce8a17",
-  "prevId": "ca3363b0-6055-4506-a2a5-6e4fa26d3c0a",
+  "id": "ba428a13-2efa-4dfc-b6bc-7a09d956ada6",
+  "prevId": "59b34b07-8844-4c8e-be33-935bfae83542",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -158,9 +158,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "applied_changes_item_idx": {
           "name": "applied_changes_item_idx",
@@ -173,24 +173,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "applied_changes_draft_id_drafts_id_fk": {
           "name": "applied_changes_draft_id_drafts_id_fk",
           "tableFrom": "applied_changes",
-          "tableTo": "drafts",
           "columnsFrom": [
             "draft_id"
           ],
+          "tableTo": "drafts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -253,9 +253,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -349,9 +349,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -541,9 +541,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "drafts_batch_idx": {
           "name": "drafts_batch_idx",
@@ -556,24 +556,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "drafts_batch_id_draft_batches_id_fk": {
           "name": "drafts_batch_id_draft_batches_id_fk",
           "tableFrom": "drafts",
-          "tableTo": "draft_batches",
           "columnsFrom": [
             "batch_id"
           ],
+          "tableTo": "draft_batches",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -679,9 +679,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "duplicate_candidates_b_idx": {
           "name": "duplicate_candidates_b_idx",
@@ -694,9 +694,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -759,15 +759,15 @@
         "embeddings_item_id_work_items_id_fk": {
           "name": "embeddings_item_id_work_items_id_fk",
           "tableFrom": "embeddings",
-          "tableTo": "work_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "work_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -880,83 +880,13 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.kind_tests": {
-      "name": "kind_tests",
-      "schema": "",
-      "columns": {
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "context": {
-          "name": "context",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "server": {
-          "name": "server",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "network": {
-          "name": "network",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tried": {
-          "name": "tried",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "held": {
-          "name": "held",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "said": {
-          "name": "said",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "kind_tests_kind_context_server_pk": {
-          "name": "kind_tests_kind_context_server_pk",
-          "columns": [
-            "kind",
-            "context",
-            "server"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -1034,9 +964,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "local_links_to_idx": {
           "name": "local_links_to_idx",
@@ -1049,9 +979,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1155,9 +1085,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1256,9 +1186,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1346,37 +1276,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "placements_item_id_work_items_id_fk": {
           "name": "placements_item_id_work_items_id_fk",
           "tableFrom": "placements",
-          "tableTo": "work_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "work_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "placements_board_id_boards_id_fk": {
           "name": "placements_board_id_boards_id_fk",
           "tableFrom": "placements",
-          "tableTo": "boards",
           "columnsFrom": [
             "board_id"
           ],
+          "tableTo": "boards",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -1465,9 +1395,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "relations_to_idx": {
           "name": "relations_to_idx",
@@ -1480,9 +1410,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1557,9 +1487,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1646,9 +1576,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1936,9 +1866,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -2124,96 +2054,13 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.tool_fields": {
-      "name": "tool_fields",
-      "schema": "",
-      "columns": {
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "project": {
-          "name": "project",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "field_id": {
-          "name": "field_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "field_type": {
-          "name": "field_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tool_type": {
-          "name": "tool_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "options": {
-          "name": "options",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "writable": {
-          "name": "writable",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "required": {
-          "name": "required",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "tool_fields_source_project_type_field_id_pk": {
-          "name": "tool_fields_source_project_type_field_id_pk",
-          "columns": [
-            "source",
-            "project",
-            "type",
-            "field_id"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -2297,24 +2144,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "work_item_attachments_item_id_work_items_id_fk": {
           "name": "work_item_attachments_item_id_work_items_id_fk",
           "tableFrom": "work_item_attachments",
-          "tableTo": "work_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "work_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2395,24 +2242,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "work_item_comments_item_id_work_items_id_fk": {
           "name": "work_item_comments_item_id_work_items_id_fk",
           "tableFrom": "work_item_comments",
-          "tableTo": "work_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "work_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -2532,24 +2379,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "work_item_versions_item_id_work_items_id_fk": {
           "name": "work_item_versions_item_id_work_items_id_fk",
           "tableFrom": "work_item_versions",
-          "tableTo": "work_items",
           "columnsFrom": [
             "item_id"
           ],
+          "tableTo": "work_items",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -2715,12 +2562,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "fields": {
-          "name": "fields",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "raw": {
           "name": "raw",
           "type": "jsonb",
@@ -2746,8 +2587,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "as": "setweight(to_tsvector('english', \"title\"), 'A') || setweight(to_tsvector('english', coalesce(\"description\", '')), 'B')",
-            "type": "stored"
+            "type": "stored",
+            "as": "setweight(to_tsvector('english', \"title\"), 'A') || setweight(to_tsvector('english', coalesce(\"description\", '')), 'B')"
           }
         },
         "rank_key": {
@@ -2756,8 +2597,8 @@
           "primaryKey": false,
           "notNull": false,
           "generated": {
-            "as": "coalesce(CASE WHEN \"rank\" ~ '^[0-9]{1,20}([.][0-9]+)?$' THEN lpad(split_part(\"rank\", '.', 1), 20, '0') || '.' || split_part(\"rank\", '.', 2) ELSE \"rank\" END, '~')",
-            "type": "stored"
+            "type": "stored",
+            "as": "coalesce(CASE WHEN \"rank\" ~ '^[0-9]{1,20}([.][0-9]+)?$' THEN lpad(split_part(\"rank\", '.', 1), 20, '0') || '.' || split_part(\"rank\", '.', 2) ELSE \"rank\" END, '~')"
           }
         },
         "tree_parent": {
@@ -2811,9 +2652,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         },
         "work_items_title_trgm_idx": {
           "name": "work_items_title_trgm_idx",
@@ -2827,9 +2668,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         },
         "work_items_tree_idx": {
           "name": "work_items_tree_idx",
@@ -2842,32 +2683,32 @@
             },
             {
               "expression": "(\"source\" = 'azure-devops')",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"rank_key\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "coalesce(\"priority\", 5)",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"title\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"id\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
@@ -2884,10 +2725,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"work_items\".\"status\" <> 'removed'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"work_items\".\"status\" <> 'removed'",
+          "concurrently": false
         },
         "work_items_path_idx": {
           "name": "work_items_path_idx",
@@ -2900,24 +2741,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         },
         "work_items_external_id_idx": {
           "name": "work_items_external_id_idx",
           "columns": [
             {
               "expression": "lower(\"external_id\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "work_items_source_project_idx": {
           "name": "work_items_source_project_idx",
@@ -2936,9 +2777,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "work_items_parent_idx": {
           "name": "work_items_parent_idx",
@@ -2951,9 +2792,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "work_items_assignee_idx": {
           "name": "work_items_assignee_idx",
@@ -2966,9 +2807,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "work_items_sprint_idx": {
           "name": "work_items_sprint_idx",
@@ -2981,9 +2822,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "work_items_labels_idx": {
           "name": "work_items_labels_idx",
@@ -2996,9 +2837,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "gin",
-          "with": {}
+          "concurrently": false
         },
         "work_items_status_idx": {
           "name": "work_items_status_idx",
@@ -3011,9 +2852,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "work_items_updated_idx": {
           "name": "work_items_updated_idx",
@@ -3026,9 +2867,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "work_items_card_idx": {
           "name": "work_items_card_idx",
@@ -3047,40 +2888,40 @@
             },
             {
               "expression": "(\"source\" = 'azure-devops')",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"rank_key\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "coalesce(\"priority\", 5)",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"title\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"id\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NOT NULL",
+          "concurrently": false
         },
         "work_items_card_parent_idx": {
           "name": "work_items_card_parent_idx",
@@ -3105,10 +2946,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NOT NULL",
+          "concurrently": false
         },
         "work_items_card_assignee_idx": {
           "name": "work_items_card_assignee_idx",
@@ -3133,10 +2974,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NOT NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NOT NULL",
+          "concurrently": false
         },
         "work_items_unplaced_idx": {
           "name": "work_items_unplaced_idx",
@@ -3149,10 +2990,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NULL",
+          "concurrently": false
         },
         "work_items_loose_card_idx": {
           "name": "work_items_loose_card_idx",
@@ -3165,56 +3006,56 @@
             },
             {
               "expression": "(\"source\" = 'azure-devops')",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"rank_key\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "coalesce(\"priority\", 5)",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"title\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "(\"id\" COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NULL",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"work_items\".\"status\" <> 'removed' AND \"work_items\".\"board_id\" IS NULL",
+          "concurrently": false
         },
         "work_items_title_sort_idx": {
           "name": "work_items_title_sort_idx",
           "columns": [
             {
               "expression": "(lower(\"title\") COLLATE \"C\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "where": "\"work_items\".\"status\" <> 'removed'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"work_items\".\"status\" <> 'removed'",
+          "concurrently": false
         },
         "work_items_created_idx": {
           "name": "work_items_created_idx",
@@ -3227,9 +3068,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "work_items_parent_updated_idx": {
           "name": "work_items_parent_updated_idx",
@@ -3248,10 +3089,10 @@
             }
           ],
           "isUnique": false,
-          "where": "\"work_items\".\"status\" <> 'removed'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"work_items\".\"status\" <> 'removed'",
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -3264,10 +3105,10 @@
   },
   "enums": {},
   "schemas": {},
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

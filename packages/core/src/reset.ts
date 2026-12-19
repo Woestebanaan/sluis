@@ -1,8 +1,8 @@
 /**
- * Reset, on the settings page (PLAN.md milestone 26, "Reset", made simpler in M37): what the
+ * Reset, in Settings › About (PLAN.md milestone 26, "Reset", made simpler in M37): what the
  * desktop app can clear to start over, and the words the page and the api use for each part.
- * One part for each kind of data in the database, and one for each of the files settings.jsonc
- * and memories.jsonc and the skills folder; none takes another along. The database's side is
+ * One part for each kind of data in the database, and one for each of the files settings.jsonc,
+ * variables.jsonc and memories.jsonc and the skills folder; none takes another along. The database's side is
  * packages/db/src/reset.ts; the desktop app runs it as it starts again, before anything else
  * opens (apps/desktop/src/desktop.ts). A factory reset is all of it and the data folder made new.
  * Nothing in a reset changes Jira or Azure DevOps.
@@ -10,7 +10,7 @@
 import { z } from "zod";
 
 /** What can be reset on its own, in the page's order. This window's own choices are the page's alone. */
-export const RESET_PARTS = ["items", "drafts", "duplicates", "chats", "terminals", "jobs", "secrets", "settings", "memories", "skills"] as const;
+export const RESET_PARTS = ["items", "drafts", "duplicates", "chats", "terminals", "jobs", "secrets", "settings", "variables", "memories", "skills"] as const;
 /** A part this sluis doesn't know, such as Connections or New keys from before M37: their lines are settings.jsonc's now, and new keys come with Secrets. */
 export const UNKNOWN_RESET_PART = "That isn't a part of Reset this sluis knows. Reload Settings and pick again.";
 const resetPartSchema = z.enum(RESET_PARTS, { error: UNKNOWN_RESET_PART });
@@ -28,6 +28,7 @@ export const RESET_PART_WORDS: Record<ResetPart, { label: string; description: s
   jobs: { label: "Job history", description: "How each background job's runs went.", place: "database" },
   secrets: { label: "Secrets", description: "Every token and key you saved, and new keys to seal the next ones.", place: "database" },
   settings: { label: "settings.jsonc", description: "Every setting back to its default. A copy of the file stays beside it.", place: "files" },
+  variables: { label: "variables.jsonc", description: "Your own variables. A setting that names one has no value for it then.", place: "files" },
   memories: { label: "memories.jsonc", description: "The general knowledge and each field's memory, as sluis came with them.", place: "files" },
   skills: { label: "Skills", description: "The skills folder, with your own skills too.", place: "files" },
 };

@@ -16,7 +16,10 @@ const UNEXPECTED = "sluis couldn't look at this cluster. Try again, and look at 
 /** One look at an enabled context's cluster. Never throws: what went wrong is what it says. */
 export async function lookAt(clusters: Clusters, files: readonly string[], context: EnabledContext): Promise<ClusterLook> {
   try {
-    return await clusters.on(files, context).look();
+    const cluster = clusters.on(files, context);
+    // Together, so a look takes as long as before. The most a terminal can use is said of a cluster that's ready alone.
+    const [look, limits] = await Promise.all([cluster.look(), cluster.limits().catch(() => ({}))]);
+    return look.state === "ready" && Object.keys(limits).length > 0 ? { ...look, limits } : look;
   } catch (error) {
     if (error instanceof KubeconfigError || error instanceof ClusterError) return { state: "silent", said: error.message };
     return { state: "silent", said: UNEXPECTED };
@@ -27,8 +30,6 @@ export interface ClustersViewOptions {
   files: readonly string[];
   enabled: readonly EnabledContext[];
   separator: KubeconfigSeparator;
-  /** Terminals are switched on: only then is a cluster asked anything. */
-  on: boolean;
   /** What was found last of each cluster's network, by its context's name and address. */
   networks?: readonly (ClusterNetwork & { context: string; server: string })[];
 }
@@ -41,7 +42,7 @@ export async function clustersView(clusters: Clusters, options: ClustersViewOpti
       const mine = enabled.find((one) => one.name === context.name);
       const moved = mine !== undefined && !sameAddress(mine.server, context.server);
       const { program, ...row } = context;
-      const looked = options.on && mine && !moved && !context.cant ? await lookAt(clusters, files, mine) : undefined;
+      const looked = mine && !moved && !context.cant ? await lookAt(clusters, files, mine) : undefined;
       const found = mine && !moved ? options.networks?.find((one) => one.context === mine.name && sameAddress(one.server, mine.server)) : undefined;
       const network = found ? (({ context: _context, server: _server, ...rest }) => rest)(found) : undefined;
       return {
@@ -49,7 +50,7 @@ export async function clustersView(clusters: Clusters, options: ClustersViewOpti
         ...(program && context.cant ? { cant: `It signs in through a program, ${program}, which sluis doesn't run yet.` } : {}),
         enabled: mine !== undefined,
         moved,
-        ...(looked ? { state: looked.state, ...(looked.said ? { said: looked.said } : {}) } : {}),
+        ...(looked ? { state: looked.state, ...(looked.said ? { said: looked.said } : {}), ...(looked.limits ? { limits: looked.limits } : {}) } : {}),
         ...(network ? { network } : {}),
       };
     }),

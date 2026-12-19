@@ -9,7 +9,7 @@ import path_ from "node:path";
 import { describe, expect, it } from "vitest";
 import { ClusterError } from "./client";
 import { replay, type ScriptedStream } from "./replay";
-import { jobOf, kindTestJobOf, kindTestPolicyOf, LINES, NETWORK_TEST_IMAGE, networkPolicyOf, networkTestJobOf, secretOf, startAllowance, terminalsOn, type TerminalSpec } from "./terminal";
+import { jobOf, LINES, NETWORK_TEST_IMAGE, networkPolicyOf, networkTestJobOf, secretOf, startAllowance, terminalsOn, type TerminalSpec } from "./terminal";
 
 const SPEC: TerminalSpec = {
   name: "sluis-fixture",
@@ -19,6 +19,7 @@ const SPEC: TerminalSpec = {
   keepSeconds: 86_400,
   secrets: { HARNESS_TOKEN: "the-value" },
   network: { kind: "internet" },
+  memoryGb: 4,
 };
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- a manifest, read loosely here
 
@@ -67,8 +68,14 @@ describe("what every pod is made with", () => {
   it("takes the longest run, the memory and the processors when its kind sets them", () => {
     const sized = (jobOf({ ...SPEC, longestRunSeconds: 3600, memoryGb: 8, processors: 2 }, true) as Json).spec.template.spec.containers[0] as Json;
     expect(sized.env).toContainEqual({ name: "SLUIS_LONGEST", value: "3600" });
-    expect(sized.resources).toEqual({ limits: { memory: "8Gi", cpu: "2" } });
-    expect(container.resources).toBeUndefined();
+    expect(sized.resources).toEqual({ requests: { memory: "256Mi", cpu: "100m" }, limits: { memory: "8Gi", cpu: "2" } });
+  });
+
+  it("reserves little whatever it may use, since the cluster would reserve all of it, and never more than it may use", () => {
+    const resources = (more: object) => (jobOf({ ...SPEC, ...more }, true) as Json).spec.template.spec.containers[0].resources as Json;
+    expect(resources({})).toEqual({ requests: { memory: "256Mi", cpu: "100m" }, limits: { memory: "4Gi" } });
+    expect(resources({ memoryGb: 64 }).requests).toEqual({ memory: "256Mi", cpu: "100m" });
+    expect(resources({ memoryGb: 0.125, processors: 0.05 })).toEqual({ requests: { memory: "128Mi", cpu: "50m" }, limits: { memory: "0.125Gi", cpu: "0.05" } });
   });
 
   it("refuses a name the cluster wouldn't take", () => {
@@ -80,6 +87,10 @@ describe("a terminal's secret and its network", () => {
   it("belong to its Job, so the cluster takes them with it", () => {
     const owner = [{ apiVersion: "batch/v1", kind: "Job", name: SPEC.name, uid: "the-uid", controller: false, blockOwnerDeletion: false }];
     expect(secretOf(SPEC, "the-uid")).toMatchObject({ kind: "Secret", metadata: { name: SPEC.name, ownerReferences: owner }, stringData: { HARNESS_TOKEN: "the-value" } });
+    // The kind's texts go the same way, where the cluster fills nothing in, and not into the Job.
+    const withTexts = { ...SPEC, env: { MODE: "$(HARNESS_TOKEN)" } };
+    expect(secretOf(withTexts, "the-uid")).toMatchObject({ stringData: { MODE: "$(HARNESS_TOKEN)", HARNESS_TOKEN: "the-value" } });
+    expect(JSON.stringify(jobOf(withTexts, true))).not.toContain("MODE");
     expect(networkPolicyOf(SPEC, "the-uid")).toMatchObject({ kind: "NetworkPolicy", metadata: { name: SPEC.name, ownerReferences: owner } });
   });
 
@@ -122,6 +133,12 @@ describe("sluis's lines", () => {
 
   it("never wait by spinning: a sleep that takes no part of a second falls back to a whole one", () => {
     expect(LINES).toContain("sleep 0.2 2>/dev/null || sleep 1");
+  });
+
+  it("run the guard on its memory from the setup on", () => {
+    expect(LINES.indexOf("guard 2>/dev/null &")).toBeGreaterThan(LINES.indexOf("cd /workspace"));
+    expect(LINES.indexOf("guard 2>/dev/null &")).toBeLessThan(LINES.indexOf('sh -c "$SLUIS_SETUP"'));
+    expect(spawnSync("sh", ["-n", "-c", LINES]).status).toBe(0);
   });
 
   it("end, and say so, when they're never told to go on in the time to come up", () => {
@@ -187,7 +204,22 @@ describe("a look at a terminal", () => {
   it("finds a quota's refusal in the Job's events, where alone it is", async () => {
     const look = await lookWith("noPods", [[/^GET .*\/jobs\//, "jobHeld"], [/^GET .*\/events\?/, "eventsQuota"]]);
     expect(look.stage).toBe("stuck");
-    expect(look.said).toMatch(/^Error creating: pods "sluis-b[\w-]+" is forbidden: exceeded quota: sluis-terminals/);
+    // What the namespace has, what's taken and what this one asks, and what to do: not the cluster's line of it.
+    expect(look.said).toBe("The namespace sluis has no room for it: its terminals may have 24 GB of memory together, 2 GB is given out, and this one asks for 100 GB. Remove a terminal you're done with, give its pod less, or raise the quota: kubectl -n sluis edit resourcequota sluis-terminals");
+  });
+
+  it("says so when a namespace has all the terminals it may, and keeps the cluster's words for another refusal (made up)", async () => {
+    const said = async (message: string) => (await lookWith("noPods", [[/^GET .*\/jobs\//, "jobHeld"], [/^GET .*\/events\?/, { status: 200, body: { items: [{ type: "Warning", message }] } }]])).said;
+    expect(await said('Error creating: pods "x" is forbidden: exceeded quota: sluis-terminals, requested: pods=1, used: pods=16, limited: pods=16')).toMatch(/^The namespace sluis has no room for it: it has 16 terminals, the most its quota allows\. Remove/);
+    expect(await said('Error creating: pods "x" is forbidden: exceeded quota: sluis-terminals, requested: limits.memory=20Gi, used: limits.memory=12544Mi, limited: limits.memory=24Gi')).toContain("12.3 GB is given out, and this one asks for 20 GB.");
+    expect(await said("Error creating: the rule said no")).toBe("Error creating: the rule said no");
+  });
+
+  it("says why when the cluster ended it by itself: its memory, with how much it may use, or its machine's (made up)", async () => {
+    const ended = (terminated: object, more: object = {}) => ({ status: 200, body: { items: [{ metadata: { name: "the-pod" }, spec: { containers: [{ name: "terminal", resources: { limits: { memory: "4Gi" } } }] }, status: { phase: "Failed", containerStatuses: [{ name: "terminal", state: { terminated } }], ...more } }] } });
+    expect(await lookWith(ended({ exitCode: 137, reason: "OOMKilled" }))).toMatchObject({ stage: "over", why: "It ran out of memory, and the cluster ended it. It may use 4 GB: give its pod more under Memory, in Settings, under Terminals." });
+    expect((await lookWith(ended({ exitCode: 137, reason: "Error" }, { reason: "Evicted", message: "The node was low on resource: memory." }))).why).toBe("The cluster ended it, since its machine ran short: The node was low on resource: memory.");
+    expect(await lookWith(ended({ exitCode: 0, reason: "Completed" }))).not.toHaveProperty("why");
   });
 
   it("waits for a Job that has no pod yet and no warning, also where events may not be read", async () => {
@@ -208,6 +240,27 @@ describe("a look at a cluster", () => {
   it("says a sign-in was refused, and why", async () => {
     expect(await terminalsOn(replay([[/./, "badToken"]]).cluster).look()).toEqual({ state: "refused", said: "The cluster doesn't take this context's sign-in. If its token ran out, renew it in kubectl's file." });
     expect((await terminalsOn(replay([[/./, "accountElsewhere"]]).cluster).look()).state).toBe("refused");
+  });
+});
+
+describe("the most a terminal can use on a cluster", () => {
+  const list = (items: unknown[]) => ({ status: 200, body: { items } });
+  const quota = (hard: Record<string, string>) => ({ metadata: { name: "a-quota" }, spec: { hard } });
+  const machine = (cpu: string, memory: string) => ({ status: { allocatable: { cpu, memory, pods: "110" } } });
+  const read = (quotas: Parameters<typeof replay>[0][number][1], nodes: Parameters<typeof replay>[0][number][1]) => terminalsOn(replay([[/^GET \/api\/v1\/namespaces\/sluis\/resourcequotas$/, quotas], [/^GET \/api\/v1\/nodes\?/, nodes]]).cluster).limits();
+
+  it("is the namespace's quota or its largest machine, whichever is less", async () => {
+    const made = list([quota({ "limits.memory": "24Gi", pods: "16", "requests.cpu": "4" })]);
+    expect(await read(made, list([machine("2", "6026728Ki")]))).toEqual({ memoryGb: 5.7, processors: 2 });
+    expect(await read(made, list([machine("3920m", "16Gi"), machine("16", "64Gi")]))).toEqual({ memoryGb: 24, processors: 16 });
+    // Another quota of mine beside it, and one on processors: the least counts. What's reserved (requests) bounds no terminal.
+    expect(await read(list([quota({ "limits.memory": "24Gi" }), quota({ "limits.memory": "12884901888", "limits.cpu": "6" })]), list([machine("16", "64Gi")]))).toEqual({ memoryGb: 12, processors: 6 });
+  });
+
+  it("leaves out what the sign-in may not read, and what isn't written as a quantity", async () => {
+    expect(await read(list([quota({ "limits.memory": "24Gi" })]), "accountMayNot")).toEqual({ memoryGb: 24 });
+    expect(await read("accountMayNot", "accountMayNot")).toEqual({});
+    expect(await read(list([quota({ "limits.memory": "lots" })]), list([machine("", "0")]))).toEqual({});
   });
 });
 
@@ -305,6 +358,7 @@ describe("in a terminal's container", () => {
     expect(await at("\nrunning\n")).toEqual({ running: true, tooLong: false });
     expect(await at("129\nrunning\n")).toEqual({ running: true, tooLong: false, exit: 129 });
     expect(await at("143\nrunning\ntoo-long\n")).toEqual({ running: true, tooLong: true, exit: 143 });
+    expect(await at("\nrunning\nmemory 1797711196 3436 python3\n")).toEqual({ running: true, tooLong: false, endedForMemory: { at: 1797711196, mb: 3436, name: "python3" } });
     expect(await at("1\n")).toEqual({ running: false, tooLong: false, exit: 1 });
   });
 
@@ -464,100 +518,10 @@ describe("the test of whether a cluster holds a terminal to its network", () => 
     const stuck = tested("", noImage);
     await expect(stuck.result).rejects.toThrow("The test container didn't run: pull access denied");
     expect(stuck.calls.at(-1)?.method).toBe("DELETE");
-    await expect(tested("", "noPods", [[/^GET .*\/events\?/, "eventsQuota"]]).result).rejects.toThrow(/didn't run: Error creating: pods .* exceeded quota/);
+    await expect(tested("", "noPods", [[/^GET .*\/events\?/, "eventsQuota"]]).result).rejects.toThrow(/didn't run: The namespace sluis has no room for it/);
   });
 
   it("gives up when its container doesn't finish in time", async () => {
     await expect(tested("", "noPods", [[/^GET .*\/events\?/, "accountMayNot"]]).result).rejects.toMatchObject({ problem: "silent", message: expect.stringContaining("didn't finish within") });
   });
 });
-
-describe("a kind tested from inside the cluster (PLAN.md M33)", () => {
-  const POLICIES = "/apis/networking.k8s.io/v1/namespaces/sluis/networkpolicies";
-  const running = { status: 200, body: { items: [{ metadata: { name: "sluis-kind-test-x-abcde" }, status: { phase: "Running", containerStatuses: [{ name: "kind-test", state: { running: {} } }] } }] } };
-  const later = (work: () => void) => void setTimeout(work, 0);
-  const argsOf = (stream: ScriptedStream) => new URL(`https://cluster${stream.path}`).searchParams.getAll("command");
-  /** The cluster's answers, and the container's: what its look-up says, and what its tries say. */
-  const tested = (said: { lookUp?: string; tries?: string }, test: Parameters<ReturnType<typeof terminalsOn>["testKind"]>[0], pods: Parameters<typeof replay>[0][number][1] = running) => {
-    const { cluster, calls, streams } = replay([[/^POST .*\/jobs$/, "jobMade"], [/^POST .*\/networkpolicies$/, { status: 201, body: {} }], [/^GET .*\/pods\?/, pods], [/^DELETE .*\/jobs\//, "jobRemoved"]], {
-      onStream: (stream) => later(() => (stream.says(1, argsOf(stream)[3] === "sluis-try" ? (said.tries ?? "") : (said.lookUp ?? "")), stream.ends({ code: 0 }))),
-    });
-    return { result: terminalsOn(cluster).testKind(test, { everyMs: 1, withinMs: 50, settleMs: 0 }), calls, streams };
-  };
-
-  it("is the test's small container, waiting to be tried in, with its own label and none of a terminal's", () => {
-    const job = kindTestJobOf("sluis-kind-test-x") as Json;
-    const pod = job.spec.template.spec as Json;
-    expect(pod).toMatchObject({ automountServiceAccountToken: false, hostUsers: false, enableServiceLinks: false, restartPolicy: "Never" });
-    expect(pod.containers).toEqual([expect.objectContaining({ name: "kind-test", image: NETWORK_TEST_IMAGE, command: ["sleep", "180"] })]);
-    expect(job.spec.template.metadata.labels).toMatchObject({ "sluis/kind-test": "sluis-kind-test-x" });
-    expect(JSON.stringify(job)).not.toContain("sluis/terminal");
-    for (const word of ["envFrom", "volumes", "hostNetwork", "serviceAccountName"]) expect(JSON.stringify(job)).not.toContain(word);
-  });
-
-  it("has the kind's network as a start makes it, for the test's pod alone", () => {
-    const network = { kind: "addresses" as const, to: [{ cidr: "192.168.64.1/32", port: 9931 }] };
-    const policy = kindTestPolicyOf("sluis-kind-test-x", "uid-1", network) as Json;
-    const start = networkPolicyOf({ ...SPEC, name: "sluis-kind-test-x", network }, "uid-1") as Json;
-    expect(policy.spec.egress).toEqual(start.spec.egress);
-    expect(policy.spec.podSelector).toEqual({ matchLabels: { "sluis/kind-test": "sluis-kind-test-x" } });
-    expect(policy.metadata.ownerReferences).toEqual([expect.objectContaining({ kind: "Job", name: "sluis-kind-test-x", uid: "uid-1" })]);
-  });
-
-  it("makes the network first, looks the names up in the container, lets through what the list's names were found as, tries each address, and removes its Job", async () => {
-    const choice = { network: "addresses" as const, addresses: ["192.168.64.1:9931", "model.example.com:443", "gone.example.com:443"] };
-    const { result, calls, streams } = tested(
-      { lookUp: "model.example.com 192.0.2.10\n", tries: "192.168.64.1:9931 reached\nmodel.example.com:443 silent\n" },
-      { choice, tries: [{ host: "192.168.64.1", port: 9931 }, { host: "model.example.com", port: 443 }, { host: "gone.example.com", port: 443 }] },
-    );
-    expect(await result).toEqual([
-      { host: "192.168.64.1", port: 9931, result: "reached" },
-      { host: "model.example.com", port: 443, found: ["192.0.2.10"], result: "silent" },
-      { host: "gone.example.com", port: 443, result: "not-found" },
-    ]);
-    expect(calls.map((call) => `${call.method} ${call.path.replace(/sluis-kind-test-[a-z0-9]{6}/, "the-test").replace(/\?.*$/, "")}`)).toEqual([
-      `POST ${JOBS}`,
-      `POST ${POLICIES}`,
-      "GET /api/v1/namespaces/sluis/pods",
-      `POST ${POLICIES}`,
-      `DELETE ${JOBS}/the-test`,
-    ]);
-    // The second policy lets through what model.example.com was found as, on its port.
-    expect((calls[3]?.body as Json).spec.egress).toEqual([{ to: [{ ipBlock: { cidr: "192.0.2.10/32" } }], ports: [{ protocol: "TCP", port: 443 }] }]);
-    // Run in the test's own container: the look-up with the names, then the tries with only what can be tried.
-    expect(streams.map((stream) => new URL(`https://cluster${stream.path}`).searchParams.get("container"))).toEqual(["kind-test", "kind-test"]);
-    expect(argsOf(streams[0] as ScriptedStream).slice(3)).toEqual(["sluis-look-up", "model.example.com", "gone.example.com"]);
-    expect(argsOf(streams[1] as ScriptedStream).slice(3)).toEqual(["sluis-try", "192.168.64.1:9931", "model.example.com:443"]);
-  });
-
-  it("says why its container didn't come up, and removes its Job all the same", async () => {
-    const noImage = { status: 200, body: { items: [{ metadata: { name: "sluis-kind-test-x-abcde" }, status: { phase: "Pending", containerStatuses: [{ name: "kind-test", state: { waiting: { reason: "ErrImagePull", message: "pull access denied" } } }] } }] } };
-    const stuck = tested({}, { choice: { network: "internet", addresses: [] }, tries: [{ host: "203.0.113.5", port: 443 }] }, noImage);
-    await expect(stuck.result).rejects.toThrow("The test container didn't run: pull access denied");
-    expect(stuck.calls.at(-1)?.method).toBe("DELETE");
-    await expect(tested({}, { choice: { network: "internet", addresses: [] }, tries: [] }, "noPods").result).rejects.toMatchObject({ problem: "silent" });
-  });
-
-  it("tries with nc: reached, refused at once, or no answer after waiting", async () => {
-    let script = "";
-    const { result } = tested({}, { choice: { network: "internet", addresses: [] }, tries: [{ host: "203.0.113.5", port: 443 }] });
-    // The script as it was sent, read from a stream that answered nothing: the try's line is missing, so it's no answer.
-    expect(await result).toEqual([{ host: "203.0.113.5", port: 443, result: "silent" }]);
-    const captured = replay([[/^POST .*\/jobs$/, "jobMade"], [/^POST /, { status: 201, body: {} }], [/^GET .*\/pods\?/, running], [/^DELETE /, "jobRemoved"]], {
-      onStream: (stream) => ((script = argsOf(stream)[2] ?? ""), later(() => stream.ends({ code: 0 }))),
-    });
-    await terminalsOn(captured.cluster).testKind({ choice: { network: "internet", addresses: [] }, tries: [{ host: "203.0.113.5", port: 443 }] }, { everyMs: 1, withinMs: 50, settleMs: 0 });
-    const bin = mkdtempSync(path_.join(tmpdir(), "sluis-try-"));
-    const program = (name: string, text: string) => writeFileSync(path_.join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
-    try {
-      // nc reaches port 1, is refused on 2, and waits out its three seconds on 3; date counts how long, as busybox's does.
-      program("nc", 'case "$5" in 1) exit 0;; 2) exit 1;; *) echo waited > "$(dirname "$0")/waited"; exit 1;; esac');
-      program("date", 'if [ -e "$(dirname "$0")/waited" ]; then rm "$(dirname "$0")/waited"; echo 103; else echo 100; fi');
-      const ran = spawnSync("/bin/sh", ["-c", script, "sluis-try", "192.0.2.1:1", "192.0.2.1:2", "192.0.2.1:3"], { env: { PATH: `${bin}:/bin:/usr/bin` } });
-      expect(ran.stdout.toString()).toBe("192.0.2.1:1 reached\n192.0.2.1:2 refused\n192.0.2.1:3 silent\n");
-    } finally {
-      rmSync(bin, { recursive: true, force: true });
-    }
-  });
-});
-

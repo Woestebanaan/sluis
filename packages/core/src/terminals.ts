@@ -7,8 +7,9 @@
  * network it gets, and the MCP servers sluis passes through to it.
  */
 import { z } from "zod";
-import { serverNameProblem } from "./mcp-servers";
+import { fillSecrets, secretsNamedIn, serverNameProblem } from "./mcp-servers";
 import { secretNameSchema, type SecretUser } from "./secrets";
+import { inJson, variableReference, variablesNamedIn } from "./variables";
 
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
 export const DEFAULT_KUBECONFIG: readonly string[] = ["~/.kube/config"];
@@ -57,7 +58,7 @@ export interface NetworkAddress {
   port?: number;
 }
 
-/** What a terminal's container may reach: nothing; the addresses listed; or every address but the private ranges. */
+/** What a terminal's container may reach, as its cluster is asked: nothing, not even a name looked up; the addresses listed; or every address but the private ranges. */
 export type TerminalNetwork = { kind: "none" } | { kind: "internet" } | { kind: "addresses"; to: readonly NetworkAddress[] };
 
 /** A name a terminal may reach, such as `model.example.com`, and a TCP port when only one is meant. */
@@ -102,12 +103,14 @@ export function networkNameOf(text: string): NetworkName | undefined {
 
 /** What's wrong with an entry of a network's list, in words for the page; nothing for an address or a name. */
 export function networkEntryProblem(text: string): string | undefined {
+  // A variable without a value: the kind says so, and a terminal of it doesn't start (variables.ts).
+  if (variablesNamedIn(text).length > 0) return undefined;
   if (networkAddressOf(text) || networkNameOf(text)) return undefined;
   if (text.includes("*")) return `${text.trim()}: a name with * in it can't be looked up. List each name.`;
   return `${text.trim()} is no address or name. ${NOT_AN_ADDRESS}`;
 }
 
-/** A network's list as a kind or a start has it: addresses, ranges and names, at least one when that's the network. */
+/** A network's list as a kind or a start has it: addresses, ranges and names. An empty one reaches nothing. */
 export const networkEntriesSchema = z
   .array(
     z
@@ -127,14 +130,16 @@ export const networkEntriesOf = (text: string): string[] =>
     .map((part) => part.trim())
     .filter(Boolean);
 
-/** Said wherever a terminal's network is None: in Settings for a kind, and in New terminal for a start (2026-12-18). */
-export const NO_NETWORK_WARNING = "Nothing in it reaches the network: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.";
+/** Said wherever a terminal's list is empty: in Settings for a kind, and in New terminal for a start (2026-12-18). */
+export const NOTHING_LISTED_WARNING = "Nothing is listed, so it reaches nothing and looks no name up: a program that installs something, or asks a model's server as Claude Code and Qwen Code do, won't work.";
 
-/** The three networks a kind of terminal chooses from, and what each means. */
-export const TERMINAL_NETWORKS = ["none", "addresses", "internet"] as const;
+/**
+ * The two networks a kind of terminal chooses from, and what each means. There was a third, None,
+ * until 2026-12-19 ("its the same as an empty list of addresses listed"): an empty list is that.
+ */
+export const TERMINAL_NETWORKS = ["addresses", "internet"] as const;
 export type TerminalNetworkKind = (typeof TERMINAL_NETWORKS)[number];
 export const TERMINAL_NETWORK_WORDS: Record<TerminalNetworkKind, { label: string; description: string }> = {
-  none: { label: "None", description: "It reaches nothing, and no name is looked up." },
   addresses: { label: "The addresses listed", description: "It reaches only these, and the cluster's name server. A name is looked up in the terminal when it starts, as its programs would, and reaches the addresses found then." },
   internet: { label: "The internet", description: "It reaches every address but the private ranges, where the cluster's machines and your own network are." },
 };
@@ -154,11 +159,30 @@ const oneOfEach = (secrets: readonly TerminalSecret[]) => new Set(secrets.map((s
 export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { error: "That's more secrets than a terminal takes: add at most 32." }).refine(oneOfEach, { error: "Two secrets have the same name in the container. Give each its own." });
 
 /**
+ * What else a kind puts in its container's environment, beside its secrets (2026-12-19): a name
+ * to a text, which may name variables of sluis's. Plain text in settings.jsonc, so never a secret
+ * (CLAUDE.md, hard rule 7): one is added by its name, in `secrets`, and a name is in one of the two.
+ */
+const terminalEnvironmentSchema = z
+  .record(
+    z.string(),
+    z
+      .string()
+      .max(4000, { error: "A text in the environment is at most 4,000 characters." })
+      .refine((text) => !text.includes("${secret:"), { error: 'A secret goes under "secrets" instead, such as { "as": "OPENAI_API_KEY", "secret": "chat.key" }, and not in "env".' }),
+  )
+  .superRefine((env, ctx) => {
+    for (const name of Object.keys(env)) for (const issue of environmentNameSchema.safeParse(name).error?.issues ?? []) ctx.addIssue({ code: "custom", path: [name], message: issue.message });
+    if (Object.keys(env).length > 64) ctx.addIssue({ code: "custom", message: "That's more than a terminal's environment takes: give at most 64 texts." });
+  });
+
+/**
  * A kind's config file (2026-12-18): its program's own settings, such as Claude Code's
  * `~/.claude/settings.json` or Qwen Code's `~/.qwen/settings.json`, as text. sluis writes it into
  * the container at its path before the setup runs, `~` being the container's home. It's kept as
- * plain text in settings.jsonc, so it holds no secret (CLAUDE.md, hard rule 7): a secret goes in
- * from Secrets as a variable, which the program reads, or which its file names.
+ * plain text in settings.jsonc, so it holds no secret (CLAUDE.md, hard rule 7), only the name of
+ * one, as `${secret:name}`, which is filled in on its way into the container (`fillFileSecrets`).
+ * A secret goes into the environment too, from the kind's Environment.
  */
 /** The most config files a kind writes, and the most characters one holds. */
 const MOST_CONFIG_FILES = 8;
@@ -176,7 +200,7 @@ export function configFilePathProblem(path: string): string | undefined {
 }
 
 /** A file whose name says JSON: it's checked as strict JSON, which Claude Code's settings file is. */
-export const isJsonFile = (path: string): boolean => /\.json$/i.test(path);
+const isJsonFile = (path: string): boolean => /\.json$/i.test(path);
 
 const terminalConfigFileSchema = z
   .strictObject({
@@ -203,7 +227,7 @@ export type TerminalConfigFile = z.infer<typeof terminalConfigFileSchema>;
 
 const terminalConfigFilesSchema = z
   .array(terminalConfigFileSchema)
-  .max(MOST_CONFIG_FILES, { error: `That's more config files than a kind writes: keep at most ${MOST_CONFIG_FILES}.` })
+  .max(MOST_CONFIG_FILES, { error: `That's more config files than a pod writes: keep at most ${MOST_CONFIG_FILES}.` })
   .refine((files) => new Set(files.map((file) => file.path)).size === files.length, { error: "Two config files have the same path. Keep one of them." });
 
 /** A path as a shell line can write it: as it is, and for one in the home folder by `$HOME` or root's. */
@@ -236,14 +260,38 @@ export function configFilesOverwritten(profile: Pick<TerminalProfile, "setup" | 
     });
 }
 
+/** The secrets a kind's config files name as `${secret:name}`, each once, with the files that name it. */
+export function secretsInFiles(files: readonly TerminalConfigFile[] | undefined): { secret: string; paths: string[] }[] {
+  const found = new Map<string, string[]>();
+  for (const file of files ?? []) for (const secret of secretsNamedIn(file.text)) found.set(secret, [...(found.get(secret) ?? []), file.path]);
+  return [...found].map(([secret, paths]) => ({ secret, paths }));
+}
+
 /**
- * The first kind and config file that holds the value of a saved secret, which would then be
- * plain text in settings.jsonc (CLAUDE.md, hard rule 7). A value shorter than eight characters is
- * passed over: it's no key, and it's in many a file by chance.
+ * A kind's config files with each secret they name filled in, for one start (2026-12-19). What
+ * this answers goes into the container and nowhere else (CLAUDE.md, hard rule 7): the setting,
+ * the terminal's row, the page and the agent keep the name. In a JSON file a value is written as
+ * JSON has it, since its reference stands inside a text there.
  */
-export function secretInConfigFiles(profiles: readonly Pick<TerminalProfile, "name" | "files">[], values: Iterable<string>): { kind: string; path: string } | undefined {
+export function fillFileSecrets(files: readonly TerminalConfigFile[] | undefined, values: ReadonlyMap<string, string>): TerminalConfigFile[] {
+  const asJson = new Map([...values].map(([name, value]) => [name, inJson(value)]));
+  return (files ?? []).map((file) => ({ ...file, text: fillSecrets(file.text, isJsonFile(file.path) ? asJson : values) }));
+}
+
+/**
+ * The first config file of a kind, or text in its environment, that holds the value of a saved
+ * secret, which would then be plain text in settings.jsonc (CLAUDE.md, hard rule 7), in words. A
+ * value shorter than eight characters is passed over: it's no key, and it's in many a text by chance.
+ */
+export function secretWrittenOut(profiles: readonly Pick<TerminalProfile, "name" | "files" | "env">[], values: Iterable<string>): string | undefined {
   const secrets = [...values].filter((value) => value.length >= 8);
-  for (const profile of profiles) for (const file of profile.files ?? []) if (secrets.some((value) => file.text.includes(value))) return { kind: profile.name, path: file.path };
+  const holdsOne = (text: string) => secrets.some((value) => text.includes(value));
+  for (const profile of profiles) {
+    const file = profile.files?.find((one) => holdsOne(one.text));
+    if (file) return `${file.path} in ${profile.name} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Write \${secret:name} there instead, with the name it has under Secrets: sluis fills it in when a terminal starts.`;
+    const [name] = Object.entries(profile.env ?? {}).find(([, text]) => holdsOne(text)) ?? [];
+    if (name) return `${name} in ${profile.name}'s environment holds the value of a saved secret, and a text there is kept as plain text in settings.jsonc. Add it as a secret instead, with the name it has under Secrets.`;
+  }
   return undefined;
 }
 
@@ -386,7 +434,7 @@ export function withMcpTools(mcp: TerminalMcp, server: string, tools: readonly s
  */
 export const terminalProfileSchema = z
   .strictObject({
-    name: z.string().trim().min(1, { error: "Give the kind a name, such as Shell." }).max(60, { error: "A kind's name is at most 60 characters." }),
+    name: z.string().trim().min(1, { error: "Give the pod a name, such as Shell." }).max(60, { error: "A pod's name is at most 60 characters." }),
     image: z
       .string()
       .trim()
@@ -398,23 +446,40 @@ export const terminalProfileSchema = z
     /** Its program's own settings, written in before the setup. Left out of a kind that has none, as kinds saved before 2026-12-18 are. */
     files: terminalConfigFilesSchema.optional(),
     secrets: terminalSecretsSchema.default([]),
+    /** The texts in its environment. Left out of a kind that has none, as kinds saved before 2026-12-19 are. */
+    env: terminalEnvironmentSchema.optional(),
     /** What New terminal starts with; a start can choose another (2026-12-18). */
-    network: z.enum(TERMINAL_NETWORKS).default("none"),
+    network: z.enum(TERMINAL_NETWORKS).default("addresses"),
     addresses: networkEntriesSchema.default([]),
     memoryGb: z.number().positive({ error: "Give its memory in GB, such as 4." }).max(1024).optional(),
     processors: z.number().positive({ error: "Give its processors as a number, such as 2." }).max(256).optional(),
     longestRunHours: z.number().positive({ error: "Give its longest run in hours, such as 4." }).max(720, { error: "The longest run is at most 720 hours." }).optional(),
   })
-  .refine((profile) => profile.network !== "addresses" || profile.addresses.length > 0, { path: ["addresses"], error: "List at least one address, or choose another network." });
+  .superRefine((kind, ctx) => {
+    for (const { as } of kind.secrets) if (Object.hasOwn(kind.env ?? {}, as)) ctx.addIssue({ code: "custom", path: ["env", as], message: `${as} is in its environment twice, as a secret and as a text. Take one of them out.` });
+  });
 export type TerminalProfile = z.infer<typeof terminalProfileSchema>;
 
 export const terminalProfilesSchema = z
   .array(terminalProfileSchema)
-  .max(64, { error: "That's more kinds than sluis takes: keep at most 64." })
-  .refine((profiles) => new Set(profiles.map((profile) => profile.name.toLowerCase())).size === profiles.length, { error: "Two kinds have the same name. Give each its own." });
+  .max(64, { error: "That's more pods than sluis takes: keep at most 64." })
+  .refine((profiles) => new Set(profiles.map((profile) => profile.name.toLowerCase())).size === profiles.length, { error: "Two pods have the same name. Give each its own." });
+
+/**
+ * The kinds as a sluis before 2026-12-19 wrote them, in settings.jsonc or in what I said yes to,
+ * as they are now: a network of None is an empty list. A list such a kind still had from before
+ * it was None goes, or it would reach that again without my say. Anything else is left as it is.
+ */
+export function kindsOfToday(written: unknown): unknown {
+  if (!Array.isArray(written)) return written;
+  return written.map((kind: unknown) => (kind !== null && typeof kind === "object" && (kind as { network?: unknown }).network === "none" ? { ...kind, network: "addresses", addresses: [] } : kind));
+}
 
 /** A terminal's network: the kind's, or the one its start chose. */
 export type TerminalNetworkChoice = Pick<TerminalProfile, "network" | "addresses">;
+
+/** Whether a network lets nothing through at all: the addresses listed, with none listed. */
+export const reachesNothing = (choice: { network: TerminalNetworkKind; addresses?: readonly string[] | undefined }): boolean => choice.network === "addresses" && (choice.addresses ?? []).length === 0;
 
 /** The names a network lists, each once, to be looked up before the cluster is asked. */
 export function networkNames(choice: TerminalNetworkChoice): string[] {
@@ -422,9 +487,9 @@ export function networkNames(choice: TerminalNetworkChoice): string[] {
   return [...new Set(choice.addresses.flatMap((text) => networkNameOf(text)?.name ?? []))];
 }
 
-/** A network as the cluster is asked for it at the start: its addresses and ranges. A name reaches nothing until it's looked up (`namesReach`). */
+/** A network as the cluster is asked for it at the start: its addresses and ranges, or nothing for an empty list. A name reaches nothing until it's looked up (`namesReach`). */
 export function networkOf(choice: TerminalNetworkChoice): TerminalNetwork {
-  if (choice.network === "none") return { kind: "none" };
+  if (reachesNothing(choice)) return { kind: "none" };
   if (choice.network === "internet") return { kind: "internet" };
   return { kind: "addresses", to: choice.addresses.flatMap((text) => networkAddressOf(text) ?? []) };
 }
@@ -461,26 +526,31 @@ const CLAUDE_CODE_SETTINGS: TerminalConfigFile = {
 
 /**
  * Qwen Code's settings file (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/):
- * usage statistics and telemetry off, the sign-in by an OpenAI-compatible key from its
- * environment, the server it asks as `OPENAI_BASE_URL` in its `env`, which it reads where the
- * variable isn't set, and yolo: it asks before nothing, a read outside /workspace such as
- * /sluis/task.md included (2026-12-18: "can you make it start in yolo mode? and it asks
- * permissions to read all files inside the container"). Without an address it sends the key to
- * Alibaba's Model Studio, so the start has one to change. No model: the setup asks the server for
- * it (`QWEN_CODE_MODEL_STEP`), unless `OPENAI_MODEL` names one. Its MCP servers come from
- * /sluis/mcp.json, which its command names as its system settings file. As read in Qwen Code
- * 0.30.6's own code: docs/notes/terminals.md.
+ * usage statistics and telemetry off, the sign-in by an OpenAI-compatible key, and yolo: it asks
+ * before nothing, a read outside /workspace such as /sluis/task.md included (2026-12-18: "can you
+ * make it start in yolo mode? and it asks permissions to read all files inside the container").
+ * The server it asks and its model are in the pod's environment (2026-12-19: "add these
+ * environment settings"), which counts before this file's `env`: that has the key a server
+ * without keys takes, and, as `server`, the address and the model only in the file Add a file
+ * puts in another pod. Without an address Qwen Code sends its key to Alibaba's Model Studio. Its
+ * MCP servers come from /sluis/mcp.json, which its command names as its system settings file. As
+ * read in Qwen Code 0.30.6's own code: docs/notes/terminals.md.
  */
-const QWEN_CODE_SETTINGS: TerminalConfigFile = {
+const qwenCodeSettings = (server: Readonly<Record<string, string>>): TerminalConfigFile => ({
   path: "~/.qwen/settings.json",
   text: jsonText({
     privacy: { usageStatisticsEnabled: false },
     telemetry: { enabled: false },
     security: { auth: { selectedType: "openai" } },
-    env: { OPENAI_BASE_URL: "https://your-model-server/v1" },
+    env: { ...server, OPENAI_API_KEY: "none" },
+    // Without it Qwen Code goes by the model's name: any Qwen is 262,144 tokens, whatever its server was started with (2026-12-19).
+    model: { generationConfig: { contextWindowSize: variableReference("sluis.chatContext") } },
     tools: { approvalMode: "yolo" },
   }),
-};
+});
+
+/** The server Qwen Code asks and its model: sluis's own chat model, by its variables (M38). */
+const QWEN_CODE_SERVER = { OPENAI_BASE_URL: variableReference("sluis.chatAddress"), OPENAI_MODEL: variableReference("sluis.chatModel") };
 
 /**
  * The image Qwen Code's package names as its own (`config.sandboxImageUri`), built by the Qwen
@@ -495,21 +565,22 @@ const QWEN_CODE_IMAGE = "ghcr.io/qwenlm/qwen-code:0.30.6";
  * `OPENAI_MODEL` is set, in its environment or in its settings' `env`, the setup asks the server
  * for its models and writes the first one's name into ~/.qwen/.env, which Qwen Code reads after
  * its environment and before its settings' `env`. Node is the image's; a failure ends the setup,
- * with what to change, so the program doesn't start without its model. No `'` in it: it goes to
+ * with what to change, so the program doesn't start without its model, nor without a server: it
+ * would send its key to Alibaba's. No `'` in it: it goes to
  * `node -e` inside one.
  */
 export const QWEN_CODE_MODEL_STEP = [
-  "# The model: OPENAI_MODEL under env in ~/.qwen/settings.json, or else the first one the server lists.",
+  "# The model: OPENAI_MODEL in the environment, or else the first one the server lists.",
   "node --input-type=module -e '",
   'import { appendFileSync, existsSync, readFileSync } from "node:fs";',
   "const home = process.env.HOME;",
   "const { env = {} } = existsSync(`${home}/.qwen/settings.json`) ? JSON.parse(readFileSync(`${home}/.qwen/settings.json`, \"utf8\")) : {};",
   "const server = (process.env.OPENAI_BASE_URL || env.OPENAI_BASE_URL || \"\").replace(/\\/+$/, \"\");",
-  "const stop = (why) => { console.error(`${why} Its address is OPENAI_BASE_URL under env in ~/.qwen/settings.json, in Settings, Terminals.`); process.exit(1); };",
+  "const stop = (why) => { console.error(`${why} Its address is OPENAI_BASE_URL in the environment of its pod, in Settings, Terminals.`); process.exit(1); };",
+  'if (!server) stop("Qwen Code has no model server.");',
   "if (!process.env.OPENAI_MODEL && !env.OPENAI_MODEL) {",
-  '  if (!server) stop("Qwen Code has no server to ask for its model.");',
   "  const answer = await fetch(`${server}/models`, { headers: { authorization: `Bearer ${process.env.OPENAI_API_KEY ?? \"\"}` } }).catch((error) => stop(`${server} did not answer (${error.cause?.code ?? error.cause?.message ?? error.message}).`));",
-  "  if (!answer.ok) stop(`${server}/models answered ${answer.status}: check the address, and the key under the kind\u2019s secrets.`);",
+  "  if (!answer.ok) stop(`${server}/models answered ${answer.status}: check the address, and the key in the environment of its pod.`);",
   "  const model = (await answer.json()).data?.[0]?.id;",
   "  if (!model) stop(`${server} lists no models.`);",
   "  appendFileSync(`${home}/.qwen/.env`, `\\nOPENAI_MODEL=${model}\\n`);",
@@ -517,15 +588,17 @@ export const QWEN_CODE_MODEL_STEP = [
   "}'",
 ].join("\n");
 
+const QWEN_CODE = "Qwen Code";
+
 /**
- * What Add a kind starts from, as text I change: a first kind is otherwise an image, a setup
+ * What Add a pod starts from, as text I change: a first kind is otherwise an image, a setup
  * and a command to know by heart. A harness's kind names the secret its program looks for; the
  * secret itself is saved under Secrets, and nothing goes in that isn't saved there. Its name
  * there is as the connections' are, what it's for and then what it is: `claude-code.token`. A
  * harness's settings are its own config file, with its telemetry off (2026-12-18).
  */
 export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
-  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] },
+  { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] },
   {
     name: "Claude Code",
     image: "docker.io/library/node:22",
@@ -538,20 +611,7 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     addresses: [],
   },
   {
-    // For an MCP server I added that runs in the container (PLAN.md M32, "In a terminal"), such as
-    // Playwright MCP: the package, and the Chromium of the Playwright it was built on, with what
-    // Chromium needs of the system. Its form for a container then starts `playwright-mcp`.
-    name: "Claude Code with a browser",
-    image: "docker.io/library/node:22",
-    setup: 'npm install -g @anthropic-ai/claude-code @playwright/mcp@0.0.87 && node "$(npm root -g)/@playwright/mcp/node_modules/playwright/cli.js" install --with-deps chromium',
-    command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
-    files: [CLAUDE_CODE_SETTINGS],
-    secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }],
-    network: "internet",
-    addresses: [],
-  },
-  {
-    name: "Qwen Code",
+    name: QWEN_CODE,
     // The Qwen team's own image, with Qwen Code in it: nothing to install at each start, so the
     // network is only for its model's server (2026-12-18: "Is it possible to load a container
     // which already has qwen-code preinstalled?"). A version's tag, changed here for another.
@@ -559,26 +619,52 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     setup: QWEN_CODE_MODEL_STEP,
     // Its MCP servers from sluis's file, as its system settings, over its own file: -i, the prompt, and then on in the terminal.
     command: `QWEN_CODE_SYSTEM_SETTINGS_PATH=${MCP_CONFIG_PATH} qwen -i "Read /sluis/task.md and start on it"`,
-    files: [QWEN_CODE_SETTINGS],
-    secrets: [{ as: "OPENAI_API_KEY", secret: "qwen-code.key" }],
-    network: "internet",
-    addresses: [],
+    files: [qwenCodeSettings({})],
+    env: QWEN_CODE_SERVER,
+    secrets: [{ as: "OPENAI_API_KEY", secret: "chat.key" }],
+    // Its model's server and nothing else, whichever the chat model's is (2026-12-19: "Can you make this default?").
+    network: "addresses",
+    addresses: [variableReference("sluis.chatServer")],
   },
 ];
+
+/**
+ * A template as Add a pod adds it on this sluis (M38). Qwen Code asks sluis's own chat model,
+ * so its pod gets that one's key, by the name `ai.chat.key` gives it, and only when one is saved:
+ * a pod that names a secret that isn't starts nothing. And it needs nothing but that server, which is the one address it lists. Only where no cluster I switched
+ * on holds a terminal to its network (`unheld`) is it the internet: a list can't be chosen there.
+ */
+export function kindOfTemplate(template: TerminalProfile, here: { chatKey: string | undefined; unheld: boolean }): TerminalProfile {
+  if (template.name !== QWEN_CODE) return template;
+  return {
+    ...template,
+    secrets: here.chatKey ? [{ as: "OPENAI_API_KEY", secret: here.chatKey }] : [],
+    ...(here.unheld ? { network: "internet" as const, addresses: [] } : {}),
+  };
+}
 
 /** What Add a file starts from in a kind: each harness's own config file, as its template has it. */
 export const CONFIG_FILE_TEMPLATES: readonly { label: string; file: TerminalConfigFile }[] = [
   { label: "Claude Code's settings", file: CLAUDE_CODE_SETTINGS },
-  { label: "Qwen Code's settings", file: QWEN_CODE_SETTINGS },
+  { label: "Qwen Code's settings", file: qwenCodeSettings(QWEN_CODE_SERVER) },
 ];
 
-/** The secrets the kinds name, each kind's once, for Settings › Secrets: a name none has saved is listed there to add. */
+/** The secrets the kinds name, in their config files too, each kind's once, for Settings › Secrets: a name none has saved is listed there to add. */
 export function secretsOfKinds(profiles: readonly TerminalProfile[]): SecretUser[] {
-  return profiles.flatMap((profile) => [...new Set(profile.secrets.map((one) => one.secret))].map((name) => ({ name, id: "terminals.kinds", title: `Terminal: ${profile.name}` })));
+  return profiles.flatMap((profile) => [...new Set([...profile.secrets, ...secretsInFiles(profile.files)].map((one) => one.secret))].map((name) => ({ name, id: "terminals.pods", title: `Terminal: ${profile.name}` })));
 }
 
+/**
+ * The most memory a terminal may use when its pod says nothing, in GB (2026-12-19). sluis sends
+ * it with each start, so the page can say it. Until then the namespace's own 2 GB counted, and
+ * the page said "No limit" while a coding agent of mine was ended at it.
+ */
+export const DEFAULT_MEMORY_GB = 4;
+/** What all terminals in a namespace may use together, in GB, as Make it ready sets it: the quota counts what each may use, not what it does. Mine to change there. */
+export const NAMESPACE_MEMORY_GB = 24;
+
 /** A kind with nothing filled in but what has to be something. */
-export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New kind", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] };
+export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New pod", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 
 /** A name for a new kind that none of the others has: "Shell", then "Shell 2". */
 export function freeProfileName(wanted: string, taken: readonly string[]): string {
@@ -606,6 +692,14 @@ export const enabledContextSchema = z
   })
   .strict();
 export type EnabledContext = z.infer<typeof enabledContextSchema>;
+
+/**
+ * Whether terminals are on: a cluster is switched on for them. There's no other switch (decided
+ * 2026-12-19, as for AI; until then `terminals.enabled` was one). A cluster is switched on by my
+ * click alone, after a look that found it answering and its namespace made ready. One that's
+ * silent later doesn't turn terminals off, as a model server that sleeps doesn't turn AI off.
+ */
+export const terminalsOn = (settings: { "terminals.clusters.contexts": readonly EnabledContext[] }): boolean => settings["terminals.clusters.contexts"].length > 0;
 
 export const enabledContextsSchema = z
   .array(enabledContextSchema)
@@ -658,15 +752,23 @@ export function mayBeOnLocalNetwork(server: string): boolean {
 const CLUSTER_STATES = ["ready", "notReady", "refused", "silent"] as const;
 export type ClusterState = (typeof CLUSTER_STATES)[number];
 
-/** What one look at a cluster says: its state, and what went wrong in words when it isn't ready. */
-export const clusterLookSchema = z.object({ state: z.enum(CLUSTER_STATES), said: z.string().optional() });
+/**
+ * The most one terminal can use on a cluster, as far as sluis may read it (2026-12-19): its
+ * memory in GB, by the namespace's quota or its largest machine, whichever is less, and its
+ * processors, by its largest machine. Each is missing when the sign-in may not read it.
+ */
+const clusterLimitsSchema = z.object({ memoryGb: z.number().positive().optional(), processors: z.number().positive().optional() });
+export type ClusterLimits = z.infer<typeof clusterLimitsSchema>;
+
+/** What one look at a cluster says: its state, what went wrong in words when it isn't ready, and the most a terminal can use there when it is. */
+export const clusterLookSchema = z.object({ state: z.enum(CLUSTER_STATES), said: z.string().optional(), limits: clusterLimitsSchema.optional() });
 export type ClusterLook = z.infer<typeof clusterLookSchema>;
 
 const day = z.iso.datetime({ offset: true });
 
 /**
- * Whether a cluster holds a terminal to its network (2026-12-18): a container under a network of
- * None tried the cluster's own API, which no network of a kind allows. Found by the test sluis
+ * Whether a cluster holds a terminal to its network (2026-12-18): a container that may reach
+ * nothing tried the cluster's own API, which no network of a kind allows. Found by the test sluis
  * starts on my click in Settings, and again by each terminal once it's up. `held` is missing when
  * the test couldn't tell, and `said` then says why. A cluster that accepts NetworkPolicies and
  * enforces none, such as Minikube without a network plugin, lets a terminal reach anything.
@@ -703,16 +805,60 @@ const clusterRowSchema = z.object({
   state: z.enum(CLUSTER_STATES).optional(),
   /** What went wrong and what to do, when it isn't ready. */
   said: z.string().optional(),
+  /** The most one terminal can use there, of one that's ready. */
+  limits: clusterLimitsSchema.optional(),
   /** Whether it holds a terminal to its network, as its last test or terminal found: of an enabled one only. */
   network: clusterNetworkSchema.optional(),
 });
 export type ClusterRow = z.infer<typeof clusterRowSchema>;
 
-/** Why a network of None or a list can't be chosen on a cluster that doesn't hold a terminal to its network. */
-export const networkNotHeldWords = (context: string): string =>
-  `${context} doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.`;
+/** Where a pod's slider ends when no cluster I switched on says: the memory Make it ready gives a namespace, and a common machine's processors. */
+const LIMITS_WHEN_UNSAID = { memoryGb: NAMESPACE_MEMORY_GB, processors: 8 } as const;
 
-/** Whether a network can be chosen on a cluster: None and a list only where it's held, or not known not to be. The internet always. */
+export interface LimitScale {
+  /** The last number on the slider, a whole number of steps. */
+  most: number;
+  step: number;
+  /** The cluster the end is from, by its context's name. Missing when none said. */
+  of?: string;
+}
+
+/**
+ * The scale of a pod's Memory or Processors (2026-12-19: "a slider based on the kubernetes
+ * limits"). A pod is for every cluster I switched on, so it ends at the most any of them lets a
+ * terminal use. Halves up to 8, whole numbers above.
+ */
+export function limitScale(rows: readonly Pick<ClusterRow, "name" | "enabled" | "moved" | "limits">[], of: keyof ClusterLimits): LimitScale {
+  const said = rows
+    .filter((row) => row.enabled && !row.moved)
+    .flatMap((row) => (row.limits?.[of] === undefined ? [] : [{ name: row.name, most: row.limits[of] }]))
+    .sort((a, b) => b.most - a.most)[0];
+  const most = said?.most ?? LIMITS_WHEN_UNSAID[of];
+  const step = most > 8 ? 1 : 0.5;
+  return { most: Math.max(step, Math.floor(most / step) * step), step, ...(said ? { of: said.name } : {}) };
+}
+
+/** What's said of the scale under the slider. `over`: the pod asks for more than any cluster gives, which a start may still try. */
+export function limitScaleWords(scale: LimitScale, value: number | undefined, unit: string): { text: string; over: boolean } {
+  const most = `${scale.most}${unit}`;
+  if (!scale.of) return { text: `No cluster says how much it allows, so the slider ends at ${most}. Type a higher number if yours has more.`, over: false };
+  const over = value !== undefined && value > scale.most;
+  return { text: over ? `${scale.of} allows a terminal ${most} at most.` : `${scale.of} allows up to ${most}.`, over };
+}
+
+/** Why a list can't be chosen on a cluster that doesn't hold a terminal to its network. */
+export const networkNotHeldWords = (context: string): string =>
+  `${context} doesn't hold a terminal to its network, so a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.`;
+
+/**
+ * What a network means on a cluster: what its choice says, but for the internet where nothing is
+ * held to its network, which is then everything, the private ranges too (2026-12-19). `why` says
+ * which cluster that is, to end the sentence.
+ */
+export const networkDescription = (kind: TerminalNetworkKind, network: Pick<ClusterNetwork, "held"> | undefined, why: string): string =>
+  kind === "internet" && network?.held === false ? `It reaches everything, your own network too: ${why}.` : TERMINAL_NETWORK_WORDS[kind].description;
+
+/** Whether a network can be chosen on a cluster: a list, an empty one too, only where it's held, or not known not to be. The internet always. */
 export const networkChoosable = (kind: TerminalNetworkKind, network: Pick<ClusterNetwork, "held"> | undefined): boolean => kind === "internet" || network?.held !== false;
 
 /** Settings › Terminals' clusters: kubectl's files with what's wrong with one, and their contexts. */

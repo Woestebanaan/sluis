@@ -749,13 +749,13 @@ export function serverTools(api: InternalApi, turn: AgentTurn) {
 export const proposeTerminalDef = toolDefinition({
   name: "propose_terminal",
   description:
-    "Proposes a terminal for the person to start: a shell in a short-lived container, from one of the kinds of terminal your instructions list, with a task the program in it reads as /sluis/task.md. Only when the person asks for work to be started or done in a terminal, or by one of those programs. It starts nothing: the proposal waits in the conversation for the person's Start, where they also choose the cluster, the folders to copy in and the secrets.",
+    "Proposes a terminal for the person to start: a shell in a short-lived container, from one of the pods your instructions list, with a task the program in it reads as /sluis/task.md. Only when the person asks for work to be started or done in a terminal, or by one of those programs. It starts nothing: the proposal waits in the conversation for the person's Start, where they also choose the cluster, the folders to copy in and the secrets.",
   inputSchema: z.strictObject({
     task: z
       .string()
       .max(PROPOSED_TASK_MAX)
       .describe(`What the program in the terminal is to do, said to that program, in the person's words and language: the work, what done looks like, and what to leave alone. At most ${PROPOSED_TASK_MAX.toLocaleString("en-US")} characters.`),
-    kind: z.string().max(60).describe("The kind of terminal, by its name as your instructions list it."),
+    kind: z.string().max(60).describe("The pod to start it from, by its name as your instructions list it."),
     itemId: said(z.string().max(200).describe("The work item it's about, by its id (jira:SHOP-14), when the person named one or it's the one selected on screen: its text goes in after the task. Left out otherwise.")),
   }),
   outputSchema: orProblem(z.object({ id: z.string(), kind: z.string(), item: z.string().optional(), note: z.string() })),
@@ -778,7 +778,7 @@ export function proposeTerminalTool(api: InternalApi, turn: AgentTurn) {
 const readSettingsDef = toolDefinition({
   name: "read_settings",
   description:
-    "Reads sluis's own settings as its settings page shows them, to answer a question about them or find why something of sluis doesn't work: each setting's value, where it's from and what's wrong with its line, and what sluis last found (each project's last sync, the secrets by name and when they run out, the background jobs' last runs, the clusters' networks, how the last terminals ended). Without a section: a line for each section with what's wrong in it, to choose one. It runs no check and changes nothing, and a secret's value is never in it.",
+    "Reads sluis's own settings as its settings page shows them, to answer a question about them or find why something of sluis doesn't work: each setting's value, where it's from and what's wrong with its line, and what sluis last found (each project's last sync, the secrets by name and when they run out, the background jobs' last runs, the clusters' networks, how the last terminals ended). Without a section: a line for each section with what's wrong in it, to choose one. A text can name a variable as ${variable:name}: written is the line as it names them, value has them filled in, and the reading without a section lists them. It runs no check and changes nothing, and a secret's value is never in it.",
   inputSchema: readSettingsInputSchema,
   outputSchema: orProblem(agentSettingsReadingSchema),
 });

@@ -10,7 +10,7 @@
  * In memory only: a read is forgotten ten minutes after it was answered, and what was read
  * goes nowhere else from here than to the call that waits for it.
  */
-import { framedScreen, TERMINAL_READ_LINES, TERMINAL_READ_NOTES, TERMINAL_READ_WAIT_MS, terminalName, type TerminalRead, type TerminalReadAnswer, type TerminalReadRequest, type TerminalReadStatus } from "@planner/core";
+import { framedScreen, TERMINAL_READ_LINES, TERMINAL_READ_NOTES, TERMINAL_READ_WAIT_MS, terminalName, type TerminalRead, type TerminalReadAnswer, type TerminalReadRequest, type TerminalReadStatus, terminalsOn } from "@planner/core";
 import { newId } from "../ids";
 import type { Terminals } from "./life";
 import { TERMINALS_OFF } from "./life";
@@ -38,7 +38,7 @@ export interface TerminalReads {
 
 interface ReadsDeps {
   life: Pick<Terminals, "list" | "readScreen">;
-  values: () => { "terminals.enabled": boolean };
+  values: () => Parameters<typeof terminalsOn>[0];
   now?: () => Date;
   waitMs?: number;
   /** Told when a read starts waiting or is answered, so a window shows it at once. */
@@ -89,7 +89,7 @@ export function createTerminalReads(deps: ReadsDeps): TerminalReads {
   return {
     ask: async (request) => {
       forget();
-      if (!deps.values()["terminals.enabled"]) return { error: TERMINALS_OFF, status: 409 };
+      if (!terminalsOn(deps.values())) return { error: TERMINALS_OFF, status: 409 };
       const terminal = (await deps.life.list()).find((one) => one.id === request.terminal.trim());
       if (!terminal || terminal.state === "gone") return { error: `There's no terminal ${request.terminal} on the list. read_settings lists them, under Terminals, by their ids.`, status: 404 };
       if ([...reads.values()].filter((kept) => kept.view.status === "waiting").length >= WAITING_MOST) return { error: "Other reads of a terminal are still waiting for the person: wait for their answer first.", status: 409 };

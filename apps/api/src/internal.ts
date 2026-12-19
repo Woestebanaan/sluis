@@ -58,6 +58,7 @@ import {
   readSettingsInputSchema,
   settingsProposalRequestSchema,
   TERMINAL_READ_POLL_MS,
+  terminalsOn,
   terminalReadRequestSchema,
   type TerminalReadAnswer,
   type TerminalReadRequest,
@@ -271,7 +272,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The kinds of terminal, while terminals are on (PLAN.md M31): the agent then has the tool that proposes one. Their names and commands, never their secrets.
   app.get("/internal/terminal-kinds", (c) => {
     const settings = values();
-    return c.json({ kinds: settings["terminals.enabled"] ? settings["terminals.kinds"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
+    return c.json({ kinds: terminalsOn(settings) ? settings["terminals.pods"].map((kind) => ({ name: kind.name, command: kind.command })) : null });
   });
 
   // sluis's own settings, a section of the page or a line for each (PLAN.md M33): read-only, with what sluis last found.
@@ -287,7 +288,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.post("/internal/settings/proposals", async (c) => {
     const body = await jsonBody(c, settingsProposalRequestSchema, "proposed change to the settings");
     if ("response" in body) return body.response;
-    const checked = checkSettingsProposal(body.value.changes, values(), deps.settingsState?.().withoutFile ?? DEFAULT_SETTINGS);
+    const checked = checkSettingsProposal(body.value.changes, values(), deps.settingsState?.().withoutFile ?? DEFAULT_SETTINGS, deps.settingsState?.().variables);
     if ("problem" in checked) return c.json({ error: checked.problem }, 400);
     const kept = await proposeSettings(db, { lines: checked.lines, reason: body.value.reason.trim(), threadId: body.value.threadId }, clock.now());
     if ("problem" in kept) return c.json({ error: kept.problem }, 409);
@@ -417,11 +418,11 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const body = await jsonBody(c, terminalProposalRequestSchema, "proposed terminal");
     if ("response" in body) return body.response;
     const settings = values();
-    if (!settings["terminals.enabled"]) return c.json({ error: "Terminals are switched off, so there's no terminal to propose. The person switches them on in Settings, under Terminals." }, 409);
-    const kinds = settings["terminals.kinds"];
+    if (!terminalsOn(settings)) return c.json({ error: "Terminals are off, so there's no terminal to propose. They're on once the person switches a cluster on in Settings, under Terminals." }, 409);
+    const kinds = settings["terminals.pods"];
     const kind = kinds.find((one) => one.name.toLowerCase() === body.value.kind.toLowerCase());
     if (!kind) {
-      return c.json({ error: kinds.length > 0 ? `There's no kind of terminal named ${body.value.kind}. The kinds are ${kinds.map((one) => one.name).join(", ")}.` : "No kind of terminal is set up: the person adds one in Settings, under Terminals." }, 404);
+      return c.json({ error: kinds.length > 0 ? `There's no pod named ${body.value.kind}. The pods are ${kinds.map((one) => one.name).join(", ")}.` : "No pod is set up: the person adds one in Settings, under Terminals." }, 404);
     }
     if (body.value.itemId && !(await agentItem(db, body.value.itemId))) {
       return c.json({ error: `There's no item ${body.value.itemId}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.` }, 404);

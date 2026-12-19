@@ -31,7 +31,7 @@
 import {
   checkSetting,
   isSettingId,
-  secretInConfigFiles,
+  secretWrittenOut,
   modelEffortsInputSchema,
   modelListInputSchema,
   SETTINGS,
@@ -53,6 +53,7 @@ import {
   readModelKeyFor,
   readSettingsProposal,
   readTerminalSecrets,
+  saveModelContext,
   saveModelEfforts,
   safeErrorText,
   storedItemsOf,
@@ -73,7 +74,7 @@ export interface SettingsRouteDeps {
   /** CONNECTORS_MODE=fixtures: the app runs on sample data, so the page says the connections aren't used. */
   sampleData: boolean;
   /** settings.jsonc, as the store has it. */
-  store: Pick<SettingsStore, "file" | "state" | "change" | "confirm" | "rename" | "create">;
+  store: Pick<SettingsStore, "file" | "state" | "change" | "confirm" | "rename" | "create" | "chatContext">;
   /** Opens a file in whatever this computer opens it with: the desktop app's (open-file.ts). Without it, the page shows where the file is. */
   open?: (file: string) => Promise<void>;
   /**
@@ -82,6 +83,8 @@ export interface SettingsRouteDeps {
    * right after goes where the settings say.
    */
   followed?: () => Promise<void>;
+  /** Asks the chat model's server for its context, for the Variables page (chat-context.ts). */
+  lookAtChat?: () => Promise<void>;
   /** How a model server is asked for its models. The tests give their own. */
   send?: typeof fetch;
   now?: () => Date;
@@ -121,6 +124,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       canOpen: deps.open !== undefined,
       sampleData: deps.sampleData,
       values: state.values,
+      written: state.written,
       from: state.from,
       withoutFile: state.withoutFile,
       problems: state.problems,
@@ -144,7 +148,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     if (!was || !after || was.toLowerCase() === after.toLowerCase()) return undefined;
     const items = await storedItemsOf(db, "azure-devops");
     if (items === 0) return undefined;
-    return `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. To switch organizations, reset the work items first, in Settings, under Reset.`;
+    return `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. To switch organizations, reset the work items first, in Settings, under About.`;
   };
 
   const answer = async (c: Context): Promise<Response> => {
@@ -170,7 +174,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       else after[id] = state.withoutFile[id];
     }
     for (const [id, value] of Object.entries(set)) {
-      const checked = checkSetting(SETTINGS, id, value);
+      const checked = checkSetting(SETTINGS, id, value, state.variables);
       if ("problem" in checked) fields[id] = checked.problem.startsWith(`${id}: `) ? checked.problem.slice(id.length + 2) : checked.problem;
       else after[id] = checked.value ?? (isSettingId(id) ? state.withoutFile[id] : undefined);
     }
@@ -184,11 +188,11 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
         fields[id] = "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read.";
       }
     }
-    // A kind of terminal's config file would hold a secret as plain text in settings.jsonc: compared here, and never sent back.
-    if (Object.hasOwn(set, "terminals.kinds")) {
+    // A kind of terminal's config file or environment would hold a secret as plain text in settings.jsonc: compared here, and never sent back.
+    if (Object.hasOwn(set, "terminals.pods")) {
       const saved = await readTerminalSecrets(db, keys, (await listSecrets(db)).map((secret) => secret.name));
-      const found = secretInConfigFiles(candidate["terminals.kinds"], saved.values.values());
-      if (found) fields["terminals.kinds"] = `${found.path} in ${found.kind} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to ${found.kind} under Secrets, as a variable its program reads.`;
+      const written = secretWrittenOut(candidate["terminals.pods"], saved.values.values());
+      if (written) fields["terminals.pods"] = written;
     }
     if (Object.keys(fields).length > 0) return { fields, status: 400 };
     // What's refused although every value passes its own check.
@@ -328,6 +332,12 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     if ("response" in body) return body.response;
     const { baseUrl, apiKey, savedKey, model, load } = body.value;
     const said: ModelEfforts = await modelEfforts({ baseUrl, model, load, apiKey: apiKey ?? (await savedKeyFor(savedKey, baseUrl)), send: deps.send });
+    if (said.context) {
+      // And what `sluis.chatContext` is, when it's the chat model that was asked about (chat-context.ts).
+      await saveModelContext(db, baseUrl, model, said.context, now());
+      const { "ai.chat.address": address, "ai.chat.model": chatModel } = store.state().values;
+      if (address === baseUrl && chatModel === model) store.chatContext({ address, model, tokens: said.context });
+    }
     if ("efforts" in said) {
       await saveModelEfforts(db, baseUrl, model, said.efforts, now());
       return c.json(said);

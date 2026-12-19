@@ -16,7 +16,7 @@ import { SETTING_PARTS, SETTING_SECTIONS, settingSection, type SettingId, type S
  * settings.jsonc and show as one list to scroll; then, under a line in the menu, what isn't a
  * setting, each on its own. The first shows when the address names none.
  */
-export const SETTINGS_SECTIONS = [...SETTING_SECTIONS, "secrets", "about", "reset"] as const;
+export const SETTINGS_SECTIONS = [...SETTING_SECTIONS, "variables", "secrets", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The sections that hold settings: each setting's id starts with one. */

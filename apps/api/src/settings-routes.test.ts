@@ -219,17 +219,23 @@ describe("PATCH /api/settings", () => {
   it("refuses a kind of terminal's config file that holds a saved secret's value, and doesn't repeat it", async () => {
     await saveNamedSecret(db, keys, { name: "qwen-code.key", use: "read", value: "sk-made-up-qwen-key-0123" }, new Date());
     const kind = (text: string) => ({ name: "Qwen Code", image: "docker.io/library/node:22", command: "qwen", files: [{ path: "~/.qwen/settings.json", text }] });
-    const response = await change({ set: { "terminals.kinds": [kind('{ "security": { "auth": { "apiKey": "sk-made-up-qwen-key-0123" } } }')] } });
+    const response = await change({ set: { "terminals.pods": [kind('{ "security": { "auth": { "apiKey": "sk-made-up-qwen-key-0123" } } }')] } });
     expect(response.status).toBe(400);
     const text = await response.text();
     expect(text).not.toContain("sk-made-up-qwen-key-0123");
-    expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.kinds"]).toBe(
-      "~/.qwen/settings.json in Qwen Code holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Take it out, and add the secret to Qwen Code under Secrets, as a variable its program reads.",
+    expect((JSON.parse(text) as { fields: Record<string, string> }).fields["terminals.pods"]).toBe(
+      "~/.qwen/settings.json in Qwen Code holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Write ${secret:name} there instead, with the name it has under Secrets: sluis fills it in when a terminal starts.",
     );
     expect(existsSync(store.file)).toBe(false);
     // Naming the variable it comes in as is fine: Qwen Code reads it from its environment.
-    await viewOf(await change({ set: { "terminals.kinds": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
-    expect(lines()["terminals.kinds"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
+    await viewOf(await change({ set: { "terminals.pods": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
+    expect(lines()["terminals.pods"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
+    // A text in its environment is refused the same way.
+    const written = await change({ set: { "terminals.pods": [{ ...kind("{}"), env: { OPENAI_API_KEY: "sk-made-up-qwen-key-0123" } }] } });
+    expect(written.status).toBe(400);
+    const said = await written.text();
+    expect(said).toContain("OPENAI_API_KEY in Qwen Code's environment holds the value of a saved secret");
+    expect(said).not.toContain("sk-made-up-qwen-key-0123");
   });
 
   it("has no switch for AI: the chat model's address and name are saved and taken away one at a time", async () => {
@@ -276,7 +282,7 @@ describe("PATCH /api/settings", () => {
     const response = await change({ set: { "connections.azureDevOps.organization": "other", "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } });
     expect(response.status).toBe(409);
     const { error, fields } = await refusal(response);
-    expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To switch organizations, reset the work items first, in Settings, under Reset\. Nothing was saved\.$/);
+    expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To switch organizations, reset the work items first, in Settings, under About\. Nothing was saved\.$/);
     expect(Object.keys(fields ?? {})).toEqual(["connections.azureDevOps.organization"]);
     expect(lines()).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] });
     // The same organization written another way is no other one, and its projects are mine to change.

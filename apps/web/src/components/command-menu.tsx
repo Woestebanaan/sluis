@@ -49,10 +49,10 @@ import { useFocusId, useSelectItem } from "@/lib/details";
 import { itemRefText } from "@/lib/editing";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
-import { useAiOn, useMemories, useMeta, useSetting, useSettings } from "@/lib/queries";
+import { useAiOn, useMemories, useMeta, useSettings, useTerminalsOn } from "@/lib/queries";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
-import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
+import { cleanQuery, rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
 import { partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
 
@@ -88,7 +88,7 @@ export function CommandMenu() {
   const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
   const syncing = useSyncing();
-  const terminalsOn = useSetting("terminals.enabled").value;
+  const terminalsOn = useTerminalsOn().value;
 
   // Ctrl/⌘+K anywhere, and "/" when not typing, as in most apps with a menu like this.
   // On the board and the list, Ctrl/⌘+F too: only the cards and rows on screen are in the page,
@@ -144,7 +144,7 @@ export function CommandMenu() {
         icon: VIEW_ICONS[type],
         keywords: ["view", "open", type === "graph" ? "tree" : type === "board" ? "kanban" : "table"],
         // Filters and the selected item carry over, as in the menu on the left.
-        run: () => void navigate({ to: "/views/$type", params: { type }, search: Object.keys(query).length > 0 ? { query, ...focus } : focus }),
+        run: () => void navigate({ to: "/views/$type", params: { type }, search: { ...rememberedTools(type), ...(Object.keys(query).length > 0 ? { query } : {}), ...focus } }),
       }),
     ),
     { id: "activity", label: "Activity", group: "Go to", icon: History, keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
@@ -180,14 +180,14 @@ export function CommandMenu() {
     { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
     // Each of Settings' sections, by its name, as the page's own menu lists them, and after it each of its parts, named
     // as the page and settings.jsonc's headings name it: "Settings: AI › MCP servers" (M36, core's SETTING_PARTS).
-    // Reset is only in the app's own window, as in the list beside the page.
-    ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).flatMap(({ key, label, icon }): MenuCommand[] => [
+    // "reset" finds About, where its button is.
+    ...SETTINGS_SECTION_LIST.flatMap(({ key, label, icon }): MenuCommand[] => [
       {
         id: `settings-${key}`,
         label: `Settings: ${label}`,
         group: "Settings",
         icon,
-        keywords: ["preferences"],
+        keywords: key === "about" ? ["preferences", "version", "reset", "factory reset"] : ["preferences"],
         run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
       },
       ...partsOf(key).map(
@@ -211,6 +211,19 @@ export function CommandMenu() {
             icon: FileJson,
             keywords: ["preferences", "file", "json", "editor", "edit", "text"],
             run: () => void api.openSettingsFile().catch((error: unknown) => toast.add({ type: "error", title: "settings.jsonc didn't open", description: errorMessage(error), timeout: 0, priority: "high" })),
+          } satisfies MenuCommand,
+        ]
+      : []),
+    // My variables' file, the same way (PLAN.md M38).
+    ...(canOpenFile
+      ? [
+          {
+            id: "open-variables-file",
+            label: "Open variables.jsonc",
+            group: "Settings",
+            icon: FileJson,
+            keywords: ["variable", "file", "json", "editor", "edit", "text"],
+            run: () => void api.openVariablesFile().catch((error: unknown) => toast.add({ type: "error", title: "variables.jsonc didn't open", description: errorMessage(error), timeout: 0, priority: "high" })),
           } satisfies MenuCommand,
         ]
       : []),
@@ -267,7 +280,7 @@ export function CommandMenu() {
       params: { type: viewType },
       // From a view, its other settings stay; from the activity, the list opens.
       search: (previous: Record<string, unknown>) => {
-        const { query: _query, ...rest } = current ? previous : {};
+        const { query: _query, ...rest } = current ? previous : rememberedTools(viewType);
         return Object.keys(next).length > 0 ? { ...rest, query: next } : rest;
       },
     });

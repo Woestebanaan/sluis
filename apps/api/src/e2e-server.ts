@@ -70,6 +70,7 @@ import { settingsStateForAgent } from "./agent-settings";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
 import { createMcpServers, mcpServersFolderOf } from "./mcp-servers/servers";
+import { followChatContext } from "./chat-context";
 import { followSettings } from "./settings-follow";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -90,7 +91,9 @@ const { db, listen } = await createTestDb();
 const folder = mkdtempSync(path.join(tmpdir(), "sluis-e2e-"));
 process.once("exit", () => rmSync(folder, { recursive: true, force: true }));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(0));
-const store = await openSettingsStore({ folder, confirmed: confirmedSettings(db), warn: (message) => console.warn(message) });
+/** The machine sluis's own variables are read from: the same on every computer the tests run on. */
+const pretendMachine = () => Promise.resolve({ address: "192.0.2.10", clusterAddress: "192.0.2.1", name: "planner", user: "sanne", home: "/Users/sanne", system: "macos" as const });
+const store = await openSettingsStore({ folder, confirmed: confirmedSettings(db), machine: pretendMachine, warn: (message) => console.warn(message) });
 // memories.jsonc beside it, followed the same way. No editor opens here: what the app asked to open is kept for a test to read.
 const memories = await openMemoriesStore({ folder, warn: (message) => console.warn(message) });
 // The skills folder beside them, as the desktop app has it.
@@ -167,11 +170,12 @@ async function prepare(database: Db): Promise<void> {
   preparing = true;
   await database.execute(
     sql.raw(
-      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, memory_changes, skill_changes, skill_loads, settings_proposals, cluster_networks, kind_tests, terminal_proposals, app_settings, app_secrets, job_runs CASCADE",
+      "TRUNCATE work_items, work_item_versions, relations, local_links, people, sprints, boards, work_item_types, placements, draft_batches, drafts, applied_changes, duplicate_candidates, sync_state, chat_threads, mcp_calls, memory_changes, skill_changes, skill_loads, settings_proposals, cluster_networks, terminal_proposals, app_settings, app_secrets, job_runs CASCADE",
     ),
   );
   await seedSampleData(database);
-  // Every memory as sluis comes with it: no file, as in a new data folder.
+  // No variable of mine, and every memory as sluis comes with it: no file, as in a new data folder.
+  await store.variables.clear();
   await memories.clear();
   await skills.clear();
   openedFiles.length = 0;
@@ -375,7 +379,8 @@ const clusters = clustersFor(true);
 // sluis's MCP server in a terminal is the real agent the browser tests start, at E2E_AGENT_URL.
 const agentUrl = process.env.E2E_AGENT_URL;
 const mcp = agentUrl ? agentMcp({ url: () => agentUrl, headers: { [AGENT_TOKEN_HEADER]: AGENT_TOKEN } }) : undefined;
-const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
+const chatContext = await followChatContext({ db, keys: settingsKeys, store });
+const terminals = createTerminals({ db, clusters, values: () => store.state().values, valuesFor: chatContext.valuesFor, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
 // A screen the agent asks to read waits for my click on the public port (PLAN.md M33): the two ports share the reads.
 const terminalReads = createTerminalReads({ life: terminals, values: () => store.state().values, changed: () => events.publish({ type: "terminals.changed" }) });
 /** Every terminal off the list and off the pretend cluster, whatever the settings say by now. */
@@ -500,7 +505,7 @@ app.route(
     jobs,
     notifications,
     applier,
-    settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed },
+    settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, lookAtChat: chatContext.look, changed: settings.changed },
     // The file is real; the editor isn't: the path is noted for a test to read.
     memories: { memories, open: async (file) => void openedFiles.push(file) },
     skills: { skills, open: async (file) => void openedFiles.push(file) },

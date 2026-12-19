@@ -18,6 +18,7 @@
  */
 import { z } from "zod";
 import { MOST_RESULT_CHARS } from "./model-context";
+import { variablesNamedIn } from "./variables";
 
 // ---------------------------------------------------------------------------
 // Names
@@ -131,6 +132,8 @@ const containerFormSchema = z.strictObject(commandFields);
 
 /** A text that's an address once its secrets are filled in: http or https, with no sign-in in it and no key written out in its query. */
 function addressProblem(url: string): string | undefined {
+  // A variable without a value is still in it: it's said with the setting, and the server doesn't start (variables.ts).
+  if (variablesNamedIn(url).length > 0) return undefined;
   const plain = url.replaceAll(SECRET_IN_TEXT, "x");
   const parts = /^(https?):\/\/([^\s/?#]+)([^\s?#]*)(\?[^\s#]*)?(#\S*)?$/i.exec(plain);
   if (!parts) return /^[a-z][a-z0-9+.-]*:\/\//i.test(plain) && !/^https?:/i.test(plain) ? "A server's address starts with http:// or https://." : "Give the server's address, such as http://localhost:8931/mcp.";
@@ -263,13 +266,6 @@ export function terminalFormOf(server: McpServer): TerminalServerForm {
 
 /** The secrets a server's form for a terminal names, each once: those of its environment, or of its address and headers. */
 export const secretsOfTerminalForm = (form: TerminalServerForm): string[] => [...new Set((form.how === "command" ? Object.values(form.env) : [form.url, ...Object.values(form.headers)]).flatMap(secretsNamedIn))];
-
-/** Whether an address is this machine's own: a program in a container that reaches it then uses what runs here. */
-export function isThisMachine(url: string): boolean {
-  const host = /^https?:\/\/(\[[^\]]+\]|[^/:?#]+)/i.exec(url)?.[1]?.toLowerCase();
-  if (!host) return false;
-  return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || host === "0.0.0.0" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
-}
 
 // ---------------------------------------------------------------------------
 // What I saw of a tool

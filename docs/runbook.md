@@ -12,7 +12,7 @@ it's put together). Tokens never go in chat, a commit or a log: paste them into 
 
 `SLUIS_DATA_DIR` names another data folder for the first two. In the folder: `db/`, the database;
 `settings.jsonc`, every setting that differs from its default (no token is in it), with
-`settings.schema.json` beside it for an editor to check it by; `settings.key`, which seals the
+`settings.schema.json` beside it for an editor to check it by; `variables.jsonc`, your own variables, with its schema; `settings.key`, which seals the
 read tokens and the models' keys; `memories.jsonc` and `skills/`, what the agent knows and the skills; `write.key`, which seals the write tokens; `version.json`, the
 version of sluis that last opened it; and a lock while sluis has it open. Beside the folder, after a version changed its database: the copy from before, named
 after the folder and that version (`data-before-0.57.0`; `sluis-before-0.57.0` for
@@ -65,7 +65,7 @@ items, drafts and the history of applied changes aren't touched.
 1. If you still have the old file, stop sluis, put it back, and start sluis again: everything works
    again.
 2. If not, either stop sluis and remove the file, and sluis makes a new one at its next start; or
-   use **Settings**, **Reset**, **Secrets**, which removes every saved secret and makes new keys,
+   use **Settings**, **About**, **Reset…**, **Secrets**, which removes every saved secret and makes new keys,
    since new keys can't open what the old ones sealed.
 3. Open **Settings** and save each read token, write token and model key again.
 
@@ -93,11 +93,12 @@ when sluis next starts.
   with**, **Change All…**.
 
 - **A line I changed in the file isn't used.** Settings that decide where a token is sent,
-  what a change of yours writes, or what the agent may save without asking (a tool's address,
+  what a change of yours writes, what the agent may do without asking, or what a terminal runs
+  and reaches (a tool's address,
   the projects, which secret is a token, the mapping, the models' addresses, whether the agent
-  asks before it saves a memory or a skill, which skills are on) count only as you said yes to them in the app. Changed
-  anywhere else, the line waits: Settings lists it at the top with what the file says, **Use
-  it** makes it count, **Put it back** writes what was in use into the file again. What you said
+  asks before it saves a memory or a skill, which skills are on, the pods of terminals) count only as you said yes to them in the app. Changed
+  anywhere else, the line waits, which is no mistake: Settings asks at the top "Use your change to
+  settings.jsonc?" and shows what differs. **Use it** makes it count, **Put it back** writes what was in use into the file again. What you said
   yes to is kept in the database, not in the file, so a `settings.jsonc` copied from elsewhere
   asks again.
 - **The file has a mistake.** Settings says what and on which line. A file that isn't JSON at
@@ -106,6 +107,11 @@ when sluis next starts.
   setting at what counts without it.
 - **A token in the file.** There is none and sluis refuses one: a setting that needs a token
   holds a secret's name, as `${secret:jira.read}`. Save the token itself under **Secrets**.
+- **"There's no variable model.host."** A setting names one, as `${variable:model.host}`, that isn't
+  there. **Settings**, **Variables** lists it at the top: give it a value there, or correct the name in
+  the setting. Until then the setting isn't used, and a terminal or an MCP server that needs it doesn't start.
+- **A terminal can't reach a model server on this computer.** Look at `machine.clusterAddress` under
+  **Variables**: that's the address the container uses. The server has to listen on it, not only on `localhost`.
 - **Start over with the settings alone.** Stop sluis and take `settings.jsonc` away: every
   setting is at its default again, the saved secrets stay.
 
@@ -122,14 +128,14 @@ exist only here and aren't touched by it.
 - To compare the result with the tools, stop sluis and run `pnpm sync:verify` (`pnpm dev`'s
   folder) or `pnpm --filter @planner/desktop verify` (`pnpm desktop`'s, or `SLUIS_DATA_DIR`'s).
 - If what was read is wrong and has to go (for example after a mapping change that changes ids):
-  **Settings**, **Reset**, **Work items**. sluis starts again without them, and reads them again
+  **Settings**, **About**, **Reset…**, **Work items**. sluis starts again without them, and reads them again
   while a tool is connected.
 
 ## Reset
 
-**Settings**, **Reset** clears what sluis keeps on this computer, the parts you pick or all of it,
-and sluis starts again without them. Nothing in Jira or Azure DevOps changes. Each reset asks
-first, with the word typed, since nothing of it comes back.
+**Settings**, **About**, **Reset…** opens a dialog that clears what sluis keeps on this computer,
+the parts you switch on or all of it, and sluis starts again without them. Nothing in Jira or
+Azure DevOps changes. It goes on only once you typed the word, since nothing of it comes back.
 
 In the database:
 
@@ -148,6 +154,7 @@ Files in the data folder:
 | Part | What goes |
 |---|---|
 | settings.jsonc | The file, kept beside it as `settings-before-reset.jsonc`: every setting is back to its default. With it go what sluis found in the tools, and your yes to its restricted lines. To reset part of the settings, edit the file, or use **Reset setting** on a row |
+| variables.jsonc | Your own variables. A setting that names one has no value for it until you add it again; what sluis knows of this computer stays |
 | memories.jsonc | The general knowledge, and what each field's agent does and keeps in mind, with the changes to them the agent proposed. The title's and the description's go back to how sluis came with them |
 | Skills | `skills/` with every skill in it, how often each was used, and what the agent proposed. Which skills are on is a line of `settings.jsonc`, and stays |
 
@@ -256,23 +263,29 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   Terminals opens it. Then switch the context on again. The system log doesn't always say so.
 - **A cluster "doesn't hold a terminal to its network".** A test container that sluis starts
   when the cluster is switched on, or a terminal's own check, reached the cluster's API, so the
-  cluster takes NetworkPolicies and enforces none: None and a list can't be chosen there. Give it
+  cluster takes NetworkPolicies and enforces none: a list can't be chosen there. Give it
   a network plugin that does (Minikube: `--cni=calico`, which makes it again), then **Test
   again** under it in Settings › Terminals. "Couldn't test its network" is the test container
   not running or not finishing (`kubectl -n sluis get jobs -l sluis/network-test`, and its
   events); what was known before stays.
-- **A terminal's program can't reach its model server, or anything else it needs.** Open its kind
-  in Settings › Terminals: under **Test**, what its config files and network list name that its
-  network won't let through is said in amber (a private address with the internet; localhost,
-  which is the container itself). **Test it** tries each address from a small container on the
-  cluster with the kind's network: reached, refused at once (nothing listens on that port),
-  no answer (the network doesn't let it through, or nothing is there), or a name not found. A
-  test that doesn't come up is `kubectl -n sluis get jobs -l sluis/kind-test`. It tests no key:
-  a 401 is on the terminal's screen.
+- **A terminal's program can't reach its model server, or anything else it needs.** Open New
+  terminal with its pod and cluster: under **Network**, what its config files and list name that
+  the network chosen won't let through is said in amber (a private address with the internet;
+  localhost, which is the container itself). Choose another network there, or in its pod in
+  Settings › Terminals. A server that answers but refuses the key, a 401, is on the terminal's screen.
+- **A command in a terminal was ended, with "Killed", code 137 or signal 9.** Close to the terminal's memory limit the
+  guard in its container ends the command that uses the most (`packages/clusters/src/memory-guard.ts`). The page says
+  which; in the container, `/sluis/ended-for-memory` has them all, each with when, in seconds since 1970, and how many MB.
+- **A terminal ran out of memory.** The guard above couldn't keep up, or isn't there: one that 0.70.5 or an earlier
+  version started has none, nor has a machine with cgroup v1. The cluster ends a container at the most it may use (its pod's Memory, 4 GB when
+  empty), and its files go with it. `kubectl -n sluis describe pod -l sluis/terminal` says `OOMKilled` for a minute
+  after; then the Job is tidied up. "The cluster ended it, since its machine ran short" is another thing: the
+  machine was full, and a terminal that uses more than the 256 MB it reserves goes early. A terminal that
+  0.70.5 or an earlier one started with an empty Memory has the namespace's own 2 GB until it's started again.
 - **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
   **Take it off the list alone** when the cluster can't take the removal; the container is then
   the cluster's to remove (it does, the hours set under Terminals after its program ended).
-- **Terminals switched off with some still there.** Settings, Terminals says how many and where,
+- **A cluster switched off with terminals still there.** Settings, Terminals says how many and where,
   and **Remove them** takes them away. Left alone they run on, and each goes the hours set after
   its program ends. While off, a removal is the one thing sluis asks a cluster.
 - **What a container holds.** Its secrets stay in it until it's removed: Remove takes them away
@@ -286,7 +299,7 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   /sluis/mcp sluis` asks it by hand. It needs `sh`, `cat`, `mkfifo` and `mktemp`; an image
   without one says so above its screen, and its program runs without the server. A changed
   `SLUIS_MCP_TOKEN` is refused: start the terminal again. A tool that "isn't found" isn't ticked
-  for it: the first lines on its screen say how many are, and the kind's tree in Settings which.
+  for it: the first lines on its screen say how many are, and New terminal's tree which.
 - **A reset** of Terminals, or a factory reset, says which terminals are still on their
   clusters and removes them first when I say so. kubectl's files are never touched.
 - **What sluis may not reach.** Only `apps/api/src/terminals` imports `packages/clusters`, and

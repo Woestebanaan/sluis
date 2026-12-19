@@ -12,7 +12,7 @@ import { displayId } from "./board";
 import { kindSchema, sourceSchema, type WorkItem } from "./schemas";
 import { secretNameSchema } from "./secrets";
 import { START_WORDS_MAX } from "./task-file";
-import { isSluisServer, MCP_CONFIG_PATH, mcpServersOn, mcpToolNamesOn, mcpToolsOf, networkEntriesSchema, networkNameOf, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpSchema, terminalSecretsSchema } from "./terminals";
+import { isSluisServer, MCP_CONFIG_PATH, mcpServersOn, mcpToolNamesOn, mcpToolsOf, networkEntriesSchema, networkNameOf, reachesNothing, TERMINAL_MCP_WORDS, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, terminalMcpSchema, terminalSecretsSchema } from "./terminals";
 
 /**
  * Where a terminal is in its life:
@@ -46,11 +46,14 @@ export const startFolderSchema = z.strictObject({
   withSignIns: z.boolean().optional(),
 });
 
+/** Above this, New terminal asks whether the copies go in, all of a start's together (2026-12-19). There's no size it refuses. */
+export const COPIES_ASK_BYTES = 1_000_000_000;
+
 /**
  * What a start asks for, all of it my own choice in New terminal: a kind by its name, a cluster
  * by its context's name, the item it's for, my own words for it, the folders to copy, and the
- * secrets: the kind's own, less the ones I left out of this start, and the ones I added to it
- * alone.
+ * environment: the kind's own secrets and texts, less the ones I left out of this start, and the
+ * secrets I added to it alone.
  */
 export const terminalStartSchema = z.strictObject({
   kind: z.string().trim().min(1, { error: "Choose what starts." }).max(60),
@@ -62,18 +65,20 @@ export const terminalStartSchema = z.strictObject({
     .max(START_WORDS_MAX, { error: `Context holds at most ${START_WORDS_MAX.toLocaleString("en-US")} characters. Say it shorter, or put the rest in a file you copy in.` })
     .optional(),
   folders: z.array(startFolderSchema).max(MOST_FOLDERS, { error: `A terminal takes at most ${MOST_FOLDERS} folders.` }).default([]),
-  /** The kind's secrets left out of this start, each by its name in the container. */
-  without: z.array(z.string().max(200)).max(32).default([]),
+  /** I said yes to copies of more than `COPIES_ASK_BYTES` together. */
+  largeCopies: z.boolean().optional(),
+  /** What of the kind's environment is left out of this start, a secret or a text, each by its name in the container. */
+  without: z.array(z.string().max(200)).max(96).default([]),
   /** Secrets added to this start alone. */
   secrets: terminalSecretsSchema.default([]),
   /** The agent's proposal I started this from: its task's text goes in, read where sluis keeps it (terminal-proposal.ts). */
   proposal: z.string().min(1).max(40).optional(),
   /** The MCP servers sluis passes through to this start, each with its tools that are on: sluis's own and the ones I added. None when not said. */
   mcp: terminalMcpSchema.optional(),
-  /** This start's network, chosen in New terminal: the kind's when not said (2026-12-18). The list is for "addresses" alone. */
+  /** This start's network, chosen in New terminal: the kind's when not said (2026-12-18). The list is for "addresses" alone; none listed, it reaches nothing. */
   network: z.enum(TERMINAL_NETWORKS).optional(),
   addresses: networkEntriesSchema.optional(),
-}).refine((start) => start.network !== "addresses" || (start.addresses?.length ?? 0) > 0, { path: ["addresses"], error: "List at least one address or name for this start, or choose another network." });
+});
 export type TerminalStart = z.infer<typeof terminalStartSchema>;
 
 const moment = z.iso.datetime({ offset: true });
@@ -112,6 +117,8 @@ export const folderLookSchema = z.object({
   name: z.string(),
   files: z.number().int().nonnegative(),
   bytes: z.number().nonnegative(),
+  /** Some of it stays out of the copy, as its own ignore files say. Not there when all of it goes in. */
+  leftOut: z.literal(true).optional(),
   /** What its `.git` holds of sign-ins, which go in only when I say so. Not there when it holds none. */
   signIns: z.object({ addresses: z.number().int().nonnegative(), headers: z.number().int().nonnegative() }).optional(),
 });
@@ -203,6 +210,8 @@ export const terminalSchema = z.object({
   namespace: z.string(),
   /** The secrets in its container, each by the name its programs see and the name it has in Settings › Secrets. Never a value. */
   secrets: z.array(z.object({ as: z.string(), secret: secretNameSchema })),
+  /** The secrets its config files name, filled in there when it started. Not there when they name none. */
+  fileSecrets: z.array(secretNameSchema).optional(),
   /** The MCP servers sluis passes through to it, each with its tools that are on. */
   mcp: terminalMcpSchema.default({}),
   folders: z.array(copiedFolderSchema),
@@ -210,7 +219,7 @@ export const terminalSchema = z.object({
   hasTask: z.boolean(),
   state: z.enum(TERMINAL_STATES),
   stage: z.enum(TERMINAL_STAGES).optional(),
-  /** Why it failed, or what the cluster says it's waiting for, in the cluster's words where it has any. */
+  /** Why it failed, or what the cluster says it's waiting for, in the cluster's words where it has any. Of one that runs or ended: what sluis ended in it for its memory. */
   said: z.string().optional(),
   startedAt: moment,
   endedAt: moment.optional(),
@@ -232,6 +241,22 @@ export type Terminal = z.infer<typeof terminalSchema>;
 
 export const terminalsViewSchema = z.object({ terminals: z.array(terminalSchema) });
 export type TerminalsView = z.infer<typeof terminalsViewSchema>;
+
+/**
+ * What's said over a terminal of its network, or nothing (2026-12-19: "add a green header that
+ * informs you when the terminal is NOT allowed on the internet"). `held`: it's kept off the
+ * internet, by its own check at its start or else by its cluster's last test: only a cluster that
+ * holds it makes that so. `loose`: it was to be kept off and isn't. With the internet chosen
+ * there's nothing to say here: New terminal says what that is on its cluster.
+ */
+export function terminalNetworkLine(terminal: Pick<Terminal, "network" | "addresses" | "networkHeld" | "context" | "mcp">, clusterHeld: boolean | undefined): { held: boolean; text: string } | undefined {
+  if (terminal.network === "internet") return undefined;
+  const held = terminal.networkHeld ?? clusterHeld;
+  if (held === undefined) return undefined;
+  if (!held) return { held, text: `${terminal.context} doesn't hold it to its network, so it can reach anything, the internet too.` };
+  const mcp = Object.keys(terminal.mcp).length > 0 ? " What its MCP servers reach goes through sluis, not its network." : "";
+  return { held, text: `Not allowed on the internet: it reaches ${reachesNothing(terminal) ? "nothing outside its container" : `only ${terminal.addresses.join(", ")}`}.${mcp}` };
+}
 
 /** What a terminal is called in the list: its item, or else its kind. */
 export const terminalName = (terminal: Pick<Terminal, "item" | "kind">): string => (terminal.item ? `${terminal.item.displayId} ${terminal.item.title}` : terminal.kind);
@@ -272,7 +297,7 @@ const filesText = (files: number) => `${files.toLocaleString("en-US")} ${files =
  * its network's list had in its container when it started.
  */
 export function firstLines(
-  terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp"> & { configFiles?: readonly string[] | undefined; addresses?: readonly string[] | undefined },
+  terminal: Pick<Terminal, "item" | "image" | "network" | "secrets" | "folders" | "hasTask" | "mcp"> & { configFiles?: readonly string[] | undefined; fileSecrets?: readonly string[] | undefined; addresses?: readonly string[] | undefined },
   cut: readonly string[] = [],
   found: ReadonlyMap<string, readonly string[]> = new Map(),
 ): string[] {
@@ -282,15 +307,16 @@ export function firstLines(
   for (const path of terminal.configFiles ?? []) lines.push(`Config   ${path}`);
   for (const folder of terminal.folders) lines.push(`Copy     /workspace/${folder.name} (${filesText(folder.files)}, ${sizeText(folder.bytes)})`);
   if (terminal.folders.length === 0) lines.push("Copy     nothing: /workspace is empty");
-  lines.push(`Secrets  ${terminal.secrets.length > 0 ? terminal.secrets.map((secret) => secret.as).join(", ") : "none"}`);
+  const secrets = [...terminal.secrets.map((secret) => secret.as), ...(terminal.fileSecrets ?? []).map((name) => `${name} in a config file`)];
+  lines.push(`Secrets  ${secrets.length > 0 ? secrets.join(", ") : "none"}`);
   const entryText = (text: string) => {
     const name = networkNameOf(text)?.name;
     const addresses = name ? found.get(name) : undefined;
     if (!addresses) return text;
     return `${text} (${addresses.length > 0 ? addresses.join(", ") : "not found in the container"})`;
   };
-  const listed = terminal.network === "addresses" && (terminal.addresses?.length ?? 0) > 0 ? `: ${(terminal.addresses ?? []).map(entryText).join(", ")}` : "";
-  lines.push(`Network  ${TERMINAL_NETWORK_WORDS[terminal.network].label.toLowerCase()}${listed}`);
+  const listed = terminal.network === "addresses" ? `: ${(terminal.addresses ?? []).map(entryText).join(", ")}` : "";
+  lines.push(`Network  ${reachesNothing(terminal) ? "nothing: no address is listed" : `${TERMINAL_NETWORK_WORDS[terminal.network].label.toLowerCase()}${listed}`}`);
   const servers = mcpServersOn(terminal.mcp);
   const toolsText = (count: number) => `${count} ${count === 1 ? "tool" : "tools"}`;
   const serverText = (server: string) =>
@@ -299,9 +325,9 @@ export function firstLines(
   return lines.map((line) => `[sluis] ${line}`);
 }
 
-/** How a terminal's end reads: "Ended with code 2", "Stopped", "Ended: it ran as long as its kind may". */
+/** How a terminal's end reads: "Ended with code 2", "Stopped", "Ended: it ran as long as its pod may". */
 export function endWords(terminal: Pick<Terminal, "exitCode" | "ranTooLong" | "stopped">): string {
-  if (terminal.ranTooLong) return "Ended: it ran as long as its kind may";
+  if (terminal.ranTooLong) return "Ended: it ran as long as its pod may";
   if (terminal.stopped) return "Stopped";
   return terminal.exitCode === undefined || terminal.exitCode === 0 ? "Ended" : `Ended with code ${terminal.exitCode}`;
 }

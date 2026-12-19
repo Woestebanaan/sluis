@@ -1,7 +1,7 @@
 import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SETTINGS, settingsJsonSchema } from "@planner/core";
+import { DEFAULT_SETTINGS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SETTINGS, settingsJsonSchema, VARIABLES_SCHEMA_FILE } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readSettingsText } from "./file";
 import { EARLIER_SETTINGS_FILE, NEW_SETTINGS_FILE, openSettingsStore, putSettingsFileAside, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type ConfirmedSettings, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
@@ -70,7 +70,7 @@ describe("the settings store, opened", () => {
     expect(store.state().values).toMatchObject({ "ai.duplicates.enabled": false, "jobs.syncChanges.everyMinutes": 2, "planning.days": "calendar" });
     expect(store.state().values["connections.jira.address"]).toBeUndefined();
     expect(store.state().from["ai.duplicates.enabled"]).toBe("default");
-    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE]);
+    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
   });
 
   it("writes the schema beside it, and again only when it isn't this version's", async () => {
@@ -217,6 +217,17 @@ describe("a line of a setting there no longer is (ai.enabled, which sluis wrote 
     expect(readSettingsText(await fileText()).values).toMatchObject({ "ai.enabled": false, "planning.days": "working" });
   });
 
+  it("is the same for terminals.enabled, which was the switch for terminals until 2026-12-19", async () => {
+    await save('{\n  "terminals.enabled": true,\n  "planning.days": "working"\n}\n');
+    const store = await open();
+    expect(store.state().problems).toEqual([]);
+    await store.change({ set: { "jobs.fullSync.at": "04:00" } });
+    expect(await fileText()).not.toContain("terminals.enabled");
+    await save('{\n  "terminals.enabled": false\n}\n');
+    const again = await open();
+    expect(again.state().problems).toMatchObject([{ id: "terminals.enabled", line: 2, message: expect.stringContaining("they're on while a cluster is switched on") }]);
+  });
+
   it("can't be written from the app any more", async () => {
     const store = await open();
     expect(await refusal(store.change({ set: { "ai.enabled": true } }))).toMatch(/There's no setting ai\.enabled/);
@@ -239,7 +250,7 @@ describe("a change made in the app", () => {
   it("makes no file to say that nothing differs", async () => {
     const store = await open();
     await store.change({ set: { "ai.duplicates.enabled": false }, reset: ["planning.days"] });
-    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE]);
+    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
   });
 
   it("writes a value tidied, and leaves my comments and the other lines as they were", async () => {
@@ -267,7 +278,7 @@ describe("a change made in the app", () => {
   it("takes a line out when its value is what sluis found, and keeps one that differs from it", async () => {
     const store = await open({ found: { "mapping.jira.storyPointsField": "customfield_10016" } });
     await store.change({ set: { "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.rankField": "customfield_10019" } });
-    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE]);
+    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
     await store.change({ set: { "mapping.jira.storyPointsField": "customfield_10030" } });
     expect(store.state().from["mapping.jira.storyPointsField"]).toBe("file");
     await store.change({ set: { "mapping.jira.storyPointsField": "customfield_10016" } });
@@ -349,7 +360,7 @@ describe("a change made in the app", () => {
     const store = await open();
     await Promise.all([store.change({ set: { "ai.duplicates.enabled": true } }), store.change({ set: { "planning.days": "working" } }), store.change({ set: { "jobs.fullSync.at": "04:00" } })]);
     expect(readSettingsText(await fileText()).values).toEqual({ $schema: "./settings.schema.json", "ai.duplicates.enabled": true, "planning.days": "working", "jobs.fullSync.at": "04:00" });
-    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE]);
+    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
   });
 
   it("writes through a link to where the file really is, and leaves the link", async () => {
@@ -480,7 +491,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
         id: "connections.jira.address",
         line: 2,
         message:
-          "connections.jira.address was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then it counts as not set.",
+          "connections.jira.address was changed outside sluis, and it decides where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches. It isn't used until you say so in Settings; until then it counts as not set.",
       },
     ]);
     expect(yes.writes()).toBe(0);
@@ -761,10 +772,19 @@ describe("lines under an id their setting had before (M36)", () => {
     const before = store.state().values;
     const changes = heard(store);
     const after = await store.rename();
-    expect(await fileText()).toBe('{\n  // My servers\n  "ai.mcp.servers": { "web": { "command": "npx" } },\n  "terminals.kinds": [],\n  "planning.days": "working",\n}\n');
+    expect(await fileText()).toBe('{\n  // My servers\n  "ai.mcp.servers": { "web": { "command": "npx" } },\n  "terminals.pods": [],\n  "planning.days": "working",\n}\n');
     expect(await readFile(path.join(folder, RENAMED_COPY_FILE), "utf8")).toBe(OLD);
     expect([after.values, after.held, after.problems]).toEqual([before, {}, []]);
     expect(changes.flatMap((changed) => changed.ids)).toEqual([]);
+  });
+
+  it("takes the later of two earlier ids, in the file and in what I said yes to, and leaves one line", async () => {
+    const pod = (name: string) => [{ name, image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] }];
+    await save(JSON.stringify({ "terminals.profiles": pod("First"), "terminals.kinds": pod("Second") }));
+    const store = await open({ confirmed: keeper({ "terminals.profiles": pod("First"), "terminals.kinds": pod("Second") }) });
+    expect([store.state().held, store.state().values["terminals.pods"].map((one) => one.name)]).toEqual([{}, ["Second"]]);
+    const after = await store.rename();
+    expect([after.held, after.problems, JSON.parse(await fileText())]).toEqual([{}, [], { "terminals.pods": pod("Second") }]);
   });
 
   it("writes nothing, and keeps no copy, when no line has an earlier id", async () => {
@@ -851,7 +871,7 @@ describe("a file from before its name said it takes comments", () => {
     const store = await open();
     expect(store.state()).toMatchObject({ values: { "jobs.syncChanges.everyMinutes": 15 }, from: { "jobs.syncChanges.everyMinutes": "file" }, problems: [] });
     expect(await fileText()).toBe(mine);
-    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE]);
+    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
   });
 
   it("is left as it is when there's a file by the new name, which is the one that counts", async () => {

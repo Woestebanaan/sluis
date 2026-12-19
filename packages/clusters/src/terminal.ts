@@ -25,22 +25,19 @@
  */
 import {
   MCP_CONFIG_PATH,
-  namesReach,
   networkAddressOf,
-  networkNames,
-  networkOf,
   NOTHING_BY_ITSELF,
   privateRanges,
   TASK_FILE_PATH,
+  type ClusterLimits,
   type ClusterState,
-  type KindTried,
   type NetworkAddress,
   type TerminalNetwork,
-  type TerminalNetworkChoice,
 } from "@planner/core";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ClusterError, type ClusterConnection, type ContainerStream } from "./client";
+import { endedForMemoryOf, MEMORY_GUARD, SAY_ENDED_FOR_MEMORY, type EndedForMemory } from "./memory-guard";
 import { COMMAND, HOLD, holdLine, isSessionName, MCP_COMMAND_PATH, mcpConfig, REFUSE, SERVE, SERVE_NAME, serverEnvironment, SESSION, type McpOpening } from "./mcp";
 
 /** The container's name in the pod, and the label every part of a terminal carries. */
@@ -63,7 +60,7 @@ const END_ALL = "trap '' TERM HUP; kill -TERM -1; kill -HUP -1; sleep 3; kill -K
 /**
  * sluis's lines, the container's first program. `sleep` takes a part of a second in most
  * images and whole ones in every one. The longest run ends every program but these lines, as
- * Stop does, and says so.
+ * Stop does, and says so. From the setup on, the guard on its memory runs beside them.
  */
 export const LINES = `
 mkdir -p ${SLUIS_FOLDER} ${WORKSPACE}
@@ -73,13 +70,14 @@ until [ -e ${SLUIS_FOLDER}/go ]; do
   sleep 0.2 2>/dev/null || sleep 1
 done
 cd ${WORKSPACE}
+${MEMORY_GUARD}
 if [ -n "\${SLUIS_SETUP:-}" ]; then sh -c "$SLUIS_SETUP"; code=$?; else code=0; fi
 if [ "$code" -eq 0 ]; then
   : > ${SLUIS_FOLDER}/running
   if [ -n "\${SLUIS_LONGEST:-}" ]; then ( sleep "$SLUIS_LONGEST" && : > ${SLUIS_FOLDER}/too-long && { ${END_ALL}; } ) & timer=$!; fi
   sh -c "$SLUIS_COMMAND"; code=$?
   if [ -n "\${timer:-}" ]; then kill "$timer" 2>/dev/null; fi
-  if [ -e ${SLUIS_FOLDER}/too-long ]; then printf '\\n[sluis] Ended: it ran as long as its kind of terminal may.\\n'; fi
+  if [ -e ${SLUIS_FOLDER}/too-long ]; then printf '\\n[sluis] Ended: it ran as long as its pod may.\\n'; fi
 else
   printf '\\n[sluis] The setup ended with an error (%s), so the program was not started.\\n' "$code"
 fi
@@ -109,10 +107,29 @@ export interface TerminalSpec {
   longestRunSeconds?: number;
   /** The secrets I added, each under the name its program looks for. */
   secrets: Readonly<Record<string, string>>;
+  /** The kind's texts for its environment. They go the secrets' way: the Job's own `env` would have the cluster fill in a `$(NAME)` in one. */
+  env?: Readonly<Record<string, string>>;
   network: TerminalNetwork;
-  memoryGb?: number;
+  /** The most memory it may use, in GB: at that the cluster ends the container, and its files go with it. Always said, so nothing of the namespace's counts unseen. */
+  memoryGb: number;
+  /** The most processors it may use. Any when not said. */
   processors?: number;
 }
+
+/**
+ * What a container reserves of its machine, at most: little, since a terminal waits most of its
+ * time. Said beside the limit, as the cluster otherwise reserves all of that: one that might use
+ * 12 GB then filled the namespace's 8 GB of reservations by itself, and was refused (2026-12-19,
+ * tried on Minikube). Never more than the limit, which the cluster refuses.
+ */
+const RESERVED = { memoryMb: 256, processorThousandths: 100 };
+const resourcesOf = (spec: Pick<TerminalSpec, "memoryGb" | "processors">) => ({
+  requests: {
+    memory: `${Math.min(RESERVED.memoryMb, Math.round(spec.memoryGb * 1024))}Mi`,
+    cpu: `${Math.min(RESERVED.processorThousandths, Math.round((spec.processors ?? 1) * 1000))}m`,
+  },
+  limits: { memory: `${spec.memoryGb}Gi`, ...(spec.processors ? { cpu: String(spec.processors) } : {}) },
+});
 
 const NAME = /^[a-z]([-a-z0-9]{0,50}[a-z0-9])?$/;
 
@@ -125,7 +142,6 @@ export const startAllowance = (spec: Pick<TerminalSpec, "keepSeconds">): number 
 /** The Job, made held back: nothing runs until its Secret and its NetworkPolicy are there. */
 export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, unknown> {
   if (!NAME.test(spec.name)) throw new ClusterError("rejected", "A terminal's name on the cluster is small letters, digits and dashes.");
-  const limits = { ...(spec.memoryGb ? { memory: `${spec.memoryGb}Gi` } : {}), ...(spec.processors ? { cpu: String(spec.processors) } : {}) };
   return {
     apiVersion: "batch/v1",
     kind: "Job",
@@ -161,7 +177,7 @@ export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, un
                 { name: "TERM", value: "xterm-256color" },
               ],
               ...(hasSecret ? { envFrom: [{ secretRef: { name: spec.name } }] } : {}),
-              ...(Object.keys(limits).length > 0 ? { resources: { limits } } : {}),
+              resources: resourcesOf(spec),
             },
           ],
         },
@@ -183,7 +199,7 @@ const NETWORK_TEST_SECONDS = 120;
 /**
  * The test's Job: one container that tries the cluster's API and says whether it got through. It
  * has no NetworkPolicy of its own and no terminal's label, so the namespace's own, which lets
- * nothing through by itself, is all that holds it: the network of None. No token, no secret, no
+ * nothing through by itself, is all that holds it: what a terminal with nothing listed has. No token, no secret, no
  * file of mine, and a user namespace of its own, as every pod there.
  */
 export function networkTestJobOf(name: string): Record<string, unknown> {
@@ -218,67 +234,20 @@ export function networkTestJobOf(name: string): Record<string, unknown> {
   };
 }
 
-const KIND_TEST = "kind-test";
-const KIND_TEST_LABEL = "sluis/kind-test";
-/** How long a kind's test may take: its image's download, the names looked up, and three seconds for each address that doesn't answer. */
-const KIND_TEST_SECONDS = 180;
-/** How long its container may take to come up, its image's download included. */
-const KIND_TEST_UP_SECONDS = 120;
-
-/**
- * A kind's test's Job (PLAN.md M33, "A kind tested, on my click"): the test's small image, which
- * waits until sluis has looked its names up and tried its addresses in it, then ends. Its network
- * is the kind's, as a NetworkPolicy of the Job's own made as for a start, for the pod with its own
- * label: never a terminal's label, so no terminal's policy takes it, and the list of terminals
- * doesn't show it. No token, no secret, no file of mine, and a user namespace of its own.
- */
-export function kindTestJobOf(name: string): Record<string, unknown> {
-  const labels = { ...MANAGED, [KIND_TEST_LABEL]: name };
-  return {
-    apiVersion: "batch/v1",
-    kind: "Job",
-    metadata: { name, labels },
-    spec: {
-      backoffLimit: 0,
-      ttlSecondsAfterFinished: 60,
-      activeDeadlineSeconds: KIND_TEST_SECONDS,
-      template: {
-        metadata: { labels },
-        spec: {
-          restartPolicy: "Never",
-          hostUsers: false,
-          automountServiceAccountToken: false,
-          enableServiceLinks: false,
-          terminationGracePeriodSeconds: 1,
-          containers: [
-            {
-              name: KIND_TEST,
-              image: NETWORK_TEST_IMAGE,
-              command: ["sleep", String(KIND_TEST_SECONDS)],
-              resources: { requests: { cpu: "10m", memory: "16Mi" }, limits: { memory: "32Mi" } },
-            },
-          ],
-        },
-      },
-    },
-  };
-}
-
-/** The kind's network as its test has it: the start's NetworkPolicy, for the test's pod. */
-export const kindTestPolicyOf = (name: string, jobUid: string, network: TerminalNetwork): Record<string, unknown> =>
-  policyOf(name, { label: KIND_TEST_LABEL, job: name, uid: jobUid }, ["Ingress", "Egress"], egressOf(network));
-
 /** What makes the cluster take a thing along when it takes the Job. */
 const ownedBy = (name: string, uid: string) => [{ apiVersion: "batch/v1", kind: "Job", name, uid, controller: false, blockOwnerDeletion: false }];
 
-/** The terminal's secrets, as a Secret that belongs to its Job. */
+/** What I put in the terminal's environment, its secrets and its texts. */
+const environmentOf = (spec: TerminalSpec): Record<string, string> => ({ ...spec.env, ...spec.secrets });
+
+/** The terminal's environment, as a Secret that belongs to its Job. */
 export function secretOf(spec: TerminalSpec, jobUid: string): Record<string, unknown> {
   return {
     apiVersion: "v1",
     kind: "Secret",
     metadata: { name: spec.name, labels: { ...MANAGED, [LABEL]: spec.name }, ownerReferences: ownedBy(spec.name, jobUid) },
     type: "Opaque",
-    stringData: { ...spec.secrets },
+    stringData: environmentOf(spec),
   };
 }
 
@@ -288,10 +257,10 @@ export function secretOf(spec: TerminalSpec, jobUid: string): Record<string, unk
  * server is whatever answers on port 53 in `kube-system`, and no other port 53.
  */
 export function networkPolicyOf(spec: TerminalSpec, jobUid: string): Record<string, unknown> {
-  return policyOf(spec.name, { label: LABEL, job: spec.name, uid: jobUid }, ["Ingress", "Egress"], egressOf(spec.network));
+  return policyOf(spec.name, { job: spec.name, uid: jobUid }, ["Ingress", "Egress"], egressOf(spec.network));
 }
 
-/** What a network lets out: the cluster's name server unless it's None, then every address but the private ranges, or those listed. */
+/** What a network lets out: the cluster's name server unless it's nothing at all, then every address but the private ranges, or those listed. */
 function egressOf(network: TerminalNetwork): Record<string, unknown>[] {
   const names = {
     to: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "kube-system" } } }],
@@ -307,13 +276,13 @@ function egressOf(network: TerminalNetwork): Record<string, unknown>[] {
 
 const addressesEgressOf = (to: readonly NetworkAddress[]) => to.map((address) => ({ to: [{ ipBlock: { cidr: address.cidr } }], ...(address.port ? { ports: [{ protocol: "TCP", port: address.port }] } : {}) }));
 
-/** A NetworkPolicy of a Job's, for its pods: those that carry `label` with the Job's name. It goes with the Job. */
-function policyOf(name: string, of: { label: string; job: string; uid: string }, policyTypes: string[], egress: Record<string, unknown>[]): Record<string, unknown> {
+/** A NetworkPolicy of a terminal's Job, for its pods: those that carry its label with the Job's name. It goes with the Job. */
+function policyOf(name: string, of: { job: string; uid: string }, policyTypes: string[], egress: Record<string, unknown>[]): Record<string, unknown> {
   return {
     apiVersion: "networking.k8s.io/v1",
     kind: "NetworkPolicy",
-    metadata: { name, labels: { ...MANAGED, [of.label]: of.job }, ownerReferences: ownedBy(of.job, of.uid) },
-    spec: { podSelector: { matchLabels: { [of.label]: of.job } }, policyTypes, egress },
+    metadata: { name, labels: { ...MANAGED, [LABEL]: of.job }, ownerReferences: ownedBy(of.job, of.uid) },
+    spec: { podSelector: { matchLabels: { [LABEL]: of.job } }, policyTypes, egress },
   };
 }
 
@@ -322,8 +291,8 @@ function policyOf(name: string, of: { label: string; job: string; uid: string },
  * when the container looked them up, as a second NetworkPolicy of its Job's. NetworkPolicies add
  * up, and the namespace's file lets sluis make one but change none; it goes with the Job.
  */
-function namesPolicyOf(name: string, jobUid: string, to: readonly NetworkAddress[], label = LABEL): Record<string, unknown> {
-  return policyOf(`${name}-names`, { label, job: name, uid: jobUid }, ["Egress"], addressesEgressOf(to));
+function namesPolicyOf(name: string, jobUid: string, to: readonly NetworkAddress[]): Record<string, unknown> {
+  return policyOf(`${name}-names`, { job: name, uid: jobUid }, ["Egress"], addressesEgressOf(to));
 }
 
 /**
@@ -353,9 +322,11 @@ const containerState = z.looseObject({
 });
 const podSchema = z.looseObject({
   metadata: z.looseObject({ name: z.string(), deletionTimestamp: z.string().optional() }),
+  spec: z.looseObject({ containers: z.array(z.looseObject({ name: z.string(), resources: z.looseObject({ limits: z.looseObject({ memory: z.string().optional() }).optional() }).optional() })).optional() }).optional(),
   status: z
     .looseObject({
       phase: z.string().optional(),
+      reason: z.string().optional(),
       message: z.string().optional(),
       conditions: z.array(z.looseObject({ type: z.string(), status: z.string(), reason: z.string().optional(), message: z.string().optional() })).optional(),
       containerStatuses: z.array(z.looseObject({ name: z.string(), state: containerState.optional() })).optional(),
@@ -363,6 +334,9 @@ const podSchema = z.looseObject({
     .optional(),
 });
 const podList = z.looseObject({ items: z.array(podSchema) });
+const amounts = z.record(z.string(), z.string()).optional();
+const quotaList = z.looseObject({ items: z.array(z.looseObject({ spec: z.looseObject({ hard: amounts }).optional() })) });
+const nodeList = z.looseObject({ items: z.array(z.looseObject({ status: z.looseObject({ allocatable: amounts }).optional() })) });
 const jobSchema = z.looseObject({
   metadata: z.looseObject({ name: z.string() }),
   status: z.looseObject({ conditions: z.array(z.looseObject({ type: z.string(), status: z.string(), reason: z.string().optional(), message: z.string().optional() })).optional() }).optional(),
@@ -386,6 +360,50 @@ export interface PodLook {
   pod?: string;
   /** The cluster's own words for a wait or a refusal. */
   said?: string;
+  /** Why the cluster ended it, when it did so by itself: its memory, or its machine's. A sentence for me. */
+  why?: string;
+}
+
+/** A size as the cluster writes it, as I read it: "4Gi" is "4 GB", and "12544Mi", as it adds them up, "12.3 GB". Any other form stays as it is. */
+const sizeWords = (size: string): string =>
+  size.replace(/^([\d.]+)Gi$/, "$1 GB").replace(/^(\d+)Mi$/, (_, mb: string) => (Number(mb) < 1024 ? `${mb} MB` : `${Math.round(Number(mb) / 102.4) / 10} GB`));
+
+/** What's said of a terminal the cluster ended for its memory. `limit` is the most it might use, as the cluster writes it. */
+export const outOfMemoryWords = (limit: string | undefined): string =>
+  `It ran out of memory, and the cluster ended it.${limit ? ` It may use ${sizeWords(limit)}: give its pod more under Memory` : " Give its pod more under Memory"}, in Settings, under Terminals.`;
+
+/** Why the cluster ended a pod by itself: the kernel's end at its limit, or its machine short of room. Nothing for an end that's the program's, mine or the hours'. */
+function endedBecause(pod: z.infer<typeof podSchema>): string | undefined {
+  const state = pod.status?.containerStatuses?.find((container) => container.name === CONTAINER)?.state;
+  if (state?.terminated?.reason === "OOMKilled") return outOfMemoryWords(pod.spec?.containers?.find((container) => container.name === CONTAINER)?.resources?.limits?.memory);
+  if (pod.status?.reason === "Evicted") return `The cluster ended it, since its machine ran short${pod.status.message ? `: ${cut(pod.status.message)}` : "."}`;
+  return undefined;
+}
+
+const UNITS: Readonly<Record<string, number>> = { m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, Ki: 2 ** 10, Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40, Pi: 2 ** 50 };
+/** A quantity as Kubernetes writes one, "24Gi", "6026728Ki", "2500m" or "4", as a number. Nothing for any other form, and for none at all. */
+function quantity(text: string | undefined): number | undefined {
+  const [, number = "", unit = ""] = /^(\d+(?:\.\d+)?)([a-zA-Z]{0,2})$/.exec(text ?? "") ?? [];
+  const times = unit === "" ? 1 : UNITS[unit];
+  const value = Number(number) * (times ?? 0);
+  return number !== "" && value > 0 ? value : undefined;
+}
+const least = (values: readonly (number | undefined)[]): number | undefined => values.reduce<number | undefined>((low, value) => (value === undefined ? low : Math.min(low ?? value, value)), undefined);
+const largest = (values: readonly (number | undefined)[]): number | undefined => values.reduce<number | undefined>((high, value) => (value === undefined ? high : Math.max(high ?? value, value)), undefined);
+
+const QUOTA = /exceeded quota: ([^,\s]+), requested: (\S+), used: (\S+), limited: (\S+)/;
+/** A quota's refusal in plain words, with what to do about it: it counts what each terminal may use. The cluster's own words when they aren't a quota's. */
+function roomWords(message: string, namespace: string): string {
+  const [, quota, ...lists] = QUOTA.exec(message) ?? [];
+  if (!quota) return message;
+  const [asked = {}, used = {}, all = {}] = lists.map((list) => Object.fromEntries(list.split(",").filter(Boolean).map((one) => one.split("=") as [string, string])));
+  const what = Object.keys(asked)[0] ?? "";
+  const of = ({ "limits.memory": " of memory", "requests.memory": " of reserved memory", "requests.cpu": " reserved processors" } as Record<string, string>)[what];
+  const taken =
+    what === "pods"
+      ? `it has ${used[what]} terminals, the most its quota allows`
+      : `its terminals may have ${sizeWords(all[what] ?? "")}${of ?? ` of ${what}`} together, ${sizeWords(used[what] ?? "")} is given out, and this one asks for ${sizeWords(asked[what] ?? "")}`;
+  return `The namespace ${namespace} has no room for it: ${taken}. Remove a terminal you're done with, give its pod less, or raise the quota: kubectl -n ${namespace} edit resourcequota ${quota}`;
 }
 
 /** How far sluis's lines are in a container that's up. */
@@ -396,6 +414,8 @@ export interface Progress {
   exit?: number;
   /** It was ended for running as long as its kind may. */
   tooLong: boolean;
+  /** What the guard on its memory ended last, when it did (memory-guard.ts). */
+  endedForMemory?: EndedForMemory;
 }
 
 interface RunOptions {
@@ -405,8 +425,6 @@ interface RunOptions {
   onOutput?: (data: Buffer) => void | Promise<void>;
   /** Collected output beyond this ends the program with an error. */
   maxOutput?: number;
-  /** The container it runs in: a terminal's, unless said. */
-  container?: string;
 }
 interface RunResult {
   /** The program's exit code, when the cluster said it. */
@@ -457,6 +475,12 @@ export interface McpHold {
 export interface TerminalCluster {
   /** Whether the cluster answers, and whether the context's namespace was made ready: the file's NetworkPolicy is what tells. */
   look(): Promise<{ state: ClusterState; said?: string }>;
+  /**
+   * The most one terminal can use there (2026-12-19): by the namespace's quotas, and by the
+   * cluster's largest machine. Never throws: what the sign-in may not read is left out. sluis's
+   * own account may read the quota, and no machine, which is outside its namespace.
+   */
+  limits(): Promise<ClusterLimits>;
   /**
    * Starts a terminal: the Job held back, its Secret and its NetworkPolicy as belonging to it,
    * and then the Job let go. If a step fails the Job is removed again, and what belongs to it
@@ -529,14 +553,6 @@ export interface TerminalCluster {
    */
   testNetwork(options?: { everyMs?: number; withinMs?: number }): Promise<boolean>;
   /**
-   * A kind tried from inside the cluster (PLAN.md M33, "A kind tested, on my click"): a small
-   * container with the kind's network made as for a start looks the names up, as a start does,
-   * lets through what its list's names were found as, and tries each address and port. Each try
-   * comes back with the addresses a name was found as, and reached, refused, no answer within
-   * three seconds, or not found. Its Job is removed after. Throws a ClusterError when it couldn't run.
-   */
-  testKind(test: { choice: TerminalNetworkChoice; tries: readonly { host: string; port: number }[] }, options?: { everyMs?: number; withinMs?: number; settleMs?: number }): Promise<KindTried[]>;
-  /**
    * Looks names up inside the container, by its own resolver and so the cluster's name server
    * (2026-12-18: "the network settings should be from the perspective of the terminal"): each
    * name's IPv4 addresses, and none for one that isn't found. Throws when the image can't look up.
@@ -556,12 +572,16 @@ const cut = (text: string | undefined) => (text ? text.slice(0, 600) : undefined
  */
 const WRITE_CONFIG_FILE = `p="$0"; case "$p" in "~/"*) p="\${HOME:-/root}/\${p#??}";; esac; d="\${p%/*}"; { [ -z "$d" ] || mkdir -p "$d"; } && cat > "$p"`;
 
-const PROGRESS = `cat ${SLUIS_FOLDER}/exit 2>/dev/null || echo; [ -e ${SLUIS_FOLDER}/running ] && echo running; [ -e ${SLUIS_FOLDER}/too-long ] && echo too-long; true`;
+const PROGRESS = `cat ${SLUIS_FOLDER}/exit 2>/dev/null || echo; [ -e ${SLUIS_FOLDER}/running ] && echo running; [ -e ${SLUIS_FOLDER}/too-long ] && echo too-long
+${SAY_ENDED_FOR_MEMORY}`;
 /** The same, said when it changes: it ignores Stop's first two signals, so it mostly lives to say the end. */
 const WATCH = `trap '' TERM HUP
 until [ -e ${SLUIS_FOLDER}/running ] || [ -e ${SLUIS_FOLDER}/exit ]; do sleep 1; done
 if [ -e ${SLUIS_FOLDER}/running ]; then echo running; fi
-until [ -e ${SLUIS_FOLDER}/exit ]; do sleep 1; done
+until [ -e ${SLUIS_FOLDER}/exit ]; do
+sleep 1
+${SAY_ENDED_FOR_MEMORY}
+done
 if [ -e ${SLUIS_FOLDER}/too-long ]; then echo too-long; fi
 echo "exit $(cat ${SLUIS_FOLDER}/exit)"`;
 /**
@@ -584,19 +604,6 @@ else
   echo unknown
 fi`;
 
-/**
- * Each address and port the script is given, as `host:port`, tried with the test image's `nc`:
- * a line `host:port reached`, `refused` when it failed at once, or `silent` when it failed after
- * waiting (2026-12-18, measured on Minikube: busybox's `nc -z` says nothing, and fails within a
- * second when refused and after its three seconds when nothing answers).
- */
-const TRY_EACH = `for t in "$@"; do
-  h="\${t%:*}"; p="\${t##*:}"; s=$(date +%s)
-  if nc -z -w 3 "$h" "$p" 2>/dev/null; then r=reached
-  else e=$(date +%s); if [ $((e - s)) -ge 2 ]; then r=silent; else r=refused; fi; fi
-  echo "$t $r"
-done`;
-
 /** The files under /workspace, outside every `.git`, a line each: size, time, path. Says which program the image lacks, if one. */
 const LIST_FILES = `for p in find stat head; do command -v $p >/dev/null 2>&1 || { echo "no-$p"; exit 0; }; done
 cd ${WORKSPACE} 2>/dev/null || exit 3
@@ -617,7 +624,7 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
   const run = async (pod: string, command: readonly string[], options: RunOptions = {}): Promise<RunResult> => {
     const namespace = await cluster.namespace();
     const query = command.map((part) => `command=${q(part)}`).join("&");
-    const stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${options.container ?? CONTAINER}&${query}&stdout=true&stderr=true${options.input === undefined ? "" : "&stdin=true"}`);
+    const stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&${query}&stdout=true&stderr=true${options.input === undefined ? "" : "&stdin=true"}`);
     return collect(stream, options);
   };
 
@@ -635,29 +642,18 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       const events = await cluster.call("GET", `/api/v1/namespaces/${q(namespace)}/events?fieldSelector=${q(`involvedObject.kind=Job,involvedObject.name=${name}`)}`, eventList);
       const warnings = events.items.filter((event) => event.type === "Warning" && event.message);
       warnings.sort((a, b) => (a.lastTimestamp ?? "").localeCompare(b.lastTimestamp ?? ""));
-      return cut(warnings.at(-1)?.message);
+      const last = warnings.at(-1)?.message;
+      return cut(last && roomWords(last, namespace));
     } catch {
       return undefined;
     }
   };
 
-  /** Names looked up in a container, by its own resolver: each name's IPv4 addresses, none for one not found. */
-  const lookUpIn = async (pod: string, names: readonly string[], container?: string): Promise<Map<string, string[]>> => {
-    const said = (await run(pod, ["sh", "-c", LOOK_UP, "sluis-look-up", ...names], { maxOutput: 64 * 1024, ...(container ? { container } : {}) })).out.toString("utf8");
-    if (said.trim() === "no-lookup") throw new ClusterError("failed", `The image can't look a name up: it has neither getent nor nslookup. List ${names.join(" and ")} by ${names.length > 1 ? "their addresses" : "its address"} instead, or start it from another image.`);
-    const found = new Map<string, string[]>(names.map((name) => [name, []]));
-    for (const line of said.split("\n")) {
-      const [name = "", address = ""] = line.trim().split(/\s+/);
-      const addresses = found.get(name);
-      if (addresses && /^\d{1,3}(\.\d{1,3}){3}$/.test(address) && networkAddressOf(address) && !addresses.includes(address)) addresses.push(address);
-    }
-    return found;
-  };
-
   const progress = async (pod: string): Promise<Progress> => {
     const [first = "", ...words] = (await run(pod, ["sh", "-c", PROGRESS], { maxOutput: 4096 })).out.toString("utf8").split("\n");
     const exit = exitOf(first);
-    return { running: words.includes("running"), tooLong: words.includes("too-long"), ...(exit !== undefined ? { exit } : {}) };
+    const ended = endedForMemoryOf(words.find((word) => word.startsWith("memory "))?.slice(7) ?? "");
+    return { running: words.includes("running"), tooLong: words.includes("too-long"), ...(exit !== undefined ? { exit } : {}), ...(ended ? { endedForMemory: ended } : {}) };
   };
 
   return {
@@ -672,9 +668,23 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       }
     },
 
+    limits: async () => {
+      const namespace = await cluster.namespace();
+      const unread = () => ({ items: [] });
+      const [quotas, nodes] = await Promise.all([
+        cluster.call("GET", `/api/v1/namespaces/${q(namespace)}/resourcequotas`, quotaList, { timeoutMs: 6000 }).catch(unread),
+        cluster.call("GET", "/api/v1/nodes?limit=200", nodeList, { timeoutMs: 6000 }).catch(unread),
+      ]);
+      const hard = quotas.items.map((one) => one.spec?.hard);
+      const machines = nodes.items.map((one) => one.status?.allocatable);
+      const memory = least([...hard.map((one) => quantity(one?.["limits.memory"])), largest(machines.map((one) => quantity(one?.memory)))]);
+      const processors = least([...hard.map((one) => quantity(one?.["limits.cpu"])), largest(machines.map((one) => quantity(one?.cpu)))]);
+      return { ...(memory ? { memoryGb: Math.round((memory / 2 ** 30) * 10) / 10 } : {}), ...(processors ? { processors } : {}) };
+    },
+
     start: async (spec) => {
       const namespace = await cluster.namespace();
-      const hasSecret = Object.keys(spec.secrets).length > 0;
+      const hasSecret = Object.keys(environmentOf(spec)).length > 0;
       const job = await cluster.call("POST", jobs(namespace), made, { body: jobOf(spec, hasSecret) });
       try {
         if (hasSecret) await cluster.call("POST", `/api/v1/namespaces/${q(namespace)}/secrets`, anything, { body: secretOf(spec, job.metadata.uid) });
@@ -710,7 +720,8 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       if (state?.running && !pod.metadata.deletionTimestamp) return { stage: "up", ...named };
       if (state?.terminated || pod.status?.phase === "Succeeded" || pod.status?.phase === "Failed" || pod.metadata.deletionTimestamp) {
         const said = cut(state?.terminated?.message ?? pod.status?.message) ?? (state?.terminated?.reason && state.terminated.reason !== "Completed" ? state.terminated.reason : undefined);
-        return { stage: "over", ...named, ...(said ? { said } : {}) };
+        const why = endedBecause(pod);
+        return { stage: "over", ...named, ...(said ? { said } : {}), ...(why ? { why } : {}) };
       }
       if (state?.waiting?.reason && STUCK.has(state.waiting.reason)) return { stage: "stuck", ...named, said: cut(state.waiting.message) ?? state.waiting.reason };
       const unplaced = pod.status?.conditions?.find((condition) => condition.type === "PodScheduled" && condition.status === "False");
@@ -892,6 +903,11 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
           for (const line of lines) {
             if (line === "running") seen.running = true;
             else if (line === "too-long") seen.tooLong = true;
+            else if (line.startsWith("memory ")) {
+              const guarded = endedForMemoryOf(line.slice(7));
+              if (!guarded) continue;
+              seen.endedForMemory = guarded;
+            }
             else if (line.startsWith("exit ")) {
               const exit = exitOf(line.slice(5));
               if (exit === undefined) continue;
@@ -949,57 +965,16 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       }
     },
 
-    lookUp: async (pod, names) => lookUpIn(pod, names),
-
-    testKind: async ({ choice, tries }, { everyMs = 1000, withinMs = KIND_TEST_UP_SECONDS * 1000, settleMs = 1000 } = {}) => {
-      const namespace = await cluster.namespace();
-      const name = `sluis-kind-test-${[...randomBytes(6)].map((byte) => ALPHABET[byte % ALPHABET.length]).join("")}`;
-      const didnt = (why: string) => new ClusterError("failed", `The test container didn't run: ${why}`);
-      const job = await cluster.call("POST", jobs(namespace), made, { body: kindTestJobOf(name) });
-      try {
-        // Its network first: the namespace's own lets nothing through until it's there, and nothing is tried before it is.
-        await cluster.call("POST", policies(namespace), anything, { body: kindTestPolicyOf(name, job.metadata.uid, networkOf(choice)) });
-        const until = Date.now() + withinMs;
-        let pod: string | undefined;
-        while (!pod) {
-          const found = (await cluster.call("GET", `${pods(namespace)}?labelSelector=${q(`job-name=${name}`)}`, podList)).items[0];
-          const state = found?.status?.containerStatuses?.find((container) => container.name === KIND_TEST)?.state;
-          if (found && state?.running && !found.metadata.deletionTimestamp) pod = found.metadata.name;
-          else if (state?.terminated || found?.status?.phase === "Failed") throw didnt(cut(state?.terminated?.message) ?? "it ended before anything was tried.");
-          else if (state?.waiting?.reason && STUCK.has(state.waiting.reason)) throw didnt(cut(state.waiting.message) ?? state.waiting.reason);
-          else {
-            if (!found) {
-              const said = await whyNoPod(namespace, name);
-              if (said) throw didnt(said);
-            }
-            if (Date.now() >= until) throw new ClusterError("silent", `The test container didn't come up within ${Math.round(withinMs / 1000)} seconds. Try again once the cluster has fetched ${NETWORK_TEST_IMAGE}.`);
-            await new Promise((resolve) => setTimeout(resolve, everyMs));
-          }
-        }
-        // Its names looked up in it, as a start does, and what the list's names were found as let through.
-        const isAddress = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
-        const names = [...new Set([...tries.map((one) => one.host).filter((host) => !isAddress(host)), ...networkNames(choice)])];
-        const found = names.length > 0 ? await lookUpIn(pod, names, KIND_TEST) : new Map<string, string[]>();
-        const reach = namesReach(choice, found);
-        if (reach.length > 0) {
-          await cluster.call("POST", policies(namespace), anything, { body: namesPolicyOf(name, job.metadata.uid, reach, KIND_TEST_LABEL) });
-          // A cluster's network plugin takes a moment to hold a new policy.
-          await new Promise((resolve) => setTimeout(resolve, settleMs));
-        }
-        const toTry = tries.filter((one) => isAddress(one.host) || (found.get(one.host)?.length ?? 0) > 0);
-        const said = toTry.length === 0 ? "" : (await run(pod, ["sh", "-c", TRY_EACH, "sluis-try", ...toTry.map((one) => `${one.host}:${one.port}`)], { container: KIND_TEST, maxOutput: 64 * 1024 })).out.toString("utf8");
-        const results = new Map(said.split("\n").flatMap((line) => {
-          const [target = "", word = ""] = line.trim().split(/\s+/);
-          return word === "reached" || word === "refused" || word === "silent" ? [[target, word] as const] : [];
-        }));
-        return tries.map((one): KindTried => {
-          const addresses = isAddress(one.host) ? undefined : (found.get(one.host) ?? []);
-          if (addresses && addresses.length === 0) return { ...one, result: "not-found" };
-          return { ...one, ...(addresses ? { found: addresses } : {}), result: results.get(`${one.host}:${one.port}`) ?? "silent" };
-        });
-      } finally {
-        await remove(name).catch(() => undefined);
+    lookUp: async (pod, names) => {
+      const said = (await run(pod, ["sh", "-c", LOOK_UP, "sluis-look-up", ...names], { maxOutput: 64 * 1024 })).out.toString("utf8");
+      if (said.trim() === "no-lookup") throw new ClusterError("failed", `The image can't look a name up: it has neither getent nor nslookup. List ${names.join(" and ")} by ${names.length > 1 ? "their addresses" : "its address"} instead, or start it from another image.`);
+      const found = new Map<string, string[]>(names.map((name) => [name, []]));
+      for (const line of said.split("\n")) {
+        const [name = "", address = ""] = line.trim().split(/\s+/);
+        const addresses = found.get(name);
+        if (addresses && /^\d{1,3}(\.\d{1,3}){3}$/.test(address) && networkAddressOf(address) && !addresses.includes(address)) addresses.push(address);
       }
+      return found;
     },
 
     allow: async (name, to) => {

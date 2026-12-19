@@ -16,7 +16,6 @@ const facts = (extra: Partial<AgentSettingsFacts> = {}): AgentSettingsFacts => (
   jobs: [],
   clusterNetworks: [],
   terminals: [],
-  kindTests: [],
   ...extra,
 });
 
@@ -44,7 +43,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     const reading = agentSettingsOverviewSchema.parse(
       agentSettingsReading(
         facts({
-          values: { ...DEFAULT_SETTINGS, "terminals.enabled": true, "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }], "terminals.kinds": [QWEN] },
+          values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.168.64.2:8443" }], "terminals.pods": [QWEN] },
           held: { "connections.jira.address": "https://elsewhere.example.com" },
           problems: [
             { id: "planning.days", line: 4, message: "Give a number of days." },
@@ -52,7 +51,7 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
           ],
           secrets: [
             { name: "jira.read", use: "read", saved: true, savedAt: "2026-12-01T00:00:00.000Z", expiresAt: "2026-12-20", usedBy: [{ id: "connections.jira.readToken", title: "Jira: read token" }] },
-            { name: "llama", use: "read", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "terminals.kinds", title: "Qwen Code" }] },
+            { name: "llama", use: "read", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "terminals.pods", title: "Qwen Code" }] },
           ],
           syncs: [{ source: "azure-devops", project: "Phoenix", lastPollAt: "2026-12-18T11:58:00.000Z", lastFullAt: null, lastError: "Azure DevOps rejected the read token (401)." }],
           jobs: [{ key: "full", last: { startedAt: "2026-12-18T02:00:00.000Z", finishedAt: "2026-12-18T02:01:00.000Z", outcome: "failed", problem: "Jira didn't answer." } }],
@@ -83,8 +82,8 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
 
   it("gives a kind's config file as it is, so a wrong address in it shows, and cuts a long text", () => {
     const long = { ...QWEN, name: "Long", files: [{ path: "~/.claude/settings.json", text: "x".repeat(AGENT_SETTING_TEXT_MAX + 50) }] };
-    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "terminals.kinds": [QWEN, long] } }), "terminals"));
-    const kinds = reading.settings.find((setting) => setting.id === "terminals.kinds")?.value as { files: { text: string }[] }[];
+    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: { ...DEFAULT_SETTINGS, "terminals.pods": [QWEN, long] } }), "terminals"));
+    const kinds = reading.settings.find((setting) => setting.id === "terminals.pods")?.value as { files: { text: string }[] }[];
     expect(kinds[0]?.files[0]?.text).toContain("http://localhost:9931/v1");
     expect(kinds[1]?.files[0]?.text).toMatch(/… \(cut: 50 characters more\)$/);
   });
@@ -104,43 +103,29 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
       ),
     );
     const found = reading.found.join("\n");
-    expect(found).toContain("The cluster sluis-minikube (https://192.168.64.2:8443) doesn't hold a terminal to its network: None and a list can't be chosen there, only the internet, as a test container found on 2026-12-18T11:00:00.000Z.");
+    expect(found).toContain("The cluster sluis-minikube (https://192.168.64.2:8443) doesn't hold a terminal to its network: a list can't be chosen there, only the internet, as a test container found on 2026-12-18T11:00:00.000Z.");
     // One that isn't switched on isn't said.
     expect(found).not.toContain("smeding");
     expect(found).toContain("The terminal ab12cd (Qwen Code, on sluis-minikube), started 2026-12-18T10:00:00.000Z: is failed, ended 2026-12-18T10:01:00.000Z, its program's exit code 1. Said: The setup ended with an error (1)");
     expect(found).toContain("Not kept here: what a terminal's screen shows");
   });
 
-  it("says what a kind's network won't let through, from the settings alone, and each kind's last test on a cluster switched on", () => {
+  it("says what a kind's network won't let through, from the settings alone, and nothing on a cluster that keeps nothing back", () => {
     const MINIKUBE = { name: "sluis-minikube", server: "https://192.168.64.2:8443" };
     const qwen = { ...QWEN, files: [{ path: "~/.qwen/settings.json", text: `{"env":{"OPENAI_BASE_URL":"http://192.168.64.1:9931/v1"}}` }] };
-    const test = {
-      kind: "Qwen Code",
-      context: MINIKUBE.name,
-      server: MINIKUBE.server,
-      at: "2026-12-18T21:05:00.000Z",
-      network: "internet" as const,
-      tried: [{ host: "192.168.64.1", port: 9931, from: ["~/.qwen/settings.json"], result: "silent" as const }],
-      held: true,
-    };
-    const withKinds = facts({ values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [MINIKUBE], "terminals.kinds": [qwen] }, kindTests: [test, { ...test, context: "smeding", server: "https://k8s.example.com" }] });
+    const withKinds = facts({ values: { ...DEFAULT_SETTINGS, "terminals.clusters.contexts": [MINIKUBE], "terminals.pods": [qwen] } });
     const reading = agentSettingsSectionSchema.parse(agentSettingsReading(withKinds, "terminals"));
     const found = reading.found.join("\n");
     expect(found).toContain("Qwen Code needs 192.168.64.1:9931 (from ~/.qwen/settings.json), and its network won't let it through: A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931.");
-    expect(found).toContain("Tested Qwen Code on sluis-minikube at 2026-12-18T21:05:00.000Z. 192.168.64.1:9931 (from ~/.qwen/settings.json): no answer within 3 seconds");
-    // A cluster that isn't switched on isn't said.
-    expect(found).not.toContain("smeding");
+    // On a cluster that keeps nothing back, there's no such line, and no advice to list what can't be listed there.
+    const loose = facts({ ...withKinds, clusterNetworks: [{ context: MINIKUBE.name, server: MINIKUBE.server, held: false, at: "2026-12-18T21:05:00.000Z", by: "test" }] });
+    expect(agentSettingsSectionSchema.parse(agentSettingsReading(loose, "terminals")).found.join("\n")).not.toContain("its network won't let it through");
     const wrong = agentSettingsOverviewSchema.parse(agentSettingsReading(withKinds)).sections.find((one) => one.section === "terminals")?.wrong ?? [];
-    expect(wrong).toEqual([
-      expect.stringContaining("Qwen Code needs 192.168.64.1:9931"),
-      "Qwen Code's last test on sluis-minikube: 192.168.64.1:9931 (from ~/.qwen/settings.json): no answer within 3 seconds: the network doesn't let it through, or nothing is there.",
-    ]);
-    // Nothing kind-tested yet, it says so.
-    expect(agentSettingsSectionSchema.parse(agentSettingsReading(facts(), "terminals")).found).toContain("No kind has been tested on a cluster that's switched on.");
+    expect(wrong).toEqual([expect.stringContaining("Qwen Code needs 192.168.64.1:9931")]);
   });
 
   it("says where the settings page shows a setting, and nothing for an id that isn't one", () => {
-    expect(settingPlace("terminals.kinds")).toEqual({ section: "terminals", setting: "terminals.kinds" });
+    expect(settingPlace("terminals.pods")).toEqual({ section: "terminals", setting: "terminals.pods" });
     expect(settingPlace("ai.skills.on")).toEqual({ section: "ai", setting: "ai.skills.on" });
     expect(settingPlace("no.such")).toBeUndefined();
   });
@@ -153,7 +138,7 @@ describe("what the agent may propose of its settings (PLAN.md M33)", () => {
   it("refuses a restricted setting, and one that sets the agent's own reach, with what to do instead", () => {
     expect(agentMayPropose("terminals.removeAfterHours")).toBeUndefined();
     expect(agentMayPropose("connections.jira.address")).toContain("only the person changes, on the settings page");
-    expect(agentMayPropose("terminals.kinds")).toContain("open it with show_setting");
+    expect(agentMayPropose("terminals.pods")).toContain("open it with show_setting");
     expect(agentMayPropose("ai.skills.enabled")).toContain("decides what you may reach yourself");
     expect(agentMayPropose("ai.memories.knowledge")).toContain("decides what you may reach yourself");
     expect(agentMayPropose("no.such")).toBe("There's no setting no.such. Use an id as read_settings gives it.");
@@ -171,6 +156,20 @@ describe("what the agent may propose of its settings (PLAN.md M33)", () => {
       ].filter((line) => line.before !== line.after),
     });
     expect(checkSettingsProposal([{ id: "terminals.removeAfterHours", reset: true }], values, withoutFile)).toEqual({ lines: [{ id: "terminals.removeAfterHours", before: 12, after: 24, reset: true }] });
+  });
+
+  it("keeps a line that names a variable as it's written, checked with its value, and refuses one without a value (PLAN.md M38)", () => {
+    const model = "${variable:model.name}";
+    const variables = { mine: { "model.name": "qwen" }, system: {} };
+    expect(checkSettingsProposal([{ id: "ai.chat.model", value: model }], values, withoutFile, variables)).toMatchObject({ lines: [{ id: "ai.chat.model", after: model }] });
+    expect(checkSettingsProposal([{ id: "ai.chat.model", value: model }], values, withoutFile)).toMatchObject({ problem: expect.stringContaining("There's no variable model.name.") });
+  });
+
+  it("names the variables there are in the reading without a section, and none of their values", () => {
+    const reading = agentSettingsReading(facts({ variables: { mine: { "model.host": "models.example.com" }, system: { "machine.user": "sanne" } } }));
+    expect(JSON.stringify(reading)).toContain("${variable:model.host}: the person's own.");
+    expect(JSON.stringify(reading)).toContain("${variable:machine.user}");
+    expect(JSON.stringify(reading)).not.toMatch(/models\.example\.com|sanne/);
   });
 
   it("keeps nothing when a line is refused, and says every problem", () => {

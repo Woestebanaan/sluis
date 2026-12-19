@@ -20,6 +20,12 @@
  *   `confirm` (core's settings-layers.ts). What I said yes to is kept by whoever opens the
  *   store (`confirmed`: the database, packages/db/src/settings.ts), not in the folder, so a
  *   file copied in from elsewhere brings no yes of its own.
+ * - A line may name variables, `${variable:name}` (core's variables.ts, M38). This store opens
+ *   variables.jsonc, mine (variables-store.ts), and looks at the machine for sluis's own
+ *   (machine.ts), again every ten seconds, and the values follow when either changes. The file
+ *   keeps a reference as it's written, and so does `state().written`. `changeVariables` writes
+ *   one of mine, for the app's own window: the restricted lines that name it and were said yes
+ *   to are said yes to as they read with it.
  * - It writes settings.schema.json beside the file, so any editor completes and checks it.
  * - A line under an id its setting had before (`was` in core's list) is read as that setting's.
  *   `rename`, on my click in the app's own window, gives every such line its id of today in
@@ -38,6 +44,7 @@ import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/
 import path from "node:path";
 import {
   changedSettings,
+  chatVariables,
   EARLIER_SETTING_IDS,
   RENAMED_COPY_FILE,
   RESET_SETTINGS_COPY_FILE,
@@ -45,20 +52,29 @@ import {
   effectsOf,
   FILLED_IN_MARK,
   GONE_SETTINGS,
+  machineVariables,
   newSettingsFile,
   resolveSettings,
   sameValue,
   settingPlaceWords,
   SETTINGS,
   settingsJsonSchema,
+  variablesNamedIn,
   waitingLines,
+  type MachineFacts,
+  type ResolvedSettings,
   type SettingEffect,
   type SettingId,
   type SettingLayer,
   type SettingsProblem,
   type SettingsValues,
+  type VariableLayers,
+  type Variables,
+  type VariablesProblem,
 } from "@planner/core";
 import { changeSettingsText, readSettingsText, renameSettingLines, type FilledIn } from "./file";
+import { readMachine, type ReadMachine } from "./machine";
+import { openVariablesStore, VariablesFileError, type VariablesChange } from "./variables-store";
 
 export const SETTINGS_FILE = "settings.jsonc";
 /** The file's name before its name said that it takes comments: a file by that name is taken along once, when the folder is next opened (PLAN.md M28). */
@@ -96,10 +112,16 @@ const FILLED_IN: FilledIn = { mark: FILLED_IN_MARK, waiting: (id) => waitingLine
 const SETTLE_MS = 100;
 /** How often the file is looked at besides, for a change the watch didn't tell of. */
 const LOOK_MS = 2_000;
+/** How often the machine is looked at for sluis's own variables: its address changes with the network it's on. */
+const MACHINE_LOOK_MS = 10_000;
 
 interface SettingsState {
-  /** Every setting's value in use. */
+  /** Every setting's value in use, with its variables filled in. */
   values: SettingsValues;
+  /** The settings whose line names variables, each as it's written: what a change of one starts from. Also one that isn't used because a variable in it has no value. */
+  written: Partial<Record<SettingId, unknown>>;
+  /** The variables a line may name now: mine, and sluis's own. */
+  variables: VariableLayers;
   /** Where each one is from: its default, what sluis found, or the file. */
   from: Record<SettingId, SettingLayer>;
   /** What's wrong in the file, each with its line when it has one. */
@@ -162,11 +184,36 @@ export interface SettingsStore {
   rename(): Promise<SettingsState>;
   /** Makes the file when there's none, with the line that names its schema, so there's something to open in an editor. */
   create(): Promise<void>;
+  /** My own variables, in variables.jsonc. */
+  readonly variables: {
+    readonly file: string;
+    /** What's wrong in the file. */
+    problems(): readonly VariablesProblem[];
+    /**
+     * Writes variables, or takes them out, all or none. Refused when a setting that names one
+     * couldn't be used with its new value. Only for a change I make in the app's own window:
+     * it's a yes to the restricted lines that name them, which were said yes to before.
+     */
+    change(change: VariablesChange): Promise<SettingsState>;
+    create(): Promise<void>;
+    /** Takes the file away: for a reset I start in the app's own window. */
+    clear(): Promise<void>;
+  };
+  /** The values as a terminal on the cluster at this address gets them: with this machine's address as that one reaches it. */
+  valuesFor(cluster: string): Promise<SettingsValues>;
+  /** What the server at this address said of this model's context, in tokens: `sluis.chatContext`, while that's the chat model. */
+  chatContext(said: ChatContextSaid): void;
   /** What sluis found in the tools, by id: the layer between the defaults and the file. */
   found(values: Readonly<Record<string, unknown>>): void;
   /** Reads the file again now, without waiting to be told it changed. */
   reload(): Promise<void>;
   close(): void;
+}
+
+interface ChatContextSaid {
+  address: string;
+  model: string;
+  tokens: number;
 }
 
 /** The restricted settings' values I said yes to in the app's window, by id, kept outside the data folder's files. */
@@ -186,6 +233,8 @@ export interface SettingsStoreOptions {
    * file counts: for a test, or a tool nobody has to say yes to.
    */
   confirmed?: ConfirmedSettings;
+  /** What sluis's own variables are read from: this machine, unless a test gives its own. */
+  machine?: ReadMachine;
   /** Told what the store can't tell anyone else: a listener that threw, a folder it can't watch. */
   warn?: (message: string) => void;
 }
@@ -195,10 +244,8 @@ const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTINGS, id)
 const yesOfToday = (kept: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
   const yes: Record<string, unknown> = {};
   for (const [id, value] of Object.entries(kept)) if (!Object.hasOwn(EARLIER_SETTING_IDS, id)) yes[id] = value;
-  for (const [id, value] of Object.entries(kept)) {
-    const now = Object.hasOwn(EARLIER_SETTING_IDS, id) ? EARLIER_SETTING_IDS[id] : undefined;
-    if (now !== undefined && !Object.hasOwn(yes, now)) yes[now] = value;
-  }
+  // Of two earlier ids the later one counts, as in the file: a setting's `was` has it first.
+  for (const [earlier, now] of Object.entries(EARLIER_SETTING_IDS)) if (Object.hasOwn(kept, earlier) && !Object.hasOwn(yes, now)) yes[now] = kept[earlier];
   return yes;
 };
 /** Without the byte order mark some editors put at a file's start, which isn't JSON. */
@@ -225,13 +272,34 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let found: Readonly<Record<string, unknown>> = options.found ?? {};
   /** What I said yes to. Undefined: nobody keeps it, and every line counts. */
   let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? yesOfToday(await options.confirmed.read()) : undefined;
-  const layers = (file: Readonly<Record<string, unknown>>) => ({ file, found, gone: GONE_SETTINGS, ...(confirmed ? { confirmed } : {}) });
-  const first = resolveSettings(SETTINGS, layers({}));
-  let current: SettingsState = { ...first, withoutFile: first.values, lineNumbers: {}, revision: 0 };
+  const machine = options.machine ?? readMachine;
+  let facts: MachineFacts = await machine(undefined);
+  let contextSaid: ChatContextSaid | undefined;
+
+  /**
+   * The settings from the file's lines with these variables. The chat model's own variables come
+   * from the settings themselves, so they're read once without: a chat model named by its own
+   * variable has none.
+   */
+  const resolveWith = (file: Readonly<Record<string, unknown>>, mine: Variables, about: MachineFacts): { resolved: ResolvedSettings<typeof SETTINGS>; variables: VariableLayers } => {
+    const resolve = (variables: VariableLayers) => resolveSettings(SETTINGS, { file, found, gone: GONE_SETTINGS, variables, ...(confirmed ? { confirmed } : {}) });
+    const ofMachine = machineVariables(about);
+    const { "ai.chat.address": address, "ai.chat.model": model } = resolve({ mine, system: ofMachine }).values;
+    // Only of the model it was said of: another one's context is another's.
+    const context = contextSaid && contextSaid.address === address && contextSaid.model === model ? contextSaid.tokens : undefined;
+    const variables = { mine, system: { ...ofMachine, ...chatVariables({ address, model, context }, about) } };
+    return { resolved: resolve(variables), variables };
+  };
+  const first = resolveWith({}, {}, facts);
+  let current: SettingsState = { values: first.resolved.values, written: {}, variables: first.variables, from: first.resolved.from, problems: [], held: {}, withoutFile: first.resolved.values, lineNumbers: {}, revision: 0 };
+
+  await mkdir(options.folder, { recursive: true });
+  let opened = false;
+  const mineStore = await openVariablesStore({ folder: options.folder, watch: options.watch ?? true, warn, changed: () => opened && settle() });
 
   /** Works the layers out again, and tells the listeners when anything differs from before. */
   const settle = (): void => {
-    const resolved = resolveSettings(SETTINGS, layers(lines));
+    const { resolved, variables } = resolveWith(lines, mineStore.state().variables, facts);
     const problems = [
       ...fileProblems,
       ...resolved.problems.map((problem) => {
@@ -252,10 +320,14 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       !sameValue(current.problems, problems) ||
       !sameValue(current.from, resolved.from) ||
       !sameValue(current.held, resolved.held) ||
+      !sameValue(current.written, resolved.written) ||
+      // And one of the variables, which the page lists also when no setting names it.
+      !sameValue(current.variables, variables) ||
       !sameValue(current.withoutFile, withoutFile) ||
       // A line that moved is news to the page too: it says where each setting is in the file.
       !sameValue(current.lineNumbers, lineNumbers);
-    current = { values: resolved.values, from: resolved.from, problems, held: resolved.held, withoutFile, lineNumbers, revision: current.revision + (ids.length > 0 ? 1 : 0) };
+    current = { values: resolved.values, written: resolved.written, variables, from: resolved.from, problems, held: resolved.held, withoutFile, lineNumbers, revision: current.revision + (ids.length > 0 ? 1 : 0) };
+    lookFromCluster();
     if (!told) return;
     const changed: SettingsChanged = { ids, follows: effectsOf(SETTINGS, ids) };
     for (const listener of listeners) {
@@ -266,6 +338,23 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       }
     }
   };
+
+  /** The cluster this machine's address is looked at from: the first one switched on. */
+  const cluster = (): string | undefined => current.values["terminals.clusters.contexts"][0]?.server;
+  let seenFrom: string | undefined;
+  const lookAtMachine = async (): Promise<void> => {
+    const from = cluster();
+    seenFrom = from;
+    const next = await machine(from);
+    if (closed || sameValue(next, facts)) return;
+    facts = next;
+    settle();
+  };
+  /** Another cluster may know this machine by another address. */
+  const lookFromCluster = (): void => {
+    if (opened && cluster() !== seenFrom) void lookAtMachine().catch((error: unknown) => warn(`Couldn't look at this machine's address: ${words(error)}`));
+  };
+  let closed = false;
 
   const read = async (): Promise<void> => {
     let next: string | undefined;
@@ -330,17 +419,18 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     const refused: string[] = [];
     const lower = resolveSettings(SETTINGS, { found }).values;
     const toSet: Record<string, unknown> = {};
+    const yesTo: Record<string, unknown> = {};
     const toRemove = new Set<string>();
     for (const id of reset) {
       if (isSettingId(id)) toRemove.add(id);
       else refused.push(`There's no setting ${id}.`);
     }
     for (const [id, value] of Object.entries(set)) {
-      const checked = checkSetting(SETTINGS, id, value);
+      const checked = checkSetting(SETTINGS, id, value, current.variables);
       if ("problem" in checked) refused.push(checked.problem);
-      // The file holds only what differs from what counts without it.
-      else if (checked.value === undefined || (isSettingId(id) && sameValue(checked.value, lower[id]))) toRemove.add(id);
-      else toSet[id] = checked.value;
+      // The file holds only what differs from what counts without it, and what names a variable, which may differ tomorrow.
+      else if (checked.value === undefined || (!checked.names && isSettingId(id) && sameValue(checked.value, lower[id]))) toRemove.add(id);
+      else [toSet[id], yesTo[id]] = [checked.written, checked.asks];
     }
     if (refused.length > 0) throw new SettingsFileError([...refused, "Nothing was saved."]);
     // A setting written under its name of today no longer needs the line under an earlier one.
@@ -359,7 +449,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     if (confirmed) {
       const yes: Record<string, unknown> = { ...confirmed };
       for (const id of toRemove) delete yes[id];
-      for (const [id, value] of Object.entries(toSet)) if (isSettingId(id) && (SETTINGS[id] as { restricted?: true }).restricted) yes[id] = value;
+      for (const [id, value] of Object.entries(yesTo)) if (isSettingId(id) && (SETTINGS[id] as { restricted?: true }).restricted) yes[id] = value;
       confirmed = yes;
     }
     // No file is made only to say that nothing differs from the defaults.
@@ -408,6 +498,40 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     return current;
   };
 
+  const changeVariables = async (change: VariablesChange): Promise<SettingsState> => {
+    await read();
+    const after = await mineStore.after(change);
+    const { resolved } = resolveWith(lines, after, facts);
+    // A value some setting couldn't be used with is refused, rather than leaving that one at its default.
+    const invalid = (problem: SettingsProblem): boolean => problem.kind === "invalid" && !current.problems.some((one) => one.kind === "invalid" && one.id === problem.id);
+    const broken = Object.keys(change.set ?? {}).length > 0 ? resolved.problems.filter(invalid) : [];
+    if (broken.length > 0) throw new VariablesFileError(`With that value a setting that names it couldn't be used. ${broken.map((problem) => problem.message.replace(/ Until that's fixed, .*$/, "")).join(" ")} Nothing was saved.`);
+    const before = confirmed;
+    if (confirmed) {
+      // My change of a variable in the window is my yes to what the lines that name it say now. One that waited for a yes waits, and so does one that couldn't be read until now: I never said yes to it.
+      const { asks } = resolveWith(lines, mineStore.state().variables, facts).resolved;
+      const names = new Set([...Object.keys(change.set ?? {}), ...(change.remove ?? [])]);
+      const yes: Record<string, unknown> = { ...confirmed };
+      for (const [id, asked] of Object.entries(resolved.asks)) {
+        if (Object.hasOwn(current.held, id) || !Object.hasOwn(asks, id) || !variablesNamedIn(lines[id] ?? earlierLine(id)).some((name) => names.has(name))) continue;
+        yes[id] = asked;
+      }
+      confirmed = yes;
+    }
+    try {
+      await mineStore.change(change);
+    } catch (error) {
+      confirmed = before;
+      settle();
+      throw error;
+    }
+    if (confirmed && !sameValue(confirmed, before)) await keep();
+    settle();
+    return current;
+  };
+  /** A setting's line under an id it had before. */
+  const earlierLine = (id: string): unknown => ((isSettingId(id) ? SETTINGS[id].was : undefined) ?? []).map((old) => lines[old]).find((line) => line !== undefined);
+
   const renameLines = async (): Promise<SettingsState> => {
     await read();
     if (unreadable) {
@@ -425,7 +549,6 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     return current;
   };
 
-  await mkdir(options.folder, { recursive: true });
   // A file from before the name said it takes comments keeps its lines under the new name.
   const earlier = path.join(options.folder, EARLIER_SETTINGS_FILE);
   const there = (one: string): Promise<boolean> => stat(one).then(() => true, () => false);
@@ -435,6 +558,10 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   const schemaFile = path.join(options.folder, SETTINGS_SCHEMA_FILE);
   if ((await readFile(schemaFile, "utf8").catch(() => undefined)) !== schema) await writeFile(schemaFile, schema, { mode: 0o600 });
   await read();
+  // As the cluster that's switched on sees this machine, from the first moment.
+  await lookAtMachine();
+  settle();
+  opened = true;
   // The count is of changes while it's open: what the file held at the start is no change.
   current = { ...current, revision: 0 };
 
@@ -455,6 +582,8 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     // systems tell it nothing, and a file that's a link changes somewhere else.
     watchFile(file, { interval: LOOK_MS, persistent: false }, readSoon);
   }
+  const looking =
+    (options.watch ?? true) ? setInterval(() => void lookAtMachine().catch((error: unknown) => warn(`Couldn't look at this machine's address: ${words(error)}`)), MACHINE_LOOK_MS).unref() : undefined;
 
   return {
     file,
@@ -473,13 +602,38 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
         await write(NEW_SETTINGS_FILE);
         await read();
       }),
+    variables: {
+      file: mineStore.file,
+      problems: () => mineStore.state().problems,
+      change: (change) => inTurn(() => changeVariables(change)),
+      create: () => mineStore.create(),
+      clear: () =>
+        inTurn(async () => {
+          // As a change in the window first, so a line that names one isn't taken for changed outside the app. A file that can't be read goes all the same.
+          await changeVariables({ remove: Object.keys(mineStore.state().variables) }).catch(() => undefined);
+          await mineStore.clear();
+        }),
+    },
+    valuesFor: async (server) => resolveWith(lines, mineStore.state().variables, await machine(server)).resolved.values,
+    chatContext: (said) => {
+      if (sameValue(contextSaid, said)) return;
+      contextSaid = said;
+      settle();
+    },
     found: (values) => {
       found = values;
       settle();
     },
-    reload: () => inTurn(read),
+    reload: () =>
+      inTurn(async () => {
+        await mineStore.reload();
+        await read();
+      }),
     close: () => {
+      closed = true;
       clearTimeout(settling);
+      clearInterval(looking);
+      mineStore.close();
       watcher?.close();
       unwatchFile(file, readSoon);
       listeners.clear();

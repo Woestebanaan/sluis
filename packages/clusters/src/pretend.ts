@@ -13,15 +13,16 @@
  *
  * A name in a terminal's network is looked up in memory, as its container would: the cluster's
  * name server knows `model.example.com`, with two addresses of the documentation range, and no
- * other. `network` prints what the terminal may reach, its policies added up.
+ * other. `network` prints what the terminal may reach, its policies added up, and `hog` uses
+ * more memory than it may.
  */
-import { kindAddressVerdict, type KindTried, MCP_CONFIG_PATH, MCP_TOKEN_NAME, type NetworkAddress, TASK_FILE_PATH } from "@planner/core";
+import { MCP_CONFIG_PATH, MCP_TOKEN_NAME, type NetworkAddress, TASK_FILE_PATH } from "@planner/core";
 import type { Clusters, KubeconfigLook } from "./clusters";
 import { ClusterError, type ContainerStream } from "./client";
 import { createHash } from "node:crypto";
 import { mcpConfig, type McpOpening } from "./mcp";
 import { pathInside, readTar, tarEnd, tarHeader, tarPadding } from "./tar";
-import type { McpCommand, McpHold, PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
+import { type McpCommand, type McpHold, outOfMemoryWords, type PodLook, type Progress, type TerminalCluster, type TerminalSpec } from "./terminal";
 
 /** The made-up contexts: one made ready, one that isn't, one that signs in through a program. */
 const PRETEND_CONTEXTS: KubeconfigLook["contexts"] = [
@@ -52,6 +53,8 @@ interface Pretended {
   files: Map<string, { type: "file"; bytes: Buffer; runs: boolean; mtime: number } | { type: "folder" } | { type: "link"; linkTo: string }>;
   /** Ends every stream attached to it: the container is gone. */
   closers: Set<() => void>;
+  /** It used more memory than it may, so the cluster ended its container. */
+  outOfMemory?: boolean;
   /** /sluis/mcp.json, once it was written, and the servers in it. */
   mcp?: { servers: readonly string[]; config: string };
   /** sluis's hold on its MCP servers, while there is one. */
@@ -128,7 +131,7 @@ export function pretendClusters(): Clusters {
   const enter = (terminal: Pretended, line: string) => {
     const [command = "", ...rest] = line.trim().split(/\s+/);
     if (command === "echo") write(terminal, `${rest.join(" ")}\r\n`);
-    else if (command === "env") write(terminal, `${Object.keys(terminal.spec.secrets).map((name) => `${name}=(a secret)`).join("\r\n")}\r\n`);
+    else if (command === "env") write(terminal, `${[...Object.entries(terminal.spec.env ?? {}).map(([name, text]) => `${name}=${text}`), ...Object.keys(terminal.spec.secrets).map((name) => `${name}=(a secret)`)].join("\r\n")}\r\n`);
     else if (command === "network") {
       const { network } = terminal.spec;
       const to = network.kind === "addresses" ? [...network.to, ...terminal.allowed] : [];
@@ -167,7 +170,16 @@ export function pretendClusters(): Clusters {
       for (let depth = 1; depth < parts.length; depth++) if (!terminal.files.has(parts.slice(0, depth).join("/"))) terminal.files.set(parts.slice(0, depth).join("/"), { type: "folder" });
       terminal.files.set(at, { type: "file", bytes: Buffer.from(`${rest.slice(1).join(" ")}\n`), runs: false, mtime: Math.floor(Date.now() / 1000) });
     } else if (command === "rm" && rest[0]) terminal.files.delete(inWorkspace(rest[0]));
-    else if (command === "exit") {
+    else if (command === "hog") {
+      // As the cluster ends a container at its limit: without a word on the screen, and everything in it with it.
+      terminal.outOfMemory = true;
+      for (const close of [...terminal.closers]) close();
+      return;
+    } else if (command === "greedy") {
+      // As the guard on its memory ends a command: the shell says so, and the terminal goes on.
+      terminal.progress = { ...terminal.progress, endedForMemory: { name: "greedy", mb: 3480, at: Math.floor(Date.now() / 1000) } };
+      write(terminal, "Killed\r\n");
+    } else if (command === "exit") {
       end(terminal, /^\d{1,3}$/.test(rest[0] ?? "") ? Number(rest[0]) : 0);
       return;
     } else if (command !== "") write(terminal, `sh: ${command}: not found\r\n`);
@@ -222,6 +234,8 @@ export function pretendClusters(): Clusters {
 
   const cluster = (ready: boolean): TerminalCluster => ({
     look: async () => (ready ? { state: "ready" } : { state: "notReady" }),
+    // The quota Make it ready sets, on machines of sixteen processors.
+    limits: async () => ({ memoryGb: 24, processors: 16 }),
     start: async (spec) => {
       if (!ready) throw new ClusterError("rejected", "The cluster said: this namespace wasn't made ready.");
       if (terminals.has(spec.name)) throw new ClusterError("conflict", `The cluster said: jobs.batch "${spec.name}" already exists`, 409);
@@ -231,6 +245,7 @@ export function pretendClusters(): Clusters {
       const terminal = terminals.get(name);
       if (!terminal) return { stage: "gone" };
       terminal.looks += 1;
+      if (terminal.outOfMemory) return { stage: "over", pod: terminal.pod, why: outOfMemoryWords(`${terminal.spec.memoryGb}Gi`) };
       if (NO_IMAGE.test(terminal.spec.image)) return { stage: "stuck", pod: terminal.pod, said: `failed to pull and unpack image "${terminal.spec.image}": pull access denied, repository does not exist or may require authorization` };
       return { stage: terminal.looks < 2 ? "fetching" : "up", pod: terminal.pod };
     },
@@ -480,15 +495,6 @@ export function pretendClusters(): Clusters {
     holdsNetwork: async () => true,
     // A pretend cluster holds its terminals to their network, as one with a network plugin does.
     testNetwork: async () => true,
-    // And a kind's test finds what its network lets through: model.example.com as lookUp has it, a name under .invalid nowhere, any other at 192.0.2.20.
-    testKind: async ({ choice, tries }) =>
-      tries.map((one): KindTried => {
-        const named = !/^\d{1,3}(\.\d{1,3}){3}$/.test(one.host);
-        const found = !named ? undefined : one.host.endsWith(".invalid") || choice.network === "none" ? [] : one.host === "model.example.com" ? ["192.0.2.10", "192.0.2.11"] : ["192.0.2.20"];
-        if (found && found.length === 0) return { ...one, result: "not-found" };
-        const { verdict } = kindAddressVerdict(one, choice);
-        return { ...one, ...(found ? { found } : {}), result: verdict === "through" || (verdict === "maybe" && choice.network === "internet") ? "reached" : verdict === "itself" ? "refused" : "silent" };
-      }),
     lookUp: async (_pod, names) => new Map(names.map((name) => [name, name === "model.example.com" ? ["192.0.2.10", "192.0.2.11"] : []])),
     allow: async (name, to) => {
       const terminal = terminals.get(name);

@@ -1,24 +1,25 @@
 /**
  * New terminal (PLAN.md M31): what a terminal is started with, shown whole before it starts.
  * The task, what starts in it, where it runs, the folders whose copies go in (picked here for
- * this start, and listed nowhere in Settings), the secrets that go in (the ones I added, and no
- * other: listed is added) and the network. Start is my click, and nothing starts before it
+ * this start, and listed nowhere in Settings), what's in its environment (the kind's texts, and
+ * the secrets I added, and no other: listed is added) and the network. Start is my click, and nothing starts before it
  * (CLAUDE.md, hard rule 9).
  *
  * The task is a work item, searched for here, or the one it was opened on, which I can change
  * or clear; and Context, my own words, at the top of its task's file, or its task when there's
- * no item (2026-12-18). The kind's config files, its program's own settings, are shown as they
- * are: they're set in Settings › Terminals alone. The network is the kind's to start with, and
+ * no item (2026-12-18). What starts is a kind by its name, with a button to Settings › Terminals,
+ * where its image, command and config files are: they're no longer shown here (2026-12-19); a secret one names is, under Environment. The network is the kind's to start with, and
  * mine to choose for this start, with names in its list as well as addresses, and a warning
- * when it's none (2026-12-18). On a cluster that doesn't hold a terminal to its network, None
- * and a list can't be chosen, and Start waits for another (2026-12-18). What the kind needs that the
- * chosen network won't let through, from its config files and the list, is said under it (PLAN.md M33).
+ * when none is listed (2026-12-18). On a cluster that doesn't hold a terminal to its network, a
+ * list can't be chosen, and Start waits for the internet (2026-12-18). What the kind needs that the
+ * chosen network won't let through, from its config files, its environment and the list, is said under it (PLAN.md M33).
  *
  * A folder is picked in the system's own dialog in the app's window (the shell's `pick_folder`),
  * and typed in a browser, which has none; either way it's looked at before it's listed: what goes
- * in, and whether its `.git` holds a sign-in, which goes in only when I say so here.
+ * in, and whether its `.git` holds a sign-in, which goes in only when I say so here. No size is
+ * refused: above a GB together Start waits for my yes (2026-12-19).
  *
- * A secret is here by its name only. One of the kind's can be left out of this start, and one
+ * A secret is here by its name only. One of the kind's, or a text, can be left out of this start, and a secret
  * can be added to this start alone; neither changes the kind in Settings. The MCP servers sluis
  * passes through are chosen here alone, a kind has none (2026-12-14): sluis's own and each one I
  * added under Settings › AI › MCP servers (M32), each with its tree of tools, off at every start until
@@ -30,10 +31,10 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { type FolderLook, isJsonFile, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NO_NETWORK_WARNING, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { COPIES_ASK_BYTES, secretsInFiles, type FolderLook, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronsUpDown, FileCog, FileText, Folder, Loader2, X } from "lucide-react";
+import { ChevronsUpDown, FileText, Folder, Loader2, Settings, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Code } from "@/components/code";
 import { ItemSearch, PICKER_BUTTON } from "@/components/parent-search";
@@ -98,7 +99,7 @@ function namesOf(folders: readonly Pick<FolderLook, "name">[]): string[] {
 }
 
 /** The folders whose copies go in: each looked at by sluis before it's listed, with a way to take it out again. */
-function Folders({ picked, onChange }: { picked: Picked[]; onChange: (next: Picked[]) => void }) {
+function Folders({ picked, onChange, large, onLarge }: { picked: Picked[]; onChange: (next: Picked[]) => void; large: boolean; onLarge: (next: boolean) => void }) {
   const [typed, setTyped] = useState("");
   // The folders of earlier terminals, offered again: my own history, and no setting.
   const before = [...new Set((useTerminals().data?.terminals ?? []).flatMap((terminal) => terminal.folders.map((folder) => folder.path)))];
@@ -192,45 +193,24 @@ function Folders({ picked, onChange }: { picked: Picked[]; onChange: (next: Pick
           {errorMessage(look.error)}
         </p>
       )}
-      <p className="text-xs text-muted-foreground">Copies, without what .gitignore leaves out. Yours stay as they are.{total > 0 ? ` ${sizeText(total)} of 200 MB.` : ""}</p>
+      {total > COPIES_ASK_BYTES && (
+        <p className={amber}>
+          {large ? `${sizeText(total)} goes in, which can take a while. ` : `${sizeText(total)} is a lot to copy: it can take a while, and it takes that much of the cluster's disk. `}
+          <button type="button" className={settingsLink} onClick={() => onLarge(!large)}>
+            {large ? "Don't copy it" : "Copy it anyway"}
+          </button>
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Copies: yours stay as they are.{picked.some((folder) => folder.leftOut) && " Files your project ignores stay out."}
+        {picked.length > 1 && ` Together ${sizeText(total)}.`}
+      </p>
     </>
   );
 }
 
 const signInWords = ({ addresses, headers }: NonNullable<FolderLook["signIns"]>) =>
   [addresses > 0 ? `${addresses} ${addresses === 1 ? "address" : "addresses"} with a sign-in` : "", headers > 0 ? `${headers} sign-in ${headers === 1 ? "header" : "headers"}` : ""].filter(Boolean).join(" and ");
-
-/** The kind's config files, as Settings has them: each by its path, with Show. Changed in Settings alone. */
-function ConfigFiles({ kind }: { kind: { name: string; files?: readonly { path: string; text: string }[] | undefined } }) {
-  const files = kind.files ?? [];
-  const [shown, setShown] = useState<string>();
-  return (
-    <div className="flex flex-col gap-1 pt-1">
-      {files.map((file) => (
-        <div key={file.path} className="flex flex-col gap-1">
-          <div className="flex items-center gap-1.5 text-sm">
-            <FileCog className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="min-w-0 truncate font-mono text-xs" title={file.path}>
-              {file.path}
-            </span>
-            <Button type="button" variant="ghost" size="xs" className="ml-auto shrink-0 text-muted-foreground" aria-label={`${shown === file.path ? "Hide" : "Show"} ${file.path}`} aria-expanded={shown === file.path} onClick={() => setShown(shown === file.path ? undefined : file.path)}>
-              <FileText />
-              {shown === file.path ? "Hide" : "Show"}
-            </Button>
-          </div>
-          {shown === file.path && <Code code={file.text} language={isJsonFile(file.path) ? "json" : "text"} label={file.path} className="max-h-56" />}
-        </div>
-      ))}
-      <p className="text-xs text-muted-foreground">
-        {files.length > 0 ? `Written in before the setup. ${kind.name}'s own settings, its telemetry among them, are changed in ` : `${kind.name} has no config files. Add one in `}
-        <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
-          Settings, under Terminals
-        </Link>
-        .
-      </p>
-    </div>
-  );
-}
 
 interface Props {
   open: boolean;
@@ -276,7 +256,7 @@ function AddedServerWords({ server }: { server: McpServerView }) {
 }
 
 export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPending = false, proposal, onStarted }: Props) {
-  const kinds = useSetting("terminals.kinds").value;
+  const kinds = useSetting("terminals.pods").value;
   /** The MCP servers I added, each with the tools sluis's last look at it saw: listed, never started, by asking. */
   const added = useMcpServers({ enabled: open }).data?.servers ?? [];
   const clusters = useTerminalClusters().data;
@@ -297,6 +277,8 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   const [words, setWords] = useState("");
   const item = pickedItem === undefined ? openedOn : (pickedItem ?? undefined);
   const [folders, setFolders] = useState<Picked[]>([]);
+  /** I said yes to copies of more than a GB together: asked again for another folder. */
+  const [large, setLarge] = useState(false);
   /** The MCP servers for this start with their tools, once one was ticked: none until then. */
   const [mcp, setMcp] = useState<TerminalMcp>();
   /** The network chosen for this start, its list as typed: the kind's until I choose. */
@@ -324,6 +306,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
     setPickedItem(undefined);
     setWords("");
     setFolders([]);
+    setLarge(false);
     setMcp(undefined);
     setNetworkChoice(undefined);
     if (proposedKind) setKindName(proposedKind);
@@ -331,16 +314,20 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   }, [open, reset, proposedKind]);
 
   const secrets = kind ? [...kind.secrets.filter((one) => !without.includes(one.as)), ...addedSecrets] : [];
+  const inFiles = secretsInFiles(kind?.files);
+  const texts = Object.entries(kind?.env ?? {}).filter(([name]) => !without.includes(name));
   // The network: the kind's, until I choose another for this start.
-  const network = networkChoice?.network ?? kind?.network ?? "none";
+  const network = networkChoice?.network ?? kind?.network ?? "addresses";
   const addressesText = networkChoice?.addresses ?? kind?.addresses.join(", ") ?? "";
   const entries = network === "addresses" ? networkEntriesOf(addressesText) : [];
   const entryProblems = entries.flatMap((entry) => networkEntryProblem(entry) ?? []);
-  // None and a list only on a cluster that holds a terminal to its network, or isn't known not to (2026-12-18).
+  // Nothing listed: it reaches nothing at all, which is mine to choose (2026-12-19).
+  const nothing = reachesNothing({ network, addresses: entries });
+  // A list only on a cluster that holds a terminal to its network, or isn't known not to (2026-12-18).
   const networkHeld = !place || networkChoosable(network, place.network);
-  const networkReady = networkHeld && (network !== "addresses" || (entries.length > 0 && entryProblems.length === 0));
-  // What the kind needs that this network won't let through, from the settings alone (PLAN.md M33). None says it of everything already.
-  const unreached = kind && network !== "none" ? kindAddressChecks(kind.files, { network, addresses: entries.filter((entry) => !networkEntryProblem(entry)) }).filter((check) => check.verdict === "blocked" || check.verdict === "itself") : [];
+  const networkReady = networkHeld && entryProblems.length === 0;
+  // What the kind needs that this network won't let through, from the settings alone (PLAN.md M33): nothing on a cluster known not to hold it.
+  const unreached = kind ? kindAddressChecks({ files: kind.files, env: Object.fromEntries(texts) }, { network, addresses: entries.filter((entry) => !networkEntryProblem(entry)) }, place?.network?.held).filter((check) => check.verdict === "blocked" || check.verdict === "itself") : [];
   // sluis's own without the tools I switched off in Settings, even ticked before I did.
   const sluisOff = useSetting("ai.mcp.sluisToolsOff").value;
   const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
@@ -355,13 +342,14 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
     servers.includes("sluis") && "the work items it reads through sluis's MCP server",
     addedOn.length > 0 && "what the MCP servers you added give it",
   ].filter((part): part is string => part !== false);
+  const isLarge = folders.reduce((sum, folder) => sum + folder.bytes, 0) > COPIES_ASK_BYTES;
   const leaveOut = (one: TerminalSecret) => {
     if (addedSecrets.some((other) => other.as === one.as)) setAdded((before) => before.filter((other) => other.as !== one.as));
     else setWithout((before) => [...before, one.as]);
   };
   const add = () => {
     const next = { as: as.trim(), secret: secret.trim() };
-    if (!next.as || !next.secret || secrets.some((one) => one.as === next.as)) return;
+    if (!next.as || !next.secret || secrets.some((one) => one.as === next.as) || texts.some(([name]) => name === next.as)) return;
     setAdded((before) => [...before, next]);
     setAs("");
     setSecret("");
@@ -440,9 +428,9 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
           </Row>
           <Row label="Start" htmlFor="terminal-kind">
             {kind ? (
-              <>
+              <div className="flex items-center gap-2">
                 <Select value={kind.name} onValueChange={(name) => (setKindName(name), setWithout([]), setNetworkChoice(undefined))}>
-                  <SelectTrigger id="terminal-kind" className="w-full">
+                  <SelectTrigger id="terminal-kind" className="min-w-0 flex-1">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -453,15 +441,17 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="truncate font-mono text-xs text-muted-foreground" title={kind.command}>
-                  {kind.command}
-                </p>
-                <p className="truncate text-xs text-muted-foreground">in {kind.image}</p>
-                <ConfigFiles key={kind.name} kind={kind} />
-              </>
+                {/* What a kind is, its command and image among it, is said there. */}
+                <Button asChild variant="outline">
+                  <Link to="/settings" search={{ section: "terminals", setting: "terminals.pods" }}>
+                    <Settings />
+                    Pod settings
+                  </Link>
+                </Button>
+              </div>
             ) : (
               <p className="pt-2 text-sm text-muted-foreground">
-                No kind of terminal yet. Add one in{" "}
+                No pod yet. Add one in{" "}
                 <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
                   Settings, under Terminals
                 </Link>
@@ -497,11 +487,28 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
             )}
           </Row>
           <Row label="Files">
-            <Folders picked={folders} onChange={setFolders} />
+            <Folders
+              picked={folders}
+              onChange={(next) => {
+                if (next.length > folders.length) setLarge(false);
+                setFolders(next);
+              }}
+              large={large}
+              onLarge={setLarge}
+            />
           </Row>
-          <Row label="Secrets">
+          <Row label="Environment">
             {/* Listed is added, with no switch beside it: what isn't here isn't in the container. */}
-            {secrets.length === 0 && <p className="pt-2 text-sm text-muted-foreground">None</p>}
+            {texts.map(([name, text]) => (
+              <div key={name} className="flex items-center gap-2 text-sm first:pt-1">
+                <span className="font-mono text-xs">{name}</span>
+                <span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">{text === "" ? "(empty)" : text}</span>
+                <Button type="button" variant="ghost" size="icon-xs" className="ml-auto text-muted-foreground" aria-label={`Leave ${name} out of this terminal`} onClick={() => setWithout((before) => [...before, name])}>
+                  <X />
+                </Button>
+              </div>
+            ))}
+            {secrets.length === 0 && inFiles.length === 0 && texts.length === 0 && <p className="pt-2 text-sm text-muted-foreground">None</p>}
             {secrets.map((one) => {
               const known = saved.find((entry) => entry.name === one.secret && entry.saved);
               return (
@@ -521,10 +528,27 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                 </div>
               );
             })}
+            {/* Named in the kind's config files, which every start of it writes in: not left out here, but there. */}
+            {inFiles.map(({ secret: name, paths }) => {
+              const known = saved.find((entry) => entry.name === name && entry.saved);
+              return (
+                <div key={`file ${name}`} className="flex flex-col pt-1">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="font-mono text-xs">{name}</span>
+                    <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">in {paths.join(" and ")}</span>
+                  </div>
+                  {!known ? (
+                    <p className={amber}>No secret is saved as {name}. Save it under Secrets in Settings.</p>
+                  ) : (
+                    known.use === "write" && <p className={amber}>Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.</p>
+                  )}
+                </div>
+              );
+            })}
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Input aria-label="A secret's name in the container" value={as} placeholder="NAME_IN_THE_CONTAINER" autoComplete="off" spellCheck={false} className="h-8 w-44 font-mono md:text-xs" onChange={(event) => setAs(event.target.value)} onKeyDown={(event) => event.key === "Enter" && add()} />
               <span className="text-xs text-muted-foreground">from</span>
-              <Input aria-label="The secret to add to this terminal" list="secrets-for-a-start" value={secret} placeholder="its name under Secrets" autoComplete="off" spellCheck={false} className="h-8 w-40 md:text-sm" onChange={(event) => setSecret(event.target.value)} onKeyDown={(event) => event.key === "Enter" && add()} />
+              <Input aria-label="The secret to add to this terminal" list="secrets-for-a-start" value={secret} placeholder="a secret's name" autoComplete="off" spellCheck={false} className="h-8 w-40 md:text-sm" onChange={(event) => setSecret(event.target.value)} onKeyDown={(event) => event.key === "Enter" && add()} />
               <datalist id="secrets-for-a-start">
                 {saved.map((entry) => (
                   <option key={entry.name} value={entry.name} />
@@ -562,10 +586,10 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                 />
               )}
               <p className="text-xs text-muted-foreground">
-                {TERMINAL_NETWORK_WORDS[network].description} {networkChoice ? `${kind.name}'s own is ${TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}.` : `${kind.name}'s own, from Settings.`}
+                {networkHeld && !nothing && `${networkDescription(network, place?.network, `${place?.name ?? "the cluster"} keeps nothing back`)} `}
+                {networkChoice ? `${kind.name}'s own is ${reachesNothing(kind) ? "an empty list" : TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}.` : `${kind.name}'s own, from Settings.`}
               </p>
-              {network === "none" && <p className={amber}>{NO_NETWORK_WARNING}</p>}
-              {network === "addresses" && entries.length === 0 && <p className={amber}>List at least one address or name, or choose another network.</p>}
+              {nothing && networkHeld && <p className={amber}>{NOTHING_LISTED_WARNING}</p>}
               {entryProblems.map((problem) => (
                 <p key={problem} className="text-xs text-destructive">
                   {problem}
@@ -626,8 +650,8 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
           </Button>
           <Button
             type="button"
-            disabled={!kind || !place || !networkReady || (itemPending && pickedItem === undefined) || start.isPending}
-            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(words.trim() ? { words: words.trim() } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), without: without.filter((name) => kind.secrets.some((one) => one.as === name)), secrets: addedSecrets, mcp: chosen, network, ...(network === "addresses" ? { addresses: entries } : {}) })}
+            disabled={!kind || !place || !networkReady || (isLarge && !large) || (itemPending && pickedItem === undefined) || start.isPending}
+            onClick={() => kind && place && start.mutate({ kind: kind.name, context: place.name, ...(item ? { itemId: item.id } : {}), ...(words.trim() ? { words: words.trim() } : {}), ...(proposal ? { proposal: proposal.id } : {}), folders: folders.map((folder) => ({ path: folder.path, ...(folder.withSignIns ? { withSignIns: true } : {}) })), ...(isLarge ? { largeCopies: large } : {}), without: without.filter((name) => kind.secrets.some((one) => one.as === name) || Object.hasOwn(kind.env ?? {}, name)), secrets: addedSecrets, mcp: chosen, network, ...(network === "addresses" ? { addresses: entries } : {}) })}
           >
             {start.isPending && <Loader2 className="animate-spin" />}
             Start

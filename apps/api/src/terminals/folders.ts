@@ -5,7 +5,8 @@
  *
  * Refused, with a line that says why: a folder that is, is in, or holds sluis's data folder,
  * the copies kept beside it, kubectl's files or a file one of them points at; and a copy of
- * more than 200 MB or 100,000 entries. A `.git/config` with a sign-in in it (a remote's address
+ * more than 100,000 entries. No size is refused: above a GB New terminal asks first, and a start
+ * that wasn't said yes to is held to that (life.ts). A `.git/config` with a sign-in in it (a remote's address
  * with a name or a token in it, an `extraheader` line) goes in without them unless I say so.
  *
  * Only reads. Nothing here writes, moves or changes a file of mine, and nothing of a file's
@@ -17,11 +18,10 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { tarEnd, tarHeader, tarPadding } from "@planner/clusters";
+import { sizeText } from "@planner/core";
 import ignore, { type Ignore } from "ignore";
 
-/** The most a terminal's copies may be, together (PLAN.md M31's budgets). */
-export const COPIES_LIMIT_BYTES = 200 * 1000 * 1000;
-/** The most entries one folder may have: a folder with more wants a narrower one, or a `.gitignore`. */
+/** The most entries one folder may have, since the list of them is held whole: a folder with more wants a narrower one. */
 const MOST_ENTRIES = 100_000;
 /** A `.gitignore` or `.git/config` bigger than this isn't one. */
 const MOST_SMALL_FILE = 1024 * 1024;
@@ -69,12 +69,12 @@ export interface ReadFolder {
   name: string;
   files: number;
   bytes: number;
+  /** Some of it stays out, as its `.gitignore` files say. */
+  leftOut: boolean;
   /** Not there when its `.git` holds none. */
   signIns?: SignInsFound;
   entries: FolderEntry[];
 }
-
-const sizeWords = (bytes: number) => `${Math.round(bytes / 1_000_000).toLocaleString("en-US")} MB`;
 
 /** `~` as the shell has it. */
 export const withHome = (wanted: string, home = homedir()): string => (wanted === "~" ? home : wanted.startsWith("~/") || wanted.startsWith("~\\") ? path.join(home, wanted.slice(2)) : wanted);
@@ -158,9 +158,9 @@ function leftOut(chain: readonly Rules[], inside: string, folder: boolean): bool
 /**
  * Reads a folder as it would be copied into a container. Throws a FolderRefusal with the line
  * to show when it can't be: it isn't there, isn't a folder, holds what never goes into a
- * container, or is more than a terminal takes.
+ * container, or has more files than sluis copies.
  */
-export async function readFolder(wanted: string, guarded: readonly Guarded[], options: { home?: string; limit?: number } = {}): Promise<ReadFolder> {
+export async function readFolder(wanted: string, guarded: readonly Guarded[], options: { home?: string; mostEntries?: number } = {}): Promise<ReadFolder> {
   const given = withHome(wanted.trim(), options.home);
   if (!path.isAbsolute(given)) throw new FolderRefusal(`Give the folder's whole path, such as ~/repos/shop. "${wanted.slice(0, 200)}" isn't one.`);
   let top: string;
@@ -179,10 +179,11 @@ export async function readFolder(wanted: string, guarded: readonly Guarded[], op
   const name = path.basename(top);
   if (name === "" || name === "." || name === "..") throw new FolderRefusal(`${wanted} has no name to give it under /workspace. Pick a folder inside it.`);
 
-  const limit = options.limit ?? COPIES_LIMIT_BYTES;
+  const mostEntries = options.mostEntries ?? MOST_ENTRIES;
   const entries: FolderEntry[] = [{ path: name, from: top, type: "folder" }];
   let files = 0;
   let bytes = 0;
+  let someOut = false;
   const signIns: SignInsFound = { addresses: 0, headers: 0 };
 
   const rootRules: Rules[] = [];
@@ -213,8 +214,11 @@ export async function readFolder(wanted: string, guarded: readonly Guarded[], op
       // A socket, a pipe or a device is no file to copy.
       if (!kind) continue;
       const git = inGit || (kind === "folder" && one.name === ".git");
-      if (!git && leftOut(rules, at, kind === "folder")) continue;
-      if (entries.length >= MOST_ENTRIES) throw new FolderRefusal(`${wanted} has more than ${MOST_ENTRIES.toLocaleString("en-US")} files and folders without what its .gitignore leaves out. Pick a folder inside it, or leave more out in its .gitignore.`);
+      if (!git && leftOut(rules, at, kind === "folder")) {
+        someOut = true;
+        continue;
+      }
+      if (entries.length >= mostEntries) throw new FolderRefusal(`${wanted} has more than ${mostEntries.toLocaleString("en-US")} files and folders, which is more than sluis copies. Pick a folder inside it.`);
       if (kind === "link") {
         entries.push({ path: `${name}/${at}`, from, type: "link", linkTo: await readlink(from) });
       } else if (kind === "folder") {
@@ -233,12 +237,11 @@ export async function readFolder(wanted: string, guarded: readonly Guarded[], op
         entries.push({ path: `${name}/${at}`, from, type: "file", ...(gitConfig ? { gitConfig } : {}) });
         files += 1;
         bytes += about.size;
-        if (bytes > limit) throw new FolderRefusal(`${wanted} is more than ${sizeWords(limit)} without what its .gitignore leaves out, which is more than a terminal takes. Pick a folder inside it, or leave more out in its .gitignore.`);
       }
     }
   };
   await walk("", rootRules, false);
-  return { path: top, name, files, bytes, entries, ...(signIns.addresses + signIns.headers > 0 ? { signIns } : {}) };
+  return { path: top, name, files, bytes, entries, leftOut: someOut, ...(signIns.addresses + signIns.headers > 0 ? { signIns } : {}) };
 }
 
 /** A folder to copy, with its name under /workspace and whether its `.git/config` goes in with its sign-ins. */
@@ -259,10 +262,10 @@ const inGit = (at: string) => at.split("/").includes(".git");
 
 /**
  * The archive that carries the copies into a container, written as it's read: each file read
- * again as it is now, and the total held to the limit once more. `manifest` is filled as the
- * files go in.
+ * again as it is now, and the total held to `limit`, when there is one, for a folder that grew
+ * since it was looked at. `manifest` is filled as the files go in.
  */
-export async function* copiesArchive(copies: readonly CopyOf[], manifest: Manifest, limit = COPIES_LIMIT_BYTES): AsyncGenerator<Buffer> {
+export async function* copiesArchive(copies: readonly CopyOf[], manifest: Manifest, limit = Number.POSITIVE_INFINITY): AsyncGenerator<Buffer> {
   let total = 0;
   for (const { folder, name, withSignIns } of copies) {
     for (const entry of folder.entries) {
@@ -293,7 +296,7 @@ export async function* copiesArchive(copies: readonly CopyOf[], manifest: Manife
       }
       const size = about.size;
       total += size;
-      if (total > limit) throw new FolderRefusal(`The copies grew past ${sizeWords(limit)} while they went in, which is more than a terminal takes.`);
+      if (total > limit) throw new FolderRefusal(`The copies grew past ${sizeText(limit)} while they went in. Start it again, and say in New terminal that they go in.`);
       yield tarHeader({ path: at, type: "file", size, runs, mtime });
       const handle = await open(entry.from, "r");
       const sum = createHash("sha256");

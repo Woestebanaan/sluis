@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { secretReference, secretReferenceSchema } from "./secrets";
-import { changedSettings, checkSetting, effectsOf, looksSecret, resolveSettings, sameValue, secretsUsed } from "./settings-layers";
+import { looksSecret, secretReference, secretReferenceSchema } from "./secrets";
+import { changedSettings, checkSetting, effectsOf, resolveSettings, sameValue, secretsUsed } from "./settings-layers";
 import type { SettingList } from "./settings-list";
 
 /** A small list of its own, so the layers are tried apart from what sluis has today. */
@@ -171,7 +171,7 @@ describe("a restricted setting changed outside the app", () => {
         kind: "held",
         id: "door.address",
         message:
-          "door.address was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then it counts as not set.",
+          "door.address was changed outside sluis, and it decides where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches. It isn't used until you say so in Settings; until then it counts as not set.",
       },
       { kind: "held", id: "door.lock", message: expect.stringMatching(/It isn't used until you say so in Settings; until then the default counts\.$/) },
     ]);
@@ -244,8 +244,8 @@ describe("a restricted setting changed outside the app", () => {
 
 describe("a value for one setting", () => {
   it("comes back checked and tidied", () => {
-    expect(checkSetting(LIST, "paint.names", ["Ann ", "Ann"])).toEqual({ value: ["Ann"] });
-    expect(checkSetting(LIST, "paint.width", undefined)).toEqual({ value: undefined });
+    expect(checkSetting(LIST, "paint.names", ["Ann ", "Ann"])).toMatchObject({ value: ["Ann"] });
+    expect(checkSetting(LIST, "paint.width", undefined)).toMatchObject({ value: undefined });
   });
 
   it("or with what's wrong with it", () => {

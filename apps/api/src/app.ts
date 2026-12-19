@@ -63,6 +63,7 @@ import type { McpServers } from "./mcp-servers/servers";
 import { registerSecretRoutes } from "./secrets-routes";
 import { registerSettingsRoutes, type SettingsRouteDeps } from "./settings-routes";
 import { registerTerminalRoutes, type TerminalRouteDeps } from "./terminals/routes";
+import { registerVariablesRoutes, type VariablesRouteDeps } from "./variables-routes";
 
 export interface AppDeps {
   db: Db;
@@ -85,7 +86,7 @@ export interface AppDeps {
    * are sealed with, and what follows a change (settings-follow.ts). Without it there are no
    * settings routes, no secret can be saved, and every setting is at its default.
    */
-  settings?: Pick<SettingsRouteDeps, "keys" | "sampleData" | "store" | "followed" | "open" | "send"> & { changed?: (what: readonly SettingEffect[]) => Promise<void> };
+  settings?: Pick<SettingsRouteDeps, "keys" | "sampleData" | "followed" | "lookAtChat" | "open" | "send"> & { store: SettingsRouteDeps["store"] & VariablesRouteDeps["store"]; changed?: (what: readonly SettingEffect[]) => Promise<void> };
   /** The settings in use, when they aren't the store's: a test's. */
   values?: () => SettingsValues;
   /**
@@ -265,6 +266,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   if (deps.settings) {
     const { keys, sampleData, store, followed, open, send } = deps.settings;
     registerSettingsRoutes(app, { db: deps.db, keys, sampleData, store, ...(followed ? { followed } : {}), ...(open ? { open } : {}), ...(send ? { send } : {}) });
+    registerVariablesRoutes(app, { db: deps.db, keys, store, open, followed, lookAtChat: deps.settings.lookAtChat });
   }
   registerSecretRoutes(app, { db: deps.db, keys: deps.settings?.keys ?? {}, values, ...(deps.settings?.changed ? { changed: deps.settings.changed } : {}) });
   registerNotificationRoutes(app, { notifications: deps.notifications });

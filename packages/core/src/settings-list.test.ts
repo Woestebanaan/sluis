@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES } from "./jobs";
-import { keyOfUse } from "./secrets";
+import { keyOfUse, looksSecret } from "./secrets";
 import { NO_AI } from "./settings";
-import { looksSecret, resolveSettings, sameValue, secretsUsed } from "./settings-layers";
+import { resolveSettings, sameValue, secretsUsed } from "./settings-layers";
 import { partTitle, SETTING_PARTS, SETTING_SECTIONS, settingIdNow, settingPart, settingPlaceWords, SETTINGS, settingSection, type Setting } from "./settings-list";
 
 const all = Object.entries<Setting>(SETTINGS);
@@ -21,10 +21,10 @@ describe("the list of settings", () => {
       // With three parts the middle one is a part of the section; with two it's a setting of the section, or a part that's one setting.
       if (third !== undefined) expect(settingPart(id), id).toBe(second);
     }
-    expect([settingPart("terminals.kinds"), settingPart("terminals.enabled"), settingPart("planning.days")]).toEqual(["kinds", undefined, undefined]);
-    expect([settingPlaceWords("ai.mcp.servers"), settingPlaceWords("terminals.kinds"), settingPlaceWords("planning.days"), settingPlaceWords("mcp.servers")]).toEqual([
+    expect([settingPart("terminals.pods"), settingPart("terminals.removeAfterHours"), settingPart("planning.days")]).toEqual(["pods", undefined, undefined]);
+    expect([settingPlaceWords("ai.mcp.servers"), settingPlaceWords("terminals.pods"), settingPlaceWords("planning.days"), settingPlaceWords("mcp.servers")]).toEqual([
       "AI › MCP servers",
-      "Terminals › Kinds of terminal",
+      "Terminals › Pods",
       "Planning",
       undefined,
     ]);
@@ -119,10 +119,9 @@ describe("the list of settings", () => {
       "ai.memories.fieldAgentCalls": "auto",
       "ai.duplicates.enabled": false,
       "ai.duplicates.judgeEffort": "off",
-      "terminals.enabled": false,
       "terminals.clusters.kubeconfig": ["~/.kube/config"],
       "terminals.clusters.contexts": [],
-      "terminals.kinds": [],
+      "terminals.pods": [],
       "terminals.removeAfterHours": 24,
       "ai.mcp.servers": {},
       "ai.mcp.tools": {},
@@ -204,10 +203,9 @@ describe("the list of settings", () => {
       "ai.mcp.sluisToolsOff",
       "ai.duplicates.embeddingsAddress",
       "ai.duplicates.embeddingsKey",
-      "terminals.enabled",
       "terminals.clusters.kubeconfig",
       "terminals.clusters.contexts",
-      "terminals.kinds",
+      "terminals.pods",
     ]);
   });
 
@@ -221,7 +219,7 @@ describe("the list of settings", () => {
         kind: "held",
         id: "ai.memories.askBeforeSaving",
         message:
-          "ai.memories.askBeforeSaving was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then the default counts.",
+          "ai.memories.askBeforeSaving was changed outside sluis, and it decides where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches. It isn't used until you say so in Settings; until then the default counts.",
       },
     ]);
     // Switched off in the app's window, which is my yes.

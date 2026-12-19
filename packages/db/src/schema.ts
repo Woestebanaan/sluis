@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, KindTest, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SettingsProposalLine, SettingsProposalStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, ToolFieldValue, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SettingsProposalLine, SettingsProposalStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, ToolFieldValue, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import { toolOrder } from "./tool-order";
 import {
@@ -738,28 +738,6 @@ export const clusterNetworks = pgTable(
     at: timestamptz("at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.context, t.server] })],
-);
-
-/**
- * A kind of terminal's last test on a cluster (PLAN.md M33, "A kind tested, on my click"), by the
- * kind's name and the context's name and address: the network it had, each address it needed
- * with where it's named and what the test container found, and whether the cluster held a
- * terminal to its network as known then. `said` is why it couldn't run. No secret and no value of
- * one: the test gets none. Only packages/db/src/kind-tests.ts reads or writes it.
- */
-export const kindTests = pgTable(
-  "kind_tests",
-  {
-    kind: text("kind").notNull(),
-    context: text("context").notNull(),
-    server: text("server").notNull(),
-    network: text("network").$type<KindTest["network"]>().notNull(),
-    tried: jsonb("tried").$type<KindTest["tried"]>().notNull(),
-    held: boolean("held"),
-    said: text("said"),
-    at: timestamptz("at").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.kind, t.context, t.server] })],
 );
 
 // ---------------------------------------------------------------------------

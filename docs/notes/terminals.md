@@ -1047,10 +1047,16 @@ to Alibaba's Model Studio, the package was read: `npm pack @qwen-code/qwen-code@
   to `/models` is a probe of a private address's context window (`probeServerContextWindow`).
   So the start's setup asks the server itself (`QWEN_CODE_MODEL_STEP` in
   `packages/core/src/terminals.ts`).
+- **Its context window**, read in 0.30.6's package on 2026-12-19: `model.generationConfig.contextWindowSize` in
+  `settings.json`, a number, comes first (its own docs, `configuration/settings.md`; a model from `modelProviders` takes
+  it from that entry instead). Without it: what the server says, asked only at a local address (`isProbeableLocalBaseUrl`,
+  `applyLocalServerContextWindowProbe`), and else by the model's name, where `/^qwen/` is 262,144
+  (`findTokenLimit`; the 1M of `qwen4` is only for Qwen's own service).
 - **Variables.** `loadEnvironment` reads `~/.env` and `~/.qwen/.env`, and then the settings'
   `env`, each only where a variable isn't set yet; `OPENAI_BASE_URL` and `OPENAI_MODEL` aren't
   among the ones it refuses. So `OPENAI_BASE_URL` under `env` in `settings.json` and a line the
-  setup adds to `~/.qwen/.env` both count, and a secret of the kind's comes first.
+  setup adds to `~/.qwen/.env` both count, and what's in the container's environment, a pod's texts and
+  secrets, comes first. Since 2026-12-19 a Qwen Code pod has the address and the model there, not in its file.
 - **Approval.** `--approval-mode`, then `--yolo`, then `tools.approvalMode`, and `auto` (a
   classifier of its own) when none is set. A folder that isn't trusted forces `default`, but
   folder trust is off unless `security.folderTrust.enabled` says so. There's no check for root.
@@ -1073,7 +1079,7 @@ to Alibaba's Model Studio, the package was read: `npm pack @qwen-code/qwen-code@
 
 ## A kind's addresses tried with busybox, on Minikube (2026-12-18)
 
-For M33's kind test, a `busybox:1.37.0` pod on Minikube (`kubectl run --rm`, in `default`):
+For M33's kind test (taken out again on 2026-12-19), a `busybox:1.37.0` pod on Minikube (`kubectl run --rm`, in `default`):
 
 - `nc -z -w 3 host port` prints nothing either way and exits 1 when it doesn't connect. A
   refusal comes at once (192.168.64.1:1, 0 s by `date +%s`), and an address that doesn't answer
@@ -1086,3 +1092,74 @@ For M33's kind test, a `busybox:1.37.0` pod on Minikube (`kubectl run --rm`, in 
   kind's config file names for a server on the Mac, and the one to list.
 - Then sluis's own `testKind` on the `sluis-minikube` context, through `sluis`'s namespace file,
   took 5 seconds with the image there, and left no Job and no NetworkPolicy.
+
+## This computer's address, as a cluster sees it (2026-12-19)
+
+- A UDP socket's `connect` sends nothing: the system only picks the route, and the socket's local
+  address is the one this computer would use towards that address. Measured on this Mac with Node's
+  `dgram`: towards Minikube's 192.168.64.2 it's 192.168.64.1, towards an address elsewhere it's the
+  Wi-Fi's own, and towards 127.0.0.1 it's 127.0.0.1. So `machine.clusterAddress` is asked towards the
+  server in the context (`packages/settings/src/machine.ts`), and no list of network interfaces is
+  guessed from.
+- It's right where the containers' traffic leaves by the cluster's own machine, as Minikube's does. A
+  cluster elsewhere reaches this computer only if its network routes back to that address.
+- **Qwen Code 0.30.6 without a key**: with `selectedType` `openai` it wants `OPENAI_API_KEY` set, also
+  for a server that asks for none. `loadEnvironment` takes it from its settings' `env` when it isn't
+  set in the environment, and it isn't among the names left out there, so the kind's file says
+  `"none"` and a secret of the kind's comes first. Read in its code, then tried on Minikube: the kind
+  as Add a kind makes it, on a throwaway data folder with the chat model at `http://127.0.0.1:9931/v1`,
+  got `http://192.168.64.1:9931/v1`, its test reached that, and Qwen Code answered a sum 18 seconds
+  after Start, with no secret in the kind.
+
+## A guard on a container's memory, on Minikube (2026-12-19)
+
+- **Why one is needed**: the kubelet sets `memory.oom.group` on a container's cgroup v2 unless `singleProcessOOMKill` is on
+  (https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/), so the kernel ends everything in it at the
+  limit. The file was 1 in the container, and `/sys/fs/cgroup` couldn't be written from inside.
+- **What a program sees**: `/proc/meminfo` and Node's `os.totalmem()` gave the whole machine's 6 GB in a container of 1.
+  `/sys/fs/cgroup/memory.max` and Node's `process.constrainedMemory()` gave the limit, and Node had set its own heap to half.
+- **A limit on Node isn't one on the container**: with `NODE_OPTIONS=--max-old-space-size=256` plain objects ended at it,
+  buffers went on past 700 MB, two child processes had a limit of their own each, and Perl used 1.4 GB.
+- **The guard**, with a harness of 150 MB beside each command, in Qwen Code's image:
+
+| Container | The command | What happened |
+|---|---|---|
+| 4 GB | Python, 20 MB at a time as fast as it can, 3 times | Ended at 3.4 GB each time; the harness lived |
+| 4 GB | Python, one text of 8 GB, 3 times | Ended at 3.5 to 3.6 GB each time; the harness lived |
+| 1.5 GB | Four Node workers of one command | All ended together at 1.4 GB; the harness lived |
+| 1.5 GB | Python in the harness's own process group | Ended alone at 1.2 GB; the harness lived |
+| 1.5 GB | The two instant Python ones above | Got past it: the cluster ended the container |
+
+- 900 MB of files written and read in a container of 512 MB ended nothing: the kernel's copies don't count.
+- It took 50 ms of a processor in 10 seconds, and 130 ms over half the limit, where it looks every 0.05 seconds.
+- **The whole of it**: a terminal through `packages/clusters` with Qwen Code 0.30.6 and a stand-in for its model, which asked
+  for a Python command that takes 8 GB. The command was ended at 3.2 GB, Qwen Code was told "Signal: 9", answered, and ended
+  with code 0. Qwen Code runs a command in a process group of its own.
+- Debian's and busybox's `sh` ran the guard with nothing said as errors. Not tried: an image without `/bin/sleep`'s parts of
+  a second, where it looks once a second.
+
+## What a cluster gives one terminal (2026-12-19)
+
+- A namespace's quota is `GET /api/v1/namespaces/<ns>/resourcequotas`, `spec.hard["limits.memory"]`, and a machine's room
+  `GET /api/v1/nodes`, `status.allocatable.memory` and `.cpu`: quantities such as `24Gi`, `6026728Ki`, `2` or `3920m`
+  (https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/quantity/).
+- By `kubectl auth can-i` on Minikube: my own sign-in may read both; sluis's own account neither, as its Role was. The Role
+  has the quota since. Nodes are outside every namespace, so they'd need a ClusterRole, which sluis doesn't ask for.
+
+## A container's memory, on Minikube (2026-12-19)
+
+Asked after a terminal of mine was ended for its memory, with Memory left empty. Tried with
+`kubectl create --dry-run=server` against the namespace Make it ready makes, and then for real through
+`packages/clusters`:
+
+- **Nothing said** gets the LimitRange's: limit 2Gi, request 256Mi and 100m.
+- **A limit alone** is reserved whole: the cluster sets the request to the limit
+  (https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/), so `memory: 6Gi` took 6 of the
+  quota's 8 Gi of requests, and `12Gi` was refused: "exceeded quota: sluis-terminals, requested:
+  requests.memory=12Gi, used: requests.memory=0, limited: requests.memory=8Gi". `cpu: 6` the same, against 4.
+- **Both said**, request 256Mi and limit 12Gi: accepted, on a node with 6 GB.
+- **A quota on `limits.memory`** needs every container to have a limit, so "no limit" can't be had in that namespace.
+- **Past its limit** (`tail /dev/zero` at 256 MB): the whole container ended about two seconds after it began, sluis's lines with
+  it, the pod's state `terminated` with the reason `OOMKilled`. Its files are gone then. The pod stays for the minute
+  the Job has (`ttlSecondsAfterFinished`), which is how long sluis can still read why.
+- **The quota full**: the refusal is in the Job's events alone, as before, and read within half a second.

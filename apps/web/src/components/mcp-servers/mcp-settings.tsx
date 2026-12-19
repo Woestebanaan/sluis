@@ -248,7 +248,7 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
             <DialogContent className="sm:max-w-md">
               <DialogHeader>
                 <DialogTitle>Empty {server.name}&apos;s folder?</DialogTitle>
-                <DialogDescription className="break-words">
+                <DialogDescription>
                   sluis stops it and empties {server.folder}: {kept}. It starts with an empty one at its next call.
                 </DialogDescription>
               </DialogHeader>
@@ -279,7 +279,7 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
             <DialogContent className="sm:max-w-md">
               <DialogHeader>
                 <DialogTitle>Remove {server.name}?</DialogTitle>
-                <DialogDescription className="break-words">
+                <DialogDescription>
                   The agents lose its tools, and sluis stops it{server.folder ? ` and empties its folder, ${server.folder}: ${kept}` : ""}.
                   {server.secrets.length > 0 ? ` Its secrets stay under Secrets: ${server.secrets.join(", ")}.` : ""}
                 </DialogDescription>
@@ -390,7 +390,7 @@ export function McpServersControl({ controlId }: SettingControlProps) {
       {list.length === 0 && <p className="text-sm text-muted-foreground">No servers added yet. Add one as other programs take it, such as Playwright MCP, a browser the agents can use.</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
-          Each you add starts in a folder of its own, in <span className="font-mono">{servers.data.folder}</span>
+          Each you add starts in a folder of its own, in <span className="font-mono wrap-anywhere">{servers.data.folder}</span>
         </span>
         {add}
       </div>

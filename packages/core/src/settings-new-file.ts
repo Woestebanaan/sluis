@@ -41,6 +41,9 @@ const HEAD = [
   "//",
   '// No token or key belongs in this file. A setting names a secret, as "${secret:name}", and',
   "// the secret itself is saved in sluis, under Secrets.",
+  "//",
+  '// A text can name a variable, as "${variable:name}", and sluis fills it in: this machine\'s',
+  "// address, say. sluis's own and yours are listed in sluis, under Variables.",
 ];
 
 /** Words broken into lines of the file's width, each a comment. */

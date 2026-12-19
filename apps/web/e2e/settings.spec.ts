@@ -7,7 +7,7 @@
  * search result opening its row, and the sections: the settings as one list to scroll with the
  * menu following it, and what isn't a setting on its own. Every row is in the section and the
  * part its id names, and Rename them gives a line under an earlier id its id of today (M36).
- * Reset's section (M37), with the desktop app's reset route stood in for: this api has none.
+ * About's Reset (M37), with the desktop app's reset route stood in for: this api has none.
  * A token is never here: its setting names a secret, and its row is a window on that secret,
  * where the token is added or replaced. The e2e api keeps a real settings.jsonc in
  * a temporary folder and has routes to read it and to write it as an editor would
@@ -591,7 +591,7 @@ test.describe("settings.jsonc and the page", () => {
     expect((await inUse(request))["jobs.fullSync.at"]).toBe("03:00");
   });
 
-  const waiting = (page: Page) => page.getByRole("region", { name: "Changed outside sluis, and waiting for your yes" });
+  const waiting = (page: Page) => page.getByRole("region", { name: /^Use your changes? to settings\.jsonc\?$/ });
   const waitingFor = (page: Page, title: string) => waiting(page).getByRole("listitem", { name: title, exact: true });
   const wrong = (page: Page) => page.getByRole("region", { name: "What's wrong in settings.jsonc" });
   const changedFilter = (page: Page) => page.getByRole("button", { name: "Changed", exact: true });
@@ -656,8 +656,8 @@ test.describe("settings.jsonc and the page", () => {
     await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net" });
 
     // Listed, with what's in use and what the file says, and why sluis asks.
-    await expect(waiting(page)).toContainText("settings.jsonc was changed outside sluis");
-    await expect(waiting(page)).toContainText("This setting decides where a token is sent, what a change of yours writes, or what the agent may save without asking, so sluis asks before it uses what the file says now.");
+    await expect(waiting(page)).toContainText("The file was changed outside sluis.");
+    await expect(waiting(page)).toContainText("This setting decides where a token is sent, so sluis asks first. Until you choose, nothing changes.");
     const address = waitingFor(page, "Jira's address");
     await expect(address).toContainText("In use nowhttps://example.atlassian.net");
     await expect(address).toContainText("The file sayshttps://other.atlassian.net");
@@ -682,12 +682,35 @@ test.describe("settings.jsonc and the page", () => {
     expect((await fileLines(request))["connections.jira.address"]).toBe("https://other.atlassian.net");
   });
 
+  test("a list that waits shows only what differs, and both whole when I ask", async ({ page, request }) => {
+    const kind = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] };
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.pods": [kind] } } })).ok()).toBe(true);
+    const before = await fileLines(request);
+    await openListening(page, "/settings");
+    await writeFile(request, { ...before, "terminals.pods": [{ ...kind, command: "sh", addresses: [...kind.addresses, "pypi.org:443", "github.com:443"] }] });
+    const kinds = waitingFor(page, "Pods");
+    await expect(waiting(page)).toContainText("This setting decides what a terminal runs and reaches, so sluis asks first.");
+    await expect(kinds.getByRole("listitem")).toHaveText(["−bash", "+sh", "+pypi.org:443", "+github.com:443"]);
+    await expect(kinds).toContainText("Shell, command");
+    await expect(kinds).toContainText("Shell, network list");
+    await expect(kinds).not.toContainText("docker.io/library/debian:13");
+    await kinds.getByRole("button", { name: "Show both in full" }).click();
+    await expect(kinds).toContainText("docker.io/library/debian:13");
+    await kinds.getByRole("button", { name: "Hide the full text" }).click();
+    await expect(kinds).not.toContainText("docker.io/library/debian:13");
+    // The row says there's a change, and doesn't print it again.
+    await expect(row(page, "terminals.pods")).toContainText("settings.jsonc has a change here, which isn't used until you say so, above.");
+    await kinds.getByRole("button", { name: "Use it" }).click();
+    await expect(waiting(page)).toHaveCount(0);
+    expect((await inUse(request))["terminals.pods"]).toMatchObject([{ command: "sh" }]);
+  });
+
   test("several lines that wait are used one by one or all at once, and a line that wasn't set goes out again when put back", async ({ page, request }) => {
     const before = await fileLines(request);
     await openListening(page, "/settings?section=mapping");
     await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1", "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1" });
     await expect(waiting(page).getByRole("list", { name: "Settings that wait for your yes" }).getByRole("listitem")).toHaveCount(3);
-    await expect(waiting(page)).toContainText("These settings decide where a token is sent, what a change of yours writes, or what the agent may save without asking");
+    await expect(waiting(page)).toContainText("These settings decide where a token is sent and what a change of yours writes, so sluis asks first.");
     // The notice is above every section, and the row itself says it waits.
     await expect(control(page, "Jira: rank field")).toHaveValue("customfield_10019");
     await expect(row(page, "mapping.jira.rankField")).toContainText("settings.jsonc says customfield_1 here, which isn't used until you say so, above.");
@@ -946,8 +969,8 @@ test.describe("settings.jsonc and the page", () => {
 
 test.describe("the Settings page's sections", () => {
   test("show every setting's row in the section and the part its id names, as settings.jsonc's headings do (M36)", async ({ page, request }) => {
-    // Terminals on, as the window would switch them on, so their parts show; and GitHub connected, so its part of the mapping does.
-    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": true, "connections.github.projects": ["acme/1"] } } })).ok()).toBe(true);
+    // Terminals on, as the window would switch a cluster on, so their notification shows; and GitHub connected, so its part of the mapping does.
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://pretend.example.com:6443" }], "connections.github.projects": ["acme/1"] } } })).ok()).toBe(true);
     await page.goto("/settings");
     await expect(connections(page)).toBeVisible();
     await expect(page.locator('[data-setting="jobs.dailyCheck.at"]')).toBeVisible();
@@ -976,7 +999,7 @@ test.describe("the Settings page's sections", () => {
   test("are listed beside the page: the settings' sections, which are one list to scroll, and under a line what isn't a setting, each on its own", async ({ page }) => {
     await page.goto("/settings");
     // Secrets carries a mark while a secret wants looking at (secrets.spec.ts).
-    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs", /^Secrets/, "About"]);
+    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs", "Variables", /^Secrets/, "About"]);
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
     await expect(connections(page)).toBeVisible();
     // Every section of the settings is on the page at once, and nothing of what isn't a setting.
@@ -1579,9 +1602,9 @@ test.describe("AI on the Settings page", () => {
   });
 });
 
-test.describe("Reset, which only the desktop app answers (M37)", () => {
-  test("has a switch for each kind of data in the database and each file, asks with what goes, and sends the parts picked", async ({ page }) => {
-    // The desktop app's route, stood in for: a run answers until a reset is asked for, then the next one.
+test.describe("About's Reset, which only the desktop app answers (M37)", () => {
+  /** The desktop app's route, stood in for: a run answers until a reset is asked for, then the next one. What was asked is kept. */
+  const standIn = async (page: Page): Promise<unknown[]> => {
     const asked: unknown[] = [];
     await page.route("**/api/reset", async (route) => {
       if (route.request().method() === "POST") {
@@ -1589,33 +1612,72 @@ test.describe("Reset, which only the desktop app answers (M37)", () => {
         await route.fulfill({ status: 202, json: { run: "first" } });
       } else await route.fulfill({ json: { run: asked.length > 0 ? "next" : "first" } });
     });
-    await page.goto("/settings?section=reset");
-    const reset = page.getByRole("region", { name: "Reset", exact: true });
-    const list = (name: string) => reset.getByRole("list", { name, exact: true });
-    await expect(list("In the database").getByRole("switch")).toHaveCount(7);
+    return asked;
+  };
+  const openDialog = async (page: Page): Promise<Locator> => {
+    await page.goto("/settings?section=about");
+    await page.getByRole("region", { name: "About sluis" }).getByRole("button", { name: "Reset…", exact: true }).click();
+    return page.getByRole("dialog", { name: "Reset sluis" });
+  };
+
+  test("is a button in About that opens a dialog with every switch, and sends the parts picked", async ({ page }) => {
+    const asked = await standIn(page);
+    const dialog = await openDialog(page);
+    await expect(page.getByRole("link", { name: "Reset", exact: true, includeHidden: true })).toHaveCount(0);
+    const list = (name: string) => dialog.getByRole("list", { name, exact: true });
     await expect(list("In the database").locator("label > span:first-child")).toHaveText(["Work items", "Drafts and changes", "Duplicates", "Chats", "Terminals", "Job history", "Secrets"]);
-    await expect(list("Files in the data folder").locator("label > span:first-child")).toHaveText(["settings.jsonc", "memories.jsonc", "Skills"]);
+    await expect(list("Files in the data folder").locator("label > span:first-child")).toHaveText(["settings.jsonc", "variables.jsonc", "memories.jsonc", "Skills"]);
     await expect(list("This window").getByRole("switch", { name: /This window's choices/ })).toBeVisible();
+    await expect(list("Everything").getByRole("switch", { name: /^Factory reset/ })).toBeVisible();
 
-    const pick = reset.getByRole("button", { name: "Reset…", exact: true });
-    await expect(pick).toBeDisabled();
-    // Picked out of order, sent in the page's order; none turns another on.
-    await reset.getByRole("switch", { name: /^settings\.jsonc/ }).click();
-    await reset.getByRole("switch", { name: /^Secrets/ }).click();
-    await expect(reset.getByRole("switch", { checked: true })).toHaveCount(2);
-    await pick.click();
-
-    const dialog = page.getByRole("dialog", { name: "Reset these?" });
-    await expect(dialog.getByRole("listitem")).toHaveText(["Secrets", "settings.jsonc"]);
+    // The word alone isn't enough, and neither is a switch alone.
+    const go = dialog.getByRole("button", { name: "Reset", exact: true });
+    const word = dialog.getByLabel("Type reset to go on");
+    await word.fill("reset");
+    await expect(go).toBeDisabled();
+    await word.fill("");
+    // Picked out of order, sent in the dialog's order; none turns another on.
+    await dialog.getByRole("switch", { name: /^settings\.jsonc/ }).click();
+    await dialog.getByRole("switch", { name: /^Secrets/ }).click();
+    await expect(dialog.getByRole("switch", { checked: true })).toHaveCount(2);
     await expect(dialog).toContainText("The copy of the data folder kept before the last update goes too");
-    await expect(dialog.getByRole("button", { name: "Reset", exact: true })).toBeDisabled();
-    await dialog.getByLabel("Type reset to go on").fill("reset");
-    await dialog.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(go).toBeDisabled();
+    await word.fill("reset");
+    await go.click();
 
-    // sluis starts again, and the section opens afresh and says what was reset and where to go next.
+    // sluis starts again, and About opens afresh and says what was reset and where to go next.
     await expect(page.getByRole("status")).toContainText("Reset: Secrets, settings.jsonc. Connect your tools again under Connections. Save your tokens and keys again under Secrets.");
+    await expect(page).toHaveURL(/section=about/);
     expect(asked).toEqual([{ kind: "parts", parts: ["secrets", "settings"] }]);
     await expect(page.getByRole("link", { name: "Go to Secrets" })).toHaveAttribute("href", /section=secrets/);
     await expect(page.getByRole("link", { name: "Go to Connections" })).toBeVisible();
+  });
+
+  test("has Factory reset as its last switch, which turns the others on and holds them", async ({ page }) => {
+    const asked = await standIn(page);
+    const dialog = await openDialog(page);
+    const chats = dialog.getByRole("switch", { name: /^Chats/ });
+    const everything = dialog.getByRole("switch", { name: /^Factory reset/ });
+    await chats.click();
+    await everything.click();
+    await expect(dialog.getByRole("switch", { checked: false })).toHaveCount(0);
+    await expect(chats).toBeDisabled();
+    // Off again, what was picked before is what's picked.
+    await everything.click();
+    await expect(dialog.getByRole("switch", { checked: true })).toHaveCount(1);
+    await expect(chats).toBeEnabled();
+
+    await everything.click();
+    await dialog.getByLabel("Type reset to go on").fill("reset");
+    await dialog.getByRole("button", { name: "Factory reset", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("sluis is as on its first start.");
+    expect(asked).toEqual([{ kind: "factory" }]);
+  });
+
+  test("isn't in About where no reset is", async ({ page }) => {
+    await page.goto("/settings?section=about");
+    const about = page.getByRole("region", { name: "About sluis" });
+    await expect(about.getByText("Built", { exact: true })).toBeVisible();
+    await expect(about.getByRole("button", { name: "Reset…" })).toHaveCount(0);
   });
 });

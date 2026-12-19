@@ -203,6 +203,30 @@ test.describe("Settings, MCP servers", () => {
     expect(await fileText(page)).not.toContain('"ai.mcp.tools"');
   });
 
+  test("keeps its buttons inside the dialog with a Windows folder, which has nowhere to break", async ({ page }) => {
+    const folder = String.raw`C:\Users\Sanne.Vandenberg\AppData\Roaming\cloud.smeding.sluis\data-mcp-servers\scripted`;
+    await page.route("**/api/mcp-servers", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      const view = (await response.json()) as { servers: { folder?: string }[] };
+      await route.fulfill({ response, json: { ...view, servers: view.servers.map((one) => ({ ...one, ...(one.folder ? { folder } : {}) })) } });
+    });
+    await addScripted(page, JSON.stringify({ mcpServers: { scripted: { command: process.execPath, args: [SCRIPT] } } }));
+    await dialog(page).getByRole("button", { name: /^Add/ }).click();
+    await expect(dialog(page)).toBeHidden();
+    await page.reload();
+    for (const [opens, button] of [["Empty scripted's folder", "Empty it"], ["Remove scripted", "Remove"]] as const) {
+      await server(page, "scripted").getByRole("button", { name: opens }).click();
+      await expect(dialog(page)).toContainText(folder);
+      const [box, inner] = [await dialog(page).boundingBox(), await dialog(page).getByRole("button", { name: button, exact: true }).boundingBox()];
+      expect(inner!.x + inner!.width).toBeLessThan(box!.x + box!.width);
+      expect(await dialog(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      await dialog(page).getByRole("button", { name: "Keep it" }).click();
+      await expect(dialog(page)).toBeHidden();
+    }
+    await page.unrouteAll({ behavior: "wait" });
+  });
+
   test("empties the folder of a server that has a command, saying what goes, and stops it", async ({ page }) => {
     await addScripted(page, JSON.stringify({ mcpServers: { scripted: { command: process.execPath, args: [SCRIPT] }, remote: { url: "http://127.0.0.1:9/mcp" } } }));
     await dialog(page).getByRole("button", { name: "Add 2 servers" }).click();

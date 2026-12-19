@@ -8,12 +8,18 @@
  * what the agent may save without asking, so its line in the file counts only as I said yes to it in the app's own window (`confirmed`):
  * one changed anywhere else is held, with what counted before still in use, until I say so there.
  *
+ * A line may name variables (variables.ts, M38): they're filled in before the value is checked,
+ * and the value as it's written is kept beside the one in use. A yes covers what my own variables
+ * held, so one changed outside the app holds a restricted line as a change of the line itself
+ * does: it could send a token elsewhere just as well. sluis's own follow the machine without one.
+ *
  * Nothing here stops on a bad file. A value that doesn't pass its check is left out of use and
  * said, with what counts instead; a line that's no setting is said and left alone. A problem
  * names the line's id and never its value: something pasted in the wrong place may be a token.
  */
-import { secretNameOf, type SecretUsage } from "./secrets";
+import { looksSecret, secretNameOf, type SecretUsage } from "./secrets";
 import type { Setting, SettingEffect, SettingList, ValuesOf } from "./settings-list";
+import { asWritten, brokenVariableReference, fillVariables, variablesMissing, variablesNamedIn, type Variables } from "./variables";
 
 export type SettingLayer = "default" | "found" | "file";
 
@@ -23,15 +29,22 @@ export interface SettingsProblem {
    * "unknown": no setting has this id. "secret": it looks like a token, or it's something else
    * than a secret's name where one belongs; the file never holds a token itself. "renamed": the
    * setting has another id now. "twice": the id is in the file twice. "held": a restricted
-   * setting's line was changed outside the app, and waits for my yes.
+   * setting's line was changed outside the app, and waits for my yes. "variable": it names a
+   * variable that has no value.
    */
-  kind: "syntax" | "invalid" | "unknown" | "secret" | "renamed" | "twice" | "held";
+  kind: "syntax" | "invalid" | "unknown" | "secret" | "renamed" | "twice" | "held" | "variable";
   /** The id as the file has it. None when it's about the file as a whole. */
   id?: string;
   /** The line in settings.jsonc, counted from 1, when the file's reader knows it. */
   line?: number;
   /** What's wrong and what to do, in whole sentences. */
   message: string;
+}
+
+/** The variables a line may name: mine, from variables.jsonc, and sluis's own. */
+export interface VariableLayers {
+  mine: Variables;
+  system: Variables;
 }
 
 export interface SettingsLayers {
@@ -47,6 +60,8 @@ export interface SettingsLayers {
   confirmed?: Readonly<Record<string, unknown>>;
   /** Settings there once were, by id (settings-list.ts, GONE_SETTINGS): each says what's wrong with a line of that value, or nothing, and then the line is passed over. */
   gone?: Readonly<Record<string, (value: unknown) => string | undefined>>;
+  /** Left out, no variable has a value. */
+  variables?: VariableLayers | undefined;
 }
 
 export interface ResolvedSettings<List extends SettingList> {
@@ -54,18 +69,19 @@ export interface ResolvedSettings<List extends SettingList> {
   /** Which layer each value is from. */
   from: Record<keyof List & string, SettingLayer>;
   problems: SettingsProblem[];
-  /** The restricted settings whose line in the file is held, each with what the line says, in the list's order. */
+  /**
+   * The restricted settings whose line in the file is held, each with what the line says, in the
+   * list's order: with my own variables filled in, and sluis's by their names.
+   */
   held: Partial<Record<keyof List & string, unknown>>;
+  /** The settings whose line names variables, each as it's written: what the page changes. Also one that isn't used because a variable in it has no value, never one that's held. */
+  written: Partial<Record<keyof List & string, unknown>>;
+  /** What a yes to each restricted line would be to: what it says, with my own variables filled in. Only for the lines that pass their check. */
+  asks: Partial<Record<keyof List & string, unknown>>;
 }
 
 /** Lines of the file that are about the file, not settings. */
 const FILE_KEYS = new Set(["$schema"]);
-
-/**
- * An id that reads like a token, a key or a password. A setting with one takes only a secret's
- * name (`secret` in the list); any other such line in the file is refused.
- */
-export const looksSecret = (id: string): boolean => /token|secret|passw|credential|api[-_.]?key|\.key$/i.test(id) || /[a-z]Key$/.test(id);
 
 const sentence = (words: string): string => (/[.!?]$/.test(words) ? words : `${words}.`);
 
@@ -75,12 +91,51 @@ function complaints(issues: readonly { path: readonly PropertyKey[]; message: st
   return [...new Set(said)].join(" ");
 }
 
-/** A value for a setting, checked and tidied as the file keeps it, or what's wrong with it. */
-export function checkSetting(list: SettingList, id: string, value: unknown): { value: unknown } | { problem: string } {
+const NO_VARIABLES: VariableLayers = { mine: {}, system: {} };
+const BROKEN_REFERENCE = "Name a variable as ${variable:name}, with a name as it's listed in Settings, under Variables.";
+
+/** A setting's value from what its line says: in use, as it's written, and as a yes to it would be to. */
+interface ReadLine {
+  /** Filled in, checked and tidied. */
+  used: unknown;
+  /** The same with the references in it as they're written. */
+  written: unknown;
+  /** The same with only my own variables filled in. */
+  asks: unknown;
+  /** Whether it names a variable at all. */
+  names: boolean;
+  /** What's said of variables in it that have no value. */
+  missing?: string;
+}
+
+/**
+ * Fills a line's variables in and checks what comes of it. A setting that's one text isn't used
+ * while a variable in it has no value (`unfilled`: the text as a yes to it would be to); in a list or an object such a reference stays, so the
+ * other kinds of terminal, say, stay in use.
+ */
+function readLine(setting: Setting, line: unknown, { mine, system }: VariableLayers): ReadLine | { problem: string; unfilled?: unknown } {
+  const raw = setting.ofToday ? setting.ofToday(line) : line;
+  const names = variablesNamedIn(raw).length > 0;
+  if (brokenVariableReference(raw)) return { problem: BROKEN_REFERENCE };
+  const filled = names ? fillVariables(raw, { ...mine, ...system }) : raw;
+  const missing = names ? variablesMissing(filled) : undefined;
+  if (missing !== undefined && typeof raw === "string") return { problem: missing, unfilled: fillVariables(raw, mine) };
+  const parsed = setting.schema.safeParse(filled);
+  if (!parsed.success) return { problem: complaints(parsed.error.issues) };
+  const used: unknown = parsed.data;
+  return names ? { used, written: asWritten(raw, used), asks: asWritten(fillVariables(raw, mine), used), names, ...(missing ? { missing } : {}) } : { used, written: used, asks: used, names };
+}
+
+/**
+ * A value for a setting, checked as its line in the file would be, or what's wrong with it:
+ * `value` as it would be in use, `written` as the file keeps it, with its variables by name, and
+ * `asks` as a yes to it would be to.
+ */
+export function checkSetting(list: SettingList, id: string, value: unknown, variables: VariableLayers = NO_VARIABLES): { value: unknown; written: unknown; asks: unknown; names: boolean } | { problem: string } {
   const setting = Object.hasOwn(list, id) ? list[id] : undefined;
   if (!setting) return { problem: `There's no setting ${id}.` };
-  const parsed = setting.schema.safeParse(value);
-  return parsed.success ? { value: parsed.data } : { problem: `${id}: ${complaints(parsed.error.issues)}` };
+  const read = readLine(setting, value, variables);
+  return "problem" in read ? { problem: `${id}: ${read.problem}` } : { value: read.used, written: read.written, asks: read.asks, names: read.names };
 }
 
 /** Whether two values are the same as JSON: an object's lines in any order, a list's in theirs. */
@@ -112,7 +167,30 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
   const from: Record<string, SettingLayer> = {};
   const problems: SettingsProblem[] = [];
   const held: Record<string, unknown> = {};
+  const written: Record<string, unknown> = {};
+  const asks: Record<string, unknown> = {};
+  const variables = layers.variables ?? NO_VARIABLES;
   const read = new Set<string>(FILE_KEYS);
+
+  /** What I last said yes to for a restricted setting, as it's used now: my own variables as they were then, sluis's following the machine. */
+  const saidYesTo = (id: string, setting: Setting): ReadLine | undefined => {
+    if (!layers.confirmed || !Object.hasOwn(layers.confirmed, id)) return undefined;
+    const yes = readLine(setting, layers.confirmed[id], { mine: {}, system: variables.system });
+    return "problem" in yes || yes.used === undefined ? undefined : yes;
+  };
+  /** A line that isn't what I said yes to: what I did say yes to still counts, or else what counts without the file. */
+  const hold = (id: string, key: string, asked: unknown, said: ReadLine | undefined): void => {
+    held[id] = asked;
+    if (said !== undefined) {
+      [values[id], from[id]] = [said.used, "file"];
+      if (said.names) written[id] = said.written;
+    }
+    problems.push({
+      kind: "held",
+      id: key,
+      message: `${key} was changed outside sluis, and it decides where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches. It isn't used until you say so in Settings; until then ${said !== undefined ? "what it was before counts" : values[id] === undefined ? "it counts as not set" : from[id] === "found" ? "what sluis found in the tool counts" : "the default counts"}.`,
+    });
+  };
 
   for (const [id, setting] of Object.entries<Setting>(list)) {
     const byDefault = setting.schema.safeParse(undefined);
@@ -141,28 +219,38 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
     if (key === undefined) continue;
     read.add(key);
 
-    const parsed = setting.schema.safeParse(file[key]);
-    if (!parsed.success) {
+    const line = readLine(setting, file[key], variables);
+    if ("problem" in line) {
+      if (line.unfilled !== undefined) {
+        // A variable in it has no value. A line I never said yes to waits for that first: giving the variable a value is no yes to a line I didn't see.
+        if (setting.restricted) asks[id] = line.unfilled;
+        if (setting.restricted && layers.confirmed && !sameValue(layers.confirmed[id], line.unfilled)) {
+          hold(id, key, line.unfilled, saidYesTo(id, setting));
+          continue;
+        }
+        written[id] = file[key];
+      }
       const instead = values[id] === undefined ? "Until that's fixed, it counts as not set." : stillCounts[from[id]];
-      problems.push({ kind: setting.secret ? "secret" : "invalid", id: key, message: `${key}: ${complaints(parsed.error.issues)} ${instead}` });
-    } else if (parsed.data !== undefined && !sameValue(parsed.data, values[id])) {
-      const yes = setting.restricted && layers.confirmed ? (Object.hasOwn(layers.confirmed, id) ? setting.schema.safeParse(layers.confirmed[id]) : { success: false as const }) : undefined;
-      if (yes === undefined || (yes.success && sameValue(yes.data, parsed.data))) {
-        [values[id], from[id]] = [parsed.data, "file"];
+      problems.push({ kind: setting.secret ? "secret" : "invalid", id: key, message: `${key}: ${line.problem} ${instead}` });
+      continue;
+    }
+    if (line.used === undefined) continue;
+    if (line.missing !== undefined) problems.push({ kind: "variable", id: key, message: `${key}: ${line.missing} Until it has a value, what needs it doesn't start.` });
+    if (setting.restricted) asks[id] = line.asks;
+    // Without a variable in it, a line that says what counts anyway is no change to ask about.
+    if (!line.names && sameValue(line.used, values[id])) {
+      from[id] = "file";
+      continue;
+    }
+    if (setting.restricted && layers.confirmed) {
+      const said = saidYesTo(id, setting);
+      if (said === undefined || !sameValue(said.written, line.asks)) {
+        hold(id, key, line.asks, said);
         continue;
       }
-      // Not what I said yes to: what I did say yes to still counts, or else what counts without the file.
-      held[id] = parsed.data;
-      const before = yes.success && yes.data !== undefined;
-      if (before) [values[id], from[id]] = [yes.data, "file"];
-      problems.push({
-        kind: "held",
-        id: key,
-        message: `${key} was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then ${before ? "what it was before counts" : values[id] === undefined ? "it counts as not set" : from[id] === "found" ? "what sluis found in the tool counts" : "the default counts"}.`,
-      });
-    } else if (parsed.data !== undefined) {
-      from[id] = "file";
     }
+    [values[id], from[id]] = [line.used, "file"];
+    if (line.names) written[id] = line.written;
   }
 
   for (const key of Object.keys(file)) {
@@ -184,7 +272,8 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
     }
   }
 
-  return { values: values as ValuesOf<List>, from: from as Record<keyof List & string, SettingLayer>, problems, held: held as Partial<Record<keyof List & string, unknown>> };
+  type ById = Partial<Record<keyof List & string, unknown>>;
+  return { values: values as ValuesOf<List>, from: from as Record<keyof List & string, SettingLayer>, problems, held: held as ById, written: written as ById, asks: asks as ById };
 }
 
 /** The settings whose value differs between two readings, in the list's order. */

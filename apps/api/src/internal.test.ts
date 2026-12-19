@@ -454,8 +454,8 @@ describe("a terminal the agent proposes (PLAN.md M31)", () => {
     expect(await kinds()).toBeNull();
     const off = await propose({ task: "Fix the rounding.", kind: "Claude Code" });
     expect(off.status).toBe(409);
-    expect(await off.json()).toEqual({ error: expect.stringContaining("Terminals are switched off") });
-    settings.set({ "terminals.enabled": true, "terminals.kinds": [CLAUDE] });
+    expect(await off.json()).toEqual({ error: expect.stringContaining("Terminals are off") });
+    settings.set({ "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://pretend.example.com:6443" }], "terminals.pods": [CLAUDE] });
     try {
       // The kinds by name and command: not their secrets, their image or their network.
       expect(await kinds()).toEqual([{ name: "Claude Code", command: "claude" }]);
@@ -465,23 +465,23 @@ describe("a terminal the agent proposes (PLAN.md M31)", () => {
       expect(proposed).toEqual({ id: expect.stringMatching(/^tpr_/), kind: "Claude Code", item: "jira:SHOP-14" });
       expect(await readTerminalProposal(db, proposed.id)).toMatchObject({ status: "waiting", task: "Fix the rounding.", kind: "Claude Code", itemId: "jira:SHOP-14" });
     } finally {
-      settings.set({ "terminals.enabled": undefined, "terminals.kinds": undefined });
+      settings.set({ "terminals.clusters.contexts": undefined, "terminals.pods": undefined });
     }
   });
 
   it("names a kind there is and an item there is, and nothing else: no folder and no secret", async () => {
-    settings.set({ "terminals.enabled": true, "terminals.kinds": [CLAUDE] });
+    settings.set({ "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://pretend.example.com:6443" }], "terminals.pods": [CLAUDE] });
     try {
       const nope = await propose({ task: "Look around.", kind: "Codex" });
       expect(nope.status).toBe(404);
-      expect(await nope.json()).toEqual({ error: "There's no kind of terminal named Codex. The kinds are Claude Code." });
+      expect(await nope.json()).toEqual({ error: "There's no pod named Codex. The pods are Claude Code." });
       expect((await propose({ task: "Look around.", kind: "Claude Code", itemId: "jira:NOPE-1" })).status).toBe(404);
       expect((await propose({ task: "  ", kind: "Claude Code" })).status).toBe(400);
       expect((await propose({ task: "Look around.", kind: "Claude Code", folders: [{ path: "/Users" }] })).status).toBe(400);
       expect((await propose({ task: "Look around.", kind: "Claude Code", secrets: [{ as: "TOKEN", secret: "jira.read" }] })).status).toBe(400);
       expect((await propose({ task: "Look around.", kind: "Claude Code" }, null)).status).toBe(401);
     } finally {
-      settings.set({ "terminals.enabled": undefined, "terminals.kinds": undefined });
+      settings.set({ "terminals.clusters.contexts": undefined, "terminals.pods": undefined });
     }
   });
 });
@@ -611,8 +611,8 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
   it("says each section with what's wrong in it, and a section's settings with what sluis last found, never a secret's value", async () => {
     const own = testSettings({
       "connections.jira.readToken": "${secret:jira.read}",
-      "terminals.enabled": true,
-      "terminals.kinds": [{ name: "Qwen Code", image: "ghcr.io/qwenlm/qwen-code:0.30.6", setup: "", command: "qwen", secrets: [{ as: "OPENAI_API_KEY", secret: "llama" }], network: "internet", addresses: [] }],
+      "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://pretend.example.com:6443" }],
+      "terminals.pods": [{ name: "Qwen Code", image: "ghcr.io/qwenlm/qwen-code:0.30.6", setup: "", command: "qwen", secrets: [{ as: "OPENAI_API_KEY", secret: "llama" }], network: "internet", addresses: [] }],
     });
     await saveNamedSecret(db, settingsKeys, { name: "jira.read", use: "read", value: SECRET_VALUE, expiresAt: "2026-12-20" }, new Date("2026-12-01T00:00:00Z"));
     try {

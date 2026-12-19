@@ -55,6 +55,7 @@ import { settingsStateForAgent } from "../../api/src/agent-settings";
 import { createInternalApp } from "../../api/src/internal";
 import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
+import { followChatContext } from "../../api/src/chat-context";
 import { followSettings } from "../../api/src/settings-follow";
 import { createTerminals } from "../../api/src/terminals/life";
 import { createTerminalReads } from "../../api/src/terminals/reads";
@@ -261,15 +262,21 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
       if (parts.includes("settings")) {
         await putSettingsFileAside(options.folder).catch((error: unknown) => {
           log.warn(
-            `The reset couldn't put settings.jsonc aside, so its lines stay. The ones that decide where a token is sent, what a change of yours writes, or what the agent may save without asking aren't used until you say so in Settings. ${safeErrorText(error)} Take the file away yourself: it's in ${options.folder}.`,
+            `The reset couldn't put settings.jsonc aside, so its lines stay. The ones that decide where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches aren't used until you say so in Settings. ${safeErrorText(error)} Take the file away yourself: it's in ${options.folder}.`,
           );
         });
       }
       log.info(`Reset: ${parts.join(", ")}.`);
     }
-    // settings.jsonc, followed from here on.
+    // settings.jsonc, followed from here on, and variables.jsonc beside it (M38).
     const store = await openSettingsStore({ folder: options.folder, confirmed, warn });
     opened.push(() => store.close());
+    if (start.reset?.kind === "parts" && start.reset.parts.includes("variables")) {
+      // I asked for this in the app's own window: my own variables go, and sluis's stay.
+      await store.variables.clear().catch((error: unknown) => {
+        log.warn(`The reset couldn't take variables.jsonc away, so the variables in it stay: ${safeErrorText(error)} Take the file away yourself: it's at ${store.variables.file}.`);
+      });
+    }
     // memories.jsonc, followed from here on: what the agent knows and the fields' memories (M30).
     const memories = await openMemoriesStore({ folder: options.folder, warn });
     opened.push(() => memories.close());
@@ -382,7 +389,10 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const guarded = () => [{ path: options.folder, what: "sluis's data folder" }, ...copiesBeside(options.folder).map((copy) => ({ path: copy, what: "a copy sluis keeps of its data folder" }))];
     // sluis's MCP server in a terminal is the agent's endpoint, with the agent's token, which reads and drafts (CLAUDE.md, rule 3).
     const mcp = options.agent ? agentMcp({ url: () => agent?.url, headers: { [AGENT_TOKEN_HEADER]: agentToken } }) : undefined;
-    const terminals = createTerminals({ db, clusters, values, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}), servers: mcpServers });
+    // How much the chat model's context holds, for a kind that names it: its server is asked before a start (M38).
+    const chatContext = await followChatContext({ db, keys: readKeys, store });
+    opened.push(() => chatContext.stop());
+    const terminals = createTerminals({ db, clusters, values, valuesFor: chatContext.valuesFor, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}), servers: mcpServers });
     // Lets go of their streams; stops none of them. After the changes under way are done.
     opened.push(() => terminals.close());
     // A screen the agent asks to read waits for my Allow this once in this window (PLAN.md M33; CLAUDE.md, rules 7 and 8):
@@ -415,6 +425,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
           store,
           // An answer waits for the writers, so a change I make right after goes where the settings say.
           followed: settings.followed,
+          lookAtChat: chatContext.look,
           changed: settings.changed,
           open: openInSystem,
         },

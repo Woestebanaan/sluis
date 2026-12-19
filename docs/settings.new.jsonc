@@ -8,6 +8,9 @@
 //
 // No token or key belongs in this file. A setting names a secret, as "${secret:name}", and
 // the secret itself is saved in sluis, under Secrets.
+//
+// A text can name a variable, as "${variable:name}", and sluis fills it in: this machine's
+// address, say. sluis's own and yours are listed in sluis, under Variables.
 {
   "$schema": "./settings.schema.json",
 
@@ -365,14 +368,6 @@
   // model's levels, or off for no thinking at all, which is the fastest.
   // "ai.duplicates.judgeEffort": "off",
 
-  // ── Terminals ──────────────────────────────────────────────────────────────────────────────
-
-  // Terminals
-  // Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A
-  // terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "terminals.enabled": false,
-
   // ── Terminals › Clusters ───────────────────────────────────────────────────────────────────
 
   // kubectl's file
@@ -389,15 +384,17 @@
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "terminals.clusters.contexts": [],
 
-  // ── Terminals › Kinds of terminal ──────────────────────────────────────────────────────────
+  // ── Terminals › Pods ───────────────────────────────────────────────────────────────────────
 
-  // Kinds of terminal
-  // What New terminal offers under Start: for each kind the image it starts from, the lines
-  // that set it up, the command that runs, the secrets you added to it, its network and its
-  // limits. A secret is named as it's saved under Secrets and as its program looks for it. Its
+  // Pods
+  // What New terminal offers under Start: for each pod the image it starts from, the lines that
+  // set it up, the command that runs, what's in its environment, its network and its limits.
+  // Without memoryGb a terminal may use 4 GB of memory. Its network is the addresses listed, of
+  // which none reaches nothing, or the internet. Its environment has texts, in env, and
+  // secrets, each named as it's saved under Secrets and as its program looks for it. A secret's
   // value is never written here.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "terminals.kinds": [],
+  // "terminals.pods": [],
 
   // ── Terminals ──────────────────────────────────────────────────────────────────────────────
 

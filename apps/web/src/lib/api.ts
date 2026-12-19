@@ -114,9 +114,6 @@ import {
   type SettingsProposal,
   terminalReadSchema,
   type TerminalRead,
-  kindTestSchema,
-  kindTestsSchema,
-  type KindTest,
   type TerminalProposal,
   type TerminalsView,
   type StoppableJob,
@@ -134,6 +131,8 @@ import {
   mcpTryAnswerSchema,
   type McpTryAnswer,
   settingsViewSchema,
+  variablesViewSchema,
+  type VariablesView,
   resetStatusSchema,
   type ResetRequest,
   type ResetStatus,
@@ -271,6 +270,12 @@ export const api = {
   modelEfforts: (question: ModelEffortsInput, signal?: AbortSignal): Promise<ModelEfforts> =>
     request("/api/settings/ai/efforts", modelEffortsSchema, { ...postJson(question), ...(signal ? { signal } : {}) }),
   /** Settings, Secrets (M28): the tokens and keys by name. A value goes up and never comes back: every answer is the list. */
+  /** Settings, Variables (M38): mine and sluis's own, with their values: none is a secret. */
+  variables: (): Promise<VariablesView> => request("/api/variables", variablesViewSchema),
+  saveVariable: (name: string, value: string): Promise<VariablesView> => request(`/api/variables/${encodeURIComponent(name)}`, variablesViewSchema, postJson({ value }, "PUT")),
+  removeVariable: (name: string): Promise<VariablesView> => request(`/api/variables/${encodeURIComponent(name)}`, variablesViewSchema, { method: "DELETE" }),
+  /** Opens variables.jsonc in this computer's editor, made first when there's none. */
+  openVariablesFile: (): Promise<{ file: string }> => request("/api/variables/open", z.object({ file: z.string() }), { method: "POST" }),
   secrets: (): Promise<SecretsView> => request("/api/secrets", secretsViewSchema),
   saveSecret: ({ name, ...input }: { name: string } & SecretInput): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, postJson(input, "PUT")),
   /** Only the day a saved secret runs out; null for none. */
@@ -295,9 +300,6 @@ export const api = {
   lookAtCluster: (context: EnabledContext): Promise<ClusterLook> => request("/api/terminals/clusters/look", clusterLookSchema, postJson(context)),
   /** On my click: a test container on the cluster says whether it holds a terminal to its network. It can take a minute, for its image. */
   testClusterNetwork: (context: EnabledContext): Promise<ClusterNetwork> => request("/api/terminals/clusters/network", clusterNetworkSchema, postJson(context)),
-  /** A kind tested on an enabled cluster, on my click (PLAN.md M33), and each kind's last tests. */
-  testKind: ({ kind, context }: { kind: string; context: EnabledContext }): Promise<KindTest> => request("/api/terminals/kinds/test", kindTestSchema, postJson({ kind, context })),
-  kindTests: (): Promise<KindTest[]> => request("/api/terminals/kinds/tests", kindTestsSchema).then((answer) => answer.tests),
   // The terminals I started (PLAN.md M31). A start, a stop and a removal are my click and nothing else's.
   terminals: (): Promise<TerminalsView> => request("/api/terminals", terminalsViewSchema),
   startTerminal: (start: z.input<typeof terminalStartSchema>): Promise<Terminal> => request("/api/terminals", terminalSchema, postJson(start)),

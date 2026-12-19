@@ -32,7 +32,7 @@
  */
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { agentToolNameOf, fillSecrets, isCommandServer, mcpEnvironmentHint, mcpToolSize, secretsOfMcpServer, type McpServer } from "@planner/core";
+import { agentToolNameOf, fillSecrets, isCommandServer, mcpEnvironmentHint, mcpToolSize, secretsOfMcpServer, variablesMissing, type McpServer } from "@planner/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -324,6 +324,9 @@ export class ServerPool {
   }
 
   async #start(server: string, line: McpServer, written: string, since: number): Promise<Connection> {
+    // The settings fill the variables in; one that's still named has no value (core's variables.ts). How a terminal starts it is no matter here.
+    const missing = variablesMissing({ ...line, container: undefined });
+    if (missing) throw new StartError(`${server} couldn't start: ${missing}`);
     const { values, problems } = await this.#options.openSecrets(secretsOfMcpServer(line));
     if (problems.length > 0) throw new StartError(`${server} couldn't start: ${problems.join(" ")}`);
     const errors = new ErrorLines(values);

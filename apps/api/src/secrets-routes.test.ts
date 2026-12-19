@@ -119,7 +119,7 @@ describe("GET /api/secrets", () => {
 
   it("lists the secrets a kind of terminal names after the settings', and saves one of either use for it", async () => {
     const claude = { name: "Claude Code", image: "docker.io/library/node:22", command: "claude", secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }, { as: "JIRA_TOKEN", secret: "jira.write" }] };
-    await store.change({ set: { "terminals.kinds": [claude] } });
+    await store.change({ set: { "terminals.pods": [claude] } });
     const { secrets } = await viewOf(await send(app(), "GET", "/api/secrets"));
     expect(secrets.map(({ name, use, saved, usedBy }) => [name, use, saved, usedBy.map((by) => by.title).join(", ")])).toEqual([
       ["azure-devops.read", "read", false, "Azure DevOps: read token"],

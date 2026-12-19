@@ -50,6 +50,7 @@ describe("the namespace's YAML", () => {
       "pods/log": ["get"],
       secrets: ["create", "delete"],
       networkpolicies: ["create", "get", "list", "delete"],
+      resourcequotas: ["get", "list"],
       events: ["get", "list"],
     });
     expect(things.some((thing) => thing.kind.startsWith("Cluster"))).toBe(false);

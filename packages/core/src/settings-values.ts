@@ -259,7 +259,7 @@ export function notificationSettingsOf(values: SettingsValues): NotificationSett
 // ---------------------------------------------------------------------------
 
 const settingsProblemSchema = z.object({
-  kind: z.enum(["syntax", "invalid", "unknown", "secret", "renamed", "twice", "held"]),
+  kind: z.enum(["syntax", "invalid", "unknown", "secret", "renamed", "twice", "held", "variable"]),
   id: z.string().optional(),
   line: z.number().int().optional(),
   message: z.string(),
@@ -278,6 +278,11 @@ export const settingsViewSchema = z.object({
   sampleData: z.boolean(),
   /** Each setting's value in use, by id. A setting that isn't set is left out. */
   values: z.record(z.string(), z.unknown()),
+  /**
+   * The settings in use from a line that names variables, by id, each as it's written:
+   * `${variable:name}`, where `values` has it filled in (M38). A change of one starts from here.
+   */
+  written: z.record(z.string(), z.unknown()).default({}),
   /** Where each value is from: its default, what sluis found in a tool, or the file. */
   from: z.record(z.string(), z.enum(["default", "found", "file"])),
   /** What counts for each setting without its line in the file: what Reset puts back. */

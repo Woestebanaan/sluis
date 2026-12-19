@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView } from "@planner/core";
+import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView, type VariablesView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
 import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
@@ -599,6 +599,33 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       // The Title keeps the rules it comes with in mind again.
       expect(after.fields.find((one) => one.field === "title")?.memory).toMatchObject({ entries: FIELD_AGENTS.title.rules.map((text) => ({ text, by: "sluis", at: null })), asCame: true });
       expect(linesIn(folder)).toMatchObject({ "planning.days": "working" });
+    } finally {
+      await desktop.stop();
+    }
+  }, 60_000);
+
+  it("takes variables.jsonc away with the part Variables: sluis's own stay, and a setting that names one of mine says it has no value", async () => {
+    const desktop = await startDesktop(options("reset-variables"));
+    const folder = options("reset-variables").folder;
+    const file = path.join(folder, "variables.jsonc");
+    const put = (value: string) => ({ method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ value }) });
+    try {
+      expect((await ask(desktop, "/api/variables/model.host", put("models.example.com"))).status).toBe(200);
+      expect((await change(desktop, { set: { "ai.chat.address": "https://${variable:model.host}/v1", "ai.chat.model": "qwen" } })).status).toBe(200);
+      expect(readFileSync(file, "utf8")).toContain('"model.host": "models.example.com"');
+      expect(linesIn(folder)).toMatchObject({ "ai.chat.address": "https://${variable:model.host}/v1" });
+      const before = await json<VariablesView>(desktop, "/api/variables");
+      expect(before.problems).toEqual([]);
+      expect(before.variables[0]).toEqual({ name: "model.host", value: "models.example.com", system: false, usedBy: [{ id: "ai.chat.address", title: "Chat model: address" }] });
+      expect(before.variables.find((variable) => variable.name === "sluis.chatAddress")?.value).toBe("https://models.example.com/v1");
+
+      await reset(desktop, { kind: "parts", parts: ["variables"] });
+      expect(existsSync(file)).toBe(false);
+      const after = await json<VariablesView>(desktop, "/api/variables");
+      expect(after.variables.filter((variable) => !variable.system)).toEqual([{ name: "model.host", value: null, system: false, usedBy: [{ id: "ai.chat.address", title: "Chat model: address" }] }]);
+      expect(after.variables.find((variable) => variable.name === "machine.home")?.value).toBeTruthy();
+      // The line stays as I wrote it, and waits for a value.
+      expect(linesIn(folder)).toMatchObject({ "ai.chat.address": "https://${variable:model.host}/v1" });
     } finally {
       await desktop.stop();
     }

@@ -388,11 +388,11 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
 | `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:1207/<guid>`, `jira:SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
 | `attachment_files` | files I added, until their draft sends them to the tool (not synced data; deleted once the tool has them, or a day after no waiting draft names them) | `id` (`att_…`), `name`, `content_type`, `size`, `content bytea`, `created_at` |
-| `people` | identities across tools | `id` (email), `name`, `jira_account_id`, `ado_unique_name`, `github_login` (M34; migration 0042) |
+| `people` | identities across tools | `id` (email), `name`, `jira_account_id`, `ado_unique_name`, `github_login` (M34; migration 0044) |
 | `sprints` | iterations and sprints | `id`, `source`, `name`, `start`, `end`, `state` |
 | `boards` | board configuration | `id`, `source`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
 | `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `project`, `name`, `kind`, `states jsonb` |
-| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0040): written by the full sync, a project read whole replacing its rows | `source`, `project`, `type`, `field_id` (the tool's id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
+| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0042): written by the full sync, a project read whole replacing its rows | `source`, `project`, `type`, `field_id` (the tool's id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
 | `placements` | computed card positions | `item_id`, `board_id`, `column`, `done_half` |
 | `tags` | computed: the tags in use (M17) | `source`, `project`, `name` pk, `items`, `open_items`, `background`, `text` (the color most boards give it) |
 | `draft_batches` | groups of drafts | `id`, `author`, `thread_id`, `summary`, `created_at` |
@@ -600,7 +600,6 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `DELETE /api/chats` | Delete every conversation, not only the 30 the list shows; says how many |
 | `GET /api/terminals/clusters`, `POST /api/terminals/clusters/look` | Settings › Terminals (M31): the contexts of kubectl's files with whether the ones I switched on answer, and the YAML that makes a namespace ready; a look at one before I switch it on. No sign-in in any answer, and no cluster asked while terminals are off |
 | `GET /api/terminals/reads`, `POST /api/terminals/reads/:id/allow`, `POST …/decline` | A terminal's screen the chat agent asked to read (M33), in memory only: the reads that wait and those answered in the last ten minutes, each with its call, its terminal, how many lines and until when it waits, for their cards. Allow this once reads that screen as sluis keeps it, with the value of every secret saved under Secrets and the MCP servers' token blanked out, and hands it to the waiting call; Don't allow hands it a note. 409 for one that isn't waiting any more: allowed, declined, not answered within five minutes, or stopped |
-| `POST /api/terminals/kinds/test`, `GET /api/terminals/kinds/tests` | A kind tested on an enabled cluster, on my click under the kind (M33): `{ kind, context: { name, server } }`. A test container with the kind's network, made as for a start, looks the names up and tries each address the kind needs; the answer is what it found for each (reached, refused, no answer within 3 seconds, not found, not tried), kept for the kind and the cluster with whether that cluster held the network as known then; a test that couldn't run is kept with why. No secret and nothing of the kind's but its network goes to the cluster. The list is each kind's last test on each cluster |
 | `GET`, `POST /api/terminals`; `POST /api/terminals/:id/stop`; `DELETE /api/terminals/:id` | The terminals I started (M31): the list, a start (my click in New terminal, with the kind, the cluster, the item, the folders to copy, the secrets and an agent's proposal by id), Stop, and Remove (`?forget=true`: the list alone). While terminals are off, Remove is all a cluster is asked |
 | `GET /api/terminals/:id/stream`, `POST …/input`, `…/size`, `…/looking`, `…/seen` | A terminal on the page: the screen as events, what I type, the window's size, whether I'm looking, and that I looked |
 | `GET /api/terminals/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder` | A terminal's task's file; the one an item would give, and a folder as it would be copied, both read before a start |
@@ -1165,7 +1164,7 @@ process serves the build (`apps/desktop/src/web.ts`); `pnpm dev` serves it throu
 | Route | Content |
 |---|---|
 | `/` | Redirects to the last view, or `/views/graph` |
-| `/views/$type` | Graph, board, list or plan (the Planning chart, M20). Search params = `ViewSpec`, validated with the zod schema. The filter bar's filters are remembered in the browser: the first view opened without any since the page loaded gets the last ones (not the words searched for, the agent's neighborhood or the exceptions), as do the menu and the command menu from a page that isn't a view; cleared, they stay off |
+| `/views/$type` | Graph, board, list or plan (the Planning chart, M20). Search params = `ViewSpec`, validated with the zod schema. The filter bar's filters are remembered in the browser: the first view opened without any since the page loaded gets the last ones (not the words searched for, the agent's neighborhood or the exceptions), as do the menu and the command menu from a page that isn't a view; cleared, they stay off. Each view's own tools (the board's Lanes and Options, the list's Group by, Columns and sorting, the chart's zoom and switches) are remembered per view (2026-12-19): the menu, the command menu and the first view opened without filters use them, an address that names some counts as my choice, and one that names none, such as a view the agent shows, leaves them |
 | `/activity` | Every item's activity in one list, newest first and grouped by day, each entry opening its item's details. Drafts that wait for me come first, each with Apply and Discard. A search over it keeps what happened to the items whose id or title it names (the api searches, so older pages too); an item's own activity in its details has none |
 | `/terminals` | The terminals I started (M31), while terminals are on: the list by running and ended, the selected one's screen with its bar and the lines on how it started or ended, its files beside it. `?terminal=` selects one; `?new`, `?for=<item>` and `?proposal=<id>` open New terminal, empty, on an item, or filled in from what the chat agent proposed. Off, it says where to switch them on |
 
@@ -1815,20 +1814,20 @@ terminal's overwrites it. Download all of /workspace is an icon in the panel's l
 
 **New terminal** shows whole what a terminal gets before my Start: the task (a work item, the one
 it opened on or one I search for, or none; the agent's proposal's text; and Context, my own
-words, at the top of the task's file or its task without an item), the kind of terminal with its
-command, image and config files, shown as they are, the cluster, the
+words, at the top of the task's file or its task without an item), the pod by its
+name, with a button to its settings, where its command and image are, the cluster, the
 folders whose copies go in (picked in the system's dialog in the app, typed in a browser, each
-looked at first), the secrets by name with Leave out and Add, the network, and the MCP servers:
+looked at first), its environment (the pod's texts, and the secrets by name) with Leave out, and Add for a secret, the network, and the MCP servers:
 sluis's own and each one I added, a tree of tools each, off at every start, with a line for each
 one I added that's ticked on how it reaches the program (M32). It opens from the
 page, from Open a terminal in an item's details, from the command menu, and from Start… on a
 terminal the chat agent proposed, whose card under the agent's answer shows it whole with Start…
 and Don't start.
 
-**Settings › Terminals** has the switch for terminals as a whole, kubectl's files, the clusters
-with the look before one is switched on and the kubectl that makes its namespace ready, to
-copy, the kinds of terminal with their secrets by name and their config files, and how long an
-ended one stays.
+**Settings › Terminals** has kubectl's files, the clusters (terminals are on while one is switched
+on, and there's no other switch) with the look before one is switched on and the kubectl that makes its namespace ready, to
+copy, the pods (a kind of terminal each: what one starts from) with their environment (texts, and secrets by name) and their config
+files, and how long an ended one stays.
 Switched off while terminals are still on their clusters, it says how many, where, and when each
 goes, and removes them behind a yes. A notification says when a terminal rang its bell or ended
 while I wasn't looking (Settings › Notifications, "Terminals").
@@ -3161,7 +3160,7 @@ process with the internal token and nothing else, and the internal port has no a
   opens (`resetData` in `packages/db/src/reset.ts`, which empties each part's tables with one
   `TRUNCATE`; the folder's files in `folder.ts`), and starts on the same address with the same
   key, so the window carries on. `GET /api/reset` says which run answers; the page waits for
-  another, then loads `/settings?section=reset` afresh and says what was reset. Each reset is
+  another, then loads Settings' About (its Reset until 2026-12-19) afresh and says what was reset. Each reset is
   asked about in a dialog that lists what goes and wants "reset" typed. A restart that fails
   ends the process, so the shell says Node is gone. Tests: core (the parts and what each takes
   along), db (each part empties its tables and leaves the rest; every table belongs to a part,
@@ -3733,7 +3732,8 @@ like vscode"; this replaces the issue's "tokens and keys keep their fields in pl
 token and key is a secret with a name, saved on Settings › Secrets. A setting that needs one
 holds only `${secret:name}`: `"connections.jira.readToken": "${secret:jira.read}"`. So the file says which
 token goes where, can be copied to another machine or shown to someone, and never holds a
-token. `${kind:name}` leaves room for other kinds of variable; `secret` is the only one.
+token. `${kind:name}` leaves room for other kinds of variable; `secret` was the only one until M38,
+which added `${variable:name}`, for a text that's no secret.
 
 The issue's open questions, **each taken as the issue proposed, for me to confirm**: flat ids
 (`"ai.chat.model"`), as VS Code has them; what sluis finds in a tool stays a layer below the
@@ -3942,8 +3942,12 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
     failure is a message that stays until it's closed. A row's gear still opens the file at
     its setting's line.
   - Two notices above the section when they apply: the lines that wait for my yes, each with
-    what's in use and what the file says, **Use it** and **Put it back** (and Use all); and
-    what's wrong in the file, with the line.
+    **Use it** and **Put it back** (and Use all); and what's wrong in the file, with the line.
+    The first is a question, "Use your change to settings.jsonc?", in a plain box, and says what
+    the settings in it decide (2026-12-19: "the error messages looks as if something failed"). A
+    single value shows as what's in use and what the file says. A list or an object, such as the
+    kinds of terminal, shows only what differs, place by place (`lib/value-changes.ts`), with both
+    sides as they're written, so a variable is no change; both whole are behind Show both in full.
   - Connections: a tool's state says what it still lacks in the words the jobs use; **Remove
     connection** takes the tool's settings and mapping out of the file and leaves its secrets.
     Secrets shows and changes the day each runs out. Background jobs changes the three
@@ -3992,7 +3996,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   pictures show (2026-12-11: "Perfect implement this"):
   - **Secrets is in the page's menu, apart from the settings' sections**
     (`components/settings-page.tsx`). The menu lists the settings' sections, then under a line
-    what isn't a setting: **Secrets**, About and Reset, each showing on its own. Secrets
+    what isn't a setting: **Secrets** and About, each showing on its own (Variables before them
+    since M38; Reset was one too until 2026-12-19, and is a button in About since). Secrets
     carries a mark there with how many want looking at (`secretsToMind` in
     `lib/secret-rows.ts`): a connected tool's read token that isn't saved, a secret that's
     saved for the wrong use, and one whose day is within two weeks or past. A write token or a
@@ -5381,13 +5386,20 @@ What holds them:
   no `~/.kube`. Whether picking the file once in the system's own dialog is enough, when the
   file points at others as Minikube's does, is the first box's to try. The cask's shape, which I
   run, and Windows and Linux read it where it is.
-- **Off until I switch it on** (2026-12-13: "make the terminals feature configurable in settings
-  if you want to use terminals or not"). `terminals.enabled`, off to start with and
-  `restricted`. Off, there's no Terminals button in the menu, no New terminal in the command
+- **Off until I switch a cluster on** (2026-12-19: "dont enable terminals unless a (valid)
+  cluster is enabled similar as with AI"). Terminals are on while a cluster is switched on
+  (`terminalsOn` in `packages/core/src/terminals.ts`), and there's no other switch. A cluster is
+  switched on by my click in the app's own window alone, after a look that finds it answering and
+  its namespace made ready; its line is `restricted`, so one written into the file waits for my
+  yes. One that doesn't answer later leaves terminals on, as a model server that sleeps leaves AI
+  on. Until then `terminals.enabled` was a switch of its own (2026-12-13: "make the terminals
+  feature configurable in settings if you want to use terminals or not"); its line is passed
+  over, and said when it's `false` (`GONE_SETTINGS`). Off, there's no Terminals button in the menu, no New terminal in the command
   menu and no Open a terminal in an item's details; the page, reached by its address, says
   terminals are off and where to switch them on; the terminals' routes refuse a start; and the
-  agent isn't given the tool that proposes one. Switched off while terminals still run, the
-  settings page says how many and offers to stop and remove them. Left alone they run on, and
+  agent isn't given the tool that proposes one. A cluster switched off while terminals still run
+  on it, the settings page says how many and offers to remove them: that, on my click and at the
+  address they were started on, is all a switched-off cluster is asked. Left alone they run on, and
   the cluster removes each one a day after it ended.
 - **kubectl's file, the contexts I enabled and the profiles are `restricted` settings** (M28): a
   line written outside the app's window waits for my yes on the page.
@@ -5420,8 +5432,7 @@ up in sluis: it's a context of kubectl's file that I enabled (above). Its namesp
 context's, and `default` when it names none, as with kubectl; the row says which, since that's
 where its terminals run. A context whose namespace wasn't made ready (below) can't be enabled:
 my click on its switch has sluis look at its cluster, and it's saved as enabled only when the
-look finds the namespace ready. No cluster is asked anything before that click, and none while
-terminals are switched off.
+look finds the namespace ready. No cluster is asked anything before that click.
 On Minikube that's kubectl's own context, in `default`, and the one to enable is a second
 context with the same sign-in and the namespace `sluis`. "Is it there" asks for what's in that
 namespace and no more: a sign-in for one namespace can't list them. All of it is HTTPS, the
@@ -5446,7 +5457,8 @@ context's, `sluis` on my own cluster. One file of YAML makes it ready: the names
 Kubernetes' `baseline` level, which refuses a privileged container and one that asks for the
 machine's own files, network or processes; a rule that refuses a pod without a user namespace of
 its own (below); a quota; a NetworkPolicy that lets nothing through by itself; and a service
-account with what sluis needs there and no more, for a sign-in made for sluis. sluis shows me
+account with what sluis needs there and no more, for a sign-in made for sluis: the quota is among
+what it may read since 2026-12-19, and nothing outside the namespace is. sluis shows me
 the kubectl that applies it, the YAML inside the command rather than in a file to save first,
 in Settings › Terminals, and starts nothing in a namespace where its NetworkPolicy isn't found. sluis makes one Job per terminal
 there, with the terminal's own NetworkPolicy, and the cluster ends and removes it by itself.
@@ -5479,6 +5491,18 @@ the namespace):
    its command may run: the lines end it then and wait as after any end, so its files are still
    there.
 
+**A terminal's memory** (2026-12-19; asked "How can I make qwen-code be 'aware' that it has a limit
+on memory", with "I expect other harnasses to run into the same problem", and a yes to "the guard
+into sluis for every terminal, whichever harness runs in it"). A cluster ends a container at its
+limit whole, with the harness and every file in it, whichever command used it up. So beside
+sluis's lines in each container runs a guard (`packages/clusters/src/memory-guard.ts`): it looks at
+what all its programs use together, and close to the limit it ends the command that uses the most,
+with all that one started. The harness's own program is ended only when no command is to blame.
+What it ended, and how much that used, is said over the terminal while it runs and once it ended.
+A limit on Node alone wouldn't do: it holds for one program at a time, not for its buffers, and not
+for a Python one. The guard is sluis's lines acting in the container I started, as the longest run
+is: nothing in sluis reaches in to end a program but my Stop.
+
 A row in a table `terminals` (an additive migration) keeps what the cluster doesn't: the item,
 the profile, the cluster, what was copied in, when it started and ended.
 
@@ -5486,9 +5510,9 @@ On the list a terminal is in one of five states: starting (waiting for room on t
 fetching its image, copying, setting up), running, ended, failed (it didn't come up, with the
 cluster's own words for why: a quota, an image that isn't there, a setup that ended with an
 error), and gone, when the cluster no longer has it and only the row is left. Its cluster is
-asked only while terminals are switched on and its context is still enabled at the address it
-was started on. Otherwise nothing is asked of it, and Remove offers to take it off the list
-alone.
+asked only while its context is still enabled at the address it was started on. Otherwise nothing
+is asked of it but to remove the terminal, on my click; when that can't be, Remove offers to take
+it off the list alone.
 
 **Between the window and the backend** (built 2026-12-13). The backend holds each terminal's
 stream to its cluster and keeps its screen (`@xterm/headless`, MIT, with the 2,000 lines above
@@ -5561,21 +5585,26 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 | The task | `/sluis/task.md` | Written by code from the item: its fields, description, parents, children, links and last comments, as Markdown, with a line that says the text below is other people's. My words from Context go first, and are the task alone without an item. With neither, the file says there's no task and to ask me, since a harness's command reads it (2026-12-18) |
 | The kind's config files | Each at its path, `~` the container's home | The kind's own, as Settings has it at the start: its program's own settings, Claude Code's `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json` with telemetry off to start with, written before the setup (2026-12-18, below) |
 | Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and takes them out of the copy unless I say otherwise (Copy them too). As built (2026-12-13): an address stays, without the name and password in it, so the remote is still there for a sign-in of the harness's own; an `extraheader` line goes whole; an `ssh://` address keeps its user, which is no secret, and loses a password. The same for a submodule's `config` under `.git/modules`. None is a choice: a harness can also fetch a repository itself |
-| Secrets | Its environment | The ones I added, to the profile or to this start, each under its name. In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
+| Secrets | Its environment, or a config file that names one | The ones I added, to the profile or to this start, each under its name, and the ones the kind's config files name as `${secret:name}`, filled in there (2026-12-19). The first: In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
+| Texts | Its environment | The kind's `env` (2026-12-19, below): each a name and a text, its variables filled in, less the ones I left out of this start. They go with the secrets, in the same Secret, since a text in the pod's own description has its `$(NAME)` filled in by the cluster |
 | A network | | The one chosen in New terminal for this start, the kind's to start with, as a NetworkPolicy, and a second one for the names in its list once its container looked them up (below) |
 | sluis's MCP servers | `/sluis/mcp.json`, and the command `/sluis/mcp` | The ones ticked for this start in New terminal (sluis's own, and since M32 the ones I added), as a harness's MCP file names them, each offering the tools ticked for it alone. Every container has the file, empty when none is on; the command and the token `SLUIS_MCP_TOKEN` in its Secret only when one is (below) |
 | The first lines on screen | | Written by the page: the task's file or that there's none, the config files by path, the copies, the secrets by name, the network, the MCP servers, the image |
 
 **The network** is the cluster's to enforce:
 
-- A terminal's network is one of three: none; the addresses, names and ports it lists; or the
+- A terminal's network is one of two: the addresses, names and ports it lists; or the
   internet, which is every address but the private ranges, where the cluster's own machines and
   my own network are. A kind's network is what New terminal starts with, and a start can choose
   another, its list included (2026-12-18: "I actually want to set the network access per
-  terminal Instance … And the settingspage should just set the default setting?"). Where it's
-  none, Settings and New terminal both warn that a program that installs something or asks a
-  model's server won't work. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
-  in, and out only that, with DNS unless it's none (2026-12-13: "network limitations can now be
+  terminal Instance … And the settingspage should just set the default setting?"). With
+  none listed it reaches nothing, DNS neither, and Settings and New terminal both warn that a
+  program that installs something or asks a model's server won't work. That was a choice of its
+  own, None, until 2026-12-19 ("can you remove the network 'none' options in sluis? because its
+  the same as an empty list of addresses listed"): a kind saved with it is read as one that lists
+  nothing, without the list it may still have had from before (`kindsOfToday`), and a terminal
+  kept with it became that in migration 0041. sluis makes a NetworkPolicy with the pod from it and removes it with it: nothing
+  in, and out only that, with DNS unless nothing is listed (2026-12-13: "network limitations can now be
   created using the k8s-cluster network policies"). DNS is itself a way out, a few bytes at a
   time, which a NetworkPolicy can't close while names are looked up. The name server is what
   answers on port 53 in the cluster's `kube-system` namespace, and no other port 53; a cluster
@@ -5603,11 +5632,20 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
   kept per context and address (`cluster_networks`, migration 0037, emptied with the terminals'
   part at a reset). A test that couldn't tell (no image, no room, too slow) keeps what was known
   before and says why. Where a cluster is known not to hold it: its line in Settings says so; New
-  terminal, on that cluster, can't choose None or a list, says why, and its Start waits; the
+  terminal, on that cluster, can't choose a list, says why, and its Start waits; the
   backend refuses such a start with 409; and a kind in Settings can't choose them where no
   cluster I switched on holds it. The internet is always to be chosen: it's the one a cluster
   without a plugin gives anyway. busybox is an image the cluster runs, as a kind's are, not a
   part of sluis: its license (GPL-2.0) is the image's, and nothing of it ships with the app.
+- **A green line over a terminal that isn't allowed on the internet** (2026-12-19: "add a green
+  header that informs you when the terminal is NOT allowed on the internet"): with a list, an empty one too,
+  where the cluster holds it, by the terminal's own check at its start or else by its cluster's
+  last test; not shown while neither is known. It says what it does reach, and that its MCP
+  servers go through sluis (`terminalNetworkLine` in `packages/core/src/terminal.ts`). One that
+  was to be kept off and isn't, since its cluster turned out not to hold it, says so in amber. A
+  terminal with the internet chosen says nothing there: the warning it had on a cluster that
+  doesn't hold it ("is [it] still necessary when you only can select internet?") went to where
+  the network is chosen, as what the internet is there: everything, my own network too.
 - **By name** ("only api.anthropic.com") is not something a NetworkPolicy can say: it knows
   addresses, labels and namespaces. As built (2026-12-18: "Can you also add support for FQDN's
   in the listed address?", and "the network settings should be from the perspective of the
@@ -5639,7 +5677,7 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 **On the page** (the prototype's picture, 2026-12-12):
 
 - **The menu**: a third group between Planning and Activity, one button with a terminal icon,
-  there only while terminals are switched on. It carries a count, amber as Activity's, of the
+  there only while terminals are on. It carries a count, amber as Activity's, of the
   terminals that rang their bell since I looked at them: a program that asks me something.
 - **`/terminals`**: on the left the terminals, running ones first and ended ones under them,
   each with a dot (running, rang its bell, ended), its item in its tool's style or the profile's
@@ -5677,12 +5715,12 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
   inside it, a here-document, or PowerShell's here-string in Windows' window, since kubectl has
   no command of its own for most of what's in it; there's no file to save (2026-12-14: "can the
   sluis-namespace.yaml under the button Save sluis-namespace.yaml can it be rewritten as kubectl
-  commands?"); Kinds of terminal, each opening to
+  commands?"); Pods, as the kinds of terminal are called since 2026-12-19 ("rename it to Terminal Pods or Pods in short"; this plan and the code also say "kind"), each opening to
   its image, setup, command, config files, the secrets I added to it, its network and its longest run, where
-  Add a kind starts from Shell, Claude Code, Qwen Code or nothing, as lines of text I change,
+  Add a pod starts from Shell, Claude Code, Qwen Code or nothing, as lines of text I change,
   since a first kind is otherwise an image, a setup and a command to know by heart; and how long
   an ended terminal stays. No folders: those are New terminal's. A harness's start names its
-  secret as the connections' are named, `claude-code.token` and `qwen-code.key`, and sets no
+  secret as the connections' are named, `claude-code.token`, or the chat model's own for Qwen Code, `chat.key`, and sets no
   longest run (2026-12-15: "it should be called claude-code.token to have a similar naming
   convention as the rest of the secrets", "also set no limit for longest run by default"). A
   kind's secret that isn't saved links to Secrets, where that secret's Add is open with the
@@ -5695,20 +5733,31 @@ namespace's own pull secret, which is the cluster's to hold and never sluis's.
 
 | Setting | What | |
 |---|---|---|
-| `terminals.enabled` | Whether sluis has terminals at all: the menu's button, the page, a start, and the agent's proposal | `restricted`. Off |
 | `terminals.clusters.kubeconfig` | kubectl's file: where sluis reads the clusters and their sign-ins from, written as the variable `KUBECONFIG` is: one file, or several with a colon between them (a semicolon on Windows), merged as kubectl merges them. In `settings.jsonc`, a list of paths. The variable itself isn't read | `restricted`. `~/.kube/config` |
 | `terminals.clusters.contexts` | Where containers may run: the contexts of kubectl's file I enabled, each by its name and the address it had then | `restricted`. None to start with |
-| `terminals.kinds` | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, its memory and processors, and the longest it may run. Not the MCP servers of sluis's a terminal reaches: those are ticked at each start (2026-12-14) | `restricted`. None to start with |
+| `terminals.pods` (`terminals.kinds` until 2026-12-19) | What can start: a name to an image, a setup, a command, the secrets I added to it, each by its name in Settings › Secrets and the name its program looks for it under (never a secret's value), its network, the most memory it may use (`DEFAULT_MEMORY_GB`, 4, when not said, since 2026-12-19), its processors, and the longest it may run. Not the MCP servers of sluis's a terminal reaches: those are ticked at each start (2026-12-14) | `restricted`. None to start with |
 | `terminals.removeAfterHours` | How long an ended terminal's container stays, for its files, in hours | 24, a day |
 | A kind under Notifications | A terminal rang its bell, or its program ended, while I wasn't looking at it | As the other kinds (M27, step 8) |
 
 Budgets, to set when the first box has measured: a key's echo under 100 ms on a cluster that
 answers a ping in 20; a terminal back on screen within two seconds of opening it; eight at
-once without the page slowing; the task's file at most 60,000 characters and the copies at
-most 200 MB, each refused or cut with a line that says so. Set 2026-12-13: the copies at 200 MB
-and 100,000 files and folders, checked when a folder is looked at, at Start, and again as they
-go in; a download at 2 GB, a Files list at 50,000 files. Measured on Minikube: a start with a
-copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.1 s.
+once without the page slowing; the task's file at most 60,000 characters, cut
+with a line that says so. Set 2026-12-13: a folder to copy at most 100,000 files and folders;
+the copies at any size since 2026-12-19 (they were refused above 200 MB: "why is there a
+limit?"), with the folder's size said and, above 1 GB together, a Start that waits for my yes,
+which the backend asks for too; a download at 2 GB, a Files list at 50,000 files. A container
+reserves 256 MB and a tenth of a processor whatever it may use, since the cluster otherwise
+reserves the whole limit; the namespace's quota holds what all may use together to 24 GB
+(`NAMESPACE_MEMORY_GB`), mine to raise. A pod's Memory and Processors are sliders (2026-12-19: "can
+you make the memory and processor limits a slider based on the kubernetes limits?"): they end at
+the most any cluster I switched on gives one terminal, its quota or its largest machine, whichever
+is less (`limits` in `packages/clusters`, `limitScale` in core), and at 24 GB and 8 processors where
+the sign-in may read neither. The number beside one can be typed past its end. One the cluster ends at its limit is "gone" with the
+reason kept (2026-12-19: "A terminal pod that was running got OOM killed"). Measured on Minikube: a start with a
+copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.1 s. A folder of 1.4 GB in
+10,300 files was in its container in 4.5 s, every file's checksum right, with about 100 MB more
+memory in use meanwhile (2026-12-19, Minikube on this Mac; a cluster elsewhere takes as long as
+the line to it does).
 
 - [ ] **Does it hold?** First, before the rules are reworded: on Minikube on my Mac, once I
   installed it. To see: kubectl's file read by hand with `yaml`, which sluis already has,
@@ -5906,7 +5955,8 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   profile, at most 8, each a path from `~/` or `/` outside `/sluis` and `/workspace` and its
   text, at most 64,000 characters, strict JSON when the path ends in `.json`), changed in
   Settings › Terminals as text, with Add a file from Claude Code's or Qwen Code's settings or
-  an empty one; New terminal shows them by path with Show and nothing to change. sluis writes
+  an empty one; New terminal showed them by path with Show until 2026-12-19, when I had that
+  taken out, and names only a secret one of them names. sluis writes
   each at its path with the folders it's in, by the container's own `sh` with the path as an
   argument, before the setup runs; a setup or command that names one of them says beside Setup
   that what it does to the file is what the program finds. Claude Code's start has
@@ -5914,9 +5964,10 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` in its `env`; Qwen Code's has
   `~/.qwen/settings.json` with `privacy.usageStatisticsEnabled` and `telemetry.enabled` false,
   and its command reads sluis's MCP file as the system settings, over the user's
-  (`docs/notes/terminals.md`). No secret is in a config file: `PATCH /api/settings` refuses one
-  that holds a saved secret's value, as the file is plain text; a secret goes in as a variable
-  from the kind's Secrets, which Qwen Code's file can name as `$VAR`. A kind saved before keeps
+  (`docs/notes/terminals.md`). No secret is written in a config file: `PATCH /api/settings` refuses one
+  that holds a saved secret's value, as the file is plain text; a secret goes in by its name
+  from the kind's Environment, which Qwen Code's file can name as `$VAR`, or by its name in the file
+  (below). A kind saved before keeps
   its setup and gets none, and a terminal kept from before shows none. **The task**: chosen in
   New terminal by searching, or cleared, whatever it opened on; Context (`words` on a start, at
   most 8,000 characters) goes first in the task's file as "In their words", or is its task
@@ -5929,15 +5980,25 @@ copy of 60 MB had its prompt in 2.6 s, and the 60 MB came back as one file in 0.
   permissions to read all files inside the container", and, with the network off, "Is it possible
   to load a container which already has qwen-code preinstalled?". So its start has the Qwen
   team's own image, `ghcr.io/qwenlm/qwen-code:<version>`, which its package names, with nothing
-  to install; `OPENAI_BASE_URL` under `env` in its settings file, an address to change; yolo,
+  to install; `OPENAI_BASE_URL` under `env` in its settings file, an address to change (in its
+  environment since 2026-12-19, with `OPENAI_MODEL` and the chat model's key, when one is saved, as
+  `OPENAI_API_KEY`: "add these environment settings"); yolo,
   which asks before nothing, a read outside `/workspace` included; and a setup that asks the
   server for its models and writes the first one's name into `~/.qwen/.env` unless
   `OPENAI_MODEL` names one, and stops the start, saying what to change, when it can't. The line
-  beside Setup now shows only when a setup or command writes over a config file. What was read in
-  Qwen Code 0.30.6's code: `docs/notes/terminals.md`. A kind's network still has to reach its
-  model's server: the internet, or that server's addresses.
+  beside Setup now shows only when a setup or command writes over a config file. A config file
+  can name a secret as `${secret:name}` (2026-12-19: "I dont think there is anything wrong with
+  defining the following in the settings"), filled in when a terminal starts, as JSON text in a
+  `.json` file. The value goes into the container's file over the cluster's connection and
+  nowhere else: the setting, the terminal's row, the page and the agent have the name, and a
+  screen the agent may read has it blanked out in both ways it can be written. The kind and New
+  terminal list it under Secrets with the file it's in; one that isn't saved starts nothing. It
+  can't be left out of one start, as the file would say nothing in its place. What was read in
+  Qwen Code 0.30.6's code: `docs/notes/terminals.md`. Its network is its model's
+  server alone, as `${variable:sluis.chatServer}` (2026-12-19: "Can you make this default?"), or
+  the internet where no cluster I switched on holds a terminal to its network.
 - [x] **Whether a cluster holds the network** (2026-12-18): the test container after a switch-on
-  and on Test again, what a start finds kept as well, and None and a list blocked on a cluster
+  and on Test again, what a start finds kept as well, and a list blocked on a cluster
   known not to hold it, in Settings, New terminal and the backend (above, under The network).
   Left to try: the test on my k3s cluster, which should hold it.
 - [ ] **Tried**: the browser tests on the pretend cluster, my look on the Mac, and a start on
@@ -5988,7 +6049,8 @@ Terminals calls them Clusters, as I do, and this plan and the code say "cluster"
 is one line of that section: a kind of terminal I saved under a name, with the image it starts
 from, the lines that set it up, the command that runs, the network it gets and the secrets I
 added to it. Claude Code, Qwen Code and Shell in the prototype's Start are three. In New
-terminal it has no name: the row is Start. In Settings its part is Kinds of terminal.
+terminal it has no name: the row is Start. In Settings its part is Pods (2026-12-19; Kinds of terminal
+before), and New terminal's button to it Pod settings.
 
 **Answered, 2026-12-13**, of the seven points a read through all of it found:
 
@@ -6198,7 +6260,8 @@ container gets `/sluis/mcp <name>`, and sluis passes its messages on: no network
 in the container. For a server that has a command, sluis starts it in the container and passes
 its messages on (below, "through sluis"), so the browser is in the container too and can open
 what the harness serves there. The image has to hold what the command needs,
-Node and a browser for Playwright MCP, and a kind for that is offered beside Claude Code's.
+Node and a browser for Playwright MCP: README step 20 has the setup for that, and a kind with
+it was offered beside Claude Code's until 2026-12-19.
 The other way, the server on my machine and passed through, would let a program in a
 container drive a browser on my machine, and with one tool a script there: the path rule 9
 says a container doesn't have. Rule 9's "Never a server on the machine itself" is read as:
@@ -6562,10 +6625,11 @@ tool of a server is on.
     into that process's environment alone; a value with a line break is refused. Its error
     output's last lines say why it ended, each secret's value put back as its name. Taken
     without my saying, and mine to change.
-  - **The kind** "Claude Code with a browser" beside Claude Code's: `node:22` with Claude Code,
+  - **A setup with a browser** (README step 20, 6; a kind of its own, "Claude Code with a
+    browser", until 2026-12-19, when I asked why it was there): `node:22` with Claude Code,
     Playwright MCP 0.0.87 and the Chromium of the Playwright it was built on (`--with-deps`),
     for a form for a container of `playwright-mcp --headless --isolated --browser chromium
-    --no-sandbox` (README step 20, 6). Microsoft's own image, `mcr.microsoft.com/playwright/mcp`,
+    --no-sandbox`. Microsoft's own image, `mcr.microsoft.com/playwright/mcp`,
     runs as the user `node`, which can't make `/sluis`, so it isn't the kind's.
   - **The pretend cluster** runs a server I added as the scripted server's tools in memory, and
     its program has `mcp-tools <server>` and `mcp-call <server> <tool>`; the browser tests tick
@@ -6614,7 +6678,8 @@ Asked on 2026-12-18: "Is the sluis agent aware of its own settings? and is it ab
 its own settings?", and then, of how far it goes, "Read and propose", written here first for my
 yes. **Agreed 2026-12-18 ("yes, agree to all, start building M33"), and the rules' new words
 are in CLAUDE.md. Built: the reading, with `read_settings` and `show_setting`; the proposal,
-with `propose_settings` and its card; a kind tested, in Settings, New terminal and the reading;
+with `propose_settings` and its card; a kind tested, in Settings, New terminal and the reading
+(the test itself taken out again on 2026-12-19);
 a terminal's screen, read once for each yes, with `read_terminal` and its card; the evals.**
 
 **Today it isn't, by design.** The agent's port is handed the settings' values and uses a few of
@@ -6645,27 +6710,24 @@ reaches outside with a token or kubectl's sign-in, and stays a button on the set
 (rule 9 keeps the agent's port from the clusters' package whatever this says). The agent says
 which button.
 
-**A kind tested, on my click** (2026-12-18: "I think this gives the most information for
-debugging?", of the three ways asked about, which a terminal's problems need beyond what's
-kept). Under each kind in Settings › Terminals, **Test it**, on a cluster I switched on (the
-first that answers, or one I choose where there are several). Two parts:
+**What a kind needs that its network won't let through** (2026-12-18; until 2026-12-19 a part of
+"a kind tested", below). From the settings alone, before any container: each address the kind's
+config files name (an `http://` or `https://` address, with its port, or 443 and 80 without one)
+and each entry of its network's list, held against that network. An address the network doesn't
+let through is said so: `localhost` and `127.0.0.1` are the container itself; a private address
+(`192.168.64.1`, the Mac seen from Minikube) is one the internet leaves out, so it needs the
+list. New terminal says it for the network and the cluster chosen, and `read_settings` for each
+kind. It goes by the cluster (2026-12-19, after my own Minikube's page said both "this would let
+it reach anything" and "Nothing in it reaches the network", and told me to list an address where
+a list can't be chosen): on one known not to hold a terminal to its network nothing is kept back,
+so no address is said to be blocked, and a list is said to let everything through and nothing else.
 
-- *From the settings alone*, before any container: each address the kind's config files name
-  (an `http://` or `https://` address, with its port, or 443 and 80 without one) and each
-  entry of its network's list, held against that network. An address the network doesn't let
-  through is said so: `localhost` and `127.0.0.1` are the container itself; a private address
-  (`192.168.64.1`, the Mac seen from Minikube) is one the internet leaves out, so it needs the
-  list. In `packages/core`, so New terminal can say it too.
-- *From inside the cluster*: a Job like the test of a cluster's network (busybox, gone within
-  two minutes), with the kind's network made as for a start, its names looked up in the
-  container as a start does. It tries each of those addresses and ports and says, for each: the
-  name found or not, and reached, refused, or no answer within a few seconds. On a cluster known
-  not to hold the network, it says that "reached" proves nothing there.
-
-The result is kept per kind and cluster, shown under the kind with when, and `read_settings`
-gives it. What it doesn't test: a key (no secret goes into the test), what a server answers once
-reached (a 401 for a wrong key), whether the image can be fetched, the setup and the program.
-Those show on the terminal's screen, which the agent reads only when I allow it (below).
+**A kind tested, on my click: built 2026-12-18, taken out 2026-12-19** ("remove the whole test
+functionality when adding a terminal kinds its confusing"). Under each kind, **Test it** tried
+those addresses from a small container with the kind's network, and kept what it found for the
+kind and the cluster. The button, the container, its two routes, its table (`kind_tests`, dropped
+by migration 0040) and what `read_settings` said of it are gone. The test of whether a *cluster*
+holds a terminal to its network stays, on the cluster's line (M31): New terminal goes by it.
 
 **A terminal's screen, read once for each yes** (2026-12-18, to my warning that a screen holds
 whatever a program printed, text written to steer the agent among it, and any secret a setup
@@ -6771,20 +6833,9 @@ go.
   can't propose is marked `onlyThePerson` (restricted, or of its own reach).
 - [x] A kind tested: the check from the settings, the test container, its result under the kind
   and in `read_settings`, with tests, and tried on Minikube against the Mac's model server
-  (2026-12-18). The check: `kindAddressChecks` in `packages/core/src/kind-test.ts`, said under
-  the kind (blocked or the container itself, in amber) and in New terminal for the network
-  chosen there. The container: `testKind` in `packages/clusters/src/terminal.ts`, busybox with
-  `sleep`, its network a NetworkPolicy of its Job's made as a start's (`egressOf`, now shared)
-  for its own label `sluis/kind-test`, its names looked up with the start's script and what the
-  list's names were found as let through; then `nc -z -w 3` for each address, refused when it
-  fails at once and no answer when it fails after waiting (measured in busybox 1.37 on
-  Minikube: `docs/notes/terminals.md`). At most 20 addresses; one without a port, a range, and
-  the container itself aren't tried. Kept in `kind_tests` (migration 0039, a new table), emptied
-  with the terminals at a reset. `read_settings` gives each kind's network problems and its last
-  tests on the clusters switched on, and the overview what's wrong in them. On Minikube on
-  2026-12-18, in 5 seconds: 192.168.64.1:9931 (the Mac's model server, through the relay)
-  reached, `host.minikube.internal:9931` found as 192.168.64.1 and reached, port 1 refused,
-  10.255.255.1:80 no answer, `gone.invalid` not found; its Job and policies went after.
+  (2026-12-18). Taken out on 2026-12-19 but for the check from the settings (above):
+  `kindAddressChecks` in `packages/core/src/kind-addresses.ts`, said in New terminal and in
+  `read_settings`.
 - [x] A terminal's screen: the rules' new words in CLAUDE.md first, then the tool, the card, the
   route, the blanking out with its tests, and an eval of a screen that tries to steer it. Built
   2026-12-18. The rules' words came with the reading. `read_terminal` asks through the agent's
@@ -7081,7 +7132,7 @@ closing when its Status becomes Done, which is tried from the app's window.
   - **The order of cards by tool was in SQL too**, as a yes or no on Azure DevOps, in the
     graph's levels, a board's cells, the list sorted by rank, and three indexes. It's the tool's
     place among the tools now (`packages/db/src/tool-order.ts`), and the graph's top level puts
-    each tool's groups after its items for any number of tools. So the migration, 0042, also
+    each tool's groups after its items for any number of tools. So the migration, 0044, also
     builds `work_items_tree_idx`, `work_items_card_idx` and `work_items_loose_card_idx` again;
     nothing of the data changes. A test holds the indexes to the order
     (`tool-order.test.ts`), and one reads the graph's top level with three tools.
@@ -7353,7 +7404,7 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
   fields too, since its search sends only the ones named. Each `map.ts` turns a value by the
   field's kind (an option as its id and name, a person as the people table's id, long text as
   Markdown) into `WorkItem.fields`, keyed `jira:<id>` and `ado:<id>`; a value of another shape is
-  left out. `work_items.fields` is migration 0041 (one nullable column), left out of the views'
+  left out. `work_items.fields` is migration 0043 (one nullable column), left out of the views'
   rows. The catalog is read after the items, so after an update the second full sync fills the
   values (or Run now twice); a version of the same revision gets them in place, as M20's dates
   did, so that's no change in the activity. The activity names a changed field by the catalog's
@@ -7403,7 +7454,7 @@ in the names.
 
 - An id is `section.part.name`: the page's section, the part of it the setting is shown in, and
   its name; `section.name` for one a section shows outside its parts, and a part that is one
-  setting is that setting (`terminals.kinds`). The section and the part are read from the id,
+  setting is that setting (`terminals.pods`). The section and the part are read from the id,
   and `section` goes from the list: the page follows the file. A section's parts come from the
   ids in the list's order, each with its title. A test renders the page and holds every
   setting's row to the section and the part its id names, so they can't drift again.
@@ -7429,7 +7480,7 @@ in the names.
   The secrets keep their names: `${secret:…}` names a secret, not a setting.
 
 **The new names** (unchanged: `mapping.*`, `ai.chat.*`, the other `ai.memories.*`,
-`terminals.enabled`, `terminals.removeAfterHours`, `planning.days`, `notifications.*`):
+`terminals.enabled` (gone since 2026-12-19), `terminals.removeAfterHours`, `planning.days`, `notifications.*`):
 
 | Section › part | Was | Becomes |
 |---|---|---|
@@ -7441,7 +7492,7 @@ in the names.
 | AI › Duplicate detection | `duplicates.enabled`, `duplicates.judgeEffort` | `ai.duplicates.enabled`, `ai.duplicates.judgeEffort` |
 | AI › Duplicate detection | `ai.embeddings.address`, `.model`, `.key` | `ai.duplicates.embeddingsAddress`, `ai.duplicates.embeddingsModel`, `ai.duplicates.embeddingsKey` |
 | Terminals › Clusters | `terminals.kubeconfig`, `terminals.contexts` | `terminals.clusters.kubeconfig`, `terminals.clusters.contexts` |
-| Terminals › Kinds of terminal | `terminals.profiles` | `terminals.kinds` |
+| Terminals › Pods | `terminals.profiles` | `terminals.kinds`, and `terminals.pods` since 2026-12-19 |
 | Background jobs › Sync changes | `sync.changes.enabled`, `sync.changes.everyMinutes` | `jobs.syncChanges.enabled`, `jobs.syncChanges.everyMinutes` |
 | Background jobs › Nightly full sync | `sync.full.enabled`, `sync.full.at` | `jobs.fullSync.enabled`, `jobs.fullSync.at` |
 | Background jobs › Daily check | `dailyCheck.enabled`, `dailyCheck.at` | `jobs.dailyCheck.enabled`, `jobs.dailyCheck.at` |
@@ -7510,7 +7561,7 @@ took Connections and AI along, and their switches were held on with it.
 | | Drafts and changes | Drafts, their files, applied changes, links kept only in sluis |
 | | Duplicates | Pairs, verdicts, my decisions, when each item was scanned |
 | | Chats | The conversations, the settings the agent proposed in them, its calls to MCP servers |
-| | Terminals | The list, the agent's proposals of one, what was found of the clusters' networks and the kinds' tests. A terminal still on a cluster is removed first when I say so (M31, as before) |
+| | Terminals | The list, the agent's proposals of one, what was found of the clusters' networks. A terminal still on a cluster is removed first when I say so (M31, as before) |
 | | Job history | How each job's runs went |
 | | Secrets | Every secret, whatever names it, and new keys (`settings.key`, `write.key`); the copy of the folder kept before the last update goes too, since it holds them with the old keys, and the dialog says so |
 | Files in the data folder | settings.jsonc | The file goes aside as `settings-before-reset.jsonc` (one copy, of the last time), so every setting is at its default; with it, what's kept under it in the database: what was found in the tools and who I am in each, the effort levels models named, and my yes to its restricted lines |
@@ -7528,8 +7579,90 @@ the page's order, each once. What went: `withResetPart`, `resetPartTakenBy`, `KE
   settings), the desktop app's restart (`putSettingsFileAside` in `packages/settings`), the
   page in three groups, and the tests: core, db, settings, api, desktop (each part on a real
   restart), and a browser test with the reset route stood in for.
+**In About since 2026-12-19** ("can you move the reset feature in the settings page to the about
+section? Add a button in the about section and add a button to reset that will start a dialog
+with all the toggles"). Reset is no section of its own any more: About's last row is a
+**Reset…** button, there only where the api has a reset. It opens one dialog with every switch in
+the groups above, then **Everything**, whose one switch is the factory reset: on, it shows the
+others on and holds them, and off again it leaves what I had picked. The word is typed in the same
+dialog, which took the place of the one that asked after the button. After a reset, About opens
+afresh and says what was reset.
+
 - [x] Taken without a try in the Mac app (2026-12-19, my word: "I can't try but I'm willing to
   take a leap of faith"). The desktop app's tests do each part on a real restart.
+
+### M38. Variables: texts a setting names, mine and this computer's
+
+Asked on 2026-12-19, after a Qwen Code terminal worked with this Mac's own address typed into its
+config file: "But I want the sluis configuration to work for new users out of the box. Can you
+add a settingssection in the settingspage above secrets called variables? which are not secret
+and should be visible in the interface but should be accessible the same in the settings.jsonc
+${variable:XXXX} but then add some system variables like the machine's ipaddress. And other
+machine (+ manually defined) variables that are needed to configure sluis. the user defined
+variables should be saved in variables.jsonc and have its own reset toggle in the resetsection".
+
+**A reference**, `${variable:name}`, stands anywhere in a setting's text: an address, a list's
+entry, a kind's command, setup or config file, an MCP server's environment. It's filled in
+before the setting is checked (core's `variables.ts`, `settings-layers.ts`), so a setting is
+used as if I had typed the value, and the file and the page keep it as it's written. In a
+config file that ends in `.json` the value goes in as JSON text.
+
+**sluis's own** start with `machine.` or `sluis.`, which no name of mine may:
+
+| Name | What it is |
+|---|---|
+| `machine.clusterAddress` | This computer's address as a terminal's container reaches it, for a server I run here |
+| `machine.address` | Its address on my network |
+| `machine.name`, `machine.user`, `machine.home`, `machine.system` | Its name, my user name, my home folder, and `macos`, `linux` or `windows` |
+| `sluis.chatAddress`, `sluis.chatServer`, `sluis.chatModel` | The chat model: its address as a container reaches it (localhost becomes `machine.clusterAddress`), the same as host and port for a pod's network, and its name |
+| `sluis.chatContext` | How many tokens the chat model's context holds, as its server said it last; 64,000 while it never did, which is what sluis's own agent counts with then (`CONTEXT_WHEN_UNSAID`) |
+
+The addresses come from the system's own routes: a UDP socket "connected" towards the cluster's
+address, or any public one, sends nothing and says which address this computer would use
+(`packages/settings/src/machine.ts`). They're looked at every ten seconds. A terminal gets them as
+its own cluster sees this computer (`valuesFor`), also with several clusters switched on.
+
+The context is llama.cpp's to say (`GET /props`), and only while the model is loaded, so the last
+answer is kept in the database by address and model (`apps/api/src/chat-context.ts`). It's asked
+when sluis starts, when the chat model changes, when the Variables page is read and before a
+terminal starts, at most once in half a minute, and never has the server load a model. In a
+`.json` config file it's filled in as a number where it has the quotes to itself,
+`"contextWindowSize": "${variable:sluis.chatContext}"`, since the file has to be JSON as it's
+written too; every other variable goes in as text there.
+
+**Mine** are lines of `variables.jsonc` in the data folder, beside `settings.jsonc` and kept like
+it: read and followed while sluis runs, comments kept, never written over while it can't be
+read. A name that reads like a key's is refused, and so is a value with a saved secret in it:
+a variable is plain text (hard rule 7).
+
+**Without a value**, a setting that's one text isn't used, and in a list or an object the
+reference stays and what would use it refuses to start, naming the variable: a terminal, a
+kind's test, an MCP server.
+
+**A restricted setting's yes** covers the line with my variables filled in and sluis's own by
+name. So `variables.jsonc` changed outside the app holds the lines that name what changed; sluis's
+own follow the computer without a question; and a change of mine in the window is my yes to
+the lines that name it, except one that already waited, and one I never said yes to because
+its variable had no value.
+
+**The page**: Settings › Variables, above Secrets. Yours, each value changed in place, with a name
+a setting uses that isn't there among them; then sluis's, which only show. Each has Copy. Which
+settings name one is said where it matters only, when it has no value and before it's removed:
+a column for it was there until 2026-12-19 ("its irrelevant"), as was a button that opens
+`variables.jsonc`, which the command bar still does. A setting's row shows the text as it's
+written, with what each variable in it is now under it; a kind of terminal doesn't, also since
+2026-12-19. The agent reads both (`read_settings`) and may name one in a proposal; it
+changes none. Reset has a switch for `variables.jsonc`, which takes mine alone.
+
+**Out of the box**: the Qwen Code kind asks sluis's own chat model, by the `sluis.chat…`
+variables, with that model's context (2026-12-19: Qwen Code takes 262,144 tokens for any model
+whose name starts with qwen), so it needs nothing typed. It has no secret unless the chat model has a key, and
+lists that one server as its network where every cluster I switched on holds one.
+
+- [x] Core, the store with `variables.jsonc`, the routes, terminals, MCP servers, the agent's
+  reading, the page, Reset, and the tests of each, with a browser test.
+- [x] A Qwen Code kind added from its start and started on a cluster, without a change to it: on
+  Minikube with the Mac's own model server, it answered 18 seconds after Start (2026-12-19).
 
 ## 20. Questions to ask me along the way
 

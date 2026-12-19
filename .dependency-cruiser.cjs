@@ -117,7 +117,7 @@ module.exports = {
         "Hard rule 3 and PLAN.md milestone 28: the agent's port is handed the settings' values to read and never the store, so nothing the agent calls can change settings.jsonc or see its file. apps/api/src/internal.ts may not reach packages/settings, the settings routes or what follows a change of the settings.",
       severity: "error",
       from: { path: "^apps/api/src/internal\\.ts$" },
-      to: { path: "^(packages/settings/|apps/api/src/(settings-routes|settings-follow|secrets-routes)\\.ts$)", reachable: true },
+      to: { path: "^(packages/settings/|apps/api/src/(settings-routes|settings-follow|secrets-routes|variables-routes)\\.ts$)", reachable: true },
     },
     {
       name: "writers-only-from-apply-routes",

@@ -1,12 +1,13 @@
 /**
- * Terminals on the Settings page (PLAN.md M31): the switch for terminals as a whole, the
- * clusters they may run on, the kinds of terminal New terminal offers, and how long an ended
- * one stays. Each is a setting, a line of settings.jsonc (setting-row.tsx); the controls of the
- * four that are more than a switch are in terminal-controls.tsx. No folders: those are picked
+ * Terminals on the Settings page (PLAN.md M31): the clusters they may run on, the kinds of
+ * terminal New terminal offers, and how long an ended one stays. There's no switch for terminals
+ * as a whole: they're on while a cluster is, as AI is while a chat model is set (2026-12-19).
+ * Each is a setting, a line of settings.jsonc (setting-row.tsx); the controls of the
+ * three that are more than a field are in terminal-controls.tsx. No folders: those are picked
  * in New terminal, for each start.
  *
- * Switched off while terminals are still on their clusters, it says how many, and offers to
- * remove them (PLAN.md M31, "Off until I switch it on"): left alone they run on, and each goes
+ * A cluster switched off while terminals are still on it: it says how many, and offers to
+ * remove them (PLAN.md M31, "Off until I switch a cluster on"): left alone they run on, and each goes
  * when its cluster removes it.
  */
 import { terminalIsThere, type Terminal } from "@planner/core";
@@ -15,17 +16,18 @@ import { Loader2 } from "lucide-react";
 import { useState } from "react";
 import { Setting } from "@/components/setting";
 import { SettingsPart } from "@/components/settings-part";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { queryKeys, useSetting, useTerminals } from "@/lib/queries";
+import { queryKeys, useSetting, useTerminals, useTerminalsOn } from "@/lib/queries";
 
-/** The terminals still on their clusters while terminals are off, and Remove for them all. */
+/** The terminals still on a cluster that's switched off, and Remove for them all. */
 function StillThere() {
-  const on = useSetting("terminals.enabled");
+  const contexts = useSetting("terminals.clusters.contexts");
   const hours = useSetting("terminals.removeAfterHours").value;
-  const there = (useTerminals({ evenWhenOff: true }).data?.terminals ?? []).filter((terminal) => terminalIsThere(terminal.state));
+  const there = (useTerminals({ evenWhenOff: true }).data?.terminals ?? []).filter((terminal) => terminalIsThere(terminal.state) && !contexts.value.some((one) => one.name === terminal.context));
   const [asking, setAsking] = useState(false);
   const client = useQueryClient();
   const remove = useMutation({
@@ -37,7 +39,7 @@ function StillThere() {
     onSettled: () => void client.invalidateQueries({ queryKey: queryKeys.terminals }),
     onSuccess: () => setAsking(false),
   });
-  if (!on.loaded || on.value || there.length === 0) return null;
+  if (!contexts.loaded || there.length === 0) return null;
   const count = there.length === 1 ? "A terminal is" : `${there.length} terminals are`;
   const where = [...new Set(there.map((terminal) => terminal.context))].join(", ");
   return (
@@ -81,16 +83,21 @@ function StillThere() {
 }
 
 export function TerminalSettings() {
+  const on = useTerminalsOn().value;
   return (
     <div className="flex flex-col gap-6">
-      <Setting id="terminals.enabled" />
       <StillThere />
-      <SettingsPart section="terminals" part="clusters" detail="Where terminals may run: the clusters kubectl is signed in to. sluis keeps no copy of a sign-in.">
+      <SettingsPart
+        section="terminals"
+        part="clusters"
+        badge={<Badge variant={on ? "secondary" : "outline"}>{on ? "Terminals are on" : "Terminals are off"}</Badge>}
+        detail={`${on ? "Where terminals may run" : "Terminals are on once a cluster is switched on here"}: the clusters kubectl is signed in to. sluis keeps no copy of a sign-in.`}
+      >
         <Setting id="terminals.clusters.kubeconfig" />
         <Setting id="terminals.clusters.contexts" />
       </SettingsPart>
-      <SettingsPart section="terminals" part="kinds" detail="What New terminal offers under Start.">
-        <Setting id="terminals.kinds" />
+      <SettingsPart section="terminals" part="pods" detail="What New terminal offers under Start.">
+        <Setting id="terminals.pods" />
       </SettingsPart>
       <Setting id="terminals.removeAfterHours" />
     </div>

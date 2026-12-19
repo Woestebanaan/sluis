@@ -1,10 +1,10 @@
 import { DEFAULT_SETTINGS, SETTINGS, type SettingId, type SettingsView } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings } from "./setting-rows";
+import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings, whyAsked } from "./setting-rows";
 
 /** What the api says of settings.jsonc, with only what a test is about filled in. */
 function viewOf(part: Partial<SettingsView> = {}): SettingsView {
-  return { file: "/data/settings.jsonc", canOpen: false, sampleData: false, values: {}, from: {}, withoutFile: {}, problems: [], held: {}, lineNumbers: {}, mappingFound: {}, ...part };
+  return { file: "/data/settings.jsonc", canOpen: false, sampleData: false, values: {}, written: {}, from: {}, withoutFile: {}, problems: [], held: {}, lineNumbers: {}, mappingFound: {}, ...part };
 }
 
 describe("controlOf", () => {
@@ -45,7 +45,7 @@ describe("controlOf", () => {
       "ai.mcp.servers",
       "ai.mcp.tools",
       "terminals.clusters.contexts",
-      "terminals.kinds",
+      "terminals.pods",
       "terminals.removeAfterHours",
     ]);
   });
@@ -79,9 +79,17 @@ describe("controlOf", () => {
 
 describe("settingOf", () => {
   it("is the default until the api has said", () => {
-    expect(settingOf(undefined, "planning.days")).toEqual({ loaded: false, value: "calendar", from: "default", withoutFile: "calendar", held: false, heldValue: undefined, problem: undefined });
+    expect(settingOf(undefined, "planning.days")).toEqual({ loaded: false, value: "calendar", written: "calendar", names: false, from: "default", withoutFile: "calendar", held: false, heldValue: undefined, problem: undefined });
     expect(settingOf(undefined, "connections.jira.address").value).toBeUndefined();
     expect(valuesOf(undefined)).toBe(DEFAULT_SETTINGS);
+  });
+
+  it("gives a line that names a variable as it's written beside the value in use, and puts it back as it's written (PLAN.md M38)", () => {
+    const address = "http://${variable:machine.clusterAddress}:9931/v1";
+    const view = viewOf({ values: { "ai.chat.address": "http://192.0.2.1:9931/v1" }, written: { "ai.chat.address": address }, from: { "ai.chat.address": "file" } });
+    expect(settingOf(view, "ai.chat.address")).toMatchObject({ value: "http://192.0.2.1:9931/v1", written: address, names: true });
+    expect(settingOf(view, "ai.chat.model")).toMatchObject({ written: undefined, names: false });
+    expect(putBack(view, "ai.chat.address")).toEqual({ set: { "ai.chat.address": address } });
   });
 
   it("gives the value in use, where it's from and what counts without the file", () => {
@@ -178,6 +186,20 @@ describe("what the page lists", () => {
       { id: "connections.jira.readToken", title: "Jira: read token", inUse: "the secret jira.read", fileSays: "the secret other" },
       { id: "ai.chat.address", title: "Chat model: address", inUse: "not set", fileSays: "http://localhost:8080/v1" },
     ]);
+  });
+
+  it("says where a waiting list differs, with its variables by name on both sides, and why sluis asks", () => {
+    const kind = { name: "Qwen Code", image: "qwen", setup: "", command: "qwen", secrets: [], network: "addresses", addresses: ["model.example.com:443"] };
+    const written = { ...kind, addresses: ["${variable:sluis.chatServer}"], files: [{ path: "~/.qwen/settings.json", text: "one\ntwo" }] };
+    const now = { ...written, addresses: [...written.addresses, "pypi.org:443"], files: [{ path: "~/.qwen/settings.json", text: "one\nthree" }] };
+    const [waiting] = waitingSettings(viewOf({ values: { "terminals.pods": [kind] }, written: { "terminals.pods": [written] }, held: { "terminals.pods": [now] } }));
+    expect(waiting?.changes).toEqual([
+      { place: "Qwen Code, network list", removed: [], added: ["pypi.org:443"] },
+      { place: "Qwen Code, ~/.qwen/settings.json", removed: ["two"], added: ["three"] },
+    ]);
+    expect(waiting?.inUse).toBe(JSON.stringify([written], null, 2));
+    expect(whyAsked(["terminals.pods"])).toBe("what a terminal runs and reaches");
+    expect(whyAsked(["connections.jira.address", "mapping.jira.rankField", "ai.chat.address", "ai.skills.on"])).toBe("where a token is sent, what a change of yours writes and what the agent can do without asking");
   });
 
   it("puts a waiting line back as what's in use, and takes it out when that's what counts without the file", () => {

@@ -16,6 +16,98 @@ shown beside it.
   An issue labelled `bug` is a bug; **Mapping** has what else a label, an issue type or a Status means.
   For now its issues are read only: a change you make stays a draft, and Apply says so.
 
+## 0.71.0 — 2026-12-19
+
+- **Kinds of terminal are called Pods.** What a terminal starts from is a pod, in Settings › Terminals and in
+  `settings.jsonc`, where `terminals.kinds` is now `terminals.pods`. Your line still works; **Rename them**, at the top
+  of Settings, gives it its new name.
+- **Qwen Code's server and model are in its environment.** Adding Qwen Code puts in `OPENAI_BASE_URL`, `OPENAI_MODEL` and,
+  when a key is saved for your chat model, `OPENAI_API_KEY`, where you see and change them. A Qwen Code you added before
+  stays as it is: add it again for these.
+- **A pod has an Environment instead of Secrets.** Each name its programs look for is a text, one of your
+  variables or a secret, so `OPENAI_MODEL` can be `${variable:sluis.chatModel}` without a config file. The secrets you
+  added stay as they are. New terminal shows all of it before you start, and you can leave any of it out of one start.
+- **New terminal is shorter.** It names the pod it starts from, with a **Pod settings** button beside it, and no longer
+  repeats its command, image and config files, which are in Settings › Terminals, as before.
+- **Terminals are on while a cluster is switched on, and off without one.** The switch for terminals as a whole is gone,
+  as AI has none: switch a cluster on under Settings › Terminals, which still looks first whether it answers and is made
+  ready. If you had switched terminals off and left a cluster on, they're on after this update: switch that cluster off.
+- **A terminal may use 4 GB of memory when its pod says nothing,** and the empty field says so. It said "No limit", while
+  the cluster ended a terminal above 2 GB. Terminals that run now keep what they started with.
+- **A pod's Memory and Processors are sliders** that end at what your cluster gives one terminal, with the number beside
+  them to type. With sluis's own account as your sign-in, run **Make it ready** again so sluis can read the cluster's
+  memory limit; until then the slider ends at 24 GB, and the one for processors at 8.
+- **Memory and processors are a limit, and no longer reserved.** A pod with 12 GB can start, where the cluster refused
+  it, and one with 6 GB no longer takes most of the room for the others.
+- **One greedy command no longer takes a whole terminal with it.** Close to a terminal's memory limit sluis ends the
+  command that uses the most, a Python script or a test run for example, and the rest goes on with its files. The page
+  says which command and how much it used. This works for every pod, whichever program runs in it. Terminals that run now
+  don't have it; new ones do.
+- **A terminal that ran out of memory says so,** with how much it might use and where to give it more. One that doesn't
+  fit on its cluster says what's given out and what you can do.
+- **A terminal left on a cluster you switched off can still be removed,** in Settings › Terminals or from the list.
+
+## 0.70.5 — 2026-12-19
+
+- **A setting you changed in `settings.jsonc` is asked about, not warned about.** Settings asks "Use your change to
+  settings.jsonc?", and for a list, such as the kinds of terminal, shows only what you changed instead of both texts
+  whole.
+- **Qwen Code knows how much your chat model's context holds.** A new variable, `${variable:sluis.chatContext}`, is what
+  the model's server says, and a Qwen Code kind you add now uses it. Qwen Code took 262,144 tokens for any Qwen model. A
+  kind you already have stays as it is: add
+  `"model": { "generationConfig": { "contextWindowSize": "${variable:sluis.chatContext}" } }` to its `settings.json`.
+
+## 0.70.4 — 2026-12-19
+
+- **Each view remembers its own tools.** The board's **Lanes** and **Options**, the list's **Group by**, **Columns** and
+  sorting, and the Planning chart's zoom and switches stay as you left them when you go to another page and come back.
+- **A folder of any size can go into a terminal.** The limit of 200 MB is gone. New terminal says how big a folder is,
+  and above 1 GB **Start** waits until you say it goes in.
+- **A terminal's network is a list of addresses or the internet.** **None** is gone, since a list with nothing in it is
+  the same: it reaches nothing. A kind that had None now lists nothing.
+- **Qwen Code reaches only your chat model's server.** A kind you add now lists it by itself, as
+  `${variable:sluis.chatServer}`. A Qwen Code kind you already have stays as it is: choose **The addresses listed** under
+  its **Network** and put that in.
+- **A dialog keeps its buttons inside it on Windows.** A long folder name, as in **Remove** for an MCP server, pushed
+  them over its edge.
+- **A kind of terminal's config file can name a secret.** Write `"OPENAI_API_KEY": "${secret:chat.key}"` in Qwen Code's
+  settings, and sluis fills the key in when a terminal starts. The kind and New terminal list it under **Secrets**, and
+  the file keeps only the name.
+
+## 0.70.3 — 2026-12-19
+
+- **Variables is shorter.** Its tables no longer have the **Used by** column, and **Open variables.jsonc** is gone from
+  the page; the command bar still opens the file. Removing a variable still says which settings name it.
+- **A kind of terminal no longer lists what its variables are now.** The Variables page does.
+- **Add a kind no longer offers Claude Code with a browser.** One you added stays. The README has its setup line, for a
+  terminal that uses Playwright MCP.
+
+## 0.70.2 — 2026-12-19
+
+- **The advice about a terminal's network fits your cluster.** On a cluster that doesn't hold a terminal to its network,
+  such as Minikube as it comes, Settings and New terminal no longer say that nothing gets through, or tell you to list
+  an address there: they say to choose the internet, which reaches everything there.
+- **A green line over a terminal that isn't allowed on the internet.** It says what it does reach: nothing, or only the
+  addresses listed. It shows only where the cluster really holds it to that. The long warning over a terminal on a
+  cluster that doesn't is gone: New terminal says there that the internet reaches your own network too.
+- **Testing a kind of terminal is gone.** It was more confusing than useful. New terminal still says when the network
+  you choose won't let through an address the kind needs, and a cluster's own **Test again** stays.
+
+## 0.70.1 — 2026-12-19
+
+- **Reset is in About.** Settings › About has a **Reset…** button, and Reset is no longer a section of its own. It
+  opens one dialog with every switch, Factory reset as the last, and asks for the word there too.
+
+## 0.70.0 — 2026-12-19
+
+- **Variables.** Settings has a new section, **Variables**, above Secrets: texts that any setting can name, as
+  `${variable:name}`, also in settings.jsonc. sluis fills in its own, such as this computer's address as a terminal's
+  container reaches it, your user name and your chat model's address, and they follow your computer. Add yours with
+  **New variable**: change it in one place and every setting that names it follows. They're kept in `variables.jsonc` in
+  the data folder, which has a switch of its own under **Reset**.
+- **A Qwen Code terminal works from its start.** The kind asks the chat model you set under AI, without an address, a
+  model or a key to type. A kind you added before stays as it is.
+
 ## 0.69.1 — 2026-12-19
 
 - **Two quick changes in Settings keep both.** A change made right after another, such as a kind of terminal's

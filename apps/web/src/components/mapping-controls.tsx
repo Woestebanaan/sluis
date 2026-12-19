@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useSettings } from "@/lib/queries";
-import { listOfText, settingOfId } from "@/lib/setting-rows";
+import { listOfText, settingOfId, writtenOf } from "@/lib/setting-rows";
 
 const hint = "text-xs text-muted-foreground";
 
@@ -132,7 +132,7 @@ function NamedList<T extends string | number>({ props, choices, words, first, pl
       setDirty(unnamed.length > 0);
     };
     if (sameValue(record, value)) settle(value);
-    else save(record, { onSuccess: (view: SettingsView) => settle(view.values[id]) });
+    else save(record, { onSuccess: (view: SettingsView) => settle(writtenOf(view, id)) });
   };
   const change = (next: Named<T>[]) => {
     edit(next);

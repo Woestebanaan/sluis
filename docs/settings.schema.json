@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "sluis settings",
-  "description": "What sluis reads, asks and does on its own, except its tokens and keys: those are saved in the app, on Settings under Secrets, and this file only names one, as ${secret:name}. Only what differs from the defaults needs a line. A line sluis can't use is said on its Settings page, and the rest of the file still counts.",
+  "description": "What sluis reads, asks and does on its own, except its tokens and keys: those are saved in the app, on Settings under Secrets, and this file only names one, as ${secret:name}. A text can name a variable, as ${variable:name}: sluis's own and yours are listed on Settings, under Variables. Only what differs from the defaults needs a line. A line sluis can't use is said on its Settings page, and the rest of the file still counts.",
   "type": "object",
   "allowComments": true,
   "allowTrailingCommas": true,
@@ -14,7 +14,7 @@
       "title": "Azure DevOps organization",
       "description": "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.",
       "type": "string",
-      "pattern": "^[^\\s/:]+$",
+      "pattern": "(?:^[^\\s/:]+$)|\\$\\{variable:[A-Za-z0-9]",
       "examples": [
         "your-organization"
       ]
@@ -22,7 +22,7 @@
     "azureDevOps.organization": {
       "description": "This is called connections.azureDevOps.organization now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "type": "string",
-      "pattern": "^[^\\s/:]+$",
+      "pattern": "(?:^[^\\s/:]+$)|\\$\\{variable:[A-Za-z0-9]",
       "deprecated": true,
       "deprecationMessage": "This is called connections.azureDevOps.organization now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
@@ -150,7 +150,7 @@
       "title": "Jira's address",
       "description": "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, under Secrets.",
       "type": "string",
-      "pattern": "^https:\\/\\/\\S+$",
+      "pattern": "(?:^https:\\/\\/\\S+$)|\\$\\{variable:[A-Za-z0-9]",
       "examples": [
         "https://your-site.atlassian.net"
       ]
@@ -158,7 +158,7 @@
     "jira.address": {
       "description": "This is called connections.jira.address now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "type": "string",
-      "pattern": "^https:\\/\\/\\S+$",
+      "pattern": "(?:^https:\\/\\/\\S+$)|\\$\\{variable:[A-Za-z0-9]",
       "deprecated": true,
       "deprecationMessage": "This is called connections.jira.address now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
@@ -576,7 +576,7 @@
       "title": "Chat model: address",
       "description": "The address of the server with the model for the agent, its writing help and the duplicate judge. AI is on while this and the model's name are set, and off without them: there's no other switch. Any server that speaks OpenAI's API works. Its key is saved in Settings, under Secrets.",
       "type": "string",
-      "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
+      "pattern": "(?:^https?:\\/\\/[^\\s/]+(\\/\\S*)?$)|\\$\\{variable:[A-Za-z0-9]",
       "examples": [
         "http://localhost:8080/v1"
       ]
@@ -607,7 +607,7 @@
       "description": "How much the chat model thinks before it answers the agent. A level is the model's own, so which ones there are differs per model.",
       "default": "low",
       "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+      "pattern": "(?:^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$)|\\$\\{variable:[A-Za-z0-9]",
       "examples": [
         "low",
         "high"
@@ -1016,7 +1016,7 @@
       "title": "Embeddings model: address",
       "description": "The address of the server with the model that compares meanings, for duplicate detection. Without one, a scan compares words only.",
       "type": "string",
-      "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
+      "pattern": "(?:^https?:\\/\\/[^\\s/]+(\\/\\S*)?$)|\\$\\{variable:[A-Za-z0-9]",
       "examples": [
         "http://localhost:8081/v1"
       ]
@@ -1024,7 +1024,7 @@
     "ai.embeddings.address": {
       "description": "This is called ai.duplicates.embeddingsAddress now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "type": "string",
-      "pattern": "^https?:\\/\\/[^\\s/]+(\\/\\S*)?$",
+      "pattern": "(?:^https?:\\/\\/[^\\s/]+(\\/\\S*)?$)|\\$\\{variable:[A-Za-z0-9]",
       "deprecated": true,
       "deprecationMessage": "This is called ai.duplicates.embeddingsAddress now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
@@ -1069,7 +1069,7 @@
       "description": "How much the chat model thinks when it judges a pair of possible duplicates: one of the model's levels, or off for no thinking at all, which is the fastest.",
       "default": "off",
       "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+      "pattern": "(?:^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$)|\\$\\{variable:[A-Za-z0-9]",
       "examples": [
         "off",
         "low"
@@ -1079,15 +1079,9 @@
       "description": "This is called ai.duplicates.judgeEffort now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "default": "off",
       "type": "string",
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+      "pattern": "(?:^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$)|\\$\\{variable:[A-Za-z0-9]",
       "deprecated": true,
       "deprecationMessage": "This is called ai.duplicates.judgeEffort now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
-    },
-    "terminals.enabled": {
-      "title": "Terminals",
-      "description": "Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.",
-      "default": false,
-      "type": "boolean"
     },
     "terminals.clusters.kubeconfig": {
       "title": "kubectl's file",
@@ -1192,9 +1186,9 @@
       "deprecated": true,
       "deprecationMessage": "This is called terminals.clusters.contexts now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
-    "terminals.kinds": {
-      "title": "Kinds of terminal",
-      "description": "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
+    "terminals.pods": {
+      "title": "Pods",
+      "description": "What New terminal offers under Start: for each pod the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Without memoryGb a terminal may use 4 GB of memory. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.",
       "default": [],
       "maxItems": 64,
       "type": "array",
@@ -1268,11 +1262,20 @@
               "additionalProperties": false
             }
           },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
           "network": {
-            "default": "none",
+            "default": "addresses",
             "type": "string",
             "enum": [
-              "none",
               "addresses",
               "internet"
             ]
@@ -1316,14 +1319,14 @@
             "setup": "",
             "command": "bash",
             "secrets": [],
-            "network": "none",
+            "network": "addresses",
             "addresses": []
           }
         ]
       ]
     },
-    "terminals.profiles": {
-      "description": "This is called terminals.kinds now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+    "terminals.kinds": {
+      "description": "This is called terminals.pods now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "default": [],
       "maxItems": 64,
       "type": "array",
@@ -1397,11 +1400,20 @@
               "additionalProperties": false
             }
           },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
           "network": {
-            "default": "none",
+            "default": "addresses",
             "type": "string",
             "enum": [
-              "none",
               "addresses",
               "internet"
             ]
@@ -1438,7 +1450,134 @@
         "additionalProperties": false
       },
       "deprecated": true,
-      "deprecationMessage": "This is called terminals.kinds now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+      "deprecationMessage": "This is called terminals.pods now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
+    },
+    "terminals.profiles": {
+      "description": "This is called terminals.pods now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
+      "default": [],
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "image": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^\\S+$"
+          },
+          "setup": {
+            "default": "",
+            "type": "string",
+            "maxLength": 8000
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "files": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 64000
+                }
+              },
+              "required": [
+                "path",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "secrets": {
+            "default": [],
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "as": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                },
+                "secret": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                }
+              },
+              "required": [
+                "as",
+                "secret"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          },
+          "network": {
+            "default": "addresses",
+            "type": "string",
+            "enum": [
+              "addresses",
+              "internet"
+            ]
+          },
+          "addresses": {
+            "default": [],
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "memoryGb": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1024
+          },
+          "processors": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 256
+          },
+          "longestRunHours": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 720
+          }
+        },
+        "required": [
+          "name",
+          "image",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is called terminals.pods now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "terminals.removeAfterHours": {
       "title": "Remove an ended terminal after",
@@ -1563,13 +1702,13 @@
       "description": "When the full sync runs, as HH:MM on this computer's clock.",
       "default": "02:00",
       "type": "string",
-      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+      "pattern": "(?:^([01]\\d|2[0-3]):[0-5]\\d$)|\\$\\{variable:[A-Za-z0-9]"
     },
     "sync.full.at": {
       "description": "This is called jobs.fullSync.at now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "default": "02:00",
       "type": "string",
-      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "pattern": "(?:^([01]\\d|2[0-3]):[0-5]\\d$)|\\$\\{variable:[A-Za-z0-9]",
       "deprecated": true,
       "deprecationMessage": "This is called jobs.fullSync.at now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
@@ -1591,13 +1730,13 @@
       "description": "When the daily check runs, as HH:MM on this computer's clock.",
       "default": "09:00",
       "type": "string",
-      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+      "pattern": "(?:^([01]\\d|2[0-3]):[0-5]\\d$)|\\$\\{variable:[A-Za-z0-9]"
     },
     "dailyCheck.at": {
       "description": "This is called jobs.dailyCheck.at now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
       "default": "09:00",
       "type": "string",
-      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+      "pattern": "(?:^([01]\\d|2[0-3]):[0-5]\\d$)|\\$\\{variable:[A-Za-z0-9]",
       "deprecated": true,
       "deprecationMessage": "This is called jobs.dailyCheck.at now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     }

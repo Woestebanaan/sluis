@@ -78,6 +78,20 @@ describe("adding servers", () => {
     expect(store.state().held).toEqual({});
   });
 
+  it("keeps a variable by its name, also when another server is added, and doesn't start one whose variable has no value (PLAN.md M38)", async () => {
+    await store.variables.change({ set: { "tool.mode": "quiet" } });
+    const line = { ...SCRIPTED, env: { PLAIN: "${variable:tool.mode}" } };
+    const added = await view(await send("POST", "/api/mcp-servers", { servers: { scripted: line }, secrets: [] }));
+    expect(added.servers[0]?.line).toMatchObject({ env: { PLAIN: "${variable:tool.mode}" } });
+    expect(store.state().values["ai.mcp.servers"]["scripted"]?.env).toEqual({ PLAIN: "quiet" });
+    await view(await send("POST", "/api/mcp-servers", { servers: { other: { url: "http://127.0.0.1:9/mcp" } }, secrets: [] }));
+    expect(fileText()).toContain('"PLAIN": "${variable:tool.mode}"');
+    expect(fileText()).not.toContain("quiet");
+
+    await store.variables.change({ remove: ["tool.mode"] });
+    expect(await refusal(await send("POST", "/api/mcp-servers/scripted/look"))).toEqual({ status: 502, error: "scripted couldn't start: There's no variable tool.mode. Add it in Settings, under Variables, or check its spelling." });
+  });
+
   it("refuses all of it when a line, a name or a secret is wrong, and saves nothing", async () => {
     await view(await send("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));
     expect(await refusal(await send("POST", "/api/mcp-servers", { servers: { Scripted: SCRIPTED } }))).toEqual({

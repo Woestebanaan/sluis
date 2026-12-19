@@ -10,13 +10,11 @@
  * itself this only watches the terminals I started: it holds their streams, where a bell and an
  * end are seen, and looks at their clusters when sluis starts. The test of whether a cluster
  * holds a terminal to its network runs on my click in Settings too (`testNetwork`), and what it
- * and each terminal found is kept for the cluster: a start with a network of None or a list is
- * refused on one that doesn't hold it (PLAN.md M31, "Does the cluster hold the network?"). A kind is
- * tested on my click too (`testKind`; PLAN.md M33): a test container with its network tries each
- * address it needs, and what it found is kept for the kind and the cluster. A screen I allowed the
+ * and each terminal found is kept for the cluster: a start with a list as its network is
+ * refused on one that doesn't hold it (PLAN.md M31, "Does the cluster hold the network?"). A screen I allowed the
  * agent to read is the lines of the screen held here, with the value of every saved secret blanked
  * out (`readScreen`, for reads.ts; PLAN.md M33). It asks no cluster anything
- * while terminals are switched off but to remove one on my click, and none whose context isn't
+ * while terminals are off but to remove one on my click, and none whose context isn't
  * switched on at the address a terminal was started on.
  *
  * A secret's value is read for a start, handed to the cluster, and kept nowhere here (hard
@@ -38,8 +36,8 @@
  * from on my Update originals (home.ts), and on nothing else.
  */
 import { createHmac, randomBytes } from "node:crypto";
-import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { blankSecrets, type ClusterNetwork, type EnabledContext, fillSecrets, screenForAgent, kindAddresses, type KindTest, kindTestTried, kindTries, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
+import { ClusterError, endedForMemoryWords, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
+import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, DEFAULT_MEMORY_GB, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile, terminalsOn } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -48,8 +46,6 @@ import {
   listSecrets,
   listTerminals,
   readClusterNetworks,
-  readKindTests,
-  writeKindTest,
   readTaskSource,
   readTerminalProposal,
   readTerminal,
@@ -70,7 +66,7 @@ import {
 import { log } from "@planner/telemetry";
 import type { EventHub } from "../events";
 import type { NotificationQueue } from "../jobs";
-import { COPIES_LIMIT_BYTES, copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
+import { copiesArchive, FolderRefusal, namesFor, readFolder, withHome, type CopyOf, type Guarded, type Manifest, type ReadFolder } from "./folders";
 import { DOWNLOAD_LIMIT_BYTES, marksOf, rewriter, settle } from "./files";
 import { homeLook, homeOf, homeWriter, lookHere } from "./home";
 import { relayMcp, type McpAnswer, type McpOpen, type McpPassage, type McpRelay } from "./mcp";
@@ -83,6 +79,8 @@ export interface TerminalsDeps {
   clusters: Clusters;
   /** The settings in use. */
   values: () => SettingsValues;
+  /** The same as a terminal on the cluster at this address gets them: with this machine's address as that one reaches it (PLAN.md M38). Without it, as they're in use. */
+  valuesFor?: (cluster: string) => Promise<SettingsValues>;
   /** What opens the secrets I added: the app's own window's side has both keys. */
   keys: SettingsKeys;
   events: EventHub;
@@ -93,6 +91,8 @@ export interface TerminalsDeps {
   lookEveryMs?: number;
   /** How long until each next try at a cluster that didn't answer. A test's. */
   tryAgainMs?: readonly number[];
+  /** Above how many bytes a start's copies need my yes. A test's. */
+  copiesAskBytes?: number;
   /** What never goes into a container besides kubectl's files: sluis's data folder and the copies kept beside it (apps/desktop). */
   guarded?: () => Guarded[];
   /** The notifications' queue (M27, step 8): a bell or an end while no window looked. With a key, at most one such an hour. */
@@ -164,15 +164,6 @@ export interface Terminals {
   /** What was found last of each cluster's network, by a test or a terminal. */
   clusterNetworks(): Promise<StoredClusterNetwork[]>;
   /**
-   * A kind tested on a cluster, on my click in Settings (PLAN.md M33, "A kind tested, on my
-   * click"): a small container with the kind's network tries each address the kind needs. No
-   * secret goes into it. What it found is kept for the kind and the cluster, and so is why it
-   * couldn't run.
-   */
-  testKind(kind: string, context: EnabledContext): Promise<KindTest>;
-  /** Every kind's last test on each cluster. */
-  kindTests(): Promise<KindTest[]>;
-  /**
    * The last lines of a terminal's screen as sluis keeps it, for a read I allowed the agent on my
    * click (PLAN.md M33; reads.ts): with the value of every secret saved under Secrets, and the MCP
    * servers' token, blanked out first. More than the terminal's own secrets, so one an MCP
@@ -185,7 +176,7 @@ export interface Terminals {
   close(): void;
 }
 
-export const TERMINALS_OFF = "Terminals are switched off. Switch them on in Settings, under Terminals.";
+export const TERMINALS_OFF = "Terminals are off: no cluster is switched on. Switch one on in Settings, under Terminals.";
 const CUT_SHORT = "sluis stopped while this terminal was starting, so it never got its files. Remove it and start it again.";
 /** How much of what a terminal wrote before is asked of its cluster when sluis takes hold of it again. */
 const WRITTEN_BEFORE_BYTES = 256 * 1024;
@@ -215,6 +206,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const now = deps.now ?? (() => new Date());
   const lookEvery = deps.lookEveryMs ?? 1000;
   const tryAgain = deps.tryAgainMs ?? TRY_AGAIN_MS;
+  const askAbove = deps.copiesAskBytes ?? COPIES_ASK_BYTES;
   /** How long until the next try after this many in a row: longer each time, up to the last. */
   const tryAgainAfter = (count: number) => tryAgain[Math.min(count, tryAgain.length - 1)] ?? lookEvery;
   const sessions = new Map<string, Session>();
@@ -270,26 +262,28 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
   /**
    * The settings, while they let sluis reach this terminal's cluster; a refusal when they don't.
-   * Also asked between the steps of a start, so one whose terminals or context were switched off
+   * Also asked between the steps of a start, so one whose context was switched off
    * meanwhile goes no further and asks its cluster nothing more: its container then ends by
    * itself at the time it had to come up.
    */
   const stillOn = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): SettingsValues => {
     const values = deps.values();
-    if (!values["terminals.enabled"] && !removing) throw new TerminalRefusal(409, TERMINALS_OFF);
-    const enabled = values["terminals.clusters.contexts"].find((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
-    if (!enabled) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
+    const enabled = values["terminals.clusters.contexts"].some((one) => one.name === terminal.context && sameAddress(one.server, terminal.server));
+    if (!enabled && !removing) throw new TerminalRefusal(409, `The context ${terminal.context} isn't switched on at the address this terminal was started on, so sluis doesn't reach its cluster. Switch it on in Settings, under Terminals.`);
     return values;
   };
   /**
    * The cluster a terminal is on, while its context is still switched on at the address it was
-   * started on. With terminals switched off only for a removal, on my click in Settings (rule 9:
+   * started on. Switched off only for a removal, on my click and at that same address (rule 9:
    * off, none starts; what I started I can still take away).
    */
   const clusterOf = (terminal: Pick<StoredTerminal, "context" | "server">, removing = false): TerminalCluster => {
     const values = stillOn(terminal, removing);
     return deps.clusters.on(values["terminals.clusters.kubeconfig"], { name: terminal.context, server: terminal.server });
   };
+
+  /** The kinds of terminal as one on this cluster gets them, their variables filled in. */
+  const kindsFor = async (context: { server: string }) => (deps.valuesFor ? await deps.valuesFor(context.server) : deps.values())["terminals.pods"];
 
   /** A terminal rang its bell or ended while no window looked at it: it wants me. */
   const wantsMe = (id: string): { rangAt?: Date } => (sessions.get(id)?.watched() ? {} : { rangAt: now() });
@@ -313,19 +307,22 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   const took = async (id: string, progress: Progress): Promise<void> => {
     const row = await readTerminal(db, id);
     if (!row) return;
+    // What the guard on its memory ended last, said for as long as the terminal is there.
+    const memory = progress.endedForMemory ? endedForMemoryWords(progress.endedForMemory, row.profile.memoryGb ?? DEFAULT_MEMORY_GB) : null;
     if (progress.exit !== undefined) {
       if (row.state !== "starting" && row.state !== "running") return;
       const unseen = wantsMe(id);
       if (!progress.running) {
-        const failed = await change(id, { state: "failed", stage: null, endedAt: now(), exitCode: progress.exit, said: `The setup ended with an error (${progress.exit}), so the program wasn't started. What it wrote is on the screen.`, ...unseen });
+        const failed = await change(id, { state: "failed", stage: null, endedAt: now(), exitCode: progress.exit, said: `The setup ended with an error (${progress.exit}), so the program wasn't started. What it wrote is on the screen.${memory ? ` ${memory}` : ""}`, ...unseen });
         if (failed && unseen.rangAt) tell(failed, "failed");
         stopRelay(id);
         return;
       }
       stopRelay(id);
-      const ended = await change(id, { state: "ended", stage: null, said: null, endedAt: now(), exitCode: progress.exit, ranTooLong: progress.tooLong, ...unseen });
+      const ended = await change(id, { state: "ended", stage: null, said: memory, endedAt: now(), exitCode: progress.exit, ranTooLong: progress.tooLong, ...unseen });
       if (ended && unseen.rangAt) tell(ended, "ended", progress.exit);
-    } else if (progress.running && row.state === "starting") await change(id, { state: "running", stage: null, said: null });
+    } else if (progress.running && row.state === "starting") await change(id, { state: "running", stage: null, said: memory });
+    else if (memory && row.state === "running" && row.said !== memory) await change(id, { said: memory });
   };
 
   const lookIn = (id: string, ms: number) => {
@@ -453,7 +450,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     }
     if (seen.stage === "gone" || seen.stage === "over") {
       letGo(id);
-      await change(id, { state: "gone", stage: null, goneAt: now() });
+      // Why the cluster ended it, when it did. Otherwise what it said of itself stays, such as why it didn't start.
+      await change(id, { state: "gone", stage: null, goneAt: now(), ...(seen.why ? { said: seen.why } : {}) });
       return;
     }
     if (seen.stage !== "up" || !seen.pod) {
@@ -524,7 +522,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         return undefined;
       }
       if (seen.stage === "over" || seen.stage === "gone") {
-        await fail(id, `Its container was gone before it started${seen.said ? `: ${seen.said}` : "."}`);
+        await fail(id, seen.why ?? `Its container was gone before it started${seen.said ? `: ${seen.said}` : "."}`);
         return undefined;
       }
       const stage = seen.stage === "fetching" ? "fetching" : "waiting";
@@ -551,8 +549,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     return [...(deps.guarded?.() ?? []), ...kubectl.map((file) => ({ path: file, what: "kubectl's file or a file it points at" }))];
   };
 
-  /** The folders of a start, read: refused as a whole when one is, or when together they're more than a terminal takes. */
-  const readCopies = async (wanted: TerminalStart["folders"], guarded: readonly Guarded[]): Promise<CopyOf[]> => {
+  /** The folders of a start, read: refused as a whole when one is, or when together they're large and I didn't say yes to that (`large`). */
+  const readCopies = async (wanted: TerminalStart["folders"], guarded: readonly Guarded[], large: boolean): Promise<CopyOf[]> => {
     const read: ReadFolder[] = [];
     for (const one of wanted) {
       try {
@@ -564,7 +562,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     }
     if (new Set(read.map((folder) => folder.path)).size !== read.length) throw new TerminalRefusal(400, "A folder is listed twice. Leave one of them out.");
     const total = read.reduce((sum, folder) => sum + folder.bytes, 0);
-    if (total > COPIES_LIMIT_BYTES) throw new TerminalRefusal(400, `The folders are ${Math.round(total / 1_000_000)} MB together, which is more than the ${COPIES_LIMIT_BYTES / 1_000_000} MB a terminal takes. Leave one out. Nothing was started.`);
+    if (total > askAbove && !large) throw new TerminalRefusal(409, `The copies are ${sizeText(total)}. Add the folders again in New terminal, and say there that they go in. Nothing was started.`);
     const names = namesFor(read);
     return read.map((folder, index) => ({ folder, name: names[index] ?? folder.name, withSignIns: wanted[index]?.withSignIns === true }));
   };
@@ -590,7 +588,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     return { found };
   };
 
-  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[]): Promise<void> => {
+  const bringUp = async (terminal: StoredTerminal, cluster: TerminalCluster, task: { text: string; cut: string[] } | undefined, copies: readonly CopyOf[], large: boolean, files: readonly TerminalConfigFile[]): Promise<void> => {
     const { id } = terminal;
     comingUp.add(id);
     // Before each step: terminals, or this one's context, may have been switched off meanwhile.
@@ -608,12 +606,12 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (copies.length > 0) {
         on();
         const manifest: Manifest = [];
-        await cluster.copyIn(pod, copiesArchive(copies, manifest));
+        await cluster.copyIn(pod, copiesArchive(copies, manifest, large ? undefined : askAbove));
         await change(id, { manifest });
       }
       on();
-      // The kind's config files, as it was at the start: before the setup, which may read them.
-      for (const file of terminal.profile.files ?? []) await cluster.writeConfigFile(pod, file.path, file.text);
+      // The kind's config files, as it was at the start, with their secrets filled in: before the setup, which may read them.
+      for (const file of files) await cluster.writeConfigFile(pod, file.path, file.text);
       // A file with no task says so, since a harness's command reads it.
       await cluster.writeTask(pod, (task ?? noTaskFile(now().toISOString())).text);
       // /sluis/mcp.json is in every container, so a kind's command can name it with every server off; only then may it fail.
@@ -678,7 +676,6 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
     testNetwork: async (context) => {
       const values = deps.values();
-      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
       const enabled = values["terminals.clusters.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
       if (!enabled) throw new TerminalRefusal(409, `${context.name} isn't switched on at ${context.server}. Switch it on in Settings, under Terminals.`);
       let found: ClusterNetwork;
@@ -698,31 +695,6 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
     clusterNetworks: () => readClusterNetworks(db),
 
-    testKind: async (name, context) => {
-      const values = deps.values();
-      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
-      const enabled = values["terminals.clusters.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
-      if (!enabled) throw new TerminalRefusal(409, `${context.name} isn't switched on at ${context.server}. Switch it on in Settings, under Terminals.`);
-      const kind = values["terminals.kinds"].find((one) => one.name.toLowerCase() === name.toLowerCase());
-      if (!kind) throw new TerminalRefusal(404, `There's no kind of terminal named ${name}. Look at the kinds again.`);
-      const addresses = kindAddresses(kind.files, kind);
-      const held = (await readClusterNetworks(db)).find((one) => one.context === enabled.name && sameAddress(one.server, enabled.server))?.held;
-      const base = { kind: kind.name, context: enabled.name, server: enabled.server, network: kind.network, ...(held === undefined ? {} : { held }) };
-      let test: KindTest;
-      try {
-        const tries = kindTries(addresses);
-        const found = tries.length === 0 ? [] : await deps.clusters.on(values["terminals.clusters.kubeconfig"], enabled).testKind({ choice: { network: kind.network, addresses: kind.addresses }, tries });
-        test = { ...base, tried: kindTestTried(addresses, found), at: now().toISOString() };
-      } catch (error) {
-        if (!(error instanceof ClusterError || error instanceof KubeconfigError)) throw error;
-        test = { ...base, tried: [], said: error.message, at: now().toISOString() };
-      }
-      await writeKindTest(db, test);
-      return test;
-    },
-
-    kindTests: () => readKindTests(db),
-
     readScreen: async (id, wanted) => {
       const session = sessions.get(id);
       if (!session) return { cant: "sluis keeps no screen of it now: it doesn't hold the terminal, because it was removed or its cluster doesn't answer. The person can open it on the Terminals page." };
@@ -736,20 +708,27 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
     start: async (request) => {
       const values = deps.values();
-      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
-      const profile = values["terminals.kinds"].find((kind) => kind.name === request.kind);
-      if (!profile) throw new TerminalRefusal(404, `There's no kind of terminal named ${request.kind}. Settings, under Terminals, lists the kinds.`);
+      if (!terminalsOn(values)) throw new TerminalRefusal(409, TERMINALS_OFF);
+      if (!values["terminals.pods"].some((kind) => kind.name === request.kind)) throw new TerminalRefusal(404, `There's no pod named ${request.kind}. Settings, under Terminals, lists the pods.`);
       const context = values["terminals.clusters.contexts"].find((one) => one.name === request.context);
       if (!context) throw new TerminalRefusal(409, `${request.context} isn't a cluster you switched on. Switch it on in Settings, under Terminals.`);
+      const profile = (await kindsFor(context)).find((kind) => kind.name === request.kind);
+      if (!profile) throw new TerminalRefusal(409, `The kind ${request.kind} changed just now. Look at it, and start again.`);
 
-      // The kind's secrets, less the ones left out of this start, and the ones added to it alone.
+      // The kind's secrets and texts, less the ones left out of this start, and the secrets added to it alone.
       const without = new Set(request.without);
       const secrets = [...profile.secrets.filter((secret) => !without.has(secret.as)), ...request.secrets];
-      if (new Set(secrets.map((secret) => secret.as)).size !== secrets.length) throw new TerminalRefusal(400, "Two secrets have the same name in the container. Leave one of them out.");
+      const env = Object.fromEntries(Object.entries(profile.env ?? {}).filter(([name]) => !without.has(name)));
+      const names = [...secrets.map((secret) => secret.as), ...Object.keys(env)];
+      const twice = names.find((name, index) => names.indexOf(name) !== index);
+      if (twice) throw new TerminalRefusal(400, `${twice} is in the container's environment twice. Leave one of them out.`);
 
       // The network: the one chosen for this start, or the kind's (2026-12-18). A name in its list is looked up in the container, once it's up (bringUp).
       const network = request.network ? { network: request.network, addresses: request.network === "addresses" ? (request.addresses ?? []) : [] } : { network: profile.network, addresses: profile.addresses };
-      // A cluster that doesn't hold a terminal to its network: None and a list would promise what it doesn't keep.
+      // The variables the kind names are filled in, for this cluster; one that's still named has no value.
+      const missing = variablesMissing({ ...profile, ...network });
+      if (missing) throw new TerminalRefusal(409, `${missing} Nothing was started.`);
+      // A cluster that doesn't hold a terminal to its network: a list, an empty one too, would promise what it doesn't keep.
       const found = (await readClusterNetworks(db)).find((one) => one.context === context.name && sameAddress(one.server, context.server));
       if (!networkChoosable(network.network, found)) throw new TerminalRefusal(409, `${networkNotHeldWords(context.name)} Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.`);
 
@@ -797,7 +776,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       let copies: CopyOf[];
       try {
         const kubectl = await deps.clusters.read(files);
-        copies = await readCopies(request.folders, await guardedNow(files, kubectl.sensitive));
+        copies = await readCopies(request.folders, await guardedNow(files, kubectl.sensitive), request.largeCopies === true);
         const described = kubectl.contexts.find((one) => one.name === context.name);
         if (!described) throw new TerminalRefusal(409, `kubectl's file no longer has the context ${context.name}. Look at Settings, under Terminals.`);
         if (described.cant) throw new TerminalRefusal(409, `sluis can't use the context ${context.name}: ${described.cant}`);
@@ -813,6 +792,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
       const opened = await readTerminalSecrets(db, deps.keys, secrets.map((secret) => secret.secret));
       if (opened.problems.length > 0) throw new TerminalRefusal(409, `${opened.problems.join(" ")} Nothing was started.`);
+      // The ones its config files name. The row keeps the files as the kind has them, by name: the filled ones are held until they're written, and dropped.
+      const inFiles = await readTerminalSecrets(db, deps.keys, secretsInFiles(profile.files).map((one) => one.secret), `take it out of ${profile.name}'s config files in Settings, under Terminals`);
+      if (inFiles.problems.length > 0) throw new TerminalRefusal(409, `${inFiles.problems.join(" ")} Nothing was started.`);
+      const configFiles = fillFileSecrets(profile.files, inFiles.values);
 
       const id = newTerminalId();
       // A proposal starts once: it's taken here, in one step, before anything reaches the cluster, so a second Start at the same moment is refused. A start the cluster doesn't take gives it back.
@@ -844,7 +827,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         await giveBack();
         throw error;
       }
-      // The only place a secret's value is: handed to the cluster here, and dropped with this object.
+      // The only place a secret's value is, besides the config files above: handed to the cluster here, and dropped with this object.
       const spec: TerminalSpec = {
         name: jobName(id),
         image: profile.image,
@@ -852,9 +835,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         command: profile.command,
         keepSeconds,
         secrets: { ...Object.fromEntries(secrets.map((secret) => [secret.as, opened.values.get(secret.secret) ?? ""])), ...(mcpOn && mcpToken ? { [MCP_TOKEN_NAME]: mcpToken } : {}) },
+        env,
         network: networkOf(network),
         ...(profile.longestRunHours ? { longestRunSeconds: Math.round(profile.longestRunHours * 3600) } : {}),
-        ...(profile.memoryGb ? { memoryGb: profile.memoryGb } : {}),
+        memoryGb: profile.memoryGb ?? DEFAULT_MEMORY_GB,
         ...(profile.processors ? { processors: profile.processors } : {}),
       };
       try {
@@ -865,7 +849,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         throw refusalOf(error);
       }
       announce();
-      const rest = bringUp(row, cluster, task, copies);
+      const rest = bringUp(row, cluster, task, copies, request.largeCopies === true, configFiles);
       deps.underWay?.(rest);
       return terminalView(row);
     },
@@ -1023,10 +1007,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
     folder: async (wanted) => {
       const values = deps.values();
-      if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
+      if (!terminalsOn(values)) throw new TerminalRefusal(409, TERMINALS_OFF);
       try {
-        const { path, name, files, bytes, signIns } = await readFolder(wanted, await guardedNow(values["terminals.clusters.kubeconfig"]));
-        return { path, name, files, bytes, ...(signIns ? { signIns } : {}) };
+        const { path, name, files, bytes, leftOut, signIns } = await readFolder(wanted, await guardedNow(values["terminals.clusters.kubeconfig"]));
+        return { path, name, files, bytes, ...(leftOut ? { leftOut } : {}), ...(signIns ? { signIns } : {}) };
       } catch (error) {
         if (error instanceof FolderRefusal) throw new TerminalRefusal(400, error.message);
         throw error;
@@ -1039,12 +1023,12 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (closing) return;
       if (!resumed) {
         resumed = true;
-        // A context switched off or on, terminals switched off or on: what's held follows the settings.
+        // A context switched off or on, and terminals with the last or the first: what's held follows the settings.
         stopHearing = deps.events.subscribe((event) => {
           if (event.type === "settings.changed") void resume().catch((error: unknown) => log.warn(`The terminals couldn't follow a change of the settings: ${safeErrorText(error)}`));
         });
       }
-      if (!deps.values()["terminals.enabled"]) {
+      if (!terminalsOn(deps.values())) {
         // Switched off: nothing is held and no cluster is asked. What runs, runs on.
         for (const id of [...sessions.keys(), ...watches.keys(), ...tries.keys(), ...relays.keys()]) letGo(id);
         return;

@@ -8,7 +8,7 @@
  * - An id says where the Settings page shows it (M36, as VS Code's ids do): `section.part.name`,
  *   the page's section, the part of it the setting is in and its name, or `section.name` for one
  *   a section shows outside its parts. A part that is one setting is that setting
- *   (`terminals.kinds`). The section and the part are read from the id (`settingSection`,
+ *   (`terminals.pods`). The section and the part are read from the id (`settingSection`,
  *   `settingPart`); `SETTING_PARTS` has each section's parts, in the page's order, with their
  *   titles, which the page, the command bar, a new file's comments and the agent's reading take.
  *   The list's own order is the page's. In camelCase, and no id is the start of another, so the
@@ -34,11 +34,11 @@ import { secretReference, secretReferenceSchema, type SecretUse } from "./secret
 import { adoConnectionSchema, aiSettingsSchema, githubConnectionSchema, jiraConnectionSchema } from "./settings";
 import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
 import { skillsOnSchema } from "./skills";
-import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
+import { DEFAULT_KUBECONFIG, DEFAULT_MEMORY_GB, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kindsOfToday, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
 /**
  * The sections of the Settings page that hold settings, in the page's order: each id's first
- * part. Secrets, About and Reset hold none. Skills and MCP servers were sections until
+ * part. Variables, Secrets and About hold none. Skills and MCP servers were sections until
  * 2026-12-18 and are parts of AI since.
  */
 export const SETTING_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs"] as const;
@@ -64,7 +64,7 @@ export const SETTING_PARTS = {
   connections: { azureDevOps: "Azure DevOps", github: "GitHub", jira: "Jira" },
   mapping: { azureDevOps: "Azure DevOps", github: "GitHub", jira: "Jira" },
   ai: { chat: "Chat model", memories: "Memories", skills: "Skills", mcp: "MCP servers", duplicates: "Duplicate detection" },
-  terminals: { clusters: "Clusters", kinds: "Kinds of terminal" },
+  terminals: { clusters: "Clusters", pods: "Pods" },
   planning: {},
   notifications: {},
   jobs: { syncChanges: "Sync changes", fullSync: "Nightly full sync", dailyCheck: "Daily check" },
@@ -135,6 +135,12 @@ export interface Setting<Schema extends z.ZodType = z.ZodType> {
    * lines (M36); a proposal of the agent's under one is for this setting.
    */
   was?: readonly string[];
+  /**
+   * Turns a value as an earlier sluis wrote it into how it's written now, before its variables
+   * are filled in and it's checked: of the file's line and of what I said yes to alike, so an
+   * upgrade by itself asks for no yes.
+   */
+  ofToday?: (written: unknown) => unknown;
   /** A value or two, for the schema and for an empty field. */
   examples?: readonly unknown[];
   /** For a setting that's one of a few values: what each one means. */
@@ -582,12 +588,6 @@ export const SETTINGS = {
   // Terminals (PLAN.md M31): a shell in a short-lived container on a Kubernetes cluster. Off
   // until switched on. Which clusters is decided here; their sign-ins stay in kubectl's files.
   // -------------------------------------------------------------------------
-  "terminals.enabled": setting({
-    title: "Terminals",
-    description: "Whether sluis has terminals: the menu's button, the page, and the agent proposing one. A terminal is a shell in a short-lived container on a Kubernetes cluster you enabled below.",
-    schema: z.boolean().default(false),
-    restricted: true,
-  }),
   "terminals.clusters.kubeconfig": setting({
     was: ["terminals.kubeconfig"],
     title: "kubectl's file",
@@ -606,14 +606,16 @@ export const SETTINGS = {
     restricted: true,
     examples: [[{ name: "minikube", server: "https://192.168.64.2:8443" }]],
   }),
-  "terminals.kinds": setting({
-    was: ["terminals.profiles"],
-    title: "Kinds of terminal",
+  "terminals.pods": setting({
+    // The later of the two first: it counts when a file has both.
+    was: ["terminals.kinds", "terminals.profiles"],
+    title: "Pods",
     description:
-      "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
+      `What New terminal offers under Start: for each pod the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Without memoryGb a terminal may use ${DEFAULT_MEMORY_GB} GB of memory. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.`,
     schema: terminalProfilesSchema.default([]),
+    ofToday: kindsOfToday,
     restricted: true,
-    examples: [[{ name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "none", addresses: [] }]],
+    examples: [[{ name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] }]],
   }),
   "terminals.removeAfterHours": setting({
     title: "Remove an ended terminal after",
@@ -723,11 +725,16 @@ export const SETTINGS = {
  *
  * ai.enabled (until 2026-12-12) turned AI on. Now AI is on while a chat model is set, so a line
  * that says true says nothing new. One that says false no longer keeps AI off, and that is said.
+ * terminals.enabled (until 2026-12-19) did the same for terminals, which are on while a cluster is.
  */
 export const GONE_SETTINGS: Readonly<Record<string, (value: unknown) => string | undefined>> = {
   "ai.enabled": (value) =>
     value === false
       ? "ai.enabled is no longer a setting, so this line doesn't keep AI off: AI is on while a chat model is set, its address and its name. To keep it off, take the chat model's name out in Settings, under AI. Then take this line out."
+      : undefined,
+  "terminals.enabled": (value) =>
+    value === false
+      ? "terminals.enabled is no longer a setting, so this line doesn't keep terminals off: they're on while a cluster is switched on. To keep them off, switch each cluster off in Settings, under Terminals. Then take this line out."
       : undefined,
 };
 

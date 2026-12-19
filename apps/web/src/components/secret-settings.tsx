@@ -1,7 +1,7 @@
 /**
  * Settings › Secrets (PLAN.md milestone 28): the tokens and keys sluis keeps, each under a name
  * (/api/secrets). They aren't settings, and the page keeps them apart: Secrets is in the page's
- * menu under the line, with About and Reset, and it's a table where the settings are rows. A
+ * menu under the line, with Variables and About, and it's a table where the settings are rows. A
  * setting says which secret it uses by its name, `${secret:jira.read}`, so no setting and no
  * file ever holds a token. The table has every saved secret, and every name a setting uses that
  * has nothing saved yet, so what's missing is added where it shows; each says which settings
