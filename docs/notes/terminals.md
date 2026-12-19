@@ -1110,3 +1110,21 @@ For M33's kind test (taken out again on 2026-12-19), a `busybox:1.37.0` pod on M
   as Add a kind makes it, on a throwaway data folder with the chat model at `http://127.0.0.1:9931/v1`,
   got `http://192.168.64.1:9931/v1`, its test reached that, and Qwen Code answered a sum 18 seconds
   after Start, with no secret in the kind.
+
+## A container's memory, on Minikube (2026-12-19)
+
+Asked after a terminal of mine was ended for its memory, with Memory left empty. Tried with
+`kubectl create --dry-run=server` against the namespace Make it ready makes, and then for real through
+`packages/clusters`:
+
+- **Nothing said** gets the LimitRange's: limit 2Gi, request 256Mi and 100m.
+- **A limit alone** is reserved whole: the cluster sets the request to the limit
+  (https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/), so `memory: 6Gi` took 6 of the
+  quota's 8 Gi of requests, and `12Gi` was refused: "exceeded quota: sluis-terminals, requested:
+  requests.memory=12Gi, used: requests.memory=0, limited: requests.memory=8Gi". `cpu: 6` the same, against 4.
+- **Both said**, request 256Mi and limit 12Gi: accepted, on a node with 6 GB.
+- **A quota on `limits.memory`** needs every container to have a limit, so "no limit" can't be had in that namespace.
+- **Past its limit** (`tail /dev/zero` at 256 MB): the whole container ended about two seconds after it began, sluis's lines with
+  it, the pod's state `terminated` with the reason `OOMKilled`. Its files are gone then. The pod stays for the minute
+  the Job has (`ttlSecondsAfterFinished`), which is how long sluis can still read why.
+- **The quota full**: the refusal is in the Job's events alone, as before, and read within half a second.

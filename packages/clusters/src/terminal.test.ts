@@ -19,6 +19,7 @@ const SPEC: TerminalSpec = {
   keepSeconds: 86_400,
   secrets: { HARNESS_TOKEN: "the-value" },
   network: { kind: "internet" },
+  memoryGb: 4,
 };
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- a manifest, read loosely here
 
@@ -67,8 +68,14 @@ describe("what every pod is made with", () => {
   it("takes the longest run, the memory and the processors when its kind sets them", () => {
     const sized = (jobOf({ ...SPEC, longestRunSeconds: 3600, memoryGb: 8, processors: 2 }, true) as Json).spec.template.spec.containers[0] as Json;
     expect(sized.env).toContainEqual({ name: "SLUIS_LONGEST", value: "3600" });
-    expect(sized.resources).toEqual({ limits: { memory: "8Gi", cpu: "2" } });
-    expect(container.resources).toBeUndefined();
+    expect(sized.resources).toEqual({ requests: { memory: "256Mi", cpu: "100m" }, limits: { memory: "8Gi", cpu: "2" } });
+  });
+
+  it("reserves little whatever it may use, since the cluster would reserve all of it, and never more than it may use", () => {
+    const resources = (more: object) => (jobOf({ ...SPEC, ...more }, true) as Json).spec.template.spec.containers[0].resources as Json;
+    expect(resources({})).toEqual({ requests: { memory: "256Mi", cpu: "100m" }, limits: { memory: "4Gi" } });
+    expect(resources({ memoryGb: 64 }).requests).toEqual({ memory: "256Mi", cpu: "100m" });
+    expect(resources({ memoryGb: 0.125, processors: 0.05 })).toEqual({ requests: { memory: "128Mi", cpu: "50m" }, limits: { memory: "0.125Gi", cpu: "0.05" } });
   });
 
   it("refuses a name the cluster wouldn't take", () => {
@@ -191,7 +198,22 @@ describe("a look at a terminal", () => {
   it("finds a quota's refusal in the Job's events, where alone it is", async () => {
     const look = await lookWith("noPods", [[/^GET .*\/jobs\//, "jobHeld"], [/^GET .*\/events\?/, "eventsQuota"]]);
     expect(look.stage).toBe("stuck");
-    expect(look.said).toMatch(/^Error creating: pods "sluis-b[\w-]+" is forbidden: exceeded quota: sluis-terminals/);
+    // What the namespace has, what's taken and what this one asks, and what to do: not the cluster's line of it.
+    expect(look.said).toBe("The namespace sluis has no room for it: its terminals may have 24 GB of memory together, 2 GB is given out, and this one asks for 100 GB. Remove a terminal you're done with, give its pod less, or raise the quota: kubectl -n sluis edit resourcequota sluis-terminals");
+  });
+
+  it("says so when a namespace has all the terminals it may, and keeps the cluster's words for another refusal (made up)", async () => {
+    const said = async (message: string) => (await lookWith("noPods", [[/^GET .*\/jobs\//, "jobHeld"], [/^GET .*\/events\?/, { status: 200, body: { items: [{ type: "Warning", message }] } }]])).said;
+    expect(await said('Error creating: pods "x" is forbidden: exceeded quota: sluis-terminals, requested: pods=1, used: pods=16, limited: pods=16')).toMatch(/^The namespace sluis has no room for it: it has 16 terminals, the most its quota allows\. Remove/);
+    expect(await said('Error creating: pods "x" is forbidden: exceeded quota: sluis-terminals, requested: limits.memory=20Gi, used: limits.memory=12544Mi, limited: limits.memory=24Gi')).toContain("12.3 GB is given out, and this one asks for 20 GB.");
+    expect(await said("Error creating: the rule said no")).toBe("Error creating: the rule said no");
+  });
+
+  it("says why when the cluster ended it by itself: its memory, with how much it may use, or its machine's (made up)", async () => {
+    const ended = (terminated: object, more: object = {}) => ({ status: 200, body: { items: [{ metadata: { name: "the-pod" }, spec: { containers: [{ name: "terminal", resources: { limits: { memory: "4Gi" } } }] }, status: { phase: "Failed", containerStatuses: [{ name: "terminal", state: { terminated } }], ...more } }] } });
+    expect(await lookWith(ended({ exitCode: 137, reason: "OOMKilled" }))).toMatchObject({ stage: "over", why: "It ran out of memory, and the cluster ended it. It may use 4 GB: give its pod more under Memory, in Settings, under Terminals." });
+    expect((await lookWith(ended({ exitCode: 137, reason: "Error" }, { reason: "Evicted", message: "The node was low on resource: memory." }))).why).toBe("The cluster ended it, since its machine ran short: The node was low on resource: memory.");
+    expect(await lookWith(ended({ exitCode: 0, reason: "Completed" }))).not.toHaveProperty("why");
   });
 
   it("waits for a Job that has no pod yet and no warning, also where events may not be read", async () => {
@@ -468,7 +490,7 @@ describe("the test of whether a cluster holds a terminal to its network", () => 
     const stuck = tested("", noImage);
     await expect(stuck.result).rejects.toThrow("The test container didn't run: pull access denied");
     expect(stuck.calls.at(-1)?.method).toBe("DELETE");
-    await expect(tested("", "noPods", [[/^GET .*\/events\?/, "eventsQuota"]]).result).rejects.toThrow(/didn't run: Error creating: pods .* exceeded quota/);
+    await expect(tested("", "noPods", [[/^GET .*\/events\?/, "eventsQuota"]]).result).rejects.toThrow(/didn't run: The namespace sluis has no room for it/);
   });
 
   it("gives up when its container doesn't finish in time", async () => {

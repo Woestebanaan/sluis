@@ -107,9 +107,26 @@ export interface TerminalSpec {
   /** The kind's texts for its environment. They go the secrets' way: the Job's own `env` would have the cluster fill in a `$(NAME)` in one. */
   env?: Readonly<Record<string, string>>;
   network: TerminalNetwork;
-  memoryGb?: number;
+  /** The most memory it may use, in GB: at that the cluster ends the container, and its files go with it. Always said, so nothing of the namespace's counts unseen. */
+  memoryGb: number;
+  /** The most processors it may use. Any when not said. */
   processors?: number;
 }
+
+/**
+ * What a container reserves of its machine, at most: little, since a terminal waits most of its
+ * time. Said beside the limit, as the cluster otherwise reserves all of that: one that might use
+ * 12 GB then filled the namespace's 8 GB of reservations by itself, and was refused (2026-12-19,
+ * tried on Minikube). Never more than the limit, which the cluster refuses.
+ */
+const RESERVED = { memoryMb: 256, processorThousandths: 100 };
+const resourcesOf = (spec: Pick<TerminalSpec, "memoryGb" | "processors">) => ({
+  requests: {
+    memory: `${Math.min(RESERVED.memoryMb, Math.round(spec.memoryGb * 1024))}Mi`,
+    cpu: `${Math.min(RESERVED.processorThousandths, Math.round((spec.processors ?? 1) * 1000))}m`,
+  },
+  limits: { memory: `${spec.memoryGb}Gi`, ...(spec.processors ? { cpu: String(spec.processors) } : {}) },
+});
 
 const NAME = /^[a-z]([-a-z0-9]{0,50}[a-z0-9])?$/;
 
@@ -122,7 +139,6 @@ export const startAllowance = (spec: Pick<TerminalSpec, "keepSeconds">): number 
 /** The Job, made held back: nothing runs until its Secret and its NetworkPolicy are there. */
 export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, unknown> {
   if (!NAME.test(spec.name)) throw new ClusterError("rejected", "A terminal's name on the cluster is small letters, digits and dashes.");
-  const limits = { ...(spec.memoryGb ? { memory: `${spec.memoryGb}Gi` } : {}), ...(spec.processors ? { cpu: String(spec.processors) } : {}) };
   return {
     apiVersion: "batch/v1",
     kind: "Job",
@@ -158,7 +174,7 @@ export function jobOf(spec: TerminalSpec, hasSecret: boolean): Record<string, un
                 { name: "TERM", value: "xterm-256color" },
               ],
               ...(hasSecret ? { envFrom: [{ secretRef: { name: spec.name } }] } : {}),
-              ...(Object.keys(limits).length > 0 ? { resources: { limits } } : {}),
+              resources: resourcesOf(spec),
             },
           ],
         },
@@ -303,9 +319,11 @@ const containerState = z.looseObject({
 });
 const podSchema = z.looseObject({
   metadata: z.looseObject({ name: z.string(), deletionTimestamp: z.string().optional() }),
+  spec: z.looseObject({ containers: z.array(z.looseObject({ name: z.string(), resources: z.looseObject({ limits: z.looseObject({ memory: z.string().optional() }).optional() }).optional() })).optional() }).optional(),
   status: z
     .looseObject({
       phase: z.string().optional(),
+      reason: z.string().optional(),
       message: z.string().optional(),
       conditions: z.array(z.looseObject({ type: z.string(), status: z.string(), reason: z.string().optional(), message: z.string().optional() })).optional(),
       containerStatuses: z.array(z.looseObject({ name: z.string(), state: containerState.optional() })).optional(),
@@ -336,6 +354,39 @@ export interface PodLook {
   pod?: string;
   /** The cluster's own words for a wait or a refusal. */
   said?: string;
+  /** Why the cluster ended it, when it did so by itself: its memory, or its machine's. A sentence for me. */
+  why?: string;
+}
+
+/** A size as the cluster writes it, as I read it: "4Gi" is "4 GB", and "12544Mi", as it adds them up, "12.3 GB". Any other form stays as it is. */
+const sizeWords = (size: string): string =>
+  size.replace(/^([\d.]+)Gi$/, "$1 GB").replace(/^(\d+)Mi$/, (_, mb: string) => (Number(mb) < 1024 ? `${mb} MB` : `${Math.round(Number(mb) / 102.4) / 10} GB`));
+
+/** What's said of a terminal the cluster ended for its memory. `limit` is the most it might use, as the cluster writes it. */
+export const outOfMemoryWords = (limit: string | undefined): string =>
+  `It ran out of memory, and the cluster ended it.${limit ? ` It may use ${sizeWords(limit)}: give its pod more under Memory` : " Give its pod more under Memory"}, in Settings, under Terminals.`;
+
+/** Why the cluster ended a pod by itself: the kernel's end at its limit, or its machine short of room. Nothing for an end that's the program's, mine or the hours'. */
+function endedBecause(pod: z.infer<typeof podSchema>): string | undefined {
+  const state = pod.status?.containerStatuses?.find((container) => container.name === CONTAINER)?.state;
+  if (state?.terminated?.reason === "OOMKilled") return outOfMemoryWords(pod.spec?.containers?.find((container) => container.name === CONTAINER)?.resources?.limits?.memory);
+  if (pod.status?.reason === "Evicted") return `The cluster ended it, since its machine ran short${pod.status.message ? `: ${cut(pod.status.message)}` : "."}`;
+  return undefined;
+}
+
+const QUOTA = /exceeded quota: ([^,\s]+), requested: (\S+), used: (\S+), limited: (\S+)/;
+/** A quota's refusal in plain words, with what to do about it: it counts what each terminal may use. The cluster's own words when they aren't a quota's. */
+function roomWords(message: string, namespace: string): string {
+  const [, quota, ...lists] = QUOTA.exec(message) ?? [];
+  if (!quota) return message;
+  const [asked = {}, used = {}, all = {}] = lists.map((list) => Object.fromEntries(list.split(",").filter(Boolean).map((one) => one.split("=") as [string, string])));
+  const what = Object.keys(asked)[0] ?? "";
+  const of = ({ "limits.memory": " of memory", "requests.memory": " of reserved memory", "requests.cpu": " reserved processors" } as Record<string, string>)[what];
+  const taken =
+    what === "pods"
+      ? `it has ${used[what]} terminals, the most its quota allows`
+      : `its terminals may have ${sizeWords(all[what] ?? "")}${of ?? ` of ${what}`} together, ${sizeWords(used[what] ?? "")} is given out, and this one asks for ${sizeWords(asked[what] ?? "")}`;
+  return `The namespace ${namespace} has no room for it: ${taken}. Remove a terminal you're done with, give its pod less, or raise the quota: kubectl -n ${namespace} edit resourcequota ${quota}`;
 }
 
 /** How far sluis's lines are in a container that's up. */
@@ -562,7 +613,8 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       const events = await cluster.call("GET", `/api/v1/namespaces/${q(namespace)}/events?fieldSelector=${q(`involvedObject.kind=Job,involvedObject.name=${name}`)}`, eventList);
       const warnings = events.items.filter((event) => event.type === "Warning" && event.message);
       warnings.sort((a, b) => (a.lastTimestamp ?? "").localeCompare(b.lastTimestamp ?? ""));
-      return cut(warnings.at(-1)?.message);
+      const last = warnings.at(-1)?.message;
+      return cut(last && roomWords(last, namespace));
     } catch {
       return undefined;
     }
@@ -624,7 +676,8 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       if (state?.running && !pod.metadata.deletionTimestamp) return { stage: "up", ...named };
       if (state?.terminated || pod.status?.phase === "Succeeded" || pod.status?.phase === "Failed" || pod.metadata.deletionTimestamp) {
         const said = cut(state?.terminated?.message ?? pod.status?.message) ?? (state?.terminated?.reason && state.terminated.reason !== "Completed" ? state.terminated.reason : undefined);
-        return { stage: "over", ...named, ...(said ? { said } : {}) };
+        const why = endedBecause(pod);
+        return { stage: "over", ...named, ...(said ? { said } : {}), ...(why ? { why } : {}) };
       }
       if (state?.waiting?.reason && STUCK.has(state.waiting.reason)) return { stage: "stuck", ...named, said: cut(state.waiting.message) ?? state.waiting.reason };
       const unplaced = pod.status?.conditions?.find((condition) => condition.type === "PodScheduled" && condition.status === "False");

@@ -273,6 +273,11 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
   the network chosen won't let through is said in amber (a private address with the internet;
   localhost, which is the container itself). Choose another network there, or in its pod in
   Settings › Terminals. A server that answers but refuses the key, a 401, is on the terminal's screen.
+- **A terminal ran out of memory.** The cluster ends a container at the most it may use (its pod's Memory, 4 GB when
+  empty), and its files go with it. `kubectl -n sluis describe pod -l sluis/terminal` says `OOMKilled` for a minute
+  after; then the Job is tidied up. "The cluster ended it, since its machine ran short" is another thing: the
+  machine was full, and a terminal that uses more than the 256 MB it reserves goes early. A terminal that
+  0.70.5 or an earlier one started with an empty Memory has the namespace's own 2 GB until it's started again.
 - **A cluster can't be reached.** Its terminals stay in the list as they were. Remove offers
   **Take it off the list alone** when the cluster can't take the removal; the container is then
   the cluster's to remove (it does, the hours set under Terminals after its program ended).

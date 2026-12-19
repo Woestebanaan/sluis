@@ -34,7 +34,7 @@ import { secretReference, secretReferenceSchema, type SecretUse } from "./secret
 import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
 import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
 import { skillsOnSchema } from "./skills";
-import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kindsOfToday, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
+import { DEFAULT_KUBECONFIG, DEFAULT_MEMORY_GB, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kindsOfToday, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
 
 /**
  * The sections of the Settings page that hold settings, in the page's order: each id's first
@@ -567,7 +567,7 @@ export const SETTINGS = {
     was: ["terminals.kinds", "terminals.profiles"],
     title: "Pods",
     description:
-      "What New terminal offers under Start: for each pod the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.",
+      `What New terminal offers under Start: for each pod the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Without memoryGb a terminal may use ${DEFAULT_MEMORY_GB} GB of memory. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.`,
     schema: terminalProfilesSchema.default([]),
     ofToday: kindsOfToday,
     restricted: true,

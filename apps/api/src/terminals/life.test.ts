@@ -847,6 +847,18 @@ describe("a running terminal", () => {
     const gone = await until(terminal.id, (now) => now.state === "gone");
     expect(gone.goneAt).toBeDefined();
     expect(gone.wantsMe).toBe(false);
+    expect(gone.said).toBeUndefined();
+  });
+
+  it("says it ran out of memory when its cluster ended it for that, and how much it might use when its pod says nothing", async () => {
+    const { clusters, specs } = keeping();
+    const { started, until, type } = world(clusters);
+    const terminal = await started();
+    expect(specs[0]?.memoryGb).toBe(4);
+    await until(terminal.id, (now) => now.state === "running");
+    await type(terminal.id, "hog\r");
+    const gone = await until(terminal.id, (now) => now.state === "gone");
+    expect(gone.said).toBe("It ran out of memory, and the cluster ended it. It may use 4 GB: give its pod more under Memory, in Settings, under Terminals.");
   });
 });
 

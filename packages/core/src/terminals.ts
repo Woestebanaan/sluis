@@ -654,6 +654,15 @@ export function secretsOfKinds(profiles: readonly TerminalProfile[]): SecretUser
   return profiles.flatMap((profile) => [...new Set([...profile.secrets, ...secretsInFiles(profile.files)].map((one) => one.secret))].map((name) => ({ name, id: "terminals.pods", title: `Terminal: ${profile.name}` })));
 }
 
+/**
+ * The most memory a terminal may use when its pod says nothing, in GB (2026-12-19). sluis sends
+ * it with each start, so the page can say it. Until then the namespace's own 2 GB counted, and
+ * the page said "No limit" while a coding agent of mine was ended at it.
+ */
+export const DEFAULT_MEMORY_GB = 4;
+/** What all terminals in a namespace may use together, in GB, as Make it ready sets it: the quota counts what each may use, not what it does. Mine to change there. */
+export const NAMESPACE_MEMORY_GB = 24;
+
 /** A kind with nothing filled in but what has to be something. */
 export const EMPTY_TERMINAL_PROFILE: TerminalProfile = { name: "New pod", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
 

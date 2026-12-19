@@ -815,6 +815,14 @@ test.describe("Terminals", () => {
     await expect(page.getByTestId("terminals-count")).toHaveCount(0);
   });
 
+  test("says it ran out of memory when its cluster ended it for that, and where to give it more", async ({ page, request }) => {
+    await switchOn(request);
+    await open(page);
+    await start(page);
+    await type(page, "hog");
+    await expect(page.getByRole("status").filter({ hasText: "It ran out of memory, and the cluster ended it. It may use 4 GB: give its pod more under Memory, in Settings, under Terminals. Its container is gone from sluis-pretend, with what was in it." })).toBeVisible();
+  });
+
   test("says how a program ended, and stops one from its row in the list", async ({ page, request }) => {
     await switchOn(request);
     await open(page);

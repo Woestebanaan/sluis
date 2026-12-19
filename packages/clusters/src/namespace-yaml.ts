@@ -10,7 +10,7 @@
  * may do there. Plain ASCII and no line that is only EOF, so a here-document, PowerShell's
  * here-string and Windows PowerShell's pipe into kubectl all carry it as it is.
  */
-import { NOTHING_BY_ITSELF, TERMINALS_NAMESPACE } from "@planner/core";
+import { NAMESPACE_MEMORY_GB, NOTHING_BY_ITSELF, TERMINALS_NAMESPACE } from "@planner/core";
 
 /** The YAML, as Settings shows it inside the kubectl that applies it. */
 export const namespaceYaml = (): string => `# Makes a cluster ready for sluis's terminals. Apply it once, signed in as someone who may.
@@ -19,7 +19,8 @@ export const namespaceYaml = (): string => `# Makes a cluster ready for sluis's 
 #   asks for the machine's own files, network or processes;
 # - a rule that refuses a pod there without a user namespace of its own (root in a container
 #   is then nobody on the machine) or with a token of the cluster in it;
-# - a limit on what the terminals use together, and what one gets when its kind says nothing;
+# - a limit on what the terminals may use together, the ResourceQuota below: ${NAMESPACE_MEMORY_GB} GB of
+#   memory and 16 terminals. Change it to what your cluster has room for;
 # - a network that lets nothing in or out by itself: sluis adds to it per terminal;
 # - an account, sluis, with what sluis needs in this namespace and no more, for a sign-in made
 #   for sluis. With your own sign-in you don't need it.
@@ -71,7 +72,7 @@ spec:
     pods: "16"
     requests.cpu: "4"
     requests.memory: 8Gi
-    limits.memory: 24Gi
+    limits.memory: ${NAMESPACE_MEMORY_GB}Gi
 ---
 apiVersion: v1
 kind: LimitRange

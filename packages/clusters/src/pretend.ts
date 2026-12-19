@@ -13,7 +13,8 @@
  *
  * A name in a terminal's network is looked up in memory, as its container would: the cluster's
  * name server knows `model.example.com`, with two addresses of the documentation range, and no
- * other. `network` prints what the terminal may reach, its policies added up.
+ * other. `network` prints what the terminal may reach, its policies added up, and `hog` uses
+ * more memory than it may.
  */
 import { MCP_CONFIG_PATH, MCP_TOKEN_NAME, type NetworkAddress, TASK_FILE_PATH } from "@planner/core";
 import type { Clusters, KubeconfigLook } from "./clusters";
@@ -21,7 +22,7 @@ import { ClusterError, type ContainerStream } from "./client";
 import { createHash } from "node:crypto";
 import { mcpConfig, type McpOpening } from "./mcp";
 import { pathInside, readTar, tarEnd, tarHeader, tarPadding } from "./tar";
-import type { McpCommand, McpHold, PodLook, Progress, TerminalCluster, TerminalSpec } from "./terminal";
+import { type McpCommand, type McpHold, outOfMemoryWords, type PodLook, type Progress, type TerminalCluster, type TerminalSpec } from "./terminal";
 
 /** The made-up contexts: one made ready, one that isn't, one that signs in through a program. */
 const PRETEND_CONTEXTS: KubeconfigLook["contexts"] = [
@@ -52,6 +53,8 @@ interface Pretended {
   files: Map<string, { type: "file"; bytes: Buffer; runs: boolean; mtime: number } | { type: "folder" } | { type: "link"; linkTo: string }>;
   /** Ends every stream attached to it: the container is gone. */
   closers: Set<() => void>;
+  /** It used more memory than it may, so the cluster ended its container. */
+  outOfMemory?: boolean;
   /** /sluis/mcp.json, once it was written, and the servers in it. */
   mcp?: { servers: readonly string[]; config: string };
   /** sluis's hold on its MCP servers, while there is one. */
@@ -167,7 +170,12 @@ export function pretendClusters(): Clusters {
       for (let depth = 1; depth < parts.length; depth++) if (!terminal.files.has(parts.slice(0, depth).join("/"))) terminal.files.set(parts.slice(0, depth).join("/"), { type: "folder" });
       terminal.files.set(at, { type: "file", bytes: Buffer.from(`${rest.slice(1).join(" ")}\n`), runs: false, mtime: Math.floor(Date.now() / 1000) });
     } else if (command === "rm" && rest[0]) terminal.files.delete(inWorkspace(rest[0]));
-    else if (command === "exit") {
+    else if (command === "hog") {
+      // As the cluster ends a container at its limit: without a word on the screen, and everything in it with it.
+      terminal.outOfMemory = true;
+      for (const close of [...terminal.closers]) close();
+      return;
+    } else if (command === "exit") {
       end(terminal, /^\d{1,3}$/.test(rest[0] ?? "") ? Number(rest[0]) : 0);
       return;
     } else if (command !== "") write(terminal, `sh: ${command}: not found\r\n`);
@@ -231,6 +239,7 @@ export function pretendClusters(): Clusters {
       const terminal = terminals.get(name);
       if (!terminal) return { stage: "gone" };
       terminal.looks += 1;
+      if (terminal.outOfMemory) return { stage: "over", pod: terminal.pod, why: outOfMemoryWords(`${terminal.spec.memoryGb}Gi`) };
       if (NO_IMAGE.test(terminal.spec.image)) return { stage: "stuck", pod: terminal.pod, said: `failed to pull and unpack image "${terminal.spec.image}": pull access denied, repository does not exist or may require authorization` };
       return { stage: terminal.looks < 2 ? "fetching" : "up", pod: terminal.pod };
     },

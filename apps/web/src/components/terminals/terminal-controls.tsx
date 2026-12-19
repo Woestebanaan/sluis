@@ -30,6 +30,7 @@ import {
   type ClusterRow,
   CONFIG_FILE_TEMPLATES,
   configFilesOverwritten,
+  DEFAULT_MEMORY_GB,
   EMPTY_TERMINAL_PROFILE,
   type EnabledContext,
   freeProfileName,
@@ -39,6 +40,7 @@ import {
   kubeconfigText,
   makeReadyCommands,
   mayBeOnLocalNetwork,
+  NAMESPACE_MEMORY_GB,
   networkChoosable,
   networkDescription,
   networkNotHeldWords,
@@ -167,7 +169,7 @@ function MakeReady({ row, namespace, yaml }: { row: ClusterRow; namespace: strin
       </p>
       {more && (
         <p className="text-xs text-muted-foreground">
-          The first command makes the namespace <span className="font-mono">{namespace}</span> on that cluster: a limit on what its terminals use together, root that stays inside a container, and no network
+          The first command makes the namespace <span className="font-mono">{namespace}</span> on that cluster: a limit on what its terminals may use together ({NAMESPACE_MEMORY_GB} GB of memory, which you can change in it), root that stays inside a container, and no network
           but what a pod lists.{itself ? "" : " The second adds a context to kubectl's file that points at it, with the sign-in you have."} sluis runs none of it: you do, once.
         </p>
       )}
@@ -424,8 +426,8 @@ function KindText({ label, value, onSave, mono = false, lines = false, placehold
   );
 }
 
-/** A number of a kind that may be left empty: its memory, its processors, its longest run. */
-function KindNumber({ label, value, unit, onSave }: { label: string; value: number | undefined; unit: string; onSave: (value: number | undefined) => void }) {
+/** A number of a kind that may be left empty: its memory, its processors, its longest run. `empty` is what counts then, in the empty field: it has to be true. */
+function KindNumber({ label, value, unit, empty = "No limit", onSave }: { label: string; value: number | undefined; unit: string; empty?: string; onSave: (value: number | undefined) => void }) {
   const stored = value === undefined ? "" : String(value);
   const draft = useDraftText(stored);
   const commit = () => {
@@ -437,7 +439,7 @@ function KindNumber({ label, value, unit, onSave }: { label: string; value: numb
   };
   return (
     <div className="flex items-center gap-2">
-      <Input aria-label={label} inputMode="decimal" value={draft.text} placeholder="No limit" autoComplete="off" className="h-8 w-28 md:text-sm" onChange={(event) => draft.type(event.target.value)} onBlur={commit} onKeyDown={draftKeys(commit, () => draft.settle(stored))} />
+      <Input aria-label={label} inputMode="decimal" value={draft.text} placeholder={empty} autoComplete="off" className="h-8 w-28 md:text-sm" onChange={(event) => draft.type(event.target.value)} onBlur={commit} onKeyDown={draftKeys(commit, () => draft.settle(stored))} />
       <span className="text-xs text-muted-foreground">{unit}</span>
     </div>
   );
@@ -774,8 +776,8 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />
           </Field>
-          <Field label="Memory" hint="Empty: what the cluster's namespace gives.">
-            <KindNumber label={`${kind.name}: memory`} value={kind.memoryGb} unit="GB" onSave={(value) => without("memoryGb", value)} />
+          <Field label="Memory" hint={`Empty: ${DEFAULT_MEMORY_GB} GB. A terminal that needs more is ended, and its files go with it.`}>
+            <KindNumber label={`${kind.name}: memory`} value={kind.memoryGb} unit="GB" empty={String(DEFAULT_MEMORY_GB)} onSave={(value) => without("memoryGb", value)} />
           </Field>
           <Field label="Processors">
             <KindNumber label={`${kind.name}: processors`} value={kind.processors} unit="at most" onSave={(value) => without("processors", value)} />

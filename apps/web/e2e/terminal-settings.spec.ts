@@ -293,6 +293,10 @@ test.describe("Settings, Terminals", () => {
     const shell = kind(page, "Shell");
     await expect(shell.getByLabel("Shell: image")).toHaveValue("docker.io/library/debian:13");
     await expect(shell.getByLabel("Shell: command")).toHaveValue("bash");
+    // An empty field says what counts then: no limit for two of them, and a number for its memory (2026-12-19).
+    await expect(shell.getByLabel("Shell: memory")).toHaveAttribute("placeholder", "4");
+    for (const none of ["longest run", "processors"]) await expect(shell.getByLabel(`Shell: ${none}`)).toHaveAttribute("placeholder", "No limit");
+    await expect(shell).toContainText("Empty: 4 GB. A terminal that needs more is ended, and its files go with it.");
     await shell.getByLabel("Shell: command").fill("zsh");
     await shell.getByLabel("Shell: command").press("Enter");
     await expect.poll(async () => ((await fileLines(request))["terminals.pods"] as { command: string }[] | undefined)?.[0]?.command).toBe("zsh");

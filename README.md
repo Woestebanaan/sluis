@@ -1010,7 +1010,7 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    clusters of those files are listed below it, each with what it signs in with, never the sign-in itself.
 3. **Make its namespace ready, once.** At `minikube`, **Make it ready** shows two commands of kubectl: copy
    them with the button in their corner and run them in a terminal on this computer (PowerShell on Windows). The
-   first makes the namespace `sluis`, from the YAML written inside it, with a limit on what its terminals use
+   first makes the namespace `sluis`, from the YAML written inside it, with a limit on what its terminals may use
    together, root that stays inside a container, and no network but what a pod lists; the second adds a
    context, `sluis-minikube`, that points at it. sluis runs neither. `sluis-minikube`
    then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
@@ -1052,6 +1052,11 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    the container, it does at once. Its network is that server alone, listed as
    `${variable:sluis.chatServer}`, so it follows the chat model you set. Only when no cluster you switched on
    holds a terminal to its network does the pod start with the internet, since a list can't be chosen there.
+   **Memory** is the most a terminal of the pod may use: 4 GB when you leave it empty. One that needs more is ended by the
+   cluster, and its files go with it, so give a pod that builds or tests a big project more. What all terminals on
+   a cluster may have together is a quota Make it ready sets: 24 GB, counting what each *may* use, and 16 terminals.
+   With room for more on your cluster, raise `limits.memory` in it, signed in as someone who may:
+   `kubectl -n sluis edit resourcequota sluis-terminals`. Running Make it ready again sets it back.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the pod it starts from, the cluster, the folders to copy in, the secrets, the network and
    the MCP servers. **Network** starts at the pod's, and what you choose there is for this start alone; on a
@@ -1185,6 +1190,8 @@ How well the agent uses a browser was measured on one model (`docs/notes/agent-e
 | Settings, Terminals: "isn't made ready for terminals" | Make it ready's first command wasn't run on that cluster, or ran on another one: step 19, part 3 |
 | A terminal, or a cluster's line in Settings, says its cluster "doesn't hold a terminal to its network" | The cluster accepts a NetworkPolicy and does nothing with it: a container reached the cluster's own API, which no pod's network allows, the internet included. Until it has a network plugin that enforces them, a terminal there can only have the internet. On Minikube, make it again with `--cni=calico` (that removes what's on it), then **Test again** under the cluster |
 | Settings, Terminals: "Couldn't test its network" | The test container didn't run or didn't finish: the cluster couldn't fetch `busybox`'s image, or had no room. What was known before stays. **Test again** once the cluster is ready |
+| A terminal "ran out of memory, and the cluster ended it" | Its programs needed more than its pod may use. Give the pod more under **Memory** in Settings, Terminals, and start it again: one that runs keeps what it started with |
+| A terminal doesn't start: "has no room for it" | The namespace's quota is given out. Remove a terminal you're done with, also one that ended, give its pod less memory, or raise the quota: step 19, part 4 |
 | A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |
 | An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |
 

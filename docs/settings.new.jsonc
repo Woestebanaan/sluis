@@ -345,9 +345,10 @@
   // Pods
   // What New terminal offers under Start: for each pod the image it starts from, the lines that
   // set it up, the command that runs, what's in its environment, its network and its limits.
-  // Its network is the addresses listed, of which none reaches nothing, or the internet. Its
-  // environment has texts, in env, and secrets, each named as it's saved under Secrets and as
-  // its program looks for it. A secret's value is never written here.
+  // Without memoryGb a terminal may use 4 GB of memory. Its network is the addresses listed, of
+  // which none reaches nothing, or the internet. Its environment has texts, in env, and
+  // secrets, each named as it's saved under Secrets and as its program looks for it. A secret's
+  // value is never written here.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "terminals.pods": [],
 

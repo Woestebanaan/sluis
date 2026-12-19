@@ -37,7 +37,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile, terminalsOn } from "@planner/core";
+import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, DEFAULT_MEMORY_GB, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile, terminalsOn } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -447,7 +447,8 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     }
     if (seen.stage === "gone" || seen.stage === "over") {
       letGo(id);
-      await change(id, { state: "gone", stage: null, goneAt: now() });
+      // Why the cluster ended it, when it did. Otherwise what it said of itself stays, such as why it didn't start.
+      await change(id, { state: "gone", stage: null, goneAt: now(), ...(seen.why ? { said: seen.why } : {}) });
       return;
     }
     if (seen.stage !== "up" || !seen.pod) {
@@ -518,7 +519,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         return undefined;
       }
       if (seen.stage === "over" || seen.stage === "gone") {
-        await fail(id, `Its container was gone before it started${seen.said ? `: ${seen.said}` : "."}`);
+        await fail(id, seen.why ?? `Its container was gone before it started${seen.said ? `: ${seen.said}` : "."}`);
         return undefined;
       }
       const stage = seen.stage === "fetching" ? "fetching" : "waiting";
@@ -834,7 +835,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         env,
         network: networkOf(network),
         ...(profile.longestRunHours ? { longestRunSeconds: Math.round(profile.longestRunHours * 3600) } : {}),
-        ...(profile.memoryGb ? { memoryGb: profile.memoryGb } : {}),
+        memoryGb: profile.memoryGb ?? DEFAULT_MEMORY_GB,
         ...(profile.processors ? { processors: profile.processors } : {}),
       };
       try {

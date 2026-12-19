@@ -24,6 +24,12 @@ shown beside it.
 - **Terminals are on while a cluster is switched on, and off without one.** The switch for terminals as a whole is gone,
   as AI has none: switch a cluster on under Settings › Terminals, which still looks first whether it answers and is made
   ready. If you had switched terminals off and left a cluster on, they're on after this update: switch that cluster off.
+- **A terminal may use 4 GB of memory when its pod says nothing,** and the empty field says so. It said "No limit", while
+  the cluster ended a terminal above 2 GB. Terminals that run now keep what they started with.
+- **Memory and processors are a limit, and no longer reserved.** A pod with 12 GB can start, where the cluster refused
+  it, and one with 6 GB no longer takes most of the room for the others.
+- **A terminal that ran out of memory says so,** with how much it might use and where to give it more. One that doesn't
+  fit on its cluster says what's given out and what you can do.
 - **A terminal left on a cluster you switched off can still be removed,** in Settings › Terminals or from the list.
 
 ## 0.70.5 — 2026-12-19

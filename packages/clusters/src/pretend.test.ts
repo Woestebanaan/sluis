@@ -4,7 +4,7 @@ import { pretendClusters } from "./pretend";
 import { tarEnd, tarHeader, tarPadding } from "./tar";
 import type { TerminalSpec } from "./terminal";
 
-const SPEC: TerminalSpec = { name: "sluis-one", image: "docker.io/library/node:22", setup: "", command: "sh", keepSeconds: 60, secrets: { HARNESS_TOKEN: "the-value" }, network: { kind: "none" } };
+const SPEC: TerminalSpec = { name: "sluis-one", image: "docker.io/library/node:22", setup: "", command: "sh", keepSeconds: 60, secrets: { HARNESS_TOKEN: "the-value" }, network: { kind: "none" }, memoryGb: 4 };
 const READY = { name: "sluis-pretend", server: "https://pretend.example.com:6443" };
 
 describe("the pretend cluster", () => {
