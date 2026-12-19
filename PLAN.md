@@ -2209,17 +2209,23 @@ Still open:
       built and not released (2026-12-19): a Project set under Settings is read and shows in
       every view, and its items can't be changed from the app yet. The issues of a GitHub
       Project are read beside Jira's and Azure DevOps's, shown in every view, matched for
-      duplicates across the three, and changed through the same apply path. A spike first, reading only; then room for a third tool with no change in
-      what the app does; then reading; then writing. Ten choices wait for my yes, and hard
-      rules 1 to 3 get GitHub in their words. First box: those.
+      duplicates across the three, and changed through the same apply path. A spike first,
+      reading only; then room for a third tool with no change in what the app does; then
+      reading; then writing. Done: room for a third tool. Under way: the spike, and reading.
+      Next: the rest of reading (parents, links, the fake tool's GitHub side, the agent's
+      words), then writing, which waits for my yes to hard rules 1 to 3 getting GitHub in
+      their words. Of the ten choices, 3 and 7 are still open.
 - [ ] M35: the fields as a dictionary, and the field agents on it (below), asked and planned
-      2026-12-18; nothing built. Every field of a work item becomes an entry of one dictionary:
+      2026-12-18; being built: the agents per place and the Memories page for sluis's own
+      fields (2026-12-18), and each tool's own fields read and kept, the catalog and the
+      values, all but a real site's answer (2026-12-19). Not built: showing, filtering and
+      changing them. Every field of a work item becomes an entry of one dictionary:
       sluis's twelve, each filled from a field of each tool, and each tool's own fields from its
       catalog, which show, filter, change through a draft and get an agent the same way. A
       field's agent belongs to an entry by its key, and its kind follows from the entry's type.
       A field has an agent for each place its button is. The Memories page gets simpler: one
       entry per field, Add a field agent, and a section per place on a field's page, shown in a
-      prototype's pictures. First box: my yes to the design and its seven choices.
+      prototype's pictures. Next box: showing and filtering.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -6830,7 +6836,9 @@ Asked on 2026-12-13: "can you make a plan to implement:
 https://github.com/Woestebanaan/sluis/issues/7", my own proposal there ("Proposal: GitHub
 Projects as a third tool"), whose table, gaps and seven choices this takes as its start.
 **Being built since 2026-12-19, the first version first** (below). Built so far: room for a
-third tool, and GitHub's reader, which nothing calls yet, so GitHub still shows nowhere. What the spike finds goes in
+third tool, GitHub's reader, and its connection in Settings, so a Project is read and shows in
+the list, the graph, the board and an item's details. Nothing changes GitHub from the app yet:
+its items are read-only, and say so. What the spike finds goes in
 `docs/notes/github-api.md`.
 
 What it's for: sluis reads the issues of one or more GitHub Projects, shows them in the graph,
@@ -6972,6 +6980,18 @@ In it:
   the Project's own workflows, so a move is one write and never half done); a new issue, made
   in the repository the dialog asks for and added to the Project (choice 8).
 
+How far it is (2026-12-19; the boxes below have the detail):
+
+- *Built:* **Connect**, with a read token alone: the write token's setting comes with Apply,
+  so no token that could change GitHub has a place in sluis before then. **Read**, without the
+  parent and the blocked-by links, whose shape my issues don't show. **The board**.
+  **Everywhere an item shows**: the list, the graph, the details, `tool = github`, the
+  filter's Tool, and `id = acme/shop#12` in the query line.
+- *Not built:* the parent and the links; **Duplicates** across the three, where the scan
+  already takes any two items and nothing was tried with a GitHub issue; **the agent**, whose
+  tools read any item and whose prompt and evals still name two tools; and **Apply**, which
+  waits for my yes to hard rules 1 to 3 naming GitHub.
+
 Later, each a step of its own:
 
 - **Sprints and Planning**: the iteration field as sprints, and priority, points, start and
@@ -6987,7 +7007,12 @@ What a poll costs (as the spike found it, 2026-12-19): the items' list takes the
 filter, and `updated:>=<day>` gives what changed since that day, by the item's own change
 time, which moves with its issue and with a field. So a poll asks for what changed since the
 day before the last one, which is two requests while little changed (the Project's fields, to
-find Status, and the filter): 60 an hour at a poll every 2 minutes, of the 5,000. Two things it doesn't see, and a whole read does, 100 a page (a
+find Status, and the filter): 60 an hour at a poll every 2 minutes, of the 5,000. As built
+it's those two and one more for each issue with comments that changed within the minute
+before the newest change, since the sync's cursor overlaps by a minute and such an issue
+comes back each time: 5 on my Project (seen 2026-12-19: the fields, the filter, and three
+issues' comments, of 24 that were added in one go), so 150 an hour until something newer
+moves the cursor on. Two things a poll doesn't see, and a whole read does, 100 a page (a
 Project of 500 issues is 5 requests): an item taken out of the Project, which just stops
 coming, and a card moved within its column, if that leaves its change time alone (not seen).
 How often the whole read runs is the reading box's to say.
@@ -7006,8 +7031,11 @@ closing when its Status becomes Done, which is tried from the app's window.
 
 - [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
   naming GitHub. So far: choice 1, and the first version as it's written above, which takes
-  choices 2, 4, 5, 6, 8 and 10 as they stand and choice 9's other way (2026-12-19). Open: choice
-  3, choice 7, and the rules' words, which no code needs before GitHub's writer.
+  choices 2, 4, 5, 6, 8 and 10 as they stand and choice 9's other way (2026-12-19). Within
+  choice 10, the label `bug` makes a bug to start with: built as it was recommended, asked on
+  2026-12-19 and not answered, and a line under Mapping to change. Open: choice 3, choice 7
+  (only a classic token with `repo`, `read:org` and `project` was tried), and the rules'
+  words, which no code needs before GitHub's writer and which the writer waits for.
 - [ ] **The spike**, against a real project of mine of each owner I have (an organization's
   and a personal account's), reading only, through `gh api` with my own login (after my
   `gh auth refresh -s read:project`), so no token passes through a file or a log here. It
@@ -7099,7 +7127,8 @@ closing when its Status becomes Done, which is tried from the app's window.
     after the moment, without a rank: an item's place is known from the whole list alone, so
     the sync keeps the rank it stored for it (`SyncedItem.rankUnread`). A card reordered on
     GitHub shows after the next whole read. Two requests when nothing changed (the fields, then
-    the filter), so 60 an hour at a poll every 2 minutes.
+    the filter), and one more for each issue with comments inside the cursor's minute of
+    overlap: 5 on my Project, as "What a poll costs" has it.
   - **The comments are read an issue at a time**, four at once, for issues that have any, as
     Azure DevOps' are. That's a request for each such issue on a whole read, so the budget of
     60 requests for 2,000 items doesn't hold as it was proposed; it's for me to set again.

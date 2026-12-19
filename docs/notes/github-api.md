@@ -285,9 +285,11 @@ On 2026-12-19, with the reader wired to the settings (PLAN.md M34, Reading):
   tasks, 35 comments on 16 issues, one board of three columns with all 94 cards placed, the
   token's owner found as me. Requests: 20 for the first read (3.4 s), 6 for the look, 23 for
   the full sync, 5 for a read with nothing new. That last one is 5 and not 2 because the
-  sync's cursor overlaps: the issues that changed within the overlap of the newest one come
-  back each time (24 here, all added to the Project in one go), and the ones with comments
-  have those asked again. Every request was a GET; the script refused anything else.
+  sync's cursor overlaps by a minute: the issues that changed within the minute before the
+  newest change come back each time (24 here, all added to the Project in one go), and the
+  ones with comments have those asked again. Seen by counting the requests' paths: one for
+  the fields, one for the items with `q=updated:>=<day>`, three for an issue's comments.
+  Every request was a GET; the script refused anything else.
 - **The token** was the `gh` login's, a classic one with `repo`, `read:org` and `project`,
   handed over in the process's environment and never written anywhere. Which of those a read
   needs at the least wasn't tried: the README's step 21 names `read:project`, with `repo` for
