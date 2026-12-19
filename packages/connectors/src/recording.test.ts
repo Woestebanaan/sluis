@@ -29,6 +29,8 @@ function asRealTool(file: string, replace: [string | RegExp, string][]): Fixture
 }
 
 const REAL_NAMES = ["Sanne de Vries", "Daan Bakker", "Guest User", "Sanne@Example.com", "SANNE@example.com"];
+/** What a custom field is called and what it offers, in fixtures/*.json: teams and customers, in a real site. */
+const FIELD_TEXT = ["Customer impact", "Acceptance notes", "Target quarter", "Kassa", "Catalogus", "Custom.CustomerImpact", "Custom.ReleaseTrain", "Sam de Vries"];
 const CUSTOMER_TEXT = ["Show expected delivery date", "Checkout redesign", "Customers want", "Order on a", "checkout", "payments", "PostNL", "Priya Shah"];
 
 const jiraTool = asRealTool("jira.json", [
@@ -37,6 +39,7 @@ const jiraTool = asRealTool("jira.json", [
   [/\\"SHOP\\"/g, '\\"ACME\\"'],
   [/board\/42/g, "board/42"],
   ["/project/SHOP", "/project/ACME"],
+  ["/createmeta/SHOP/", "/createmeta/ACME/"],
   ["projectKeyOrId=SHOP", "projectKeyOrId=ACME"],
   ["example.atlassian.net", "acme-corp.atlassian.net"],
   ["SHOP board", "ACME Payments Board"],
@@ -109,6 +112,7 @@ describe("recording", () => {
     ["people", REAL_NAMES],
     ["customer text", CUSTOMER_TEXT],
     ["the sprint and board names people chose", ["ACME Payments Board"]],
+    ["custom fields' names and values", FIELD_TEXT],
   ])("leaves no %s behind", (_, needles) => {
     for (const needle of needles) {
       expect(jiraText).not.toContain(needle);
@@ -172,6 +176,16 @@ describe("recording", () => {
       expect(sprints.map((sprint) => sprint.name)).toContain("Sprint 37");
     });
 
+    it("reads the project's own fields, a custom one by its id with stand-ins for its name and values", async () => {
+      const { fields } = await reader().readCatalog();
+      expect(fields.map((read) => read.project)).toEqual(["SHOP"]);
+      const own = fields[0]?.fields ?? [];
+      const team = own.find((field) => field.id === "customfield_10050" && field.type === "Story");
+      expect(team).toMatchObject({ name: expect.stringMatching(/^Field \d+$/), fieldType: "oneOf", options: [{ id: "10300", name: "Option 1" }, { id: "10301", name: "Option 2" }, { id: "10302", name: "Option 3" }] });
+      // Jira's own fields keep their names.
+      expect(own.find((field) => field.id === "components")?.name).toBe("Components");
+    });
+
     it("reads one issue", async () => {
       await expect(reader().readItem("SHOP-1")).resolves.toMatchObject({ workItem: { id: "jira:SHOP-1" } });
     });
@@ -221,6 +235,15 @@ describe("recording", () => {
       expect(errors).toEqual([]);
       expect(boards[0]?.id).toBe("ado:phoenix-team-1-stories");
       expect(boards[0]?.config).toMatchObject({ project: "Phoenix", team: "Team 1", backlog: "Stories" });
+    });
+
+    it("reads the project's own fields, an organization's one under a stand-in for its name", async () => {
+      const { fields } = await reader().readCatalog();
+      const own = fields[0]?.fields.filter((field) => field.type === "User Story") ?? [];
+      expect(own.map((field) => field.id)).toContain("Microsoft.VSTS.Common.AcceptanceCriteria");
+      const impact = own.find((field) => field.id.startsWith("Custom.") && field.options?.length === 3);
+      expect(impact).toMatchObject({ id: expect.stringMatching(/^Custom\.Field\d+$/), name: expect.stringMatching(/^Field \d+$/), fieldType: "oneOf" });
+      expect(impact?.options?.map((option) => option.name)).toEqual(["Option 1", "Option 2", "Option 3"]);
     });
 
     it("reads one work item", async () => {

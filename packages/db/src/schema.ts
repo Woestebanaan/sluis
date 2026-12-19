@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -342,6 +342,33 @@ export const workItemTypes = pgTable(
     states: jsonb("states").$type<WorkflowState[]>().notNull(),
   },
   (t) => [primaryKey({ columns: [t.source, t.project, t.name] })],
+);
+
+/**
+ * Each project's own fields per work item type, beyond sluis's twelve (PLAN.md M35, "The
+ * catalog"; core's tool-fields.ts): a Jira type's create screen, an Azure DevOps type's fields.
+ * Refreshed by sync.full with the types: a project read whole replaces its rows, so a field gone
+ * from its tool leaves the table. Only the sync writes it.
+ */
+export const toolFields = pgTable(
+  "tool_fields",
+  {
+    source: text("source").$type<Source>().notNull(),
+    project: text("project").notNull(),
+    /** The work item type's own name, as in work_item_types. */
+    type: text("type").notNull(),
+    /** The tool's own id: customfield_10001, Custom.Team. */
+    fieldId: text("field_id").notNull(),
+    name: text("name").notNull(),
+    fieldType: text("field_type").$type<ToolFieldType>().notNull(),
+    /** What the tool calls its type, as it says it. */
+    toolType: text("tool_type").notNull(),
+    /** The values it offers, in the tool's order; null when it gives none. */
+    options: jsonb("options").$type<ToolFieldOption[]>(),
+    writable: boolean("writable").notNull(),
+    required: boolean("required").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.source, t.project, t.type, t.fieldId] })],
 );
 
 export const placements = pgTable(

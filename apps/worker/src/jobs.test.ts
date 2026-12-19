@@ -1,6 +1,6 @@
 import { createFixtureReaders, type ToolReader } from "@planner/connectors";
 import type { ItemPage, Source, SyncedItem, ToolCatalog } from "@planner/core";
-import { boards, people, placements, readDrafts, readSyncState, relations, saveDrafts, sprints, workItemTypes, workItems, workItemVersions, type Db } from "@planner/db";
+import { boards, people, placements, readDrafts, readSyncState, readToolFields, relations, saveDrafts, sprints, workItemTypes, workItems, workItemVersions, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -74,7 +74,7 @@ function fakeReader(options: {
     readItem: async () => options.item ?? null,
     readCatalog: async () => {
       if (options.catalog instanceof Error) throw options.catalog;
-      return { types: [], boards: [], sprints: [], boardsComplete: true, errors: [], ...options.catalog };
+      return { types: [], fields: [], boards: [], sprints: [], boardsComplete: true, errors: [], ...options.catalog };
     },
     countByType: async () => ({}),
     discover: async () => ({ checks: [], mappingHints: [], found: {} }),
@@ -180,6 +180,17 @@ describe("sync.full on the fixtures", () => {
     // Dates come from the board even though items reported this sprint first.
     expect(sprint?.start).toEqual(new Date("2026-10-15T08:00:00.000Z"));
     expect(sprint?.state).toBe("active");
+  });
+
+  it("refreshes each project's own fields with the types (PLAN.md M35), and keeps them when a read of them fails", async () => {
+    await syncFull({ db, readers: fixtureReaders(), now });
+    const jira = await readToolFields(db, "jira", "SHOP");
+    expect(jira.find((field) => field.id === "customfield_10050" && field.type === "Story")).toMatchObject({ name: "Team", fieldType: "oneOf" });
+    expect((await readToolFields(db, "azure-devops", "Phoenix")).map((field) => field.id)).toContain("Custom.Team");
+
+    const failing = fakeReader({ system: "jira", projects: ["SHOP"], catalog: { fields: [], errors: ["Couldn't read the fields of Jira project SHOP: Jira answered 403."] } });
+    await syncFull({ db, readers: [failing], now }).catch(() => undefined);
+    await expect(readToolFields(db, "jira", "SHOP")).resolves.toHaveLength(jira.length);
   });
 
   it("is safe to run twice", async () => {

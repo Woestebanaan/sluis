@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { ItemPage } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { createAdoReader } from "./azure-devops/reader";
-import { createRecordingFetch, createReplayFetch, fixturePath, loadFixtureFile, requestKey, type Exchange } from "./fixtures";
+import { createRecordingFetch, createReplayFetch, fixturePath, loadFixtureFile, requestKey, type Exchange, type FixtureFile } from "./fixtures";
 import { createJiraReader } from "./jira/reader";
 import type { ToolReader } from "./reader";
 import { mappingSection } from "./config";
@@ -126,10 +126,11 @@ describe.skipIf(!existsSync(fixturePath("recorded/jira.json")))("recorded Jira r
   });
 
   it("reads the catalog", async () => {
-    const { reader } = load();
-    const { errors, types } = await reader.readCatalog();
-    expect(errors).toEqual([]);
+    const { reader, file } = load();
+    const { errors, types, fields } = await reader.readCatalog();
+    expect(withoutUnrecordedFields(errors, file)).toEqual([]);
     expect(types.length).toBeGreaterThan(0);
+    if (hasFieldCalls(file)) expect(fields.length).toBe(reader.projects.length);
   });
 });
 
@@ -138,6 +139,7 @@ describe.skipIf(!existsSync(fixturePath("recorded/azure-devops.json")))("recorde
     const file = loadFixtureFile("recorded/azure-devops.json");
     const mapping = file.config?.mapping ?? loadFixtureMapping();
     return {
+      file,
       reader: createAdoReader({
         org: "example",
         pat: "not-a-token",
@@ -156,14 +158,23 @@ describe.skipIf(!existsSync(fixturePath("recorded/azure-devops.json")))("recorde
   });
 
   it("reads the catalog", async () => {
-    const { reader } = load();
-    const { errors, types, boards } = await reader.readCatalog();
-    expect(errors).toEqual([]);
+    const { reader, file } = load();
+    const { errors, types, boards, fields } = await reader.readCatalog();
+    expect(withoutUnrecordedFields(errors, file)).toEqual([]);
+    if (hasFieldCalls(file)) expect(fields.length).toBe(reader.projects.length);
     expect(types.length).toBeGreaterThan(0);
     expect(types.every((type) => type.states.length > 0)).toBe(true);
     expect(boards.every((board) => board.config.columns.length > 0)).toBe(true);
   });
 });
+
+/** Whether a recording has the calls for a project's own fields (PLAN.md M35), which recordings made before them lack. */
+const hasFieldCalls = (file: FixtureFile) => file.exchanges.some(({ request }) => /\/createmeta\/|\/_apis\/wit\/fields\?/.test(request.path));
+
+/** The catalog's errors, without those of the field calls when the recording was made before them: `pnpm fixtures:record` adds them. */
+function withoutUnrecordedFields(errors: string[], file: FixtureFile): string[] {
+  return hasFieldCalls(file) ? errors : errors.filter((error) => !/^Couldn't read the (fields of|organization's fields)/.test(error));
+}
 
 async function expectFirstPagesMap(reader: ToolReader): Promise<void> {
   expect(reader.projects.length).toBeGreaterThan(0);

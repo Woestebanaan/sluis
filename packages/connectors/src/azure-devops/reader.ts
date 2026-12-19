@@ -1,5 +1,6 @@
 /**
- * Reads from Azure DevOps Services (PLAN.md section 8). Used by the worker. Only
+ * Reads from Azure DevOps Services (PLAN.md section 8), and each project's own fields for the
+ * catalog (M35, docs/notes/tool-fields.md). Used by the worker. Only
  * reads: see readOnlyPosts below, and http.ts.
  *
  * Details checked against Microsoft's reference are in docs/notes/ado-read-api.md.
@@ -10,10 +11,12 @@ import type {
   ItemPage,
   Kind,
   PersonSighting,
+  ProjectToolFields,
   SprintSighting,
   StatusCategory,
   SyncedItem,
   ToolCatalog,
+  ToolField,
   TypeSnapshot,
   ItemStatus,
 } from "@planner/core";
@@ -21,6 +24,7 @@ import { z } from "zod";
 import type { AdoMapping } from "../config";
 import { basicAuth, createHttpClient, type FetchLike, type HttpClient } from "../http";
 import { checkList, errorText, plainMappingError, sprintStateOf, type Discovery, type FoundInAdo, type ToolReader } from "../reader";
+import { adoToolField, orgFieldsSchema, typeFieldsWithValuesSchema, type AdoOrgField } from "./fields";
 import { ADO_IDENTITY_FIELDS, adoCommentCount, adoCommentListSchema, adoPersonIn, mapAdoComments, mapWorkItem, UnknownStateError, type AdoMapContext, type AdoProjectMeta } from "./map";
 
 export interface AdoBoardRef {
@@ -254,6 +258,24 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
     return { meta: { kinds, states }, types };
   }
 
+  /**
+   * A project's own fields (PLAN.md M35): each of its types' fields with their allowed values,
+   * typed by the organization's field list `org` (docs/notes/tool-fields.md), without sluis's twelve.
+   */
+  async function readFields(project: string, org: ReadonlyMap<string, AdoOrgField>): Promise<{ fields: ToolField[]; types: number }> {
+    const { types } = await getMeta(project);
+    const perType = await Promise.all(
+      types.map(async (type) => {
+        const list = await http.get(`/${encode(project)}/_apis/wit/workitemtypes/${encode(type.name)}/fields?$expand=allowedValues&${API}`, typeFieldsWithValuesSchema);
+        return list.value.flatMap((field) => adoToolField(field, org.get(field.referenceName), { project, type: type.name }, mapping) ?? []);
+      }),
+    );
+    return { fields: perType.flat(), types: types.length };
+  }
+
+  /** The organization's fields by reference name, read once for every project's. */
+  const readOrgFields = async () => new Map((await http.get(`/_apis/wit/fields?${API}`, orgFieldsSchema)).value.map((field) => [field.referenceName, field]));
+
   const getMeta = (project: string) => {
     let cached = metaCache.get(project);
     if (!cached) {
@@ -483,6 +505,21 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
         )
       ).flat();
 
+      // Each project's own fields, read whole or not kept: a project that fails keeps what it had.
+      const fields: ProjectToolFields[] = [];
+      try {
+        const org = await readOrgFields();
+        for (const project of projects) {
+          try {
+            fields.push({ source: "azure-devops", project, fields: (await readFields(project, org)).fields });
+          } catch (error) {
+            errors.push(`Couldn't read the fields of Azure DevOps project ${project}: ${errorText(error)}`);
+          }
+        }
+      } catch (error) {
+        errors.push(`Couldn't read the organization's fields in Azure DevOps: ${errorText(error)}`);
+      }
+
       const boards: BoardSnapshot[] = [];
       const sprints: SprintSighting[] = [];
       let boardsComplete = true;
@@ -496,7 +533,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           errors.push(`Couldn't read the ${ref.backlog} board of ${ref.project}/${ref.team}: ${errorText(error)}`);
         }
       }
-      return { types, boards, sprints, boardsComplete, errors };
+      return { types, fields, boards, sprints, boardsComplete, errors };
     },
 
     // The read token may read work items and nothing about its owner, but a query knows "@Me":
@@ -535,7 +572,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
       return counts;
     },
 
-    async discover(): Promise<Discovery> {
+    async discover({ mappingOnly = false } = {}): Promise<Discovery> {
       const { checks, check } = checkList();
       const mappingHints: string[] = [];
       const found: FoundInAdo = { storyPoints: [], boards: [] };
@@ -556,6 +593,15 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           () => http.post(`/${encode(project)}/_apis/wit/wiql?timePrecision=true&$top=1&${API}`, { query: "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project" }, wiqlSchema),
           (result) => (result.workItems.length > 0 ? "OK" : "OK, but the project looks empty"),
         );
+
+        if (!mappingOnly) {
+          await check(
+            `Read the fields of ${project}`,
+            async () => readFields(project, await readOrgFields()),
+            ({ fields: found, types }) => `${new Set(found.map((field) => field.id)).size} fields of its own on ${types} work item types`,
+            "Without it, the project's own fields don't show in sluis.",
+          );
+        }
 
         const requirement = meta?.types.find((type) => type.kind === "story");
         if (requirement) {

@@ -41,8 +41,12 @@ export interface ToolReader {
   readCatalog(): Promise<ToolCatalog>;
   /** Items per type name, counted by the tool. */
   countByType(project: string): Promise<Record<string, number>>;
-  /** Tries every read this reader depends on, and finds the values the mapping needs. */
-  discover(): Promise<Discovery>;
+  /**
+   * Tries every read this reader depends on, and finds the values the mapping needs. With
+   * `mappingOnly`, leaves out each project's own fields (PLAN.md M35), which the mapping doesn't
+   * use and the full sync reads anyway.
+   */
+  discover(options?: { mappingOnly?: boolean }): Promise<Discovery>;
   /**
    * Whose token this reader reads with, as the person the sync stores for them, so the app knows
    * who "me" is without being told (docs/notes/who-am-i.md). Undefined when the tool doesn't say:

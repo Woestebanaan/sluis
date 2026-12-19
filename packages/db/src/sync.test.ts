@@ -1,4 +1,4 @@
-import type { Relation, SyncedItem } from "@planner/core";
+import type { Relation, SyncedItem, ToolField } from "@planner/core";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { linkRowId } from "./mapping";
@@ -8,8 +8,11 @@ import {
   countItemsByType,
   markMissingRemoved,
   readRawValues,
+  readToolFields,
   replacePlacements,
   saveBoards,
+  saveSprintsAndTypes,
+  saveToolFields,
   saveTypes,
   upsertSprints,
   upsertSyncedItems,
@@ -31,7 +34,7 @@ afterAll(async () => {
   await close();
 });
 beforeEach(async () => {
-  await db.execute(sql`TRUNCATE work_items, relations, people, sprints, boards, placements, work_item_types CASCADE`);
+  await db.execute(sql`TRUNCATE work_items, relations, people, sprints, boards, placements, work_item_types, tool_fields CASCADE`);
 });
 
 function synced(id: string, overrides: Partial<SyncedItem["workItem"]> & { revision?: string; relations?: Relation[]; raw?: unknown; people?: SyncedItem["people"]; sprints?: SyncedItem["sprints"] } = {}): SyncedItem {
@@ -360,6 +363,45 @@ describe("types", () => {
     await saveTypes(db, [type("Old")]);
     await saveTypes(db, []);
     expect(await db.select().from(workItemTypes)).toHaveLength(1);
+  });
+});
+
+describe("a project's own fields (PLAN.md M35)", () => {
+  const field = (id: string, project = "SHOP", overrides: Partial<ToolField> = {}): ToolField => ({
+    source: "jira",
+    project,
+    type: "Story",
+    id,
+    name: id,
+    fieldType: "oneOf",
+    toolType: "option select",
+    options: [{ id: "1", name: "Kassa" }],
+    writable: true,
+    required: false,
+    ...overrides,
+  });
+
+  it("replaces the fields of a project read whole, so one gone from its tool goes, and leaves a project that wasn't read alone", async () => {
+    await saveToolFields(db, [
+      { source: "jira", project: "SHOP", fields: [field("customfield_1"), field("customfield_2")] },
+      { source: "jira", project: "OTHER", fields: [field("customfield_9", "OTHER")] },
+    ]);
+    await saveToolFields(db, [{ source: "jira", project: "SHOP", fields: [field("customfield_2", "SHOP", { name: "Team", options: null })] }]);
+    await expect(readToolFields(db, "jira", "SHOP")).resolves.toEqual([field("customfield_2", "SHOP", { name: "Team", options: null })]);
+    await expect(readToolFields(db, "jira", "OTHER")).resolves.toEqual([field("customfield_9", "OTHER")]);
+  });
+
+  it("empties a project whose fields were read and are none, and keeps the same field on two types apart", async () => {
+    await saveToolFields(db, [{ source: "jira", project: "SHOP", fields: [field("customfield_1"), field("customfield_1", "SHOP", { type: "Bug" })] }]);
+    expect((await readToolFields(db, "jira", "SHOP")).map((one) => one.type)).toEqual(["Bug", "Story"]);
+    await saveToolFields(db, [{ source: "jira", project: "SHOP", fields: [] }]);
+    await expect(readToolFields(db, "jira", "SHOP")).resolves.toEqual([]);
+  });
+
+  it("is saved with the types by the catalog's save, and a catalog without fields changes none", async () => {
+    await saveSprintsAndTypes(db, { sprints: [], types: [], fields: [{ source: "jira", project: "SHOP", fields: [field("customfield_1")] }] });
+    await saveSprintsAndTypes(db, { sprints: [], types: [] });
+    await expect(readToolFields(db, "jira", "SHOP")).resolves.toHaveLength(1);
   });
 });
 

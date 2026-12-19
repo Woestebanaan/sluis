@@ -300,6 +300,7 @@ the same ones **Settings**, **Mapping** offers:
 Jira:
   ok   Reach the site: https://example.atlassian.net
   ok   Read the field list: 412 fields
+  ok   Read the fields of SHOP: 12 fields of its own on 4 issue types
   ...
 
 For the mapping, on Settings, under Mapping. The worker fills these in by itself at a tool's first read; the boards are yours to pick there:
@@ -319,6 +320,11 @@ For the mapping, on Settings, under Mapping. The worker fills these in by itself
 
 Fix what a line says on the Settings page and run it again until every line says `ok`. It only reads: the tools,
 and the settings from the data folder.
+
+**Read the fields of** counts each project's own fields, beyond the ones sluis shows already: in Jira the fields of
+each issue type's create screen, in Azure DevOps each work item type's (`PLAN.md` M35). In Jira this needs the
+**Create issues** permission in the project for the token's account; without it the line is a warning, the sync
+still runs, and the project's own fields don't show in sluis.
 
 ### 7. Run the first sync
 
@@ -363,8 +369,13 @@ pnpm test
 ```
 
 It reads a small sample, and replaces names, emails, titles, descriptions, tags and your project,
-team and organization names. It refuses to write a file its leak check flags. **Read through the
-files before committing them:** only you know which other words in there are sensitive.
+team and organization names. Of each project's own fields it keeps the shape, and replaces what a custom field is
+called and every value a field offers (`Field 3`, `Option 2`), because those often name teams and customers.
+It refuses to write a file its leak check flags. **Read through the files before committing them:** only you know
+which other words in there are sensitive.
+
+A recording made before 2026-12-19 has no calls for the projects' own fields. The tests accept that, and check the
+fields once you record again.
 
 ### 10. Open the app
 

@@ -17,6 +17,7 @@ import {
   type ItemStatus,
   type WorkItem,
 } from "./schemas";
+import type { ProjectToolFields } from "./tool-fields";
 
 // ---------------------------------------------------------------------------
 // One read from a tool
@@ -116,7 +117,7 @@ export interface ItemPage {
 }
 
 // ---------------------------------------------------------------------------
-// Catalog: types, workflow states, boards
+// Catalog: types, workflow states, boards, and each project's own fields
 // ---------------------------------------------------------------------------
 
 const workflowStateSchema = z.object({ name: z.string(), category: itemStatusSchema });
@@ -177,6 +178,8 @@ export interface BoardSnapshot {
 
 export interface ToolCatalog {
   types: TypeSnapshot[];
+  /** Each project's own fields, beyond sluis's twelve (PLAN.md M35, tool-fields.ts): one entry for each project whose fields were read whole. */
+  fields: ProjectToolFields[];
   boards: BoardSnapshot[];
   sprints: SprintSighting[];
   /** False when a board couldn't be read. Then a board missing from the list may still exist, so it must not be deleted. */

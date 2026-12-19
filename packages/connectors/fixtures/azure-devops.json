@@ -371,6 +371,210 @@
     {
       "request": { "method": "GET", "path": "/Phoenix/Phoenix%20Team/_apis/work/boards?api-version=7.1" },
       "response": { "status": 200, "body": { "count": 3, "value": [{ "id": "b1", "name": "Epics" }, { "id": "b2", "name": "Features" }, { "id": "b3", "name": "Stories" }] } }
+    },
+    {
+      "request": { "method": "GET", "path": "/_apis/wit/fields?api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "value": [
+            { "referenceName": "System.Id", "name": "ID", "type": "integer", "usage": "workItem", "readOnly": true, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.Title", "name": "Title", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.State", "name": "State", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.Reason", "name": "Reason", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.AreaPath", "name": "Area Path", "type": "treePath", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.IterationPath", "name": "Iteration Path", "type": "treePath", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.AssignedTo", "name": "Assigned To", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": true, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.CreatedBy", "name": "Created By", "type": "string", "usage": "workItem", "readOnly": true, "isIdentity": true, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.Description", "name": "Description", "type": "html", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.History", "name": "History", "type": "history", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.Tags", "name": "Tags", "type": "plainText", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "System.BoardColumn", "name": "Board Column", "type": "string", "usage": "workItem", "readOnly": true, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.Priority", "name": "Priority", "type": "integer", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.ValueArea", "name": "Value Area", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.Risk", "name": "Risk", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.BusinessValue", "name": "Business Value", "type": "integer", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.TimeCriticality", "name": "Time Criticality", "type": "double", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Scheduling.StartDate", "name": "Start Date", "type": "dateTime", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Scheduling.TargetDate", "name": "Target Date", "type": "dateTime", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Scheduling.StoryPoints", "name": "Story Points", "type": "double", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Scheduling.OriginalEstimate", "name": "Original Estimate", "type": "double", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Scheduling.RemainingWork", "name": "Remaining Work", "type": "double", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.Activity", "name": "Activity", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.AcceptanceCriteria", "name": "Acceptance Criteria", "type": "html", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.StackRank", "name": "Stack Rank", "type": "double", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Common.Severity", "name": "Severity", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.TCM.ReproSteps", "name": "Repro Steps", "type": "html", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.TCM.SystemInfo", "name": "System Info", "type": "html", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Microsoft.VSTS.Build.FoundIn", "name": "Found In", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Custom.Team", "name": "Team", "type": "picklistString", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": true, "isPicklistSuggested": false },
+            { "referenceName": "Custom.CustomerImpact", "name": "Customer impact", "type": "picklistString", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": true, "isPicklistSuggested": false },
+            { "referenceName": "Custom.ReleaseTrain", "name": "Release train", "type": "picklistString", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": true, "isPicklistSuggested": true },
+            { "referenceName": "Custom.Reviewer", "name": "Reviewer", "type": "string", "usage": "workItem", "readOnly": false, "isIdentity": true, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "Custom.Blocked", "name": "Blocked", "type": "boolean", "usage": "workItem", "readOnly": false, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false },
+            { "referenceName": "WEF_ABC_Kanban.Column", "name": "Kanban column", "type": "string", "usage": "workItem", "readOnly": true, "isIdentity": false, "isPicklist": false, "isPicklistSuggested": false }
+          ],
+          "count": 35
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/Epic/fields?$expand=allowedValues&api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "value": [
+            { "alwaysRequired": false, "referenceName": "System.Id", "name": "ID" },
+            { "alwaysRequired": true, "referenceName": "System.Title", "name": "Title" },
+            { "alwaysRequired": false, "referenceName": "System.State", "name": "State", "allowedValues": ["New", "Active", "Resolved", "Closed"] },
+            { "alwaysRequired": false, "referenceName": "System.Reason", "name": "Reason", "allowedValues": ["New", "Moved to state Active", "Completed"] },
+            { "alwaysRequired": false, "referenceName": "System.AreaPath", "name": "Area Path" },
+            { "alwaysRequired": false, "referenceName": "System.IterationPath", "name": "Iteration Path" },
+            { "alwaysRequired": false, "referenceName": "System.AssignedTo", "name": "Assigned To" },
+            { "alwaysRequired": false, "referenceName": "System.CreatedBy", "name": "Created By" },
+            { "alwaysRequired": false, "referenceName": "System.Description", "name": "Description" },
+            { "alwaysRequired": false, "referenceName": "System.History", "name": "History" },
+            { "alwaysRequired": false, "referenceName": "System.Tags", "name": "Tags" },
+            { "alwaysRequired": false, "referenceName": "System.BoardColumn", "name": "Board Column" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Priority", "name": "Priority", "allowedValues": [1, 2, 3, 4] },
+            { "alwaysRequired": false, "referenceName": "Custom.Team", "name": "Team", "allowedValues": ["Kassa", "Catalogus", "Platform"] },
+            { "alwaysRequired": false, "referenceName": "WEF_ABC_Kanban.Column", "name": "Kanban column" },
+            { "alwaysRequired": true, "referenceName": "Microsoft.VSTS.Common.ValueArea", "name": "Value Area", "allowedValues": ["Architectural", "Business"] },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.BusinessValue", "name": "Business Value" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.TimeCriticality", "name": "Time Criticality" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Scheduling.StartDate", "name": "Start Date" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Scheduling.TargetDate", "name": "Target Date" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Risk", "name": "Risk", "allowedValues": ["1 - High", "2 - Medium", "3 - Low"] }
+          ],
+          "count": 21
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/Feature/fields?$expand=allowedValues&api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "value": [
+            { "alwaysRequired": false, "referenceName": "System.Id", "name": "ID" },
+            { "alwaysRequired": true, "referenceName": "System.Title", "name": "Title" },
+            { "alwaysRequired": false, "referenceName": "System.State", "name": "State", "allowedValues": ["New", "Active", "Resolved", "Closed"] },
+            { "alwaysRequired": false, "referenceName": "System.Reason", "name": "Reason", "allowedValues": ["New", "Moved to state Active", "Completed"] },
+            { "alwaysRequired": false, "referenceName": "System.AreaPath", "name": "Area Path" },
+            { "alwaysRequired": false, "referenceName": "System.IterationPath", "name": "Iteration Path" },
+            { "alwaysRequired": false, "referenceName": "System.AssignedTo", "name": "Assigned To" },
+            { "alwaysRequired": false, "referenceName": "System.CreatedBy", "name": "Created By" },
+            { "alwaysRequired": false, "referenceName": "System.Description", "name": "Description" },
+            { "alwaysRequired": false, "referenceName": "System.History", "name": "History" },
+            { "alwaysRequired": false, "referenceName": "System.Tags", "name": "Tags" },
+            { "alwaysRequired": false, "referenceName": "System.BoardColumn", "name": "Board Column" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Priority", "name": "Priority", "allowedValues": [1, 2, 3, 4] },
+            { "alwaysRequired": false, "referenceName": "Custom.Team", "name": "Team", "allowedValues": ["Kassa", "Catalogus", "Platform"] },
+            { "alwaysRequired": false, "referenceName": "WEF_ABC_Kanban.Column", "name": "Kanban column" },
+            { "alwaysRequired": true, "referenceName": "Microsoft.VSTS.Common.ValueArea", "name": "Value Area", "allowedValues": ["Architectural", "Business"] },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.BusinessValue", "name": "Business Value" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.TimeCriticality", "name": "Time Criticality" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Scheduling.StartDate", "name": "Start Date" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Scheduling.TargetDate", "name": "Target Date" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Risk", "name": "Risk", "allowedValues": ["1 - High", "2 - Medium", "3 - Low"] },
+            { "alwaysRequired": false, "referenceName": "Custom.ReleaseTrain", "name": "Release train", "allowedValues": ["2026.12", "2027.01"] }
+          ],
+          "count": 22
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/User%20Story/fields?$expand=allowedValues&api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "value": [
+            { "alwaysRequired": false, "referenceName": "System.Id", "name": "ID" },
+            { "alwaysRequired": true, "referenceName": "System.Title", "name": "Title" },
+            { "alwaysRequired": false, "referenceName": "System.State", "name": "State", "allowedValues": ["New", "Active", "Resolved", "Closed"] },
+            { "alwaysRequired": false, "referenceName": "System.Reason", "name": "Reason", "allowedValues": ["New", "Moved to state Active", "Completed"] },
+            { "alwaysRequired": false, "referenceName": "System.AreaPath", "name": "Area Path" },
+            { "alwaysRequired": false, "referenceName": "System.IterationPath", "name": "Iteration Path" },
+            { "alwaysRequired": false, "referenceName": "System.AssignedTo", "name": "Assigned To" },
+            { "alwaysRequired": false, "referenceName": "System.CreatedBy", "name": "Created By" },
+            { "alwaysRequired": false, "referenceName": "System.Description", "name": "Description" },
+            { "alwaysRequired": false, "referenceName": "System.History", "name": "History" },
+            { "alwaysRequired": false, "referenceName": "System.Tags", "name": "Tags" },
+            { "alwaysRequired": false, "referenceName": "System.BoardColumn", "name": "Board Column" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Priority", "name": "Priority", "allowedValues": [1, 2, 3, 4] },
+            { "alwaysRequired": false, "referenceName": "Custom.Team", "name": "Team", "allowedValues": ["Kassa", "Catalogus", "Platform"] },
+            { "alwaysRequired": false, "referenceName": "WEF_ABC_Kanban.Column", "name": "Kanban column" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Scheduling.StoryPoints", "name": "Story Points" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.AcceptanceCriteria", "name": "Acceptance Criteria" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.StackRank", "name": "Stack Rank" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Risk", "name": "Risk", "allowedValues": ["1 - High", "2 - Medium", "3 - Low"] },
+            { "alwaysRequired": false, "referenceName": "Custom.CustomerImpact", "name": "Customer impact", "allowedValues": ["Low", "Medium", "High"] },
+            { "alwaysRequired": false, "referenceName": "Custom.Reviewer", "name": "Reviewer", "allowedValues": [{ "displayName": "Sam de Vries", "id": "c3b1a7e2-0000-4000-8000-000000000001", "uniqueName": "sam@example.com" }] },
+            { "alwaysRequired": false, "referenceName": "Custom.Blocked", "name": "Blocked" }
+          ],
+          "count": 22
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/Task/fields?$expand=allowedValues&api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "value": [
+            { "alwaysRequired": false, "referenceName": "System.Id", "name": "ID" },
+            { "alwaysRequired": true, "referenceName": "System.Title", "name": "Title" },
+            { "alwaysRequired": false, "referenceName": "System.State", "name": "State", "allowedValues": ["New", "Active", "Closed"] },
+            { "alwaysRequired": false, "referenceName": "System.Reason", "name": "Reason", "allowedValues": ["New", "Moved to state Active", "Completed"] },
+            { "alwaysRequired": false, "referenceName": "System.AreaPath", "name": "Area Path" },
+            { "alwaysRequired": false, "referenceName": "System.IterationPath", "name": "Iteration Path" },
+            { "alwaysRequired": false, "referenceName": "System.AssignedTo", "name": "Assigned To" },
+            { "alwaysRequired": false, "referenceName": "System.CreatedBy", "name": "Created By" },
+            { "alwaysRequired": false, "referenceName": "System.Description", "name": "Description" },
+            { "alwaysRequired": false, "referenceName": "System.History", "name": "History" },
+            { "alwaysRequired": false, "referenceName": "System.Tags", "name": "Tags" },
+            { "alwaysRequired": false, "referenceName": "System.BoardColumn", "name": "Board Column" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Priority", "name": "Priority", "allowedValues": [1, 2, 3, 4] },
+            { "alwaysRequired": false, "referenceName": "Custom.Team", "name": "Team", "allowedValues": ["Kassa", "Catalogus", "Platform"] },
+            { "alwaysRequired": false, "referenceName": "WEF_ABC_Kanban.Column", "name": "Kanban column" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Scheduling.OriginalEstimate", "name": "Original Estimate" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Scheduling.RemainingWork", "name": "Remaining Work" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Activity", "name": "Activity", "allowedValues": ["Deployment", "Design", "Development", "Documentation", "Requirements", "Testing"] }
+          ],
+          "count": 18
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/Phoenix/_apis/wit/workitemtypes/Bug/fields?$expand=allowedValues&api-version=7.1" },
+      "response": {
+        "status": 200,
+        "body": {
+          "value": [
+            { "alwaysRequired": false, "referenceName": "System.Id", "name": "ID" },
+            { "alwaysRequired": true, "referenceName": "System.Title", "name": "Title" },
+            { "alwaysRequired": false, "referenceName": "System.State", "name": "State", "allowedValues": ["New", "Active", "Resolved", "Closed"] },
+            { "alwaysRequired": false, "referenceName": "System.Reason", "name": "Reason", "allowedValues": ["New", "Moved to state Active", "Completed"] },
+            { "alwaysRequired": false, "referenceName": "System.AreaPath", "name": "Area Path" },
+            { "alwaysRequired": false, "referenceName": "System.IterationPath", "name": "Iteration Path" },
+            { "alwaysRequired": false, "referenceName": "System.AssignedTo", "name": "Assigned To" },
+            { "alwaysRequired": false, "referenceName": "System.CreatedBy", "name": "Created By" },
+            { "alwaysRequired": false, "referenceName": "System.Description", "name": "Description" },
+            { "alwaysRequired": false, "referenceName": "System.History", "name": "History" },
+            { "alwaysRequired": false, "referenceName": "System.Tags", "name": "Tags" },
+            { "alwaysRequired": false, "referenceName": "System.BoardColumn", "name": "Board Column" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Priority", "name": "Priority", "allowedValues": [1, 2, 3, 4] },
+            { "alwaysRequired": false, "referenceName": "Custom.Team", "name": "Team", "allowedValues": ["Kassa", "Catalogus", "Platform"] },
+            { "alwaysRequired": false, "referenceName": "WEF_ABC_Kanban.Column", "name": "Kanban column" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.TCM.ReproSteps", "name": "Repro Steps" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.TCM.SystemInfo", "name": "System Info" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.Severity", "name": "Severity", "allowedValues": ["1 - Critical", "2 - High", "3 - Medium", "4 - Low"] },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Build.FoundIn", "name": "Found In" },
+            { "alwaysRequired": false, "referenceName": "Microsoft.VSTS.Common.StackRank", "name": "Stack Rank" }
+          ],
+          "count": 20
+        }
+      }
     }
   ]
 }

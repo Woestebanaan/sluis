@@ -46,6 +46,7 @@ describe("migrations on an empty database", () => {
       "tags",
       "terminal_proposals",
       "terminals",
+      "tool_fields",
       "work_item_attachments",
       "work_item_comments",
       "work_item_types",

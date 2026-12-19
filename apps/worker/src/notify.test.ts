@@ -61,7 +61,7 @@ function tool(): ToolReader & { next: SyncedItem[] } {
       yield { items: reader.next, skipped: [], ignored: 0, asOf: NOW.toISOString() };
     },
     readItem: async () => reader.next[0] ?? null,
-    readCatalog: async () => ({ types: [], boards: [], sprints: [], boardsComplete: true, errors: [] }),
+    readCatalog: async () => ({ types: [], fields: [], boards: [], sprints: [], boardsComplete: true, errors: [] }),
     countByType: async () => ({}),
     discover: async () => ({ checks: [], mappingHints: [], found: {} }),
     whoAmI: async () => undefined,

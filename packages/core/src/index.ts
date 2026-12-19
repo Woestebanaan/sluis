@@ -2,6 +2,7 @@ export * from "./schemas";
 export * from "./dates";
 export * from "./plan";
 export * from "./sync";
+export * from "./tool-fields";
 export * from "./jobs";
 export * from "./board";
 export * from "./duplicates";

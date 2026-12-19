@@ -89,6 +89,39 @@ its options when the tool gives them, whether it may be written (Jira: `set` in 
 Azure DevOps: not `readOnly`), and whether it's required. sluis's twelve fields stay out of it:
 the mapping fills those (choice 1).
 
+**As built (2026-12-19)**, in `packages/core/src/tool-fields.ts` and the table `tool_fields`. The
+kinds became: text, long text, number, date, a moment (date and time), yes or no, one of a list,
+several of a list, a person, people, a work item, tags, and other. No sprint: the sprint is one of
+sluis's twelve. Other is what sluis has no form for (Jira's cascading select, Azure DevOps' area
+path and anything typed `treePath`), kept to show and never drafted.
+
+- **Jira**: a custom field's kind comes from `schema.custom` (Jira's own custom types: text, URL,
+  text area, number, date, date and time, select, radio buttons, multi-select, checkboxes, user,
+  users, labels, cascading select); any other from `schema.type`, and for an array from
+  `schema.items` (strings are tags, users people, options, versions and components several of a
+  list). The Environment field is long text: in API 3 it's a document like the description. An
+  option's name is its `value`, a version's or component's its `name`. Left out besides the
+  mapping's (`jiraFieldList`): time tracking, the work log, links, files, comments, the project,
+  the type and the subtasks.
+- **Azure DevOps**: the kind comes from the organization list's `type` and `isIdentity`; a string
+  or number field with allowed values (Reason, Severity, Value Area) is one of them, and a
+  suggested picklist (`isPicklistSuggested`) stays text or a number with what it suggests. An
+  identity field's allowed values are people, so it has no options. Left out besides what the
+  reader maps (`ADO_READ_FIELDS`, the story points, the start and the end): the id, the revision,
+  the history, the watermark, the authorized and revised dates, the area's and iteration's ids
+  and levels, the board's columns and lane (`System.Board*`, `WEF_…`), the counts, and any field
+  typed `history` or `guid`.
+- **Calls**: Jira asks for 200 at a time (createmeta's most), every page; Azure DevOps asks for
+  the organization's list once per catalog read. A project whose fields fail is left out of the
+  catalog, and keeps what the table had, with the error among the catalog's. The setup check has a
+  line per project; the look for the mapping at each full sync leaves it out, since the full sync
+  has read them.
+- **Recordings**: the scrubber keeps a field's shape, and replaces a custom field's name (`Field
+  3`, and an Azure DevOps reference name `Custom.Field3`, the same in both lists so they still
+  join) and every value a field offers (`Option 2`), and drops help texts, default values and
+  addresses. Azure DevOps' own fields (`System.`, `Microsoft.`, `WEF_`) and Jira's keep their
+  names. The leak check looks for an organization's reference names.
+
 ## Not seen yet
 
 On a real site and organization, with `pnpm sync:check` once the catalog reads them:

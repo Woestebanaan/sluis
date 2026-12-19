@@ -625,6 +625,83 @@ describe("the catalog", () => {
   });
 });
 
+describe("a project's own fields (PLAN.md M35)", () => {
+  const fieldsOf = async (reader: ToolReader, type: string) => {
+    const { fields } = await reader.readCatalog();
+    return (fields[0]?.fields ?? []).filter((field) => field.type === type);
+  };
+
+  it("reads each type's fields, without sluis's twelve, what it reads for itself, or Azure DevOps' bookkeeping", async () => {
+    const { reader } = setup();
+    const { fields, errors } = await reader.readCatalog();
+    expect(errors).toEqual([]);
+    expect(fields.map(({ source, project }) => [source, project])).toEqual([["azure-devops", "Phoenix"]]);
+    const story = (await fieldsOf(reader, "User Story")).map((field) => field.id);
+    expect(story).toEqual(["System.Reason", "System.AreaPath", "System.CreatedBy", "Custom.Team", "Microsoft.VSTS.Common.AcceptanceCriteria", "Microsoft.VSTS.Common.Risk", "Custom.CustomerImpact", "Custom.Reviewer", "Custom.Blocked"]);
+    // The mapping's start and end, and what Task and Bug keep for sluis's own.
+    const epic = (await fieldsOf(reader, "Epic")).map((field) => field.id);
+    expect(epic).not.toContain("Microsoft.VSTS.Scheduling.StartDate");
+    expect(epic).not.toContain("Microsoft.VSTS.Scheduling.TargetDate");
+    expect((await fieldsOf(reader, "Task")).map((field) => field.id)).not.toContain("Microsoft.VSTS.Scheduling.RemainingWork");
+    expect((await fieldsOf(reader, "Bug")).map((field) => field.id)).not.toContain("Microsoft.VSTS.TCM.ReproSteps");
+  });
+
+  it("types each by the organization's list, with the values each type allows", async () => {
+    const { reader } = setup();
+    const story = await fieldsOf(reader, "User Story");
+    const field = (id: string) => story.find((one) => one.id === id);
+    expect(field("Custom.Team")).toEqual({
+      source: "azure-devops",
+      project: "Phoenix",
+      type: "User Story",
+      id: "Custom.Team",
+      name: "Team",
+      fieldType: "oneOf",
+      toolType: "picklistString",
+      options: [
+        { id: "Kassa", name: "Kassa" },
+        { id: "Catalogus", name: "Catalogus" },
+        { id: "Platform", name: "Platform" },
+      ],
+      writable: true,
+      required: false,
+    });
+    // A string field with a list is a choice of it.
+    expect(field("System.Reason")).toMatchObject({ fieldType: "oneOf", toolType: "string" });
+    expect(field("Microsoft.VSTS.Common.AcceptanceCriteria")).toMatchObject({ fieldType: "longText", options: null });
+    expect(field("Custom.Blocked")).toMatchObject({ fieldType: "yesNo" });
+    // A person: its allowed values are people, not options.
+    expect(field("Custom.Reviewer")).toMatchObject({ fieldType: "person", options: null, writable: true });
+    expect(field("System.CreatedBy")).toMatchObject({ fieldType: "person", writable: false });
+    // An area path has no form here: shown, not drafted.
+    expect(field("System.AreaPath")).toMatchObject({ fieldType: "other", writable: false });
+
+    const feature = await fieldsOf(reader, "Feature");
+    // A suggested picklist takes other values too: text, with what it suggests.
+    expect(feature.find((one) => one.id === "Custom.ReleaseTrain")).toMatchObject({ fieldType: "text", options: [{ name: "2026.12" }, { name: "2027.01" }] });
+    expect(feature.find((one) => one.id === "Microsoft.VSTS.Common.ValueArea")).toMatchObject({ fieldType: "oneOf", required: true });
+    expect((await fieldsOf(reader, "Task")).find((one) => one.id === "Microsoft.VSTS.Scheduling.OriginalEstimate")).toMatchObject({ fieldType: "number" });
+  });
+
+  it("asks for the organization's fields once, and each type's with their allowed values", async () => {
+    const { reader, sent } = setup();
+    await reader.readCatalog();
+    expect(sent.filter((request) => request.url.includes("/_apis/wit/fields?"))).toHaveLength(1);
+    const types = sent.filter((request) => request.url.includes("/fields?$expand=allowedValues")).map((request) => decodeURIComponent(request.url.split("/workitemtypes/")[1]?.split("/")[0] ?? ""));
+    expect(types.sort()).toEqual(["Bug", "Epic", "Feature", "Task", "User Story"]);
+  });
+
+  it("keeps the fields as they were when the organization's list can't be read, and says why", async () => {
+    const { reader, replay } = setup({
+      fetch: async (url, init) => (url.includes("/_apis/wit/fields?") ? new Response(JSON.stringify({ message: "Access denied" }), { status: 401 }) : replay(url, init)),
+    });
+    const { fields, types, errors } = await reader.readCatalog();
+    expect(fields).toEqual([]);
+    expect(types.length).toBe(5);
+    expect(errors).toEqual([expect.stringContaining("Couldn't read the organization's fields in Azure DevOps")]);
+  });
+});
+
 describe("a type in two categories", () => {
   const categories = (order: string[]) => ({
     value: order.map((referenceName) => ({ referenceName, workItemTypes: [{ name: "Issue" }] })),
@@ -675,6 +752,14 @@ describe("discover", () => {
     const text = mappingHints.join("\n");
     expect(text).toContain("storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints");
     expect(text).toContain('{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }');
+    expect(checks).toContainEqual(expect.objectContaining({ label: "Read the fields of Phoenix", ok: true, detail: expect.stringMatching(/^\d+ fields of its own on 5 work item types$/) }));
+  });
+
+  it("leaves the fields out when only the mapping's values are wanted", async () => {
+    const { reader, sent } = setup();
+    const { checks } = await reader.discover({ mappingOnly: true });
+    expect(checks.map((check) => check.label)).not.toContain("Read the fields of Phoenix");
+    expect(sent.some((request) => request.url.includes("$expand=allowedValues") || request.url.includes("/_apis/wit/fields?"))).toBe(false);
   });
 
   it("hands what it found over as values too, for the settings page and a first mapping", async () => {

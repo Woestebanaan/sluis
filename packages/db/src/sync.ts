@@ -8,6 +8,7 @@ import type {
   ItemComment,
   PersonSighting,
   Placement,
+  ProjectToolFields,
   Source,
   SprintSighting,
   SyncedItem,
@@ -24,6 +25,7 @@ import {
   relations,
   sprints,
   syncState,
+  toolFields,
   workItemAttachments,
   workItemComments,
   workItemTypes,
@@ -488,6 +490,23 @@ export async function saveTypes(db: Db, types: readonly TypeSnapshot[]): Promise
 }
 
 /**
+ * Replaces each listed project's own fields (PLAN.md M35): the catalog lists a project only when
+ * its fields were read whole, so a field gone from its tool goes, and a project that couldn't be
+ * read keeps what it had.
+ */
+export async function saveToolFields(db: Db, read: readonly ProjectToolFields[]): Promise<void> {
+  if (read.length === 0) return;
+  await db.transaction(async (tx) => {
+    for (const { source, project } of read) {
+      await tx.delete(toolFields).where(and(eq(toolFields.source, source), eq(toolFields.project, project)));
+    }
+    for (const batch of chunks(read.flatMap((one) => one.fields))) {
+      await tx.insert(toolFields).values(batch.map(({ id, ...field }) => ({ ...field, fieldId: id })));
+    }
+  });
+}
+
+/**
  * Saves boards. With `complete`, a board no longer in the list is deleted with its
  * placements: it left the mapping or the tool. Without it, some boards couldn't be
  * read, so nothing is deleted.
@@ -615,8 +634,19 @@ export async function countItemsByType(db: Db, source: Source, project: string):
   return Object.fromEntries(rows.map((row) => [row.type, row.total]));
 }
 
-/** Saves what a catalog read found, except boards: those depend on whether the read was complete. */
-export async function saveSprintsAndTypes(db: Db, catalog: Pick<ToolCatalog, "sprints" | "types">): Promise<void> {
+/** Saves what a catalog read found, except boards: those depend on whether the read was complete. Fields too, when the read has them. */
+export async function saveSprintsAndTypes(db: Db, catalog: Pick<ToolCatalog, "sprints" | "types"> & Partial<Pick<ToolCatalog, "fields">>): Promise<void> {
   await upsertSprints(db, catalog.sprints);
   await saveTypes(db, catalog.types);
+  await saveToolFields(db, catalog.fields ?? []);
+}
+
+/** A project's own fields as the catalog read them last, by type and then as the tool lists them. */
+export async function readToolFields(db: Db, source: Source, project: string): Promise<ProjectToolFields["fields"]> {
+  const rows = await db
+    .select()
+    .from(toolFields)
+    .where(and(eq(toolFields.source, source), eq(toolFields.project, project)))
+    .orderBy(toolFields.type, toolFields.name);
+  return rows.map(({ fieldId, ...row }) => ({ ...row, id: fieldId }));
 }

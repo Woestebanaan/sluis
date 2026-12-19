@@ -28,7 +28,7 @@ function reader(system: Source, answer: { person?: PersonSighting; fails?: boole
     asked: 0,
     async *readItems() {},
     readItem: async () => null,
-    readCatalog: async () => ({ types: [], boards: [], sprints: [], boardsComplete: true, errors: [] }),
+    readCatalog: async () => ({ types: [], fields: [], boards: [], sprints: [], boardsComplete: true, errors: [] }),
     countByType: async () => ({}),
     discover: async () => ({ checks: [], mappingHints: [], found: {} }),
     whoAmI: async () => {

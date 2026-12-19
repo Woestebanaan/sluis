@@ -55,7 +55,8 @@ export async function findMapping(access: ToolAccess, env: Record<string, string
     const part = reader.system === "jira" ? "jira" : "azureDevOps";
     let discovery: Discovery;
     try {
-      discovery = await reader.discover();
+      // Not each project's own fields: the mapping doesn't use them, and the full sync reads them.
+      discovery = await reader.discover({ mappingOnly: true });
     } catch (error) {
       Object.assign(found, { [part]: nothing(errorText(error))[part] });
       continue;

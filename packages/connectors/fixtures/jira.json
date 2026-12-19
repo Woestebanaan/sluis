@@ -417,6 +417,136 @@
         "status": 200,
         "body": { "isLast": true, "values": [{ "id": 42, "name": "SHOP board", "type": "scrum" }, { "id": 43, "name": "SHOP support", "type": "kanban" }] }
       }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/issue/createmeta/SHOP/issuetypes?startAt=0&maxResults=200" },
+      "response": {
+        "status": 200,
+        "body": {
+          "issueTypes": [
+            { "id": "10000", "name": "Epic", "subtask": false },
+            { "id": "10001", "name": "Story", "subtask": false },
+            { "id": "10004", "name": "Bug", "subtask": false },
+            { "id": "10003", "name": "Sub-task", "subtask": true }
+          ],
+          "maxResults": 200,
+          "startAt": 0,
+          "total": 4
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/issue/createmeta/SHOP/issuetypes/10000?startAt=0&maxResults=200" },
+      "response": {
+        "status": 200,
+        "body": {
+          "fields": [
+            { "fieldId": "summary", "key": "summary", "name": "Summary", "required": true, "schema": { "type": "string", "system": "summary" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "issuetype", "key": "issuetype", "name": "Issue Type", "required": true, "schema": { "type": "issuetype", "system": "issuetype" }, "operations": [], "hasDefaultValue": false, "allowedValues": [{ "id": "10001", "name": "Story" }] },
+            { "fieldId": "project", "key": "project", "name": "Project", "required": true, "schema": { "type": "project", "system": "project" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "description", "key": "description", "name": "Description", "required": false, "schema": { "type": "string", "system": "description" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "reporter", "key": "reporter", "name": "Reporter", "required": true, "schema": { "type": "user", "system": "reporter" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "assignee", "key": "assignee", "name": "Assignee", "required": false, "schema": { "type": "user", "system": "assignee" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "priority", "key": "priority", "name": "Priority", "required": false, "schema": { "type": "priority", "system": "priority" }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "1", "name": "Highest" }, { "id": "2", "name": "High" }, { "id": "3", "name": "Medium" }, { "id": "4", "name": "Low" }, { "id": "5", "name": "Lowest" }] },
+            { "fieldId": "labels", "key": "labels", "name": "Labels", "required": false, "schema": { "type": "array", "items": "string", "system": "labels" }, "operations": ["add", "set", "remove"], "hasDefaultValue": false },
+            { "fieldId": "parent", "key": "parent", "name": "Parent", "required": false, "schema": { "type": "issuelink", "system": "parent" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "duedate", "key": "duedate", "name": "Due date", "required": false, "schema": { "type": "date", "system": "duedate" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10050", "key": "customfield_10050", "name": "Team", "required": false, "schema": { "type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select", "customId": 10050 }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "10300", "value": "Kassa" }, { "id": "10301", "value": "Catalogus" }, { "id": "10302", "value": "Platform" }] },
+            { "fieldId": "customfield_10056", "key": "customfield_10056", "name": "Target quarter", "required": false, "schema": { "type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select", "customId": 10056 }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "10320", "value": "2027 Q1" }, { "id": "10321", "value": "2027 Q2" }] },
+            { "fieldId": "customfield_10059", "key": "customfield_10059", "name": "Region", "required": false, "schema": { "type": "option-with-child", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:cascadingselect", "customId": 10059 }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "10330", "value": "Europe" }] }
+          ],
+          "maxResults": 200,
+          "startAt": 0,
+          "total": 13
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/issue/createmeta/SHOP/issuetypes/10001?startAt=0&maxResults=200" },
+      "response": {
+        "status": 200,
+        "body": {
+          "fields": [
+            { "fieldId": "summary", "key": "summary", "name": "Summary", "required": true, "schema": { "type": "string", "system": "summary" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "issuetype", "key": "issuetype", "name": "Issue Type", "required": true, "schema": { "type": "issuetype", "system": "issuetype" }, "operations": [], "hasDefaultValue": false, "allowedValues": [{ "id": "10001", "name": "Story" }] },
+            { "fieldId": "project", "key": "project", "name": "Project", "required": true, "schema": { "type": "project", "system": "project" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "description", "key": "description", "name": "Description", "required": false, "schema": { "type": "string", "system": "description" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "reporter", "key": "reporter", "name": "Reporter", "required": true, "schema": { "type": "user", "system": "reporter" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "assignee", "key": "assignee", "name": "Assignee", "required": false, "schema": { "type": "user", "system": "assignee" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "priority", "key": "priority", "name": "Priority", "required": false, "schema": { "type": "priority", "system": "priority" }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "1", "name": "Highest" }, { "id": "2", "name": "High" }, { "id": "3", "name": "Medium" }, { "id": "4", "name": "Low" }, { "id": "5", "name": "Lowest" }] },
+            { "fieldId": "labels", "key": "labels", "name": "Labels", "required": false, "schema": { "type": "array", "items": "string", "system": "labels" }, "operations": ["add", "set", "remove"], "hasDefaultValue": false },
+            { "fieldId": "parent", "key": "parent", "name": "Parent", "required": false, "schema": { "type": "issuelink", "system": "parent" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "duedate", "key": "duedate", "name": "Due date", "required": false, "schema": { "type": "date", "system": "duedate" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10050", "key": "customfield_10050", "name": "Team", "required": false, "schema": { "type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select", "customId": 10050 }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "10300", "value": "Kassa" }, { "id": "10301", "value": "Catalogus" }, { "id": "10302", "value": "Platform" }] },
+            { "fieldId": "customfield_10016", "key": "customfield_10016", "name": "Story point estimate", "required": false, "schema": { "type": "number", "custom": "com.pyxis.greenhopper.jira:jsw-story-points", "customId": 10016 }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10020", "key": "customfield_10020", "name": "Sprint", "required": false, "schema": { "type": "array", "items": "json", "custom": "com.pyxis.greenhopper.jira:gh-sprint", "customId": 10020 }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10015", "key": "customfield_10015", "name": "Start date", "required": false, "schema": { "type": "date", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker", "customId": 10015 }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "components", "key": "components", "name": "Components", "required": false, "schema": { "type": "array", "items": "component", "system": "components" }, "operations": ["add", "set", "remove"], "hasDefaultValue": false, "allowedValues": [{ "id": "10100", "name": "Checkout" }, { "id": "10101", "name": "Catalog" }, { "id": "10102", "name": "Payments" }] },
+            { "fieldId": "fixVersions", "key": "fixVersions", "name": "Fix versions", "required": false, "schema": { "type": "array", "items": "version", "system": "fixVersions" }, "operations": ["add", "set", "remove"], "hasDefaultValue": false, "allowedValues": [{ "id": "10200", "name": "2026.12" }, { "id": "10201", "name": "2027.01" }] },
+            { "fieldId": "attachment", "key": "attachment", "name": "Attachment", "required": false, "schema": { "type": "array", "items": "attachment", "system": "attachment" }, "operations": [], "hasDefaultValue": false },
+            { "fieldId": "issuelinks", "key": "issuelinks", "name": "Linked Issues", "required": false, "schema": { "type": "array", "items": "issuelinks", "system": "issuelinks" }, "operations": ["add"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10051", "key": "customfield_10051", "name": "Customer impact", "required": false, "schema": { "type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:radiobuttons", "customId": 10051 }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "10310", "value": "Low" }, { "id": "10311", "value": "Medium" }, { "id": "10312", "value": "High" }] },
+            { "fieldId": "customfield_10052", "key": "customfield_10052", "name": "Acceptance notes", "required": false, "schema": { "type": "string", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:textarea", "customId": 10052 }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10057", "key": "customfield_10057", "name": "Reviewers", "required": false, "schema": { "type": "array", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:multiuserpicker", "customId": 10057, "items": "user" }, "operations": ["add", "set", "remove"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10058", "key": "customfield_10058", "name": "Design link", "required": false, "schema": { "type": "string", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:url", "customId": 10058 }, "operations": ["set"], "hasDefaultValue": false }
+          ],
+          "maxResults": 200,
+          "startAt": 0,
+          "total": 22
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/issue/createmeta/SHOP/issuetypes/10004?startAt=0&maxResults=200" },
+      "response": {
+        "status": 200,
+        "body": {
+          "fields": [
+            { "fieldId": "summary", "key": "summary", "name": "Summary", "required": true, "schema": { "type": "string", "system": "summary" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "issuetype", "key": "issuetype", "name": "Issue Type", "required": true, "schema": { "type": "issuetype", "system": "issuetype" }, "operations": [], "hasDefaultValue": false, "allowedValues": [{ "id": "10001", "name": "Story" }] },
+            { "fieldId": "project", "key": "project", "name": "Project", "required": true, "schema": { "type": "project", "system": "project" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "description", "key": "description", "name": "Description", "required": false, "schema": { "type": "string", "system": "description" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "reporter", "key": "reporter", "name": "Reporter", "required": true, "schema": { "type": "user", "system": "reporter" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "assignee", "key": "assignee", "name": "Assignee", "required": false, "schema": { "type": "user", "system": "assignee" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "priority", "key": "priority", "name": "Priority", "required": false, "schema": { "type": "priority", "system": "priority" }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "1", "name": "Highest" }, { "id": "2", "name": "High" }, { "id": "3", "name": "Medium" }, { "id": "4", "name": "Low" }, { "id": "5", "name": "Lowest" }] },
+            { "fieldId": "labels", "key": "labels", "name": "Labels", "required": false, "schema": { "type": "array", "items": "string", "system": "labels" }, "operations": ["add", "set", "remove"], "hasDefaultValue": false },
+            { "fieldId": "parent", "key": "parent", "name": "Parent", "required": false, "schema": { "type": "issuelink", "system": "parent" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "duedate", "key": "duedate", "name": "Due date", "required": false, "schema": { "type": "date", "system": "duedate" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10050", "key": "customfield_10050", "name": "Team", "required": false, "schema": { "type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select", "customId": 10050 }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "10300", "value": "Kassa" }, { "id": "10301", "value": "Catalogus" }, { "id": "10302", "value": "Platform" }] },
+            { "fieldId": "customfield_10016", "key": "customfield_10016", "name": "Story point estimate", "required": false, "schema": { "type": "number", "custom": "com.pyxis.greenhopper.jira:jsw-story-points", "customId": 10016 }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10020", "key": "customfield_10020", "name": "Sprint", "required": false, "schema": { "type": "array", "items": "json", "custom": "com.pyxis.greenhopper.jira:gh-sprint", "customId": 10020 }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10015", "key": "customfield_10015", "name": "Start date", "required": false, "schema": { "type": "date", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker", "customId": 10015 }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "components", "key": "components", "name": "Components", "required": false, "schema": { "type": "array", "items": "component", "system": "components" }, "operations": ["add", "set", "remove"], "hasDefaultValue": false, "allowedValues": [{ "id": "10100", "name": "Checkout" }, { "id": "10101", "name": "Catalog" }, { "id": "10102", "name": "Payments" }] },
+            { "fieldId": "fixVersions", "key": "fixVersions", "name": "Fix versions", "required": false, "schema": { "type": "array", "items": "version", "system": "fixVersions" }, "operations": ["add", "set", "remove"], "hasDefaultValue": false, "allowedValues": [{ "id": "10200", "name": "2026.12" }, { "id": "10201", "name": "2027.01" }] },
+            { "fieldId": "attachment", "key": "attachment", "name": "Attachment", "required": false, "schema": { "type": "array", "items": "attachment", "system": "attachment" }, "operations": [], "hasDefaultValue": false },
+            { "fieldId": "issuelinks", "key": "issuelinks", "name": "Linked Issues", "required": false, "schema": { "type": "array", "items": "issuelinks", "system": "issuelinks" }, "operations": ["add"], "hasDefaultValue": false },
+            { "fieldId": "environment", "key": "environment", "name": "Environment", "required": false, "schema": { "type": "string", "system": "environment" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10054", "key": "customfield_10054", "name": "Severity", "required": true, "schema": { "type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select", "customId": 10054 }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "10340", "value": "Critical" }, { "id": "10341", "value": "Major" }, { "id": "10342", "value": "Minor" }] }
+          ],
+          "maxResults": 200,
+          "startAt": 0,
+          "total": 20
+        }
+      }
+    },
+    {
+      "request": { "method": "GET", "path": "/rest/api/3/issue/createmeta/SHOP/issuetypes/10003?startAt=0&maxResults=200" },
+      "response": {
+        "status": 200,
+        "body": {
+          "fields": [
+            { "fieldId": "summary", "key": "summary", "name": "Summary", "required": true, "schema": { "type": "string", "system": "summary" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "project", "key": "project", "name": "Project", "required": true, "schema": { "type": "project", "system": "project" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "issuetype", "key": "issuetype", "name": "Issue Type", "required": true, "schema": { "type": "issuetype", "system": "issuetype" }, "operations": [], "hasDefaultValue": false },
+            { "fieldId": "parent", "key": "parent", "name": "Parent", "required": true, "schema": { "type": "issuelink", "system": "parent" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "assignee", "key": "assignee", "name": "Assignee", "required": false, "schema": { "type": "user", "system": "assignee" }, "operations": ["set"], "hasDefaultValue": false },
+            { "fieldId": "customfield_10050", "key": "customfield_10050", "name": "Team", "required": false, "schema": { "type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select", "customId": 10050 }, "operations": ["set"], "hasDefaultValue": false, "allowedValues": [{ "id": "10300", "value": "Kassa" }, { "id": "10301", "value": "Catalogus" }, { "id": "10302", "value": "Platform" }] }
+          ],
+          "maxResults": 200,
+          "startAt": 0,
+          "total": 6
+        }
+      }
     }
   ]
 }

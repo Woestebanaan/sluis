@@ -392,6 +392,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `sprints` | iterations and sprints | `id`, `source`, `name`, `start`, `end`, `state` |
 | `boards` | board configuration | `id`, `source`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
 | `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `project`, `name`, `kind`, `states jsonb` |
+| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0038): written by the full sync, a project read whole replacing its rows | `source`, `project`, `type`, `field_id` (the tool's id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
 | `placements` | computed card positions | `item_id`, `board_id`, `column`, `done_half` |
 | `tags` | computed: the tags in use (M17) | `source`, `project`, `name` pk, `items`, `open_items`, `background`, `text` (the color most boards give it) |
 | `draft_batches` | groups of drafts | `id`, `author`, `thread_id`, `summary`, `created_at` |
@@ -6942,8 +6943,9 @@ dictionary? so its not fixed. would this help integrate GitHub?", then, after my
 dictionary for the tools' own fields beside sluis's would be the smaller step, "update the plan
 and make the fields a dictionary and make the field agents follow this same design. can you make
 a prototype and show me the memory page", and on its pictures "actually I thought the memory
-page could be simplified when the fields are in a dictionary". **Planned; nothing is built.**
-Both prototypes were a patch of the Memories page behind a flag, with made-up fields, shown in
+page could be simplified when the fields are in a dictionary". **Being built**: the agents per
+place and the Memories page (2026-12-18), and the catalog, all but a real site's answer
+(2026-12-19); the boxes below say what's left. Both prototypes were a patch of the Memories page behind a flag, with made-up fields, shown in
 pictures and not committed.
 
 What it's for: a work item has twelve fields sluis knows (`FIELD_NAMES`), each a column of
@@ -6979,9 +6981,9 @@ way, and a fourth tool's fields come with its catalog, not with code.
   fills one of sluis's isn't kept a second time.
 - **The catalog.** Each reader's `readCatalog()` also lists each project's fields: the key, the
   name, the type, the options, whether it can be written, and for GitHub whether it's the
-  issue's or the project's. Kept per tool and project in a new table, `tool_fields`, and read
-  again at each full sync. A field gone from its tool leaves the dictionary; old versions keep
-  its values.
+  issue's or the project's. Kept per tool, project and work item type in a new table,
+  `tool_fields`, and read again at each full sync; a project whose fields can't be read keeps
+  what it had. A field gone from its tool leaves the dictionary; old versions keep its values.
 - **A change is a draft, as always.** `editableFieldsSchema` gets `fields`, `{ [key]: value or
   null }`, for the tools' own fields, checked against the catalog (the type, the options, and
   whether it can be written) as a field edit is checked now; sluis's twelve keep their names in a
@@ -7074,6 +7076,13 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
   (read from the references 2026-12-18: Jira's `GET /field` with the per-project createmeta,
   Azure DevOps' fields list with each type's fields and `allowedValues`; a real site still to
   confirm it). Recorded fixtures for each tool.
+  Built 2026-12-19, all but a real site's answer: core's `ToolField`, each reader's `fields` in
+  `readCatalog()` (`jira/fields.ts`, `azure-devops/fields.ts`), `tool_fields` saved with the types
+  (`saveToolFields`), a project that fails keeping its rows, and a line "Read the fields of" per
+  project in `pnpm sync:check` (left out of the mapping's look at each full sync). The
+  hand-written fixtures have each tool's calls; the recorder gives a custom field's name and
+  every value offered stand-ins, and the recorded test accepts a recording made before them.
+  Left: `pnpm sync:check` and `pnpm fixtures:record` with real tokens (README steps 6 and 9).
 - [ ] **The values**: each `map.ts` fills `fields` from what it reads already, checked by type;
   `work_items.fields` (migration, additive) is filled at the next full sync; a version carries
   it, so the activity shows a change in one.

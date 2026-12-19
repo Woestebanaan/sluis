@@ -60,6 +60,9 @@ const adoWorkItemSchema = z.looseObject({
 });
 type AdoWorkItem = z.output<typeof adoWorkItemSchema>;
 
+/** The fields sluis reads for its own: the catalog leaves them out of a project's own fields (azure-devops/fields.ts). */
+export const ADO_READ_FIELDS: readonly string[] = Object.keys(adoWorkItemSchema.shape.fields.shape);
+
 /** What one project's process defines: which types we sync, and what their states mean. */
 export interface AdoProjectMeta {
   kinds: ReadonlyMap<string, Kind>;

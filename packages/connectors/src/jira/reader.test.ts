@@ -402,6 +402,84 @@ describe("the catalog", () => {
   });
 });
 
+describe("a project's own fields (PLAN.md M35)", () => {
+  const fieldsOf = async (reader: ToolReader, type: string) => {
+    const { fields } = await reader.readCatalog();
+    return (fields[0]?.fields ?? []).filter((field) => field.type === type);
+  };
+
+  it("reads each issue type's create screen, without sluis's twelve or what it keeps elsewhere", async () => {
+    const { reader } = setup();
+    const { fields, errors } = await reader.readCatalog();
+    expect(errors).toEqual([]);
+    expect(fields.map(({ source, project }) => [source, project])).toEqual([["jira", "SHOP"]]);
+    expect(new Set(fields[0]?.fields.map((field) => field.type))).toEqual(new Set(["Epic", "Story", "Bug", "Sub-task"]));
+
+    const story = (await fieldsOf(reader, "Story")).map((field) => field.id);
+    expect(story).toEqual(["reporter", "customfield_10050", "components", "fixVersions", "customfield_10051", "customfield_10052", "customfield_10057", "customfield_10058"]);
+    // The summary, the description, the estimate, the sprint, the start: the mapping's. Links and files: kept elsewhere.
+    for (const ours of ["summary", "description", "customfield_10016", "customfield_10020", "customfield_10015", "issuelinks", "attachment", "issuetype", "project"]) expect(story).not.toContain(ours);
+  });
+
+  it("knows each field's kind, what it offers and whether sluis may draft a value for it", async () => {
+    const { reader } = setup();
+    const story = await fieldsOf(reader, "Story");
+    const field = (id: string) => story.find((one) => one.id === id);
+    expect(field("customfield_10050")).toEqual({
+      source: "jira",
+      project: "SHOP",
+      type: "Story",
+      id: "customfield_10050",
+      name: "Team",
+      fieldType: "oneOf",
+      toolType: "option select",
+      options: [
+        { id: "10300", name: "Kassa" },
+        { id: "10301", name: "Catalogus" },
+        { id: "10302", name: "Platform" },
+      ],
+      writable: true,
+      required: false,
+    });
+    expect(field("customfield_10051")).toMatchObject({ fieldType: "oneOf", options: [{ name: "Low" }, { name: "Medium" }, { name: "High" }] });
+    expect(field("customfield_10052")).toMatchObject({ fieldType: "longText", options: null });
+    expect(field("customfield_10057")).toMatchObject({ fieldType: "people", writable: true });
+    expect(field("customfield_10058")).toMatchObject({ fieldType: "text" });
+    expect(field("components")).toMatchObject({ fieldType: "severalOf", options: [{ id: "10100", name: "Checkout" }, { id: "10101", name: "Catalog" }, { id: "10102", name: "Payments" }] });
+    expect(field("reporter")).toMatchObject({ fieldType: "person", required: true });
+
+    const bug = await fieldsOf(reader, "Bug");
+    expect(bug.find((one) => one.id === "customfield_10054")).toMatchObject({ name: "Severity", required: true, fieldType: "oneOf" });
+    expect(bug.find((one) => one.id === "environment")).toMatchObject({ fieldType: "longText" });
+    // A cascading select has no form here, so it's shown and not drafted.
+    expect((await fieldsOf(reader, "Epic")).find((one) => one.id === "customfield_10059")).toMatchObject({ fieldType: "other", writable: false });
+  });
+
+  it("reads a create screen page by page", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const screen = fixture.exchanges.find((exchange) => exchange.request.path.includes("/issuetypes/10001?"))?.response.body as { fields: unknown[] };
+    const fetch: FetchLike = async (url, init) => {
+      if (!url.includes("/issuetypes/10001?")) return replay(url, init);
+      const startAt = Number(new URL(url).searchParams.get("startAt"));
+      return new Response(JSON.stringify({ fields: screen.fields.slice(startAt, startAt + 5), startAt, maxResults: 5, total: screen.fields.length }));
+    };
+    const { reader, sent } = setup({ fetch });
+    expect((await fieldsOf(reader, "Story")).map((field) => field.id)).toContain("customfield_10058");
+    expect(sent.filter((request) => request.url.includes("/issuetypes/10001?")).map((request) => new URL(request.url).searchParams.get("startAt"))).toEqual(["0", "5", "10", "15", "20"]);
+  });
+
+  it("keeps a project's fields as they were when reading them fails, and says why", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const fetch: FetchLike = async (url, init) =>
+      url.includes("/createmeta/") ? new Response(JSON.stringify({ errorMessages: ["You don't have permission"] }), { status: 403 }) : replay(url, init);
+    const { reader } = setup({ fetch });
+    const { fields, types, errors } = await reader.readCatalog();
+    expect(fields).toEqual([]);
+    expect(types.length).toBe(4);
+    expect(errors).toEqual([expect.stringContaining("Couldn't read the fields of Jira project SHOP")]);
+  });
+});
+
 describe("the simple boards of team-managed projects", () => {
   const replay = createReplayFetch(fixture.exchanges, BASE);
   const asSimpleBoard =
@@ -510,6 +588,19 @@ describe("discover", () => {
     expect(text).toContain('startDateField: customfield_10015   # "Start date"');
     expect(text).not.toContain("customfield_10022");
     expect(text).toContain('# 43: "SHOP support" (kanban, SHOP)');
+  });
+
+  it("says how many fields of its own a project has", async () => {
+    const { reader } = setup();
+    const { checks } = await reader.discover();
+    expect(checks).toContainEqual(expect.objectContaining({ label: "Read the fields of SHOP", ok: true, detail: "12 fields of its own on 4 issue types" }));
+  });
+
+  it("leaves the fields out when only the mapping's values are wanted, which the full sync looks for after reading them", async () => {
+    const { reader, sent } = setup();
+    const { checks } = await reader.discover({ mappingOnly: true });
+    expect(checks.map((check) => check.label)).not.toContain("Read the fields of SHOP");
+    expect(sent.some((request) => request.url.includes("/createmeta/"))).toBe(false);
   });
 
   it("hands what it found over as values too, for the settings page and a first mapping", async () => {
