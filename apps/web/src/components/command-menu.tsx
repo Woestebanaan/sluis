@@ -52,7 +52,7 @@ import { api } from "@/lib/api";
 import { useAiOn, useMemories, useMeta, useSetting, useSettings } from "@/lib/queries";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
-import { cleanQuery, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
+import { cleanQuery, rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
 import { partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
 
@@ -144,7 +144,7 @@ export function CommandMenu() {
         icon: VIEW_ICONS[type],
         keywords: ["view", "open", type === "graph" ? "tree" : type === "board" ? "kanban" : "table"],
         // Filters and the selected item carry over, as in the menu on the left.
-        run: () => void navigate({ to: "/views/$type", params: { type }, search: Object.keys(query).length > 0 ? { query, ...focus } : focus }),
+        run: () => void navigate({ to: "/views/$type", params: { type }, search: { ...rememberedTools(type), ...(Object.keys(query).length > 0 ? { query } : {}), ...focus } }),
       }),
     ),
     { id: "activity", label: "Activity", group: "Go to", icon: History, keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
@@ -280,7 +280,7 @@ export function CommandMenu() {
       params: { type: viewType },
       // From a view, its other settings stay; from the activity, the list opens.
       search: (previous: Record<string, unknown>) => {
-        const { query: _query, ...rest } = current ? previous : {};
+        const { query: _query, ...rest } = current ? previous : rememberedTools(viewType);
         return Object.keys(next).length > 0 ? { ...rest, query: next } : rest;
       },
     });

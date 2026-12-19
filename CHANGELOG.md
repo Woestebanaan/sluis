@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+- **Each view remembers its own tools.** The board's **Lanes** and **Options**, the list's **Group by**, **Columns** and
+  sorting, and the Planning chart's zoom and switches stay as you left them when you go to another page and come back.
 - **A folder of any size can go into a terminal.** The limit of 200 MB is gone. New terminal says how big a folder is,
   and above 1 GB **Start** waits until you say it goes in.
 - **A terminal's network is a list of addresses or the internet.** **None** is gone, since a list with nothing in it is

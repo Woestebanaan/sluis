@@ -9,7 +9,7 @@ import { createContext, useCallback, useMemo } from "react";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
 import { useMeta, useTags } from "@/lib/queries";
-import { cleanQuery } from "@/lib/view-spec";
+import { cleanQuery, rememberedTools } from "@/lib/view-spec";
 
 /** A tag's color on the boards of its project, if it has one. Stable between renders while the tags don't change. */
 export function useTagColors(): (source: Source, project: string, tag: string) => TagColor | undefined {
@@ -80,7 +80,7 @@ export function useFilterByTag(): (tag: string) => void {
       void navigate({
         to: "/views/$type",
         params: { type: view ?? "list" },
-        search: (previous: Record<string, unknown>) => ({ ...(view ? previous : {}), query: filtered, ...(focus ? { focus } : {}) }),
+        search: (previous: Record<string, unknown>) => ({ ...(view ? previous : rememberedTools("list")), query: filtered, ...(focus ? { focus } : {}) }),
       });
     },
     [navigate, view, query, focus],

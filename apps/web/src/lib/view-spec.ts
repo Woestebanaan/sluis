@@ -106,3 +106,37 @@ export function rememberedFilters(): Query {
   const { text: _text, around: _around, limit: _limit, also: _also, ...filters } = query;
   return filters;
 }
+
+const TOOLS_KEY = "planner.viewTools";
+
+const toolsSchema = z.partialRecord(viewTypeSchema, z.record(z.string(), z.unknown()));
+
+/** What a view's own tools on the filter bar's line are set to, in its search params: the board's Lanes, the list's Group by, Columns and sorting, the chart's zoom. The filters and the selected item go from view to view instead. */
+export function toolsIn(search: ViewSearch): ViewSearch {
+  const { query: _query, focus: _focus, ...tools } = search;
+  return tools;
+}
+
+function allTools(): z.infer<typeof toolsSchema> {
+  try {
+    const parsed = toolsSchema.safeParse(JSON.parse(localStorage.getItem(TOOLS_KEY) ?? "{}"));
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Keeps a view's tools as they are in `search`: none, too, when I set the last of them back. */
+export function rememberTools(type: ViewType, search: ViewSearch): void {
+  try {
+    localStorage.setItem(TOOLS_KEY, JSON.stringify({ ...allTools(), [type]: toolsIn(search) }));
+  } catch {
+    // Only a convenience, as the last view is.
+  }
+}
+
+/** A view's tools as I left them on it: what it opens with from the menu, the command menu or another page. */
+export function rememberedTools(type: ViewType): ViewSearch {
+  const tools = allTools()[type] ?? {};
+  return parseViewSearch(type, tools).ok ? tools : {};
+}

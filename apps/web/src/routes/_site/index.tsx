@@ -4,7 +4,7 @@
  */
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
-import { lastView } from "@/lib/view-spec";
+import { lastView, rememberedTools } from "@/lib/view-spec";
 
 const searchSchema = z.object({ open: z.enum(["drafts"]).optional().catch(undefined), item: z.string().min(1).max(200).optional().catch(undefined) });
 
@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_site/")({
   validateSearch: searchSchema,
   beforeLoad: ({ search }) => {
     // The list with the item selected, or the activity, where drafts wait.
-    if (search.item) throw redirect({ to: "/views/$type", params: { type: "list" }, search: { focus: search.item }, replace: true });
+    if (search.item) throw redirect({ to: "/views/$type", params: { type: "list" }, search: { ...rememberedTools("list"), focus: search.item }, replace: true });
     if (search.open === "drafts") throw redirect({ to: "/activity", replace: true });
     const last = lastView();
     throw redirect({ to: "/views/$type", params: { type: last.type }, search: last.search, replace: true });

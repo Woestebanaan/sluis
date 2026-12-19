@@ -614,8 +614,10 @@ test.describe("opening views from their URLs", () => {
     await expect(page.getByRole("columnheader", { name: "Title" })).toHaveAttribute("aria-sort", "descending");
     const titles = await rows(page).locator("td:nth-child(2)").allTextContents();
     expect(titles).toEqual([...titles].sort((a, b) => b.localeCompare(a, undefined, { sensitivity: "base" })));
-    // Without columns in the URL, Kind comes second, with each tool's own icon for the type.
+    // Opened without any, it has the columns I left; an address with filters is whole, so there Kind comes second, with each tool's own icon for the type.
     await page.goto("/views/list");
+    await expect(page.getByRole("columnheader")).toHaveText(["ID", "Title", "Project"]);
+    await page.goto(`/views/list?query=${search({})}`);
     await expect(page.getByRole("columnheader").nth(1)).toHaveText("Kind");
     const shop14 = page.locator('[data-row="jira:SHOP-14"] td').nth(1);
     await expect(shop14).toHaveText("Story");
@@ -1041,6 +1043,59 @@ test.describe("the filters are remembered", () => {
     await page.goto("/views/list");
     await expect(filters(page).getByRole("button", { name: "Kind: Story" })).toBeVisible();
     await expect(page).not.toHaveURL(/checkout/);
+  });
+});
+
+test.describe("each view's own tools are remembered", () => {
+  const menu = (page: Page, name: string) => page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name });
+
+  test("the board's Lanes and the list's Group by stay when I switch pages, until I set them back", async ({ page }) => {
+    await page.goto("/views/board");
+    const lanes = page.getByRole("combobox", { name: "Lanes" });
+    await lanes.click();
+    await page.getByRole("option", { name: "Assignee" }).click();
+    await expect(page).toHaveURL(/groupBy=assignee/);
+
+    // Each view has its own: the list has none yet.
+    await menu(page, "List").click();
+    await expect(page).toHaveURL(/\/views\/list$/);
+    const groupBy = page.getByRole("combobox", { name: "Group by" });
+    await groupBy.click();
+    await page.getByRole("option", { name: "Kind" }).click();
+    await expect(page).toHaveURL(/groupBy=kind/);
+
+    await menu(page, "Board").click();
+    await expect(lanes).toHaveText("LanesAssignee");
+    // By way of a page that isn't a view, and after a restart.
+    await menu(page, "Activity").click();
+    await menu(page, "List").click();
+    await expect(page).toHaveURL(/\/views\/list\?groupBy=kind/);
+    await page.goto("/views/board");
+    await expect(lanes).toHaveText("LanesAssignee");
+
+    // Set back, it stays back.
+    await lanes.click();
+    await page.getByRole("option", { name: "No lanes" }).click();
+    await expect(page).toHaveURL(/\/views\/board$/);
+    await menu(page, "Graph").click();
+    await menu(page, "Board").click();
+    await expect(lanes).toHaveText("LanesNone");
+  });
+
+  test("the chart's zoom and the board's Options too, and a link that names none leaves them", async ({ page }) => {
+    await page.goto("/views/plan");
+    await page.getByRole("radio", { name: "Week" }).click();
+    await expect(page).toHaveURL(/zoom=week/);
+    await page.goto("/views/board?unstacked=true");
+    await menu(page, "Planning").click();
+    await expect(page.getByRole("radio", { name: "Week" })).toBeChecked();
+    // An address with filters is whole as it is, such as a view the agent opens: no tool is added, and mine are kept.
+    await page.goto(`/views/plan?query=${search({ kinds: ["epic"] })}`);
+    await expect(page.getByRole("radio", { name: "Week" })).not.toBeChecked();
+    await menu(page, "Board").click();
+    await expect(page).toHaveURL(/unstacked=true/);
+    await menu(page, "Planning").click();
+    await expect(page.getByRole("radio", { name: "Week" })).toBeChecked();
   });
 });
 

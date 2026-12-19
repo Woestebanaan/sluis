@@ -18,7 +18,7 @@ import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
 import { useAiOn, useDrafts, useMemories, useSetting, useSkills, useTerminals } from "@/lib/queries";
 import { partSearch } from "@/lib/settings-sections";
-import { VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
+import { rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 
@@ -73,8 +73,8 @@ export function NavMenu() {
               <Link
                 to="/views/$type"
                 params={{ type }}
-                // Filters and the selected item carry over. Everything else belongs to the view it was set on.
-                search={Object.keys(query).length > 0 ? { query, ...focus } : focus}
+                // Filters and the selected item carry over. Everything else belongs to the view it was set on, which opens with it as I left it.
+                search={{ ...rememberedTools(type), ...(Object.keys(query).length > 0 ? { query } : {}), ...focus }}
                 aria-label={VIEW_LABELS[type]}
                 aria-current={current === type ? "page" : undefined}
               >

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch, lastView, nextShowMode, parseViewSearch, rememberView, showsDrafts, toSearch } from "./view-spec";
+import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch, lastView, nextShowMode, parseViewSearch, rememberedTools, rememberTools, rememberView, showsDrafts, toolsIn, toSearch } from "./view-spec";
 
 describe("parseViewSearch", () => {
   it("opens an old link that grouped the board by the tools' swimlanes without lanes", () => {
@@ -134,6 +134,25 @@ describe("the last view", () => {
     }
   });
 
+  it("keeps each view's own tools apart, without the filters and the selected item, and forgets the ones set back", () => {
+    rememberTools("board", { query: { kinds: ["bug"] }, focus: "ado:1", groupBy: "assignee", unstacked: true });
+    rememberTools("list", { groupBy: "project", sort: [{ field: "title", dir: "asc" }] });
+    expect(rememberedTools("board")).toEqual({ groupBy: "assignee", unstacked: true });
+    expect(rememberedTools("list")).toEqual({ groupBy: "project", sort: [{ field: "title", dir: "asc" }] });
+    expect(rememberedTools("plan")).toEqual({});
+    rememberTools("board", { query: { kinds: ["bug"] } });
+    expect(rememberedTools("board")).toEqual({});
+    expect(rememberedTools("list")).toMatchObject({ groupBy: "project" });
+    expect(toolsIn({ query: {}, focus: "ado:1" })).toEqual({});
+  });
+
+  it("opens a view without tools when the ones kept can't be used", () => {
+    for (const stored of ["not json", "[]", '{"board":{"groupBy":"moon"}}', '{"plan":{"zoom":"century"}}']) {
+      store.set("planner.viewTools", stored);
+      expect([rememberedTools("board"), rememberedTools("plan")], stored).toEqual([{}, {}]);
+    }
+  });
+
   it("survives storage being blocked", () => {
     vi.stubGlobal("localStorage", {
       getItem: () => {
@@ -144,6 +163,8 @@ describe("the last view", () => {
       },
     });
     expect(() => rememberView("list", {})).not.toThrow();
+    expect(() => rememberTools("list", {})).not.toThrow();
+    expect(rememberedTools("list")).toEqual({});
     expect(lastView()).toEqual({ type: "graph", search: {} });
   });
 });
