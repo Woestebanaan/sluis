@@ -93,11 +93,12 @@ when sluis next starts.
   with**, **Change All…**.
 
 - **A line I changed in the file isn't used.** Settings that decide where a token is sent,
-  what a change of yours writes, or what the agent may save without asking (a tool's address,
+  what a change of yours writes, what the agent may do without asking, or what a terminal runs
+  and reaches (a tool's address,
   the projects, which secret is a token, the mapping, the models' addresses, whether the agent
-  asks before it saves a memory or a skill, which skills are on) count only as you said yes to them in the app. Changed
-  anywhere else, the line waits: Settings lists it at the top with what the file says, **Use
-  it** makes it count, **Put it back** writes what was in use into the file again. What you said
+  asks before it saves a memory or a skill, which skills are on, the kinds of terminal) count only as you said yes to them in the app. Changed
+  anywhere else, the line waits, which is no mistake: Settings asks at the top "Use your change to
+  settings.jsonc?" and shows what differs. **Use it** makes it count, **Put it back** writes what was in use into the file again. What you said
   yes to is kept in the database, not in the file, so a `settings.jsonc` copied from elsewhere
   asks again.
 - **The file has a mistake.** Settings says what and on which line. A file that isn't JSON at

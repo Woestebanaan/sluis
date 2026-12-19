@@ -261,7 +261,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
       if (parts.includes("settings")) {
         await putSettingsFileAside(options.folder).catch((error: unknown) => {
           log.warn(
-            `The reset couldn't put settings.jsonc aside, so its lines stay. The ones that decide where a token is sent, what a change of yours writes, or what the agent may save without asking aren't used until you say so in Settings. ${safeErrorText(error)} Take the file away yourself: it's in ${options.folder}.`,
+            `The reset couldn't put settings.jsonc aside, so its lines stay. The ones that decide where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches aren't used until you say so in Settings. ${safeErrorText(error)} Take the file away yourself: it's in ${options.folder}.`,
           );
         });
       }

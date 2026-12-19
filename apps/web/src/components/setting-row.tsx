@@ -249,7 +249,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
       ) : (
         state.problem && <p className="text-xs text-destructive">{state.problem}</p>
       )}
-      {state.held && <p className="text-xs text-muted-foreground">settings.jsonc says {valueWords(id, state.heldValue)} here, which isn't used until you say so, above.</p>}
+      {state.held && <p className="text-xs text-muted-foreground">{state.heldValue !== null && typeof state.heldValue === "object" ? "settings.jsonc has a change here" : `settings.jsonc says ${valueWords(id, state.heldValue)} here`}, which isn't used until you say so, above.</p>}
     </div>
   );
 }

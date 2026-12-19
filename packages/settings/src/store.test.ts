@@ -480,7 +480,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
         id: "connections.jira.address",
         line: 2,
         message:
-          "connections.jira.address was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then it counts as not set.",
+          "connections.jira.address was changed outside sluis, and it decides where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches. It isn't used until you say so in Settings; until then it counts as not set.",
       },
     ]);
     expect(yes.writes()).toBe(0);

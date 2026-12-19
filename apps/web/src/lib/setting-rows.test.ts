@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, SETTINGS, type SettingId, type SettingsView } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings } from "./setting-rows";
+import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, SETTING_IDS, settingOf, textOf, valuesOf, valueWords, waitingSettings, whyAsked } from "./setting-rows";
 
 /** What the api says of settings.jsonc, with only what a test is about filled in. */
 function viewOf(part: Partial<SettingsView> = {}): SettingsView {
@@ -183,6 +183,20 @@ describe("what the page lists", () => {
       { id: "connections.jira.readToken", title: "Jira: read token", inUse: "the secret jira.read", fileSays: "the secret other" },
       { id: "ai.chat.address", title: "Chat model: address", inUse: "not set", fileSays: "http://localhost:8080/v1" },
     ]);
+  });
+
+  it("says where a waiting list differs, with its variables by name on both sides, and why sluis asks", () => {
+    const kind = { name: "Qwen Code", image: "qwen", setup: "", command: "qwen", secrets: [], network: "addresses", addresses: ["model.example.com:443"] };
+    const written = { ...kind, addresses: ["${variable:sluis.chatServer}"], files: [{ path: "~/.qwen/settings.json", text: "one\ntwo" }] };
+    const now = { ...written, addresses: [...written.addresses, "pypi.org:443"], files: [{ path: "~/.qwen/settings.json", text: "one\nthree" }] };
+    const [waiting] = waitingSettings(viewOf({ values: { "terminals.kinds": [kind] }, written: { "terminals.kinds": [written] }, held: { "terminals.kinds": [now] } }));
+    expect(waiting?.changes).toEqual([
+      { place: "Qwen Code, network list", removed: [], added: ["pypi.org:443"] },
+      { place: "Qwen Code, ~/.qwen/settings.json", removed: ["two"], added: ["three"] },
+    ]);
+    expect(waiting?.inUse).toBe(JSON.stringify([written], null, 2));
+    expect(whyAsked(["terminals.kinds"])).toBe("what a terminal runs and reaches");
+    expect(whyAsked(["connections.jira.address", "mapping.jira.rankField", "ai.chat.address", "ai.skills.on"])).toBe("where a token is sent, what a change of yours writes and what the agent can do without asking");
   });
 
   it("puts a waiting line back as what's in use, and takes it out when that's what counts without the file", () => {

@@ -544,7 +544,7 @@ test.describe("settings.jsonc and the page", () => {
     expect((await inUse(request))["jobs.fullSync.at"]).toBe("03:00");
   });
 
-  const waiting = (page: Page) => page.getByRole("region", { name: "Changed outside sluis, and waiting for your yes" });
+  const waiting = (page: Page) => page.getByRole("region", { name: /^Use your changes? to settings\.jsonc\?$/ });
   const waitingFor = (page: Page, title: string) => waiting(page).getByRole("listitem", { name: title, exact: true });
   const wrong = (page: Page) => page.getByRole("region", { name: "What's wrong in settings.jsonc" });
   const changedFilter = (page: Page) => page.getByRole("button", { name: "Changed", exact: true });
@@ -609,8 +609,8 @@ test.describe("settings.jsonc and the page", () => {
     await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net" });
 
     // Listed, with what's in use and what the file says, and why sluis asks.
-    await expect(waiting(page)).toContainText("settings.jsonc was changed outside sluis");
-    await expect(waiting(page)).toContainText("This setting decides where a token is sent, what a change of yours writes, or what the agent may save without asking, so sluis asks before it uses what the file says now.");
+    await expect(waiting(page)).toContainText("The file was changed outside sluis.");
+    await expect(waiting(page)).toContainText("This setting decides where a token is sent, so sluis asks first. Until you choose, nothing changes.");
     const address = waitingFor(page, "Jira's address");
     await expect(address).toContainText("In use nowhttps://example.atlassian.net");
     await expect(address).toContainText("The file sayshttps://other.atlassian.net");
@@ -635,12 +635,35 @@ test.describe("settings.jsonc and the page", () => {
     expect((await fileLines(request))["connections.jira.address"]).toBe("https://other.atlassian.net");
   });
 
+  test("a list that waits shows only what differs, and both whole when I ask", async ({ page, request }) => {
+    const kind = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] };
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": true, "terminals.kinds": [kind] } } })).ok()).toBe(true);
+    const before = await fileLines(request);
+    await openListening(page, "/settings");
+    await writeFile(request, { ...before, "terminals.kinds": [{ ...kind, command: "sh", addresses: [...kind.addresses, "pypi.org:443", "github.com:443"] }] });
+    const kinds = waitingFor(page, "Kinds of terminal");
+    await expect(waiting(page)).toContainText("This setting decides what a terminal runs and reaches, so sluis asks first.");
+    await expect(kinds.getByRole("listitem")).toHaveText(["−bash", "+sh", "+pypi.org:443", "+github.com:443"]);
+    await expect(kinds).toContainText("Shell, command");
+    await expect(kinds).toContainText("Shell, network list");
+    await expect(kinds).not.toContainText("docker.io/library/debian:13");
+    await kinds.getByRole("button", { name: "Show both in full" }).click();
+    await expect(kinds).toContainText("docker.io/library/debian:13");
+    await kinds.getByRole("button", { name: "Hide the full text" }).click();
+    await expect(kinds).not.toContainText("docker.io/library/debian:13");
+    // The row says there's a change, and doesn't print it again.
+    await expect(row(page, "terminals.kinds")).toContainText("settings.jsonc has a change here, which isn't used until you say so, above.");
+    await kinds.getByRole("button", { name: "Use it" }).click();
+    await expect(waiting(page)).toHaveCount(0);
+    expect((await inUse(request))["terminals.kinds"]).toMatchObject([{ command: "sh" }]);
+  });
+
   test("several lines that wait are used one by one or all at once, and a line that wasn't set goes out again when put back", async ({ page, request }) => {
     const before = await fileLines(request);
     await openListening(page, "/settings?section=mapping");
     await writeFile(request, { ...before, "connections.jira.address": "https://other.atlassian.net", "mapping.jira.rankField": "customfield_1", "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1" });
     await expect(waiting(page).getByRole("list", { name: "Settings that wait for your yes" }).getByRole("listitem")).toHaveCount(3);
-    await expect(waiting(page)).toContainText("These settings decide where a token is sent, what a change of yours writes, or what the agent may save without asking");
+    await expect(waiting(page)).toContainText("These settings decide where a token is sent and what a change of yours writes, so sluis asks first.");
     // The notice is above every section, and the row itself says it waits.
     await expect(control(page, "Jira: rank field")).toHaveValue("customfield_10019");
     await expect(row(page, "mapping.jira.rankField")).toContainText("settings.jsonc says customfield_1 here, which isn't used until you say so, above.");

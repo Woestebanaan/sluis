@@ -212,7 +212,7 @@ describe("the list of settings", () => {
         kind: "held",
         id: "ai.memories.askBeforeSaving",
         message:
-          "ai.memories.askBeforeSaving was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then the default counts.",
+          "ai.memories.askBeforeSaving was changed outside sluis, and it decides where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches. It isn't used until you say so in Settings; until then the default counts.",
       },
     ]);
     // Switched off in the app's window, which is my yes.

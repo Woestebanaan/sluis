@@ -79,16 +79,16 @@ import { TerminalSettings } from "@/components/terminals/terminal-settings";
 import { MarkedSetting } from "@/components/setting-row";
 import { UpdateModeRow, VersionWithUpdates } from "@/components/update-settings";
 import { VariableActions, VariableSettings } from "@/components/variable-settings";
+import { WaitingSettings } from "@/components/waiting-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
-import { ApiError } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
-import { useChangeSettings, useConfirmSettings, useRenameSettingLines, useSecrets, useSettings } from "@/lib/queries";
+import { useRenameSettingLines, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
-import { changedBySection, changedCount, fileProblems, putBack, valuesOf, waitingSettings } from "@/lib/setting-rows";
+import { changedBySection, changedCount, fileProblems, valuesOf } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, partsOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
 
 /** A part of a section: a heading in it that the menu lists under the section. A tool's settings, a model's, the skills. */
@@ -582,84 +582,6 @@ function SearchBox({ value, onChange }: { value: string; onChange: (text: string
         </InputGroupAddon>
       )}
     </InputGroup>
-  );
-}
-
-/**
- * The settings whose line was changed outside sluis and isn't used yet: sluis asks first, since
- * each decides where a token is sent, what a change of mine writes, or what the agent may save without asking. "Use it" says yes to what
- * the line said when the page showed it; "Put it back" writes what's in use into the file again.
- */
-function WaitingSettings({ view }: { view: SettingsView }) {
-  const waiting = waitingSettings(view);
-  const confirm = useConfirmSettings();
-  const back = useChangeSettings();
-  const titleId = useId();
-  if (waiting.length === 0) return null;
-  const busy = confirm.isPending || back.isPending;
-  const use = (ids: readonly SettingId[]) => {
-    back.reset();
-    confirm.mutate(Object.fromEntries(ids.map((id) => [id, view.held[id]])));
-  };
-  const refused = confirm.error instanceof ApiError ? confirm.error.fields : {};
-  const several = waiting.length > 1;
-  // What went wrong that isn't said at one of the settings.
-  const problem = back.isError ? errorMessage(back.error) : confirm.isError && !waiting.some(({ id }) => refused[id]) ? errorMessage(confirm.error) : null;
-  return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-3 rounded-lg border border-amber-500/50 bg-amber-500/5 p-4">
-      <div className="flex flex-col gap-1">
-        <h2 id={titleId} className="text-sm font-medium">
-          Changed outside sluis, and waiting for your yes
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          settings.jsonc was changed outside sluis, in an editor or by another program. {several ? "These settings decide" : "This setting decides"} where a token is sent, what a change of yours
-          writes, or what the agent may save without asking, so sluis asks before it uses what the file says now. Until you say so, what counted before stays in use.
-        </p>
-      </div>
-      <ul aria-label="Settings that wait for your yes" className="flex flex-col divide-y rounded-md border bg-background">
-        {waiting.map(({ id, title, inUse, fileSays }) => (
-          <li key={id} aria-label={title} className="flex flex-col gap-2 p-3">
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <span className="text-sm font-medium">{title}</span>
-              <code className="font-mono text-xs text-muted-foreground">{id}</code>
-            </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
-              <dt className="text-muted-foreground">In use now</dt>
-              <dd className="break-all">{inUse}</dd>
-              <dt className="text-muted-foreground">The file says</dt>
-              <dd className="break-all">{fileSays}</dd>
-            </dl>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" disabled={busy} title="Uses what the file says from now on" onClick={() => use([id])}>
-                Use it
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                title="Writes what's in use now into settings.jsonc again"
-                onClick={() => {
-                  confirm.reset();
-                  back.mutate(putBack(view, id));
-                }}
-              >
-                Put it back
-              </Button>
-            </div>
-            <Problem text={refused[id] ?? null} />
-          </li>
-        ))}
-      </ul>
-      {several && (
-        <div>
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => use(waiting.map(({ id }) => id))}>
-            Use all
-          </Button>
-        </div>
-      )}
-      <Problem text={problem} />
-    </section>
   );
 }
 

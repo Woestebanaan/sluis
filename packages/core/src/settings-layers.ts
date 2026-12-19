@@ -188,7 +188,7 @@ export function resolveSettings<List extends SettingList>(list: List, layers: Se
     problems.push({
       kind: "held",
       id: key,
-      message: `${key} was changed outside sluis, and it decides where a token is sent, what a change of yours writes, or what the agent may save without asking. It isn't used until you say so in Settings; until then ${said !== undefined ? "what it was before counts" : values[id] === undefined ? "it counts as not set" : from[id] === "found" ? "what sluis found in the tool counts" : "the default counts"}.`,
+      message: `${key} was changed outside sluis, and it decides where a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and reaches. It isn't used until you say so in Settings; until then ${said !== undefined ? "what it was before counts" : values[id] === undefined ? "it counts as not set" : from[id] === "found" ? "what sluis found in the tool counts" : "the default counts"}.`,
     });
   };
 

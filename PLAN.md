@@ -3934,8 +3934,12 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
     failure is a message that stays until it's closed. A row's gear still opens the file at
     its setting's line.
   - Two notices above the section when they apply: the lines that wait for my yes, each with
-    what's in use and what the file says, **Use it** and **Put it back** (and Use all); and
-    what's wrong in the file, with the line.
+    **Use it** and **Put it back** (and Use all); and what's wrong in the file, with the line.
+    The first is a question, "Use your change to settings.jsonc?", in a plain box, and says what
+    the settings in it decide (2026-12-19: "the error messages looks as if something failed"). A
+    single value shows as what's in use and what the file says. A list or an object, such as the
+    kinds of terminal, shows only what differs, place by place (`lib/value-changes.ts`), with both
+    sides as they're written, so a variable is no change; both whole are behind Show both in full.
   - Connections: a tool's state says what it still lacks in the words the jobs use; **Remove
     connection** takes the tool's settings and mapping out of the file and leaves its secrets.
     Secrets shows and changes the day each runs out. Background jobs changes the three

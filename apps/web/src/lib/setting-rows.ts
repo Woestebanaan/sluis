@@ -25,6 +25,7 @@ import {
   type SettingsView,
 } from "@planner/core";
 import { scheduleWords } from "./jobs";
+import { valueChanges, type ValueChange } from "./value-changes";
 
 export const SETTING_IDS = Object.keys(SETTINGS) as SettingId[];
 
@@ -260,11 +261,48 @@ export interface WaitingSetting {
   /** What counts meanwhile, and what the line says, in words. */
   inUse: string;
   fileSays: string;
+  /** What differs, place by place, for a list or an object. Not there for a single value: the two say it. */
+  changes?: WaitingChange[];
+}
+
+/** A place that differs, in words, such as "Qwen Code, network list". Empty for the setting itself. */
+export interface WaitingChange extends Omit<ValueChange, "at"> {
+  place: string;
+}
+
+/** A kind of terminal's fields as its page names them; nothing for one whose own name says enough, such as a config file's text. */
+const KIND_FIELDS: Readonly<Record<string, string>> = { files: "", text: "", secret: "", secrets: "secret", addresses: "network list", memoryGb: "memory (GB)", longestRunHours: "longest run (hours)" };
+
+const placeWords = (id: SettingId, at: readonly string[]): string =>
+  at
+    // The kind's own name comes first, and is never a field's.
+    .map((part, index) => (id === "terminals.kinds" && index > 0 && Object.hasOwn(KIND_FIELDS, part) ? KIND_FIELDS[part]! : part))
+    .filter(Boolean)
+    .join(", ");
+
+/** What settings decide that makes sluis ask before it uses a line changed outside it, in words that end "These settings decide …". */
+export function whyAsked(ids: readonly SettingId[]): string {
+  const reasons = ids.map((id) => {
+    if (id.startsWith("terminals.")) return "what a terminal runs and reaches";
+    if (id.startsWith("mapping.")) return "what a change of yours writes";
+    if (/^ai\.(memories|skills|mcp)\./.test(id)) return "what the agent can do without asking";
+    return "where a token is sent";
+  });
+  const each = [...new Set(reasons)];
+  return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each.at(-1)}` : (each[0] ?? "");
 }
 
 export function waitingSettings(view: SettingsView): WaitingSetting[] {
   const values = valuesOf(view);
-  return SETTING_IDS.filter((id) => Object.hasOwn(view.held, id)).map((id) => ({ id, title: settingOfId(id).title, inUse: valueWords(id, values[id]), fileSays: valueWords(id, view.held[id]) }));
+  return SETTING_IDS.filter((id) => Object.hasOwn(view.held, id)).map((id) => {
+    const says = view.held[id];
+    const setting = { id, title: settingOfId(id).title };
+    if (says === null || typeof says !== "object") return { ...setting, inUse: valueWords(id, values[id]), fileSays: valueWords(id, says) };
+    // As it's written, with its variables by name on both sides: one filled in would look like a change.
+    const was = writtenOf(view, id);
+    const whole = (value: unknown) => (value === undefined ? "not set" : JSON.stringify(value, null, 2));
+    return { ...setting, inUse: whole(was), fileSays: whole(says), changes: valueChanges(was, says).map(({ at, ...change }) => ({ ...change, place: placeWords(id, at) })) };
+  });
 }
 
 /**

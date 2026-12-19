@@ -10,6 +10,10 @@ shown beside it.
 
 ## Unreleased
 
+- **A setting you changed in `settings.jsonc` is asked about, not warned about.** Settings asks "Use your change to
+  settings.jsonc?", and for a list, such as the kinds of terminal, shows only what you changed instead of both texts
+  whole.
+
 ## 0.70.4 — 2026-12-19
 
 - **Each view remembers its own tools.** The board's **Lanes** and **Options**, the list's **Group by**, **Columns** and
