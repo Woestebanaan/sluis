@@ -105,12 +105,17 @@ export interface KindAddressCheck extends KindAddress {
   words: string;
 }
 
-/** How a network treats one address, from the settings alone. */
-export function kindAddressVerdict(address: Pick<KindAddress, "host" | "port">, choice: TerminalNetworkChoice): Pick<KindAddressCheck, "verdict" | "words"> {
+/**
+ * How a network treats one address, from the settings alone, on a cluster whose word is `held`:
+ * one known not to hold a terminal to its network keeps nothing back, whatever the network says,
+ * and to list an address there is no advice, since a list can't be chosen.
+ */
+export function kindAddressVerdict(address: Pick<KindAddress, "host" | "port">, choice: TerminalNetworkChoice, held?: boolean): Pick<KindAddressCheck, "verdict" | "words"> {
   const { host, port } = address;
   if (isLoopback(host)) {
     return { verdict: "itself", words: "That's the container itself, not this computer. Name this computer as the cluster reaches it, such as host.minikube.internal from Minikube." };
   }
+  if (held === false) return { verdict: "through", words: "The cluster doesn't hold a terminal to its network, so nothing is kept back." };
   if (choice.network === "none") return { verdict: "blocked", words: "None lets nothing through." };
   const listIt = `Choose The addresses listed, and list ${kindAddressLabel(address)}.`;
   if (choice.network === "internet") {
@@ -133,9 +138,12 @@ export function kindAddressVerdict(address: Pick<KindAddress, "host" | "port">, 
   return { verdict: "blocked", words: `It isn't in the list. Add ${kindAddressLabel(address)}.` };
 }
 
+/** What a test on a cluster that keeps nothing back is worth: the address answers, but not that its network lets it through. */
+export const kindTestNotHeldWords = (context: string): string => `${context} doesn't hold a terminal to its network, so this doesn't say whether a cluster that does would let it through.`;
+
 /** Each address a kind needs, with how the network treats it: what Settings and New terminal say before any container. */
-export function kindAddressChecks(files: TerminalProfile["files"], choice: TerminalNetworkChoice): KindAddressCheck[] {
-  return kindAddresses(files, choice).map((address) => ({ ...address, ...kindAddressVerdict(address, choice) }));
+export function kindAddressChecks(files: TerminalProfile["files"], choice: TerminalNetworkChoice, held?: boolean): KindAddressCheck[] {
+  return kindAddresses(files, choice).map((address) => ({ ...address, ...kindAddressVerdict(address, choice, held) }));
 }
 
 /** What the test container tries: each address with a port, but never the container itself. */
@@ -221,6 +229,6 @@ export function kindTestLines(test: KindTest, kind: Pick<TerminalProfile, "files
   const lines = [`Tested ${test.kind} on ${test.context} at ${test.at}${kind && !kindTestIsCurrent(test, kind) ? ", before the kind's network or addresses changed" : ""}.`];
   if (test.tried.length === 0) lines.push("It names no address to try: no config file names one, and its network lists none.");
   for (const tried of test.tried) lines.push(`${kindAddressLabel(tried)} (from ${tried.from.join(" and ")}): ${kindTriedWords(tried, test.network)}.`);
-  if (test.held === false) lines.push(`${test.context} doesn't hold a terminal to its network, so reached proves nothing there.`);
+  if (test.held === false) lines.push(kindTestNotHeldWords(test.context));
   return lines;
 }

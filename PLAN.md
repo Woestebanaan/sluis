@@ -6654,7 +6654,12 @@ first that answers, or one I choose where there are several). Two parts:
   two minutes), with the kind's network made as for a start, its names looked up in the
   container as a start does. It tries each of those addresses and ports and says, for each: the
   name found or not, and reached, refused, or no answer within a few seconds. On a cluster known
-  not to hold the network, it says that "reached" proves nothing there.
+  not to hold the network, it says that this doesn't say whether a cluster that does would let it
+  through. What the page says from the settings alone goes by the cluster too (2026-12-19, after
+  my own Minikube's page said both "this would let it reach anything" and "Nothing in it reaches
+  the network", and told me to list an address where a list can't be chosen): on one known not to
+  hold it nothing is kept back, so it names no address as blocked, and None is said to let
+  everything through and nothing else. `read_settings` the same, when no cluster that's on holds it.
 
 The result is kept per kind and cluster, shown under the kind with when, and `read_settings`
 gives it. What it doesn't test: a key (no secret goes into the test), what a server answers once

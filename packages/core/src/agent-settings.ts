@@ -228,10 +228,17 @@ const kindsOf = (facts: AgentSettingsFacts): TerminalProfile[] => {
   return Array.isArray(kinds) ? (kinds as TerminalProfile[]) : [];
 };
 
+/** False where every cluster switched on is known not to hold a terminal to its network, as Settings has it: a kind is for all of them. */
+function heldAnywhere(facts: AgentSettingsFacts): false | undefined {
+  const used = [...enabledContexts(facts)];
+  const loose = new Set(facts.clusterNetworks.filter((network) => network.held === false).map((network) => `${network.context} ${network.server}`));
+  return used.length > 0 && used.every((one) => loose.has(one)) ? false : undefined;
+}
+
 /** What a kind's network won't let through of what it needs, from the settings alone: a line for each. */
 const kindNetworkLines = (facts: AgentSettingsFacts): string[] =>
   kindsOf(facts).flatMap((kind) =>
-    kindAddressChecks(kind.files, kind)
+    kindAddressChecks(kind.files, kind, heldAnywhere(facts))
       .filter((check) => check.verdict === "blocked" || check.verdict === "itself")
       .map((check) => `${kind.name} needs ${kindAddressLabel(check)} (from ${check.from.join(" and ")}), and its network won't let it through: ${check.words}`),
   );

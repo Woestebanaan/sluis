@@ -101,12 +101,23 @@ test.describe("Settings, Terminals", () => {
     await context(page, "sluis-pretend").getByRole("button", { name: "Test the network of sluis-pretend again" }).click();
     await expect(context(page, "sluis-pretend")).toContainText("sluis-pretend doesn't hold a terminal to its network, so None and a list would let it reach anything. The cluster needs a network plugin that enforces NetworkPolicies.");
     await expect(shell).toContainText("No cluster you switched on holds a terminal to its network, so this would let it reach anything. Choose the internet.");
+    // And only that: what None is for isn't so there.
+    await expect(shell).not.toContainText("Nothing in it reaches the network");
+    await expect(shell).not.toContainText("It reaches nothing");
     await shell.getByLabel("Shell: network").click();
     await expect(page.getByRole("option", { name: "None" })).toBeDisabled();
     await expect(page.getByRole("option", { name: "The addresses listed" })).toBeDisabled();
     await page.getByRole("option", { name: "The internet" }).click();
     await expect(shell.getByLabel("Shell: network")).toHaveText("The internet");
     await expect(shell).not.toContainText("No cluster you switched on holds a terminal to its network");
+
+    // A kind that asks a model's server at home: nothing is kept from it there, so there's no advice to list it, which can't be chosen.
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
+    await page.getByRole("menuitem", { name: "Qwen Code", exact: true }).click();
+    const qwen = kind(page, "Qwen Code");
+    await expect(qwen.getByLabel("Qwen Code: network")).toHaveText("The internet");
+    await expect(qwen.getByRole("button", { name: "Test it on sluis-pretend" })).toBeVisible();
+    await expect(qwen).not.toContainText("which the internet leaves out");
 
     await page.unrouteAll({ behavior: "ignoreErrors" });
     // As I'd say it in the app: the reset's file is written outside it, and a cluster or a kind taken out there waits for a yes.

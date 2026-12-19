@@ -10,6 +10,10 @@ shown beside it.
 
 ## Unreleased
 
+- **The advice about a terminal's network fits your cluster.** On a cluster that doesn't hold a terminal to its network,
+  such as Minikube as it comes, Settings and New terminal no longer say that nothing gets through, or tell you to list
+  an address there: they say to choose the internet, which reaches everything there.
+
 ## 0.70.1 — 2026-12-19
 
 - **Reset is in About.** Settings › About has a **Reset…** button, and Reset is no longer a section of its own. It

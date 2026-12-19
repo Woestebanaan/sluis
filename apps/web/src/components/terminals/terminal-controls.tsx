@@ -587,6 +587,8 @@ function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: Termi
   const [listing, setListing] = useState(false);
   const network = listing ? "addresses" : kind.network;
   const unheld = useNetworkHeld().none;
+  // None or a list, where no cluster holds it: what it's for isn't so there, and only that is said.
+  const cantHold = unheld && !networkChoosable(network, { held: false });
   const variables = variablesNamedIn(kind);
   const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
@@ -648,7 +650,7 @@ function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: Termi
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">
             <KindSecrets kind={kind} onSave={(next) => set({ secrets: next })} />
           </Field>
-          <Field label="Network" hint={`${TERMINAL_NETWORK_WORDS[network].description} New terminal starts with it, and can choose another for one start.`}>
+          <Field label="Network" hint={`${cantHold ? "" : `${TERMINAL_NETWORK_WORDS[network].description} `}New terminal starts with it, and can choose another for one start.`}>
             <Select
               value={network}
               onValueChange={(chosen) => {
@@ -671,7 +673,7 @@ function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: Termi
                 ))}
               </SelectContent>
             </Select>
-            {unheld && !networkChoosable(network, { held: false }) && <p className="text-xs text-amber-700 dark:text-amber-400">No cluster you switched on holds a terminal to its network, so this would let it reach anything. Choose the internet.</p>}
+            {cantHold && <p className="text-xs text-amber-700 dark:text-amber-400">No cluster you switched on holds a terminal to its network, so this would let it reach anything. Choose the internet.</p>}
             {network === "addresses" && (
               <KindText
                 label={`${kind.name}: addresses`}
@@ -686,7 +688,7 @@ function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: Termi
                 }}
               />
             )}
-            {network === "none" && <p className="text-xs text-amber-700 dark:text-amber-400">{NO_NETWORK_WARNING}</p>}
+            {network === "none" && !cantHold && <p className="text-xs text-amber-700 dark:text-amber-400">{NO_NETWORK_WARNING}</p>}
           </Field>
           <Field label="Test" hint="Tries each address it needs from a small container with its network, on a cluster you switched on. No secret goes in.">
             <KindTestPart kind={used} />

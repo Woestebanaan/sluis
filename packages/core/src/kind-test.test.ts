@@ -47,6 +47,17 @@ describe("the addresses a kind needs (PLAN.md M33, a kind tested)", () => {
     expect(named("addresses", "http://127.0.0.1:9931", ["127.0.0.1:9931"])).toMatchObject({ verdict: "itself" });
   });
 
+  it("keeps nothing back on a cluster known not to hold a terminal to its network, and gives no advice that can't be followed there", () => {
+    const on = (network: "none" | "internet" | "addresses", held: boolean | undefined) => kindAddressChecks(QWEN_FILES, { network, addresses: [] }, held).map((check) => check.verdict);
+    for (const network of ["none", "internet", "addresses"] as const) {
+      expect(on(network, false)).toEqual(["through"]);
+      expect(on(network, true)).toEqual(["blocked"]);
+      expect(on(network, undefined)).toEqual(["blocked"]);
+    }
+    // The container itself is no matter of the network.
+    expect(kindAddressChecks([{ path: "~/.x.json", text: '{"u": "http://localhost:9931"}' }], { network: "internet", addresses: [] }, false)[0]).toMatchObject({ verdict: "itself" });
+  });
+
   it("tries each address with a port, never the container itself", () => {
     const addresses = kindAddresses([{ path: "~/.x.json", text: '{"a": "http://localhost:1", "b": "https://api.example.com"}' }], { network: "addresses", addresses: ["203.0.113.5"] });
     expect(kindTries(addresses)).toEqual([{ host: "api.example.com", port: 443 }]);
@@ -74,7 +85,7 @@ describe("what the test container found, in words", () => {
       "192.168.64.1:9931 (from ~/.qwen/settings.json and the network's list): reached.",
       "model.example.com:443 (from the network's list): found as 192.0.2.10, no answer within 3 seconds: the network doesn't let it through, or nothing is there.",
       "203.0.113.5 (from the network's list): not tried: no port to try. List it with one, such as :443.",
-      "minikube doesn't hold a terminal to its network, so reached proves nothing there.",
+      "minikube doesn't hold a terminal to its network, so this doesn't say whether a cluster that does would let it through.",
     ]);
   });
 

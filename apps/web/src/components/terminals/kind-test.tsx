@@ -1,12 +1,13 @@
 /**
  * A kind of terminal tested, under the kind in Settings › Terminals (PLAN.md M33, "A kind tested,
  * on my click"). From the settings alone, what it needs that its network won't let through: the
- * addresses its config files name and its list's entries (`kindAddressChecks`). On my click, Test
+ * addresses its config files name and its list's entries (`kindAddressChecks`), which is nothing
+ * on a cluster known not to hold a terminal to its network. On my click, Test
  * it: a small container on a cluster I switched on, with the kind's network, looks the names up
  * and tries each address (POST /api/terminals/kinds/test). No secret goes in. Its last test on
  * each cluster is kept and shown with when, and the agent reads it with the settings.
  */
-import { type ClusterRow, isLoopback, kindAddressChecks, kindAddressLabel, type KindTest, kindTestIsCurrent, kindTriedWords, type TerminalProfile } from "@planner/core";
+import { type ClusterRow, isLoopback, kindAddressChecks, kindAddressLabel, type KindTest, kindTestIsCurrent, kindTestNotHeldWords, kindTriedWords, type TerminalProfile } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
@@ -38,7 +39,7 @@ function Found({ test, kind }: { test: KindTest; kind: TerminalProfile }) {
           ))}
         </ul>
       )}
-      {test.held === false && <p className={AMBER}>{test.context} doesn&apos;t hold a terminal to its network, so reached proves nothing there.</p>}
+      {test.held === false && <p className={AMBER}>{kindTestNotHeldWords(test.context)}</p>}
     </div>
   );
 }
@@ -53,7 +54,7 @@ export function KindTestPart({ kind }: { kind: TerminalProfile }) {
     mutationFn: api.testKind,
     onSuccess: (found) => client.setQueryData<KindTest[]>(queryKeys.kindTests, (all = []) => [...all.filter((one) => !(one.kind === found.kind && one.context === found.context && one.server === found.server)), found]),
   });
-  const checks = kindAddressChecks(kind.files, kind).filter((check) => check.verdict === "blocked" || check.verdict === "itself");
+  const checks = kindAddressChecks(kind.files, kind, context?.network?.held).filter((check) => check.verdict === "blocked" || check.verdict === "itself");
   const last = context && tests.find((one) => one.kind === kind.name && one.context === context.name && one.server === context.server);
   const testing = test.isPending && test.variables.kind === kind.name;
 

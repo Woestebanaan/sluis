@@ -339,8 +339,8 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   // None and a list only on a cluster that holds a terminal to its network, or isn't known not to (2026-12-18).
   const networkHeld = !place || networkChoosable(network, place.network);
   const networkReady = networkHeld && (network !== "addresses" || (entries.length > 0 && entryProblems.length === 0));
-  // What the kind needs that this network won't let through, from the settings alone (PLAN.md M33). None says it of everything already.
-  const unreached = kind && network !== "none" ? kindAddressChecks(kind.files, { network, addresses: entries.filter((entry) => !networkEntryProblem(entry)) }).filter((check) => check.verdict === "blocked" || check.verdict === "itself") : [];
+  // What the kind needs that this network won't let through, from the settings alone (PLAN.md M33): nothing on a cluster known not to hold it. None says it of everything already.
+  const unreached = kind && network !== "none" ? kindAddressChecks(kind.files, { network, addresses: entries.filter((entry) => !networkEntryProblem(entry)) }, place?.network?.held).filter((check) => check.verdict === "blocked" || check.verdict === "itself") : [];
   // sluis's own without the tools I switched off in Settings, even ticked before I did.
   const sluisOff = useSetting("ai.mcp.sluisToolsOff").value;
   const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
@@ -562,9 +562,10 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                 />
               )}
               <p className="text-xs text-muted-foreground">
-                {TERMINAL_NETWORK_WORDS[network].description} {networkChoice ? `${kind.name}'s own is ${TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}.` : `${kind.name}'s own, from Settings.`}
+                {networkHeld && `${TERMINAL_NETWORK_WORDS[network].description} `}
+                {networkChoice ? `${kind.name}'s own is ${TERMINAL_NETWORK_WORDS[kind.network].label.toLowerCase()}.` : `${kind.name}'s own, from Settings.`}
               </p>
-              {network === "none" && <p className={amber}>{NO_NETWORK_WARNING}</p>}
+              {network === "none" && networkHeld && <p className={amber}>{NO_NETWORK_WARNING}</p>}
               {network === "addresses" && entries.length === 0 && <p className={amber}>List at least one address or name, or choose another network.</p>}
               {entryProblems.map((problem) => (
                 <p key={problem} className="text-xs text-destructive">

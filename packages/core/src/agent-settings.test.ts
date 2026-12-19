@@ -127,6 +127,9 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     const reading = agentSettingsSectionSchema.parse(agentSettingsReading(withKinds, "terminals"));
     const found = reading.found.join("\n");
     expect(found).toContain("Qwen Code needs 192.168.64.1:9931 (from ~/.qwen/settings.json), and its network won't let it through: A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931.");
+    // On a cluster that keeps nothing back, there's no such line, and no advice to list what can't be listed there.
+    const loose = facts({ ...withKinds, clusterNetworks: [{ context: MINIKUBE.name, server: MINIKUBE.server, held: false, at: "2026-12-18T21:05:00.000Z", by: "test" }] });
+    expect(agentSettingsSectionSchema.parse(agentSettingsReading(loose, "terminals")).found.join("\n")).not.toContain("its network won't let it through");
     expect(found).toContain("Tested Qwen Code on sluis-minikube at 2026-12-18T21:05:00.000Z. 192.168.64.1:9931 (from ~/.qwen/settings.json): no answer within 3 seconds");
     // A cluster that isn't switched on isn't said.
     expect(found).not.toContain("smeding");
