@@ -2,7 +2,7 @@
  * The pool against scripted servers (test/scripted-server.mjs over stdio, and one over Streamable
  * HTTP made here): never a real server. Each test's servers start in a folder of its own.
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -73,11 +73,14 @@ describe("a server with a command", () => {
     try {
       const line: McpServer = { ...SCRIPTED, env: { SCRIPT_KEY: "${secret:scripted}", PLAIN: "as written" } };
       const said = JSON.parse(textOf(await pool.call("scripted", line, "started_with", { variable: "SCRIPT_KEY" }, { holder: "t" }))) as { cwd: string; names: string[]; value: string };
-      expect(said.cwd).toBe(path.join(folder, "scripted"));
+      // As the system names it: on a Mac the temporary folder is under /var, a link to /private/var, which the server is told.
+      expect(said.cwd).toBe(realpathSync(path.join(folder, "scripted")));
       expect(said.value).toBe("made-up-scripted-key");
       expect(said.names).toContain("PLAIN");
       expect(said.names).not.toContain("SLUIS_OWN_SECRET_FOR_THE_TEST");
-      expect(said.names.every((name) => ["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "PLAIN", "SCRIPT_KEY"].includes(name))).toBe(true);
+      // A Node program on a Mac sets __CF_USER_TEXT_ENCODING (the user's text encoding) for itself when it starts: macOS's, not passed by sluis.
+      const itsOwn = process.platform === "darwin" ? ["__CF_USER_TEXT_ENCODING"] : [];
+      expect(said.names.filter((name) => !["HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "PLAIN", "SCRIPT_KEY", ...itsOwn].includes(name))).toEqual([]);
     } finally {
       delete process.env.SLUIS_OWN_SECRET_FOR_THE_TEST;
     }
