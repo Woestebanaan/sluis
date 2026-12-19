@@ -43,8 +43,8 @@ describe("parseQueryText", () => {
   it("puts what the filter bar's fields show into the flat fields", () => {
     expect(parse('project in (SHOP) and status in (todo, "in progress") and kind = bug')).toEqual({ projects: ["SHOP"], status: ["todo", "in_progress"], kinds: ["bug"] });
     expect(parse("tool = jira")).toEqual({ sources: ["jira"] });
-    // GitHub can't be connected yet, so the query line doesn't know it (PLAN.md M34).
-    expect(() => parse("tool = github")).toThrow(QueryTextError);
+    expect(parse("tool = GitHub")).toEqual({ sources: ["github"] });
+    expect(() => parse("tool = gitlab")).toThrow(QueryTextError);
     expect(parse('tool = "Azure DevOps" and status = "To do"')).toEqual({ sources: ["azure-devops"], status: ["todo"] });
     expect(parse('text ~ "delivery date" and updated >= 2026-11-01')).toEqual({ text: "delivery date", updatedSince: "2026-11-01T00:00:00Z" });
     expect(parse("drafted = yes and planned = yes")).toEqual({ drafted: true, planned: true });
@@ -130,6 +130,9 @@ describe("parseQueryText", () => {
 
   it("reads the exceptions after also", () => {
     expect(parse("kind = bug also SHOP-14, children of #1207")).toEqual({ kinds: ["bug"], also: { ids: ["jira:SHOP-14"], childrenOf: ["ado:1207"] } });
+    // A GitHub issue as GitHub writes it, or by its id in full (PLAN.md M34).
+    expect(parse("id in (acme/shop#12, gh:acme/web.app#3)")).toEqual({ where: { field: "id", in: ["gh:acme/shop#12", "gh:acme/web.app#3"] } });
+    expect(print(parse("parent = acme/shop#12"))).toBe("parent = acme/shop#12");
     expect(parse("also children of group:jira:bug, new:dft_1")).toEqual({ also: { ids: ["new:dft_1"], childrenOf: ["group:jira:bug"] } });
   });
 

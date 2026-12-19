@@ -18,7 +18,7 @@
  * A token saved for a tool that isn't connected does nothing yet, and the slot says so right
  * where it was saved, with what the tool still needs: its rows are above the token's.
  */
-import { connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, SOURCE_LABELS, useMismatch, type SettingId } from "@planner/core";
+import { connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, SOURCE_LABELS, SOURCE_SLOT, sourceSchema, useMismatch, type SettingId } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -66,7 +66,8 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
   const locked = view && !view.canSave[use] ? NO_KEY : undefined;
   const values = valuesOf(useSettings().data);
   // The tool this is a token of, when it's a tool's, and what its connection still needs.
-  const tool = id.startsWith("connections.jira.") ? ({ needs: "jira", name: SOURCE_LABELS.jira } as const) : id.startsWith("connections.azureDevOps.") ? ({ needs: "azureDevOps", name: SOURCE_LABELS["azure-devops"] } as const) : undefined;
+  const source = sourceSchema.options.find((one) => id.startsWith(`connections.${SOURCE_SLOT[one]}.`));
+  const tool = source ? { needs: SOURCE_SLOT[source], name: SOURCE_LABELS[source] } : undefined;
   const needs = tool ? connectionNeeds(values)[tool.needs] : [];
   const missing = secrets !== undefined && secretsToMind(values, secrets, new Date()).some((one) => one.name === named && one.about === "missing");
 

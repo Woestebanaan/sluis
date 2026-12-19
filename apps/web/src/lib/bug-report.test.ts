@@ -114,7 +114,7 @@ describe("technicalDetails", () => {
         "- Size: 1280 × 820 at 2×",
         "- Page: /views/board",
         "- Time zone: Europe/Amsterdam",
-        "- Jira: 2 projects, with write token; Azure DevOps: not connected",
+        "- Jira: 2 projects, with write token; Azure DevOps: not connected; GitHub: not connected",
         "- AI: on; duplicate detection: off",
         "- Last sync: 2026-12-11T09:10:00.000Z",
         "",

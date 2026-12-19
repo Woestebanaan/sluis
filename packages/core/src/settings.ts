@@ -45,13 +45,27 @@ export const adoConnectionSchema = z.object({
 });
 export type AdoConnection = z.infer<typeof adoConnectionSchema>;
 
+/** A GitHub Project as sluis names one: its owner and number, "acme/1". */
+const GITHUB_PROJECT = /^([A-Za-z0-9][A-Za-z0-9-]*)\/(\d+)$/;
+/** A Project's address on github.com, an organization's or a person's, with whatever follows it (a view, a query). */
+const GITHUB_PROJECT_ADDRESS = /^https:\/\/github\.com\/(?:orgs|users)\/([A-Za-z0-9][A-Za-z0-9-]*)\/projects\/(\d+)(?:[/?#].*)?$/;
+
+/** A Project by its owner and number, or by its address, which is kept as the owner and number. */
+const githubProject = text.transform((value, context) => {
+  const match = GITHUB_PROJECT.exec(value) ?? GITHUB_PROJECT_ADDRESS.exec(value);
+  if (match?.[1] && match[2]) return `${match[1]}/${Number(match[2])}`;
+  context.addIssue({ code: "custom", message: "Give a Project by its owner and number, such as acme/1, or paste its address from github.com." });
+  return z.NEVER;
+});
+
 /**
- * GitHub's connection: the Projects that are read, each by its owner and number, as "my-org/12"
- * (PLAN.md M34, choice 1). There's no setting that makes one yet: it comes with GitHub's reader.
+ * GitHub's connection: the Projects sluis reads (PLAN.md M34, choice 1), each as its owner and
+ * number. github.com only, so there's no address to set.
  */
-export interface GithubConnection {
-  projects: string[];
-}
+export const githubConnectionSchema = z.object({
+  projects: z.array(githubProject).min(1, { error: "Name at least one GitHub Project." }).transform(unique),
+});
+export type GithubConnection = z.infer<typeof githubConnectionSchema>;
 
 // ---------------------------------------------------------------------------
 // AI: whether it's on, and the models

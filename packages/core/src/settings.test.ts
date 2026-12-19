@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoConnectionSchema, aiOn, aiSettingsSchema, effortSchema, jiraConnectionSchema, modelEffortsInputSchema, modelListInputSchema, NO_AI } from "./settings";
+import { adoConnectionSchema, aiOn, aiSettingsSchema, effortSchema, githubConnectionSchema, jiraConnectionSchema, modelEffortsInputSchema, modelListInputSchema, NO_AI } from "./settings";
 
 const jira = { baseUrl: "https://example.atlassian.net/", email: " me@example.com ", projects: ["SHOP", "PAY", "SHOP"] };
 
@@ -33,6 +33,26 @@ describe("an Azure DevOps connection", () => {
   it("refuses an address where the organization's name goes", () => {
     expect(adoConnectionSchema.safeParse({ ...ado, org: "https://dev.azure.com/example" }).error?.issues[0]?.message).toMatch(/only the organization's name/);
     expect(adoConnectionSchema.safeParse({ ...ado, projects: [] }).error?.issues[0]?.message).toMatch(/at least one Azure DevOps project/);
+  });
+});
+
+describe("a GitHub connection (PLAN.md M34)", () => {
+  const projects = (...given: string[]) => githubConnectionSchema.safeParse({ projects: given });
+
+  it("takes a Project by its owner and number, or by its address on github.com, and keeps the owner and number", () => {
+    expect(projects("acme/1", " sam-lee/12 ").data).toEqual({ projects: ["acme/1", "sam-lee/12"] });
+    expect(projects("https://github.com/orgs/acme/projects/1", "https://github.com/users/sam-lee/projects/12/views/3?layout=board").data).toEqual({ projects: ["acme/1", "sam-lee/12"] });
+    // One Project written both ways is one Project.
+    expect(projects("acme/1", "https://github.com/orgs/acme/projects/1/").data).toEqual({ projects: ["acme/1"] });
+    expect(Object.keys(githubConnectionSchema.shape)).toEqual(["projects"]);
+  });
+
+  it("refuses what isn't a Project: a repository, an address elsewhere, a path that would reach another part of GitHub's API", () => {
+    const refused = /Give a Project by its owner and number, such as acme\/1, or paste its address from github\.com/;
+    for (const not of ["acme/shop", "acme", "acme/1/items", "../orgs/acme/1", "acme/1?x=1", "https://github.example.com/orgs/acme/projects/1", "http://github.com/orgs/acme/projects/1", "https://github.com/acme/shop/issues/1"]) {
+      expect(projects(not).error?.issues[0]?.message, not).toMatch(refused);
+    }
+    expect(projects().error?.issues[0]?.message).toMatch(/at least one GitHub Project/);
   });
 });
 

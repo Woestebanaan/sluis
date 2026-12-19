@@ -9,9 +9,10 @@ import { randomBytes } from "node:crypto";
 import type { FetchLike } from "@planner/connectors";
 import { createReplayFetch, loadFixtureFile } from "@planner/connectors/fixtures";
 import { mappingOf, type SettingId } from "@planner/core";
-import { readMappingFound, removeNamedSecret, saveNamedSecret, type Connection, type SettingsKeys } from "@planner/db";
+import { boards, placements, readFound, readMappingFound, removeNamedSecret, saveNamedSecret, workItems, type Connection, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { detectMe, rebuildPlacements, syncFull, syncPoll } from "./jobs";
 import { liveModels, liveReaders, lookForMapping, type WorkerSettings } from "./live";
 
 let connection: Connection & { migrate(): Promise<void> };
@@ -49,6 +50,77 @@ const ado = { "connections.azureDevOps.organization": "example", "connections.az
 const settingsOf = (lines: Lines = {}) => testSettings(lines, db());
 /** A token saved as Settings › Secrets saves one: for reading unless said otherwise, under the name a setting names. */
 const saveToken = (name: string, value = "not-a-token", use: "read" | "write" = "read") => saveNamedSecret(db(), keys, { name, use, value }, NOW);
+
+describe("a GitHub Project, from the settings to the database (PLAN.md M34)", () => {
+  const github = loadFixtureFile("github.json");
+  /** The recorded Project at api.github.com, counting what's asked and refusing anything that isn't a read. */
+  const recordedGithub = () => {
+    const replay = createReplayFetch(github.exchanges, "https://api.github.com");
+    const sent: string[] = [];
+    const fetch: FetchLike = (url, init) => {
+      sent.push(`${init.method ?? "GET"} ${url}`);
+      return replay(url, init);
+    };
+    return { sent, fetch };
+  };
+
+  it("is read once it's named and its read token is saved, by its address too, with no look needed first", async () => {
+    const site = recordedGithub();
+    const settings = settingsOf({ "connections.github.projects": ["https://github.com/orgs/acme/projects/1"] });
+    const readers = liveReaders(db(), workerKeys, settings, env, { fetch: site.fetch, now: () => NOW });
+    expect(await readers()).toMatchObject({ readers: [], mode: "live", problems: ["GitHub has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as github.read."] });
+
+    await saveToken("github.read");
+    const { readers: live, problems } = await readers();
+    expect(live.map((reader) => [reader.system, reader.projects])).toEqual([["github", ["acme/1"]]]);
+    expect(problems).toEqual([]);
+    // Its part of the mapping has an answer for everything, so nothing was asked of GitHub to build its reader.
+    expect(site.sent).toEqual([]);
+    expect(await readMappingFound(db())).toEqual({});
+
+    // The first read is the sync of changes a new connection starts, then the full one with the board.
+    const first = await syncPoll({ db: db(), readers: live, now: () => NOW });
+    expect(first.projects).toMatchObject([{ source: "github", project: "acme/1", read: 8, changed: 8 }]);
+    expect(first.projects[0]?.error).toBeUndefined();
+    await syncFull({ db: db(), readers: live, now: () => NOW });
+    expect(await rebuildPlacements({ db: db(), readers: live })).toEqual({ boards: 1, placements: 6 });
+
+    const items = await db().select().from(workItems);
+    expect(items).toHaveLength(8);
+    for (const item of items) expect(item).toMatchObject({ source: "github", project: "acme/1", id: expect.stringMatching(/^gh:acme\/(shop|web)#\d+$/), url: expect.stringMatching(/^https:\/\/github\.com\/acme\//) });
+    // The label bug makes a bug with nothing set, and an issue type does by its name.
+    const kinds = Object.fromEntries(items.map((item) => [item.id, item.kind]));
+    expect(kinds["gh:acme/shop#1"]).toBe("bug");
+    expect(items.filter((item) => item.kind === "bug").length).toBeGreaterThanOrEqual(2);
+    expect((await db().select().from(boards)).map((board) => [board.id, board.source, board.config.tool])).toEqual([["gh:acme/1", "github", "github"]]);
+    expect(new Set((await db().select().from(placements)).map((row) => row.boardId))).toEqual(new Set(["gh:acme/1"]));
+
+    // Whose the token is counts as me, found from GitHub and kept as the layer under the file.
+    expect(await detectMe({ db: db(), readers: live })).toBe(true);
+    expect((await readFound(db())).me.github).toBe("alex@example.com");
+    // All of it read, and nothing else: the worker holds no way to change a tool.
+    for (const request of site.sent) expect(request).toMatch(/^GET https:\/\/api\.github\.com\//);
+  });
+
+  it("is looked in by the full sync's look, which keeps what it offers for the settings page", async () => {
+    const site = recordedGithub();
+    await saveToken("github.read");
+    const counted = { refounds: 0, settings: settingsOf({ "connections.github.projects": ["acme/1"] }) };
+    const settings: WorkerSettings = { ...counted.settings, refound: async () => void (counted.refounds += 1) };
+    expect(await lookForMapping(db(), workerKeys, settings, env, { fetch: site.fetch, now: () => NOW })).toBe(true);
+    expect(await readMappingFound(db())).toEqual({ github: { at: NOW.toISOString(), problems: [], statuses: ["Todo", "In Progress", "Done"], types: ["Task", "Bug", "Feature"] } });
+    expect(counted.refounds).toBe(1);
+  });
+
+  it("isn't read once its Projects are taken out of the settings", async () => {
+    await saveToken("github.read");
+    const settings = settingsOf({ "connections.github.projects": ["acme/1"] });
+    const readers = liveReaders(db(), workerKeys, settings, env, { fetch: noNetwork });
+    expect((await readers()).readers.map((reader) => reader.system)).toEqual(["github"]);
+    settings.set({ "connections.github.projects": undefined });
+    expect(await readers()).toMatchObject({ readers: [], problems: [expect.stringMatching(/Nothing is connected yet/)] });
+  });
+});
 
 describe("the worker's readers", () => {
   it("are none until I connect a tool, and the worker says where to do that", async () => {

@@ -41,7 +41,7 @@ export interface LookDeps {
 export async function lookForMapping(db: Db, keys: SettingsKeys, settings: WorkerSettings, env: Record<string, string | undefined>, deps: LookDeps = {}): Promise<boolean> {
   const now = (deps.now ?? (() => new Date()))();
   const found = await findMapping(await readToolAccess(db, keys, settings.values(), "read"), env, { now, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
-  if (!found.jira && !found.azureDevOps) return false;
+  if (!found.jira && !found.azureDevOps && !found.github) return false;
   await saveMappingFound(db, found, now);
   await settings.refound();
   return true;

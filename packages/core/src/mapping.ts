@@ -69,16 +69,19 @@ export const adoMappingSchema = z.strictObject({
   boards: z.array(adoBoardRefSchema).default([]),
 });
 
+/** The label every new GitHub repository has for a bug: what makes an issue without a type a bug, until I say otherwise. */
+const USUAL_KIND_LABELS = { bug: "bug" } as const;
+
 /**
  * GitHub's part (PLAN.md M34). Every setting has an answer when it's left out, so a Project is
- * read before anything is filled in. The Project's fields for sprints, priority, points and dates
+ * read before anything is filled in, and before sluis looked in it. The Project's fields for sprints, priority, points and dates
  * come later, each a step of its own.
  */
-const githubMappingSchema = z.strictObject({
+export const githubMappingSchema = z.strictObject({
   /** An issue type's name to its kind. A type that isn't named is a task, and Bug a bug (USUAL_KINDS). */
   kinds: kindsSchema.default({}),
-  /** A label's name to the kind an issue without a type gets from it, such as { bug: "bug", epic: "epic" } (choice 10). */
-  kindLabels: kindsSchema.default({}),
+  /** A label's name to the kind an issue without a type gets from it, such as { bug: "bug", epic: "epic" } (choice 10). Left out, the label `bug` is a bug. */
+  kindLabels: kindsSchema.default(USUAL_KIND_LABELS),
   /** A Status option's name to what it means, for an option whose name doesn't say (statusCategoryByName). */
   statuses: z.record(z.string(), statusCategorySchema).default({}),
 });
@@ -162,9 +165,8 @@ export type GithubFound = z.infer<typeof githubFoundSchema>;
 export const mappingFoundSchema = z.object({ jira: jiraFoundSchema.optional(), azureDevOps: adoFoundSchema.optional(), github: githubFoundSchema.optional() });
 export type MappingFound = z.infer<typeof mappingFoundSchema>;
 
-/** Bug is a bug in both tools, whatever level or category its type has: what counts for a tool sluis looked in, until I say otherwise. */
+/** Bug is a bug in every tool, whatever level or category its type has: what counts for a tool sluis looked in, until I say otherwise. */
 export const USUAL_KINDS = { Bug: "bug" } as const;
-
 /** Each part's tool by name, and what a look that found nothing to map means there. */
 export const MAPPING_PART_TOOL: Record<MappingPart, string> = { jira: "Jira", azureDevOps: "Azure DevOps", github: "GitHub" };
 const NOTHING_FOUND: Record<MappingPart, string> = {

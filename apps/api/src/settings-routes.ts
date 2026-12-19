@@ -106,7 +106,7 @@ async function formBody<T extends z.ZodType>(c: Context, schema: T): Promise<{ v
 }
 
 /** The settings that say who I am in a tool: a person the sync has seen there. */
-const ME: readonly SettingId[] = ["connections.jira.me", "connections.azureDevOps.me"];
+const ME: readonly SettingId[] = ["connections.jira.me", "connections.azureDevOps.me", "connections.github.me"];
 
 export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void {
   const { db, keys, store } = deps;

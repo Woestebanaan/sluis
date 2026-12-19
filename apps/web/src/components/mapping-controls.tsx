@@ -10,7 +10,7 @@
  * id when I leave the field. Saving changes nothing in Jira or Azure DevOps; it has everything
  * read again, since every item is read differently with another mapping.
  */
-import { KIND_LABELS, kindSchema, PRIORITY_LABELS, sameValue, type AdoBoardRef, type FieldOption, type JiraFound, type Priority, type SettingId, type SettingsView } from "@planner/core";
+import { KIND_LABELS, kindSchema, PRIORITY_LABELS, sameValue, statusCategorySchema, type AdoBoardRef, type FieldOption, type JiraFound, type Priority, type SettingId, type SettingsView, type StatusCategory } from "@planner/core";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { draftKeys, TextControl, useDraftText, type SettingControlProps } from "@/components/setting-row";
@@ -196,6 +196,19 @@ const PRIORITIES: Priority[] = [1, 2, 3, 4];
 /** Type names that count as another kind than their level or category says. */
 export function KindsControl(props: SettingControlProps) {
   return <NamedList props={props} choices={KINDS} words={KIND_LABELS} first="bug" placeholder="Bug" add="Add a type" />;
+}
+
+/** Which kind an issue without a type is, by a label it has (GitHub; PLAN.md M34, choice 10). */
+export function KindLabelsControl(props: SettingControlProps) {
+  return <NamedList props={props} choices={KINDS} words={KIND_LABELS} first="bug" placeholder="bug" add="Add a label" />;
+}
+
+const STATUS_CATEGORIES = statusCategorySchema.options;
+const STATUS_CATEGORY_WORDS: Record<StatusCategory, string> = { todo: "To do", in_progress: "In progress", done: "Done" };
+
+/** What a GitHub Project's Status option means, by the option's name, for the ones whose name doesn't say. */
+export function StatusesControl(props: SettingControlProps) {
+  return <NamedList props={props} choices={STATUS_CATEGORIES} words={STATUS_CATEGORY_WORDS} first="todo" placeholder="Triage" add="Add a Status" />;
 }
 
 /** Priority names of my own, beyond the ones sluis knows. */

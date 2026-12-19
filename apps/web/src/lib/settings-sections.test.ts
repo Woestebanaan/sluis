@@ -25,6 +25,7 @@ describe("the Settings page's sections", () => {
     expect(partsOf("ai").map(({ label }) => label)).toEqual(["Chat model", "Memories", "Skills", "MCP servers", "Duplicate detection"]);
     expect(partsOf("connections")).toEqual([
       { key: "azureDevOps", label: "Azure DevOps" },
+      { key: "github", label: "GitHub" },
       { key: "jira", label: "Jira" },
     ]);
     expect([partsOf("planning"), partsOf("secrets")]).toEqual([[], []]);

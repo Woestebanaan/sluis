@@ -18,6 +18,7 @@ import {
   planFieldEdit,
   reconcileDrafts,
   reconcileItemIds,
+  systemOfItemId,
   systemOfOp,
   versionKey,
   withNewItemId,
@@ -133,7 +134,8 @@ export type StoreResult<T> = { ok: true; value: T } | { ok: false; status: 400 |
 
 /** What the checks in checkDrafts need to know about the items and catalog the ops name. */
 async function loadDraftFacts(db: Db, ops: readonly DraftOp[]): Promise<DraftFacts> {
-  const ids = [...new Set(ops.flatMap((op) => namedItemIds(op)))].filter((id) => /^(jira|ado):/.test(id));
+  // An item a tool holds, whichever tool: not a draft's new item, nor an address.
+  const ids = [...new Set(ops.flatMap((op) => namedItemIds(op)))].filter((id) => systemOfItemId(id) !== undefined);
   const fileIds = ops.flatMap((op) => (op.kind === "add-attachment" ? [op.file.id] : op.kind === "create" ? (op.attachments ?? []).map((file) => file.id) : []));
   const [items, meta, boards, files] = await Promise.all([readItemsById(db, ids), readMeta(db), readAllBoards(db), storedAttachmentFileIds(db, fileIds)]);
   const [relations, placementRows] = await Promise.all([

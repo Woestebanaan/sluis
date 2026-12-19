@@ -79,6 +79,7 @@ function ToolBox({ tool, inUse, children }: { tool: Source; inUse: boolean; chil
 
 const JIRA = mappingSettings("jira");
 const AZURE_DEVOPS = mappingSettings("azureDevOps");
+const GITHUB = mappingSettings("github");
 
 export function MappingSettings() {
   const settings = useSettings();
@@ -95,11 +96,19 @@ export function MappingSettings() {
   return (
     <div className="flex flex-col gap-6">
       {view.sampleData && <Note>This sluis runs on sample data, which has a mapping of its own. What you set here is kept, and used once it runs on your own tools.</Note>}
-      {!connected.jira && !connected.azureDevOps && <Note>Nothing is connected yet. Connect Jira or Azure DevOps under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
+      {!connected.jira && !connected.azureDevOps && !connected.github && <Note>Nothing is connected yet. Connect Jira, Azure DevOps or GitHub under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
       {connected.azureDevOps && (
         <ToolBox tool="azure-devops" inUse={mapping.azureDevOps !== undefined}>
           <Looked tool="azure-devops" at={found.azureDevOps?.at} problems={found.azureDevOps?.problems ?? []} missing={!mapping.azureDevOps} />
           {AZURE_DEVOPS.map((id) => (
+            <Setting key={id} id={id} />
+          ))}
+        </ToolBox>
+      )}
+      {connected.github && (
+        <ToolBox tool="github" inUse={mapping.github !== undefined}>
+          <Looked tool="github" at={found.github?.at} problems={found.github?.problems ?? []} missing={false} />
+          {GITHUB.map((id) => (
             <Setting key={id} id={id} />
           ))}
         </ToolBox>

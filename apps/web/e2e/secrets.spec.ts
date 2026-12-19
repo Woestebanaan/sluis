@@ -63,7 +63,7 @@ test.describe("Settings, Secrets", () => {
     await expect(secrets(page)).toContainText("Kept apart from your settings");
     const table = secrets(page).getByRole("table", { name: "Secrets" });
     await expect(table.getByRole("columnheader")).toContainText(["Name", "Opened for", "Saved", "Runs out", "Used by"]);
-    await expect(table.locator("tbody")).toHaveCount(6);
+    await expect(table.locator("tbody")).toHaveCount(7);
 
     const read = secret(page, "jira.read");
     await expect(read).not.toContainText("Not saved");

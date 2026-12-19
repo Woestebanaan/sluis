@@ -9,7 +9,7 @@
  * part of the mapping, so a tool that has none yet gets a stand-in for the look; nothing is read
  * with it but what `discover` reads.
  */
-import { adoMappingSchema, jiraMappingSchema, NO_MAPPING, SOURCE_SLOT, type MappingFound, type Source, type ToolAccess } from "@planner/core";
+import { adoMappingSchema, jiraMappingSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type MappingFound, type ToolAccess } from "@planner/core";
 import type { FetchLike } from "./http";
 import { errorText, type Discovery } from "./reader";
 import { createReaders } from "./readers";
@@ -35,11 +35,12 @@ function problemsOf(discovery: Discovery, standIn: boolean): string[] {
 export async function findMapping(access: ToolAccess, env: Record<string, string | undefined>, deps: { now: Date; fetch?: FetchLike }): Promise<MappingFound> {
   const at = deps.now.toISOString();
   const saved = access.mapping ?? NO_MAPPING;
-  const asked: Source[] = [...(access.jira?.token ? ["jira" as const] : []), ...(access.azureDevOps?.token ? ["azure-devops" as const] : [])];
+  const asked = sourceSchema.options.filter((tool) => access[SOURCE_SLOT[tool]]?.token);
   if (asked.length === 0) return {};
   const nothing = (problem: string): MappingFound => ({
     ...(asked.includes("jira") ? { jira: { at, problems: [problem], storyPoints: [], sprint: [], rank: [], startDate: [], boards: [] } } : {}),
     ...(asked.includes("azure-devops") ? { azureDevOps: { at, problems: [problem], storyPoints: [], boards: [] } } : {}),
+    ...(asked.includes("github") ? { github: { at, problems: [problem], statuses: [], types: [] } } : {}),
   });
 
   let built;
@@ -64,6 +65,7 @@ export async function findMapping(access: ToolAccess, env: Record<string, string
     const problems = problemsOf(discovery, !saved[part]);
     if (reader.system === "jira" && discovery.found.jira) found.jira = { at, problems, ...discovery.found.jira };
     if (reader.system === "azure-devops" && discovery.found.azureDevOps) found.azureDevOps = { at, problems, ...discovery.found.azureDevOps };
+    if (reader.system === "github" && discovery.found.github) found.github = { at, problems, ...discovery.found.github };
   }
   return found;
 }

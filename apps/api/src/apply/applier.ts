@@ -29,6 +29,7 @@ import {
 } from "@planner/connectors";
 import {
   SETTINGS_CONNECTIONS,
+  hasTokenSetting,
   DUPLICATE_PAIR_SEPARATOR,
   conflictRows,
   descriptionImageIds,
@@ -147,8 +148,11 @@ function failureText(error: unknown): string {
   return safeErrorText(error);
 }
 
+/** A tool with no setting for a write token can't be given one: changing its items isn't built yet (GitHub, PLAN.md M34). */
 const NO_WRITER = (system: Source) =>
-  `This app can't change items in ${SOURCE_LABELS[system]}: it has no write token for it. Add one in ${SETTINGS_CONNECTIONS}. Nothing was changed.`;
+  hasTokenSetting(system, "write")
+    ? `This app can't change items in ${SOURCE_LABELS[system]}: it has no write token for it. Add one in ${SETTINGS_CONNECTIONS}. Nothing was changed.`
+    : `This app can't change items in ${SOURCE_LABELS[system]} yet: they're read here, and changing them from the app isn't built. Nothing was changed.`;
 
 export function createApplier(deps: ApplierDeps): Applier {
   const { db, writers } = deps;

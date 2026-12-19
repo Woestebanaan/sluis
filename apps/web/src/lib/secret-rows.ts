@@ -33,8 +33,9 @@ export interface SecretToMind {
   why: string;
 }
 
-const TOOLS: readonly { tool: Source; connection: "jira" | "azureDevOps" }[] = [
+const TOOLS: readonly { tool: Source; connection: "jira" | "azureDevOps" | "github" }[] = [
   { tool: "azure-devops", connection: "azureDevOps" },
+  { tool: "github", connection: "github" },
   { tool: "jira", connection: "jira" },
 ];
 

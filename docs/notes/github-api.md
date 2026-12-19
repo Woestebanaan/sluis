@@ -273,6 +273,33 @@ parent and sub-issues field; a personal account's Project, and which tokens read
 plan's choice 7); what a fine-grained token gets; and an issue closing when its Status becomes
 Done.
 
+## The connection, tried end to end
+
+On 2026-12-19, with the reader wired to the settings (PLAN.md M34, Reading):
+
+- **On my own Project, reading only, in memory.** A test of the moment, not kept, ran the path
+  the app takes: the Project's address as a line of the settings (kept as its owner and
+  number), the token saved as the secret `github.read` in a database in memory, the worker's
+  readers built from those, then the first sync of changes, the look, a full sync, the board's
+  placements and a second sync of changes. 94 issues, 8 of them bugs by their label and 86
+  tasks, 35 comments on 16 issues, one board of three columns with all 94 cards placed, the
+  token's owner found as me. Requests: 20 for the first read (3.4 s), 6 for the look, 23 for
+  the full sync, 5 for a read with nothing new. That last one is 5 and not 2 because the
+  sync's cursor overlaps: the issues that changed within the overlap of the newest one come
+  back each time (24 here, all added to the Project in one go), and the ones with comments
+  have those asked again. Every request was a GET; the script refused anything else.
+- **The token** was the `gh` login's, a classic one with `repo`, `read:org` and `project`,
+  handed over in the process's environment and never written anywhere. Which of those a read
+  needs at the least wasn't tried: the README's step 21 names `read:project`, with `repo` for
+  a private repository and `read:org` for an organization's Project, as GitHub's pages have
+  it, and says what was tried.
+- **In a browser, on the recorded Project.** The app's backend on an empty folder, with the
+  recorded answers standing in for api.github.com behind a flag that isn't kept: the Project's
+  address pasted under Connections, a stand-in token saved, the first read starting by itself,
+  and the issues in the list, the board and the graph. It found one fault, fixed with a test:
+  a draft for a GitHub issue was refused as "There's no item", because the drafts' check knew
+  only Jira's and Azure DevOps's ids by how they start.
+
 ## Limits and scopes
 
 - Every REST answer has `x-ratelimit-limit` (5,000), `-remaining`, `-used`, `-reset` and

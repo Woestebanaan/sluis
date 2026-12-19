@@ -11,10 +11,13 @@ const adoFixture = loadFixtureFile("azure-devops.json");
 const ADO_BASE = `https://dev.azure.com/${FIXTURE_ADO_ORG}`;
 const replayJira = createReplayFetch(jiraFixture.exchanges, FIXTURE_JIRA_BASE_URL);
 const replayAdo = createReplayFetch(adoFixture.exchanges, ADO_BASE);
+const githubFixture = loadFixtureFile("github.json");
+const GITHUB_BASE = "https://api.github.com";
+const replayGithub = createReplayFetch(githubFixture.exchanges, GITHUB_BASE);
 /** The mapping the readers take with nothing chosen in settings.jsonc: what was found is the layer under the file. */
 const mappingFrom = (found: MappingFound): Mapping => mappingOf(resolveSettings(SETTINGS, { found: foundSettings({ mapping: found, me: {} }) }).values);
 /** The recorded sites, each at its own address. */
-const fetch: FetchLike = (url, init) => (url.startsWith(FIXTURE_JIRA_BASE_URL) ? replayJira(url, init) : replayAdo(url, init));
+const fetch: FetchLike = (url, init) => (url.startsWith(FIXTURE_JIRA_BASE_URL) ? replayJira(url, init) : url.startsWith(GITHUB_BASE) ? replayGithub(url, init) : replayAdo(url, init));
 
 const NOW = new Date("2030-01-01T08:00:00.000Z");
 /** Connected, with read tokens, and no mapping saved: a new installation after its first connection. */
@@ -51,6 +54,34 @@ describe("looking in the tools for the mapping", () => {
     });
     expect(mapping.azureDevOps).toMatchObject({ storyPointsField: ["Microsoft.VSTS.Scheduling.StoryPoints"], kinds: { Bug: "bug" }, boards: [] });
     expect(mapping.jiraBoards ?? []).toEqual([]);
+  });
+
+  it("finds a GitHub Project's Status options and issue types, and maps it without them (PLAN.md M34)", async () => {
+    const github = { projects: githubFixture.config?.projects ?? [], token: "not-a-token" };
+    const sent: string[] = [];
+    const counted: FetchLike = (url, init) => {
+      sent.push(`${init.method ?? "GET"} ${url}`);
+      return fetch(url, init);
+    };
+    const found = await findMapping({ github, problems: [] }, {}, { now: NOW, fetch: counted });
+    expect(found).toEqual({ github: { at: "2030-01-01T08:00:00.000Z", problems: [], statuses: ["Todo", "In Progress", "Done"], types: ["Task", "Bug", "Feature"] } });
+    // Only GitHub was asked, and only read.
+    expect(sent.length).toBeGreaterThan(0);
+    for (const request of sent) expect(request).toMatch(/^GET https:\/\/api\.github\.com\//);
+
+    // Nothing found is needed to read it: its part of the mapping has an answer for everything, with or without a look.
+    const lines = { "connections.github.projects": github.projects };
+    expect(mappingOf(resolveSettings(SETTINGS, { file: lines, found: foundSettings({ mapping: found, me: {} }) }).values).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+    expect(mappingOf(resolveSettings(SETTINGS, { file: lines }).values).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+  });
+
+  it("says why when GitHub can't be asked, and looks in the other tools all the same", async () => {
+    const refused: FetchLike = async (url, init) => (url.startsWith(GITHUB_BASE) ? new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 }) : fetch(url, init));
+    const found = await findMapping({ ...access, github: { projects: ["acme/1"], token: "not-a-token" } }, {}, { now: NOW, fetch: refused });
+    expect(found.github).toMatchObject({ statuses: [], types: [] });
+    expect(found.github?.problems.join(" ")).toMatch(/the read token/);
+    expect(found.jira?.problems).toEqual([]);
+    expect(found.azureDevOps?.problems).toEqual([]);
   });
 
   it("looks only in a tool that has a read token", async () => {

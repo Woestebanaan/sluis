@@ -9,7 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { mappingSchema, missingMapping, NO_MAPPING, SETTINGS_CONNECTIONS, type Mapping, type MappingPart, type ToolAccess } from "@planner/core";
+import { githubConnectionSchema, mappingSchema, missingMapping, NO_MAPPING, SETTINGS_CONNECTIONS, type Mapping, type MappingPart, type ToolAccess } from "@planner/core";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
@@ -72,11 +72,13 @@ export type ReaderEnv = z.output<typeof readerEnvSchema>;
 const JIRA_PROJECT_KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 /** What the sync says when no tool is connected. Not an error: a new installation starts like this. */
-const NOTHING_CONNECTED = `Nothing is connected yet, so there's nothing to read. Add Jira or Azure DevOps in ${SETTINGS_CONNECTIONS}.`;
+const NOTHING_CONNECTED = `Nothing is connected yet, so there's nothing to read. Add Jira, Azure DevOps or GitHub in ${SETTINGS_CONNECTIONS}.`;
 
 export interface LiveConfig {
   jira?: { baseUrl: string; email: string; token: string; projects: string[] };
   azureDevOps?: { org: string; pat: string; projects: string[] };
+  /** The Projects, each as its owner and number. */
+  github?: { token: string; projects: string[] };
   mapping: Mapping;
   /** Days a finished item keeps being synced. Undefined: all of them. */
   doneDays?: number;
@@ -100,7 +102,7 @@ export function missingParts(access: ToolAccess): MappingPart[] {
  */
 export function liveConfig(access: ToolAccess, env: ReaderEnv): LiveConfig {
   const doneDays = env.SYNC_DONE_DAYS === "all" ? {} : { doneDays: env.SYNC_DONE_DAYS };
-  if (!access.jira && !access.azureDevOps) return { mapping: mappingSchema.parse({}), ...doneDays, problems: [NOTHING_CONNECTED] };
+  if (!access.jira && !access.azureDevOps && !access.github) return { mapping: mappingSchema.parse({}), ...doneDays, problems: [NOTHING_CONNECTED] };
 
   const problems: string[] = [];
   if (access.jira) {
@@ -109,16 +111,21 @@ export function liveConfig(access: ToolAccess, env: ReaderEnv): LiveConfig {
       if (!JIRA_PROJECT_KEY.test(key)) problems.push(`"${key}" doesn't look like a Jira project key, such as SHOP. Change it in ${SETTINGS_CONNECTIONS}.`);
     }
   }
+  // A Project's owner and number go into a path on api.github.com, so only that shape gets through.
+  if (access.github && !githubConnectionSchema.safeParse({ projects: access.github.projects }).success) {
+    problems.push(`A GitHub Project is named by its owner and number, such as acme/1. Change it in ${SETTINGS_CONNECTIONS}.`);
+  }
   if (problems.length > 0) throw new Error(`The connections can't be used as they are:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
 
   const mapping = access.mapping ?? NO_MAPPING;
   const missing = missingParts(access);
   if (missing.length > 0) throw new Error(missing.map((part) => missingMapping(part, access.mappingFound)).join("\n"));
 
-  const { jira, azureDevOps } = access;
+  const { jira, azureDevOps, github } = access;
   return {
     ...(jira?.token ? { jira: { baseUrl: jira.baseUrl, email: jira.email, token: jira.token, projects: jira.projects } } : {}),
     ...(azureDevOps?.token ? { azureDevOps: { org: azureDevOps.org, pat: azureDevOps.token, projects: azureDevOps.projects } } : {}),
+    ...(github?.token ? { github: { token: github.token, projects: github.projects } } : {}),
     mapping,
     ...doneDays,
     problems: [...access.problems],

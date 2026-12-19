@@ -76,7 +76,7 @@ export function Discussion({ item, comments, draftItem }: { item: WorkItem; comm
             className="max-h-[40dvh] overflow-y-auto"
           />
           <div className="flex items-center justify-end gap-2">
-            {!writable && <p className="mr-auto text-xs text-muted-foreground">{NOT_WRITABLE(tool)}</p>}
+            {!writable && <p className="mr-auto text-xs text-muted-foreground">{NOT_WRITABLE(system)}</p>}
             {writable && text.trim() && <p className="mr-auto text-xs text-muted-foreground">Posts to {tool} at once.</p>}
             <Button type="submit" size="sm" disabled={posting || !writable || !text.trim()} title={`${isMac() ? "⌘" : "Ctrl+"}Enter`}>
               {posting ? "Posting…" : "Comment"}

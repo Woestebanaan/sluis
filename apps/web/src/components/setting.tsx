@@ -9,7 +9,7 @@
  */
 import type { SettingId } from "@planner/core";
 import { EffortControl, ModelControl } from "@/components/ai-controls";
-import { AdoBoardsControl, AdoPointsControl, JiraBoardsControl, JiraFieldControl, KindsControl, PrioritiesControl } from "@/components/mapping-controls";
+import { AdoBoardsControl, AdoPointsControl, JiraBoardsControl, JiraFieldControl, KindLabelsControl, KindsControl, PrioritiesControl, StatusesControl } from "@/components/mapping-controls";
 import { McpServersControl, McpToolsControl } from "@/components/mcp-servers/mcp-settings";
 import { SluisToolsControl } from "@/components/mcp-servers/sluis-server";
 import { MeControl } from "@/components/me-control";
@@ -20,6 +20,10 @@ import { ContextsControl, HoursControl, KubeconfigControl, ProfilesControl } fro
 const OWN_CONTROLS: Partial<Record<SettingId, SettingControl>> = {
   "connections.jira.me": MeControl,
   "connections.azureDevOps.me": MeControl,
+  "connections.github.me": MeControl,
+  "mapping.github.kinds": KindsControl,
+  "mapping.github.kindLabels": KindLabelsControl,
+  "mapping.github.statuses": StatusesControl,
   "mapping.jira.storyPointsField": JiraFieldControl,
   "mapping.jira.sprintField": JiraFieldControl,
   "mapping.jira.rankField": JiraFieldControl,

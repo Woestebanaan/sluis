@@ -20,7 +20,7 @@ import { KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "./board";
 import { isDay } from "./dates";
 import { itemRef } from "./notifications";
 import { UNASSIGNED } from "./query";
-import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, type Condition, type DayComparison, type Query, type Where } from "./schemas";
+import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, SOURCE_PREFIX, systemOfItemId, type Condition, type DayComparison, type Query, type Where } from "./schemas";
 
 /** The names a query's ids go by on screen, so the text can say "Sanne" and "Sprint 12". All optional: without them, ids stay ids. */
 export interface QueryNames {
@@ -147,7 +147,7 @@ function idsNamed(what: "person" | "sprint", known: readonly { id: string; name:
   const wanted = token.text.trim().toLowerCase();
   if (known.some((entry) => entry.id === token.text)) return [token.text];
   // An id the names don't hold (a sprint that's over, a person who left) is still an id: people's are emails, sprints' name their tool.
-  if (what === "person" ? /^\S+@\S+$/.test(token.text) : /^(jira|ado):./.test(token.text)) return [token.text];
+  if (what === "person" ? /^\S+@\S+$/.test(token.text) : systemOfItemId(token.text) !== undefined) return [token.text];
   const exact = known.filter((entry) => entry.name.toLowerCase() === wanted);
   if (exact.length > 0) return exact.map((entry) => entry.id);
   const partial = known.filter((entry) => entry.name.toLowerCase().includes(wanted));
@@ -159,12 +159,17 @@ function idsNamed(what: "person" | "sprint", known: readonly { id: string; name:
   throw new QueryTextError(what === "person" ? `No one is called "${token.text}". Write a name as the Assignee filter shows it, or "me".` : `There's no sprint called "${token.text}". Write a name as the Sprint filter shows it.`, token.at);
 }
 
-/** "SHOP-14" and "#1207" as the ids items have: "jira:SHOP-14", "ado:1207". An id written in full stays as it is. */
+/**
+ * "SHOP-14", "#1207" and "acme/shop#12" as the ids items have: "jira:SHOP-14", "ado:1207",
+ * "gh:acme/shop#12". An id written in full stays as it is.
+ */
 function itemIdOf(token: Token): string {
   const value = token.text.trim();
-  if (/^(jira|ado|new|group):./.test(value)) return value;
-  if (/^#?[0-9]+$/.test(value)) return `ado:${value.replace(/^#/, "")}`;
-  if (/^[A-Za-z][A-Za-z0-9_]*-[0-9]+$/.test(value)) return `jira:${value.toUpperCase()}`;
+  if (systemOfItemId(value) !== undefined || /^(new|group):./.test(value)) return value;
+  if (/^#?[0-9]+$/.test(value)) return `${SOURCE_PREFIX["azure-devops"]}:${value.replace(/^#/, "")}`;
+  if (/^[A-Za-z][A-Za-z0-9_]*-[0-9]+$/.test(value)) return `${SOURCE_PREFIX.jira}:${value.toUpperCase()}`;
+  // A GitHub issue as GitHub writes it: its repository with its owner, and its number.
+  if (/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+#[0-9]+$/.test(value)) return `${SOURCE_PREFIX.github}:${value}`;
   throw new QueryTextError(`"${token.text}" isn't an item's id. An id looks like SHOP-14 or #1207.`, token.at);
 }
 

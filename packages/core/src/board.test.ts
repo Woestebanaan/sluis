@@ -64,8 +64,8 @@ describe("three tools (PLAN.md M34)", () => {
     expect([...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b])).toEqual(["jira", "azure-devops", "github"]);
   });
 
-  it("offers only the tools that can be connected, which GitHub can't yet", () => {
-    expect(OFFERED_SOURCES).toEqual(["jira", "azure-devops"]);
+  it("offers every tool that can be connected, GitHub among them since its reader", () => {
+    expect(OFFERED_SOURCES).toEqual(["jira", "azure-devops", "github"]);
   });
 
   it("keeps an iteration to its own project in Azure DevOps and GitHub, and Jira's sprints to all of Jira", () => {

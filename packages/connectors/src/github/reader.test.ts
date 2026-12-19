@@ -126,15 +126,17 @@ describe("reading a Project whole", () => {
   });
 
   it("takes a kind from the issue's type, else from a label Mapping names, else a task", async () => {
-    const { reader } = setup({ mapping: { kindLabels: { bug: "bug" } } });
+    // With nothing set, the label bug makes a bug: that's where Mapping's labels start.
+    const { reader } = setup();
     const items = byId(await all(reader.readItems(PROJECT, null)));
     const kindAndType = (id: string) => [the(items, id).workItem.kind, the(items, id).workItem.source.type];
     expect(kindAndType("acme/web#2")).toEqual(["bug", "Bug"]);
     expect(kindAndType("acme/web#3")).toEqual(["bug", "Issue"]);
     expect(kindAndType("acme/web#4")).toEqual(["task", "Issue"]);
-    // Without the label under Mapping, a label says nothing.
-    const plain = byId(await all(setup().reader.readItems(PROJECT, null)));
+    // The labels are mine to say: with none under Mapping, a label says nothing, and a type still does.
+    const plain = byId(await all(setup({ mapping: { kindLabels: {} } }).reader.readItems(PROJECT, null)));
     expect(the(plain, "acme/web#3").workItem.kind).toBe("task");
+    expect(the(plain, "acme/web#2").workItem.kind).toBe("bug");
   });
 
   it("knows a person by their public email when they show one, and writes a description's line ends one way", async () => {

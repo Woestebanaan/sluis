@@ -30,6 +30,7 @@ notifications through Web Push; those are gone from this repository.
 | M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
 | M29: skills for the agent | In v0.68.0: how a kind of task is done, written down once, which the agent reads when a question fits and can write itself when you ask; and `/learn`, which looks back at a conversation for what to keep (step 12). Measured on one model (`docs/notes/agent-evals.md`, "Skills, and a look back at a conversation") |
 | M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind, and the agent in the sidebar has a memory of its own, what it knows about you and your work (step 12). The memories are a file, `memories.jsonc`, which you can edit. Still to come: a memory for the duplicate judge |
+| M34: GitHub Projects as a third tool | Being built, not released, on the branch `github`: a Project's issues are read and show in every view, and can't be changed from the app yet: step 21 |
 | M31: terminals | Being built, not released: a shell in a short-lived container on a Kubernetes cluster you switched on, for a task, with copies of your folders in and your files out as downloads, and the agent proposing one for you to start: step 19 |
 
 `docs/progress-log.md` has the details of each milestone and what's still open.
@@ -1133,6 +1134,43 @@ changing them. sluis adds no server and switches on no tool by itself. A termina
    start a server there itself with every tool. Nothing of this was tried on a real cluster yet.
 
 How well the agent uses a browser was measured on one model (`docs/notes/agent-evals.md`, "A browser").
+
+### 21. GitHub: read a Project
+
+sluis reads the issues of a GitHub Project (the kind with a table and a board, at
+`github.com/orgs/<owner>/projects/<number>`), from whichever repositories they're in, and shows them beside
+Jira's and Azure DevOps's (PLAN.md M34). Only issues: pull requests, drafts and archived items in the Project
+are left out. For now it only reads: a change you make to a GitHub issue in the app stays a draft, and Apply
+says it can't be sent yet. This is on the branch `github`, and not in a release.
+
+1. **A token to read with.** On GitHub: your picture, **Settings**, **Developer settings**, **Personal access
+   tokens**, **Tokens (classic)**, **Generate new token (classic)**. Name it `sluis-read`, set a day it runs
+   out, and tick:
+   - **read:project**, which reads the Project;
+   - **repo**, when a repository in the Project is private (a public one needs nothing more);
+   - **read:org**, when the Project is an organization's.
+
+   Copy the token: GitHub shows it once. What was tried is a token with `repo`, `read:org` and `project`;
+   a fine-grained token hasn't been tried, so use a classic one for now.
+2. **Name the Project.** In sluis: **Settings**, **Connections**, **GitHub**. Under **GitHub Projects**, paste
+   the Project's address from your browser, or type its owner and number, such as `acme/1`. Several go in
+   with commas between them. The address is kept as the owner and number.
+3. **Save the token.** In the same box, at **GitHub: read token**, select **Add the token**, paste it, give
+   the day it runs out if you want a warning before then, and select **Save in Secrets**. It's kept
+   encrypted, never shown again, and never written in `settings.jsonc`.
+4. **The first read starts by itself.** The box says **Read-only** with the Project's name, and the top bar
+   says when it last synced. A Project of a hundred issues takes a few seconds.
+5. **Look at it.** The list and the graph have the issues, with ids as GitHub writes them (`acme/shop#12`).
+   The board has a board for each Project, its Status options as the columns. In the filter, **Tool** has
+   GitHub, and the query line takes `tool = github` and `id = acme/shop#12`.
+6. **What a label or a Status means** is under **Settings**, **Mapping**, **GitHub**. To start with, an issue
+   type is the kind its name says (Bug, Feature, Epic, Story, Task), an issue without a type that's labelled
+   `bug` is a bug, anything else is a task, and a Status option goes by its name ("In Progress", "Done").
+   Add a line for a label or a Status of your own, and everything is read again with it.
+
+Not there yet: changing an issue from the app, sub-issues as parents, links between issues, iterations as
+sprints, and the Project's other fields (priority, size, dates). An issue with no Status shows in the board's
+first column.
 
 ### Troubleshooting
 

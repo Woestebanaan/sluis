@@ -211,6 +211,25 @@ describe("the tools with their tokens", () => {
     expect(named.problems).toEqual(["Jira's write token is the secret jira.read, which is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing."]);
   });
 
+  it("take GitHub's read token as any other, and none to change it with: it has no setting for one (PLAN.md M34)", async () => {
+    const github = { "connections.github.projects": ["acme/1"] } as const;
+    const without = await readToolAccess(db(), keys, valuesOf(github), "read");
+    expect(without.github).toEqual({ projects: ["acme/1"] });
+    expect(without.problems).toEqual(["GitHub has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as github.read."]);
+
+    await secret("github.read", "read", "read-1");
+    const read = await readToolAccess(db(), keys, valuesOf(github), "read");
+    expect(read.github).toEqual({ projects: ["acme/1"], token: "read-1" });
+    expect(read.mapping?.github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+    expect(read.problems).toEqual([]);
+
+    // The side that changes the tools gets no token for GitHub, and no complaint about one that can't be given.
+    const write = await readToolAccess(db(), keys, valuesOf(github), "write");
+    expect(write.github).toEqual({ projects: ["acme/1"] });
+    expect(write.problems).toEqual([]);
+    expect(JSON.stringify(write)).not.toContain("read-1");
+  });
+
   it("never take a token to read with from a secret saved for changing, though this side could open it", async () => {
     await secret("jira.read", "write", "sealed-with-the-write-key");
     const access = await readToolAccess(db(), keys, valuesOf(JIRA), "read");

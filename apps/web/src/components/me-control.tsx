@@ -7,16 +7,22 @@
  * choice is saved as it's made, and "the read token's owner" takes the line out again. It
  * changes nothing in the tool.
  */
-import { SOURCE_LABELS, type Source } from "@planner/core";
+import { SOURCE_LABELS, type SettingId, type Source } from "@planner/core";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { SettingControlProps } from "@/components/setting-row";
 import { useMeta, useSetting } from "@/lib/queries";
+
+/** Each tool's "this is me" setting, and the tool it's about. */
+const ME_TOOL = { "connections.jira.me": "jira", "connections.azureDevOps.me": "azure-devops", "connections.github.me": "github" } as const satisfies Partial<Record<SettingId, Source>>;
+type MeSetting = keyof typeof ME_TOOL;
+const isMeSetting = (id: string): id is MeSetting => Object.hasOwn(ME_TOOL, id);
 
 /** In the list, "whoever the read token belongs to" rather than a person. */
 const TOKEN_OWNER = "token-owner";
 
 export function MeControl({ id, controlId, describedBy, invalid, pending, save, reset }: SettingControlProps) {
-  const [tool, setting]: [Source, "connections.jira.me" | "connections.azureDevOps.me"] = id === "connections.jira.me" ? ["jira", "connections.jira.me"] : ["azure-devops", "connections.azureDevOps.me"];
+  const setting: MeSetting = isMeSetting(id) ? id : "connections.jira.me";
+  const tool = ME_TOOL[setting];
   const state = useSetting(setting);
   const everyone = useMeta().data?.people ?? [];
   const people = everyone.filter((person) => person.tools.includes(tool)).sort((a, b) => a.name.localeCompare(b.name));

@@ -48,16 +48,15 @@ export interface Connections {
 
 /**
  * The tools that are connected: Jira once its address, the account's email and a project are
- * set, Azure DevOps once its organization and a project are. GitHub never is yet: no setting
- * names a Project to read (PLAN.md M34).
+ * set, Azure DevOps once its organization and a project are, GitHub once a Project is.
  */
 export function connectedTools(values: SettingsValues): Connections {
   const { "connections.jira.address": baseUrl, "connections.jira.email": email, "connections.jira.projects": projects } = values;
-  const { "connections.azureDevOps.organization": org, "connections.azureDevOps.projects": adoProjects } = values;
+  const { "connections.azureDevOps.organization": org, "connections.azureDevOps.projects": adoProjects, "connections.github.projects": githubProjects } = values;
   return {
     jira: baseUrl && email && projects ? { baseUrl, email, projects } : null,
     azureDevOps: org && adoProjects ? { org, projects: adoProjects } : null,
-    github: null,
+    github: githubProjects ? { projects: githubProjects } : null,
   };
 }
 
@@ -73,8 +72,7 @@ const list = listWords;
  */
 export function connectionNeeds(values: SettingsValues): { jira: string[]; azureDevOps: string[]; github: string[] } {
   return {
-    // No setting names one yet (PLAN.md M34).
-    github: ["a Project"],
+    github: values["connections.github.projects"] ? [] : ["a Project"],
     jira: [values["connections.jira.address"] ? undefined : "its address", values["connections.jira.email"] ? undefined : "the account's email", values["connections.jira.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
     azureDevOps: [values["connections.azureDevOps.organization"] ? undefined : "its organization", values["connections.azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
   };
@@ -89,12 +87,18 @@ export function unfinishedConnections(values: SettingsValues): string[] {
   ];
 }
 
-/** The setting that names a tool's token, and the use it needs of the secret. Null for GitHub, which has no settings yet (PLAN.md M34). */
-const TOKEN_SETTINGS = {
+/**
+ * The setting that names a tool's token, by the use it needs of the secret. GitHub has none to
+ * write with yet: its items are read-only until its writer is built (PLAN.md M34).
+ */
+const TOKEN_SETTINGS: Record<Source, Partial<Record<SecretUse, SettingId>>> = {
   jira: { read: "connections.jira.readToken", write: "connections.jira.writeToken" },
   "azure-devops": { read: "connections.azureDevOps.readToken", write: "connections.azureDevOps.writeToken" },
-  github: null,
-} as const satisfies Record<Source, Record<SecretUse, SettingId> | null>;
+  github: { read: "connections.github.readToken" },
+};
+
+/** Whether a tool has a setting for a token of this use at all. */
+export const hasTokenSetting = (tool: Source, token: SecretUse): boolean => TOKEN_SETTINGS[tool][token] !== undefined;
 
 /** A secret as a setting names it: the setting, the secret's name, and what the setting needs it for. Nothing when the setting names none. */
 export interface NamedSecret {
@@ -111,8 +115,8 @@ function namedBy(values: SettingsValues, id: SettingId): NamedSecret | undefined
 
 /** The secret a tool's read or write token is taken from. */
 export const tokenSecretOf = (values: SettingsValues, tool: Source, token: SecretUse): NamedSecret | undefined => {
-  const settings = TOKEN_SETTINGS[tool];
-  return settings ? namedBy(values, settings[token]) : undefined;
+  const id = TOKEN_SETTINGS[tool][token];
+  return id ? namedBy(values, id) : undefined;
 };
 /** The secret a model server's key is taken from. */
 export const modelKeySecretOf = (values: SettingsValues, model: "chat" | "embeddings"): NamedSecret | undefined => namedBy(values, model === "chat" ? "ai.chat.key" : "ai.duplicates.embeddingsKey");
@@ -141,7 +145,7 @@ export function tokenExpiryOf(dates: readonly TokenExpiry[]): Meta["tokenExpiry"
 
 /** My person ids across the tools: for each, whom I chose, else whom its read token belongs to (the layer under the file). */
 export function myIdsOf(values: SettingsValues): string[] {
-  return [...new Set([values["connections.jira.me"], values["connections.azureDevOps.me"]].flatMap((id) => id ?? []))];
+  return [...new Set([values["connections.jira.me"], values["connections.azureDevOps.me"], values["connections.github.me"]].flatMap((id) => id ?? []))];
 }
 
 // ---------------------------------------------------------------------------
@@ -151,7 +155,9 @@ export function myIdsOf(values: SettingsValues): string[] {
 /**
  * The mapping the readers and writers take. A tool has a part once the fields it can't do
  * without are known, found or chosen: Jira's story points and sprint fields, Azure DevOps's
- * story points field. Which boards are read is mine to say, so none is until I do.
+ * story points field. GitHub's part has nothing it can't do without, so it's there once
+ * GitHub is connected. Which boards are read is mine to say, so none is until I do; a GitHub
+ * Project is its own board.
  */
 export function mappingOf(values: SettingsValues): Mapping {
   const { "mapping.jira.storyPointsField": points, "mapping.jira.sprintField": sprint, "mapping.jira.startDateField": start } = values;
@@ -182,6 +188,9 @@ export function mappingOf(values: SettingsValues): Mapping {
           },
         }
       : {}),
+    ...(values["connections.github.projects"]
+      ? { github: { kinds: values["mapping.github.kinds"], kindLabels: values["mapping.github.kindLabels"], statuses: values["mapping.github.statuses"] } }
+      : {}),
     jiraBoards: values["mapping.jira.boards"],
   };
 }
@@ -210,6 +219,7 @@ export function foundSettings(found: FoundInTools): Partial<Record<SettingId, un
     ...(azureDevOps ? { "mapping.azureDevOps.kinds": USUAL_KINDS } : {}),
     ...(found.me.jira ? { "connections.jira.me": found.me.jira } : {}),
     ...(found.me.azureDevOps ? { "connections.azureDevOps.me": found.me.azureDevOps } : {}),
+    ...(found.me.github ? { "connections.github.me": found.me.github } : {}),
   };
 }
 

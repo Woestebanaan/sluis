@@ -55,7 +55,7 @@ describe("settings.jsonc's schema", () => {
   it("lets a setting that names a secret take only ${secret:name}, and has the editor say so and offer it", () => {
     const properties = propertiesOf(SETTINGS);
     const secrets = Object.entries(SETTINGS).filter(([, setting]) => "secret" in setting);
-    expect(secrets).toHaveLength(6);
+    expect(secrets).toHaveLength(7);
     for (const [id] of secrets) {
       const entry = properties[id] as { type: string; pattern: string; default: string; patternErrorMessage: string; defaultSnippets: { body: string }[] };
       expect(entry.type, id).toBe("string");

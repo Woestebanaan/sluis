@@ -418,7 +418,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
           const { system, project, type } = card.item.source;
           const next = statesOf(meta, system, project, type).find((s) => s.category === column.category);
           if (!next) return notice(`${name} is a ${type}, which has no state for ${column.title} in ${project}.`);
-          if (!canWrite(meta, system)) return notice(NOT_WRITABLE(tool));
+          if (!canWrite(meta, system)) return notice(NOT_WRITABLE(system));
           land({ ...card, placement: { ...card.placement, column: column.category }, columnId: target.column, laneKey: target.lane });
           const outcome = await submit({ kind: "update", itemId: card.item.id, fields: { state: next.name } }, { baseRevision: card.item.source.revision });
           if (outcome.status !== "applied") forget(card.item.id);
@@ -428,7 +428,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
         const move = planMove(card, target.column, config);
         if (move.kind === "noop") return;
         if (move.kind === "blocked") return notice(move.reason);
-        if (!canWrite(meta, card.item.source.system)) return notice(NOT_WRITABLE(tool));
+        if (!canWrite(meta, card.item.source.system)) return notice(NOT_WRITABLE(card.item.source.system));
         const { plan } = move;
         land({ ...card, placement: { ...card.placement, column: plan.toColumn }, columnId: target.column, laneKey: target.lane });
         // The toast says how it went; a card that didn't move goes back.
@@ -461,7 +461,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
             : `Cards can only be ordered among cards from the same tool. ${name} has no other ${tool} card in this column.`,
         );
       }
-      if (!canWrite(meta, card.item.source.system)) return notice(NOT_WRITABLE(tool));
+      if (!canWrite(meta, card.item.source.system)) return notice(NOT_WRITABLE(card.item.source.system));
       setPending((current) => {
         const base = current.generation === data.generation ? current : { moves: new Map(), orders: new Map(), generation: data.generation };
         return { ...base, orders: new Map(base.orders).set(state.from, next) };

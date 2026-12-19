@@ -1,10 +1,11 @@
 /** Builds the readers the worker uses, from the connections Settings holds (PLAN.md milestone 24). */
 import { readFileSync } from "node:fs";
 import { createAdoReader } from "./azure-devops/reader";
-import type { ToolAccess } from "@planner/core";
+import { mappingSchema, type ToolAccess } from "@planner/core";
 import { liveConfig, mappingSection, parseMapping, readerEnvSchema, type Mapping } from "./config";
 import { createReplayFetch, fixturePath, loadFixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
+import { createGithubReader } from "./github/reader";
 import { createJiraReader } from "./jira/reader";
 import { ownFieldsOf, type ToolFieldsOf } from "./own-fields";
 import type { ToolReader } from "./reader";
@@ -100,6 +101,11 @@ export function createReaders(access: ToolAccess, env: Record<string, string | u
         ...ownFieldsOf(deps.toolFields, "azure-devops"),
       }),
     );
+  }
+  if (config.github) {
+    // GitHub's part of the mapping has an answer for everything left out, so a Project is read before any of it is set.
+    const mapping = config.mapping.github ?? mappingSchema.parse({ github: {} }).github;
+    if (mapping) readers.push(createGithubReader({ ...config.github, mapping, ...(deps.fetch ? { fetch: deps.fetch } : {}) }));
   }
   return { readers, mapping: config.mapping, mode: "live", problems: config.problems };
 }

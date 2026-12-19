@@ -22,6 +22,7 @@ import {
   tokenExpiryOf,
   tokenSecretOf,
   connectionNeeds,
+  hasTokenSetting,
   listWords,
   unfinishedConnections,
 } from "./settings-values";
@@ -35,6 +36,7 @@ function valuesOf(file: Partial<Record<SettingId, unknown>>, found: Partial<Reco
 
 const JIRA = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] } as const;
 const ADO = { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } as const;
+const GITHUB = { "connections.github.projects": ["acme/1"] } as const;
 const AT = "2030-01-01T08:00:00.000Z";
 
 describe("the settings of a new installation", () => {
@@ -71,6 +73,13 @@ describe("the connected tools", () => {
     expect(connectedTools(valuesOf({ ...JIRA, ...ADO }))).toMatchObject({ jira: { projects: ["SHOP"] }, azureDevOps: { org: "example" } });
   });
 
+  it("has GitHub once a Project is set: it's github.com, so there's no address", () => {
+    expect(connectedTools(valuesOf(GITHUB))).toEqual({ jira: null, azureDevOps: null, github: { projects: ["acme/1"] } });
+    // A Project given by its address is kept as its owner and number.
+    expect(connectedTools(valuesOf({ "connections.github.projects": ["https://github.com/orgs/acme/projects/1"] })).github).toEqual({ projects: ["acme/1"] });
+    expect(connectedTools(valuesOf({ "connections.github.me": "alex@example.com" })).github).toBeNull();
+  });
+
   it("holds no token: a connection is where to ask, and a token is a secret's", () => {
     expect(JSON.stringify(connectedTools(valuesOf({ ...JIRA, ...ADO, "connections.jira.readToken": "${secret:mine}" })))).not.toMatch(/secret|token/i);
   });
@@ -81,6 +90,7 @@ describe("what a connection still needs", () => {
     expect(connectionNeeds(DEFAULT_SETTINGS)).toEqual({ jira: ["its address", "the account's email", "a project"], azureDevOps: ["its organization", "a project"], github: ["a Project"] });
     expect(connectionNeeds(valuesOf({ "connections.azureDevOps.organization": "example" }))).toMatchObject({ azureDevOps: ["a project"] });
     expect(connectionNeeds(valuesOf({ ...JIRA }))).toMatchObject({ jira: [] });
+    expect(connectionNeeds(valuesOf(GITHUB))).toMatchObject({ github: [] });
   });
 
   it("is said as a sentence would have it", () => {
@@ -121,6 +131,10 @@ describe("the secret a setting names", () => {
     expect(tokenSecretOf(DEFAULT_SETTINGS, "jira", "write")).toEqual({ id: "connections.jira.writeToken", name: "jira.write", use: "write" });
     expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "read")).toEqual({ id: "connections.azureDevOps.readToken", name: "azure-devops.read", use: "read" });
     expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "write")).toEqual({ id: "connections.azureDevOps.writeToken", name: "azure-devops.write", use: "write" });
+    // GitHub is read and not changed yet (PLAN.md M34): it has a read token to name, and no setting for a write token.
+    expect(tokenSecretOf(DEFAULT_SETTINGS, "github", "read")).toEqual({ id: "connections.github.readToken", name: "github.read", use: "read" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, "github", "write")).toBeUndefined();
+    expect([hasTokenSetting("github", "read"), hasTokenSetting("github", "write"), hasTokenSetting("jira", "write")]).toEqual([true, false, true]);
     expect(modelKeySecretOf(DEFAULT_SETTINGS, "chat")).toEqual({ id: "ai.chat.key", name: "chat.key", use: "read" });
     expect(modelKeySecretOf(DEFAULT_SETTINGS, "embeddings")).toEqual({ id: "ai.duplicates.embeddingsKey", name: "embeddings.key", use: "read" });
   });
@@ -177,6 +191,7 @@ describe("who I am in each tool", () => {
     expect(myIdsOf(valuesOf({}, found))).toEqual(["sanne@example.com"]);
     expect(myIdsOf(valuesOf({ "connections.jira.me": "tom@example.com" }, found))).toEqual(["tom@example.com", "sanne@example.com"]);
     expect(myIdsOf(valuesOf({ "connections.azureDevOps.me": "sanne@example.com" }))).toEqual(["sanne@example.com"]);
+    expect(myIdsOf(valuesOf({}, { ...found, "connections.github.me": "github-user:sanne" }))).toEqual(["sanne@example.com", "github-user:sanne"]);
   });
 });
 
@@ -237,6 +252,14 @@ describe("the mapping the readers and writers take", () => {
     expect(mine.jira).toBeUndefined();
   });
 
+  it("has GitHub's part as soon as a Project is set: every line has an answer when it's left out, the label bug a bug", () => {
+    expect(mappingOf(valuesOf(GITHUB)).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+    const mine = { "mapping.github.kinds": { Incident: "bug" }, "mapping.github.kindLabels": { epic: "epic" }, "mapping.github.statuses": { Triage: "todo" } } as const;
+    expect(mappingOf(valuesOf({ ...GITHUB, ...mine })).github).toEqual({ kinds: { Incident: "bug" }, kindLabels: { epic: "epic" }, statuses: { Triage: "todo" } });
+    // A tool that isn't connected has no part, whatever its lines say.
+    expect(mappingOf(valuesOf(mine)).github).toBeUndefined();
+  });
+
   it("reads boards of Jira even before its fields are known: which are read is mine to say", () => {
     expect(mappingOf(valuesOf({ "mapping.jira.boards": [43] }))).toEqual({ jiraBoards: [43] });
   });
@@ -276,6 +299,12 @@ describe("what sluis found in the tools, as the layer under the file", () => {
       "connections.jira.me": "me@example.com",
       "connections.azureDevOps.me": "me@example.org",
     });
+  });
+
+  it("is the read token's owner as me in GitHub, and nothing of its mapping: that has its answers without a look", () => {
+    const github = { at: AT, problems: [], statuses: ["Todo", "In Progress", "Done"], types: ["Task", "Bug", "Feature"] };
+    expect(foundSettings({ mapping: { github }, me: { github: "alex@example.com" } })).toEqual({ "connections.github.me": "alex@example.com" });
+    expect(foundSettings({ mapping: { github }, me: {} })).toEqual({});
   });
 
   it("picks no board: that's mine", () => {

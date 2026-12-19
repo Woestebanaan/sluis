@@ -31,9 +31,9 @@ test.afterAll(async ({ request }) => {
 });
 
 const connections = (page: Page) => page.getByRole("region", { name: "Connections", exact: true });
-const tool = (page: Page, name: "Jira" | "Azure DevOps") => connections(page).getByRole("region", { name, exact: true });
+const tool = (page: Page, name: "Jira" | "Azure DevOps" | "GitHub") => connections(page).getByRole("region", { name, exact: true });
 const ai = (page: Page) => page.getByRole("region", { name: "AI", exact: true });
-const mapping = (page: Page, name: "Jira" | "Azure DevOps") => page.getByRole("region", { name: `${name} mapping`, exact: true });
+const mapping = (page: Page, name: "Jira" | "Azure DevOps" | "GitHub") => page.getByRole("region", { name: `${name} mapping`, exact: true });
 /** The list of sections beside the page. */
 const sections = (page: Page) => page.getByRole("navigation", { name: "Settings" });
 /** A setting's row, by its id, and the control its title labels. */
@@ -163,6 +163,53 @@ test.describe("the connections on the Settings page", () => {
     await expect(tool(page, "Jira")).toContainText("Jira isn't connected yet: it still needs the account's email. Add it in Settings, under Connections.");
     expect(await fileLines(request)).not.toHaveProperty(["connections.jira.email"]);
     await expect(row(page, "connections.jira.email")).not.toContainText("Changed");
+  });
+
+  test("connect GitHub by a Project, which its address names too, and say that it's read and not changed (PLAN.md M34)", async ({ page, request }) => {
+    await page.goto("/settings");
+    const github = tool(page, "GitHub");
+    await expect(github).toContainText("Not connected");
+    await expect(github).toContainText("Nothing is read from it.");
+    // No address, and no write token: GitHub is github.com, and its items can't be changed from here yet.
+    await expect(github.locator("[data-setting]")).toHaveCount(3);
+    await expect(row(page, "connections.github.readToken")).toContainText("github.read");
+    await expect(sections(page).getByRole("link", { name: "GitHub", exact: true })).toHaveCount(1);
+
+    // A repository isn't a Project: refused at the row, in words that say what one looks like.
+    const projects = control(page, "GitHub Projects");
+    await projects.fill("acme/shop");
+    await projects.press("Enter");
+    await expect(row(page, "connections.github.projects").getByRole("alert")).toContainText("Give a Project by its owner and number, such as acme/1, or paste its address from github.com.");
+    expect(await fileLines(request)).not.toHaveProperty(["connections.github.projects"]);
+
+    // Its address, pasted from the browser, is kept as the owner and number.
+    await projects.fill("https://github.com/orgs/acme/projects/1/views/2");
+    await projects.press("Enter");
+    await expect(saved(page, "connections.github.projects")).toHaveText("Saved.");
+    await expect(projects).toHaveValue("acme/1");
+    expect((await fileLines(request))["connections.github.projects"]).toEqual(["acme/1"]);
+    await expect(github).toContainText("No read token");
+    await expect(github).toContainText("Project acme/1. Nothing can be read until the secret its read token names is saved.");
+
+    // With its read token saved it's read, and says plainly that changing isn't built: there's no write token to add.
+    expect((await request.put(`${API}/api/secrets/github.read`, { data: { value: "not-a-token", use: "read" } })).ok()).toBe(true);
+    await page.reload();
+    await expect(tool(page, "GitHub")).toContainText("Read-only");
+    await expect(tool(page, "GitHub")).toContainText("Project acme/1. Read by the sync. Changing GitHub's items from the app isn't built yet.");
+    expect(await page.content()).not.toContain("not-a-token");
+
+    // Its part of the mapping is there once it's connected, in use from the start: the label bug makes a bug.
+    await sections(page).getByRole("link", { name: "Mapping" }).click();
+    await expect(mapping(page, "GitHub")).toContainText("In use");
+    await expect(mapping(page, "GitHub").locator("[data-setting]")).toHaveCount(3);
+    await expect(row(page, "mapping.github.kindLabels").getByRole("textbox").first()).toHaveValue("bug");
+
+    // Removing the connection takes its lines out of the file, the mapping's with it.
+    await sections(page).getByRole("link", { name: "Connections" }).click();
+    await tool(page, "GitHub").getByRole("button", { name: "Remove connection" }).click();
+    await tool(page, "GitHub").getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(tool(page, "GitHub")).toContainText("Not connected");
+    expect(await fileLines(request)).not.toHaveProperty(["connections.github.projects"]);
   });
 
   test("say why a change is refused, at its row, and save nothing", async ({ page, request }) => {
@@ -899,8 +946,8 @@ test.describe("settings.jsonc and the page", () => {
 
 test.describe("the Settings page's sections", () => {
   test("show every setting's row in the section and the part its id names, as settings.jsonc's headings do (M36)", async ({ page, request }) => {
-    // Terminals on, as the window would switch them on, so their parts show.
-    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": true } } })).ok()).toBe(true);
+    // Terminals on, as the window would switch them on, so their parts show; and GitHub connected, so its part of the mapping does.
+    expect((await request.patch(`${API}/api/settings`, { data: { set: { "terminals.enabled": true, "connections.github.projects": ["acme/1"] } } })).ok()).toBe(true);
     await page.goto("/settings");
     await expect(connections(page)).toBeVisible();
     await expect(page.locator('[data-setting="jobs.dailyCheck.at"]')).toBeVisible();
@@ -1054,7 +1101,7 @@ test.describe("the Settings page's sections", () => {
   test("a section's parts are listed under it while it's in view, and a part comes into view at a click", async ({ page }) => {
     await page.goto("/settings");
     const parts = (section: string) => sections(page).getByRole("list", { name: `In ${section}` });
-    await expect(parts("Connections").getByRole("link")).toHaveText(["Azure DevOps", "Jira"]);
+    await expect(parts("Connections").getByRole("link")).toHaveText(["Azure DevOps", "GitHub", "Jira"]);
     await parts("Connections").getByRole("link", { name: "Jira" }).click();
     await expect(parts("Connections").getByRole("link", { name: "Jira" })).toHaveAttribute("aria-current", "location");
     await expect(tool(page, "Jira").getByRole("heading", { name: "Jira", exact: true })).toBeInViewport();

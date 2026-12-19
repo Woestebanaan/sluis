@@ -255,7 +255,7 @@ export function Attachments({ detail, drafts, draftItem }: { detail: ItemDetail;
             {uploading ? `Adding ${uploading}…` : "Add files"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            {!canAdd ? NOT_WRITABLE(tool) : draftItem ? `Or drop them here. They go to ${tool} when you apply this draft.` : `Or drop them here. They go to ${tool} at once.`}
+            {!canAdd ? NOT_WRITABLE(item.source.system) : draftItem ? `Or drop them here. They go to ${tool} when you apply this draft.` : `Or drop them here. They go to ${tool} at once.`}
           </p>
         </div>
       )}

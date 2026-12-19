@@ -1,5 +1,5 @@
 /** What the edit forms need to know: which values a tool accepts, and what changed. */
-import { displayIdOf, SOURCE_PREFIX, SOURCE_SLOT, sprintIsFor, systemOfItemId, type HierarchyOptions, type Meta, type Source, type WorkflowState } from "@planner/core";
+import { displayIdOf, hasTokenSetting, SOURCE_LABELS, SOURCE_PREFIX, SOURCE_SLOT, sprintIsFor, systemOfItemId, type HierarchyOptions, type Meta, type Source, type WorkflowState } from "@planner/core";
 
 /** The item id as typed: "SHOP-14", "#1207", "1207", or already "jira:SHOP-14". Null when it can't be one. */
 export function parseItemRef(text: string, system?: Source): string | null {
@@ -21,8 +21,13 @@ export function canWrite(meta: Meta | undefined, system: Source): boolean {
   return Boolean(meta?.writable[SOURCE_SLOT[system]]);
 }
 
-export const NOT_WRITABLE = (tool: string) =>
-  `The app can't change ${tool} items yet: it has no write token for ${tool}. Add one in Settings, under Connections.`;
+/** Why a tool's items can't be changed from here. A tool with no setting for a write token can't be given one: changing its items isn't built yet (GitHub, PLAN.md M34). */
+export const NOT_WRITABLE = (system: Source) => {
+  const tool = SOURCE_LABELS[system];
+  return hasTokenSetting(system, "write")
+    ? `The app can't change ${tool} items yet: it has no write token for ${tool}. Add one in Settings, under Connections.`
+    : `The app can't change ${tool} items yet: they're read here, and changing them from the app isn't built.`;
+};
 
 export function statesOf(meta: Meta | undefined, system: Source, project: string, type: string): WorkflowState[] {
   return meta?.projects.find((p) => p.source === system && p.key === project)?.types.find((t) => t.name === type)?.states ?? [];

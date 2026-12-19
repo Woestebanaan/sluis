@@ -22,33 +22,35 @@
  * built from the settings (readers, writers, model clients) is still right.
  */
 import {
+  type AgentModel,
   aiSettingsOf,
   connectedTools,
+  type FoundInTools,
   foundSettings,
+  hasTokenSetting,
   keyOfUse,
+  type MappingFound,
   mappingFoundSchema,
   mappingOf,
-  modelEffortsFoundSchema,
-  modelKeySecretOf,
-  SETTINGS_SECRETS,
-  SOURCE_LABELS,
-  tokenSecretOf,
-  unfinishedConnections,
-  useOfKey,
-  type AgentModel,
-  type FoundInTools,
-  type MappingFound,
   type ModelAccess,
   type ModelEffortsFound,
+  modelEffortsFoundSchema,
+  modelKeySecretOf,
   type NamedSecret,
   type SavedSecret,
   type SecretUse,
   type SettingId,
+  SETTINGS_SECRETS,
   type SettingsReader,
   type SettingsValues,
   type Source,
+  SOURCE_LABELS,
   SOURCE_SLOT,
+  sourceSchema,
+  tokenSecretOf,
   type ToolAccess,
+  unfinishedConnections,
+  useOfKey,
 } from "@planner/core";
 import { count, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -273,8 +275,9 @@ export async function removeNamedSecret(db: Db, name: string, now: Date): Promis
  * back, without one, and `problems` says why.
  */
 export async function readToolAccess(db: Db, keys: SettingsKeys, values: SettingsValues, kind: SecretUse): Promise<ToolAccess> {
-  const { jira, azureDevOps } = connectedTools(values);
-  const tools: Source[] = [...(jira ? ["jira" as const] : []), ...(azureDevOps ? ["azure-devops" as const] : [])];
+  const connections = connectedTools(values);
+  const { jira, azureDevOps, github } = connections;
+  const tools = sourceSchema.options.filter((tool) => connections[SOURCE_SLOT[tool]]);
   const named = tools.flatMap((tool) => {
     const secret = tokenSecretOf(values, tool, kind);
     return secret ? [{ ...secret, tool, what: `${SOURCE_LABELS[tool]}'s ${kind} token` }] : [];
@@ -282,6 +285,8 @@ export async function readToolAccess(db: Db, keys: SettingsKeys, values: Setting
   const opened = await openSecrets(db, keys, named);
   const problems: string[] = unfinishedConnections(values);
   const token = (tool: Source): { token?: string } => {
+    // A tool with no setting for this kind of token has none, and that's no problem to report: GitHub's items are read-only until its writer is built.
+    if (!hasTokenSetting(tool, kind)) return {};
     const secret = named.find((one) => one.tool === tool);
     const result = secret ? opened.get(secret.id) : undefined;
     if (result && "value" in result) return { token: result.value };
@@ -294,6 +299,7 @@ export async function readToolAccess(db: Db, keys: SettingsKeys, values: Setting
   return {
     ...(jira ? { jira: { ...jira, ...token("jira") } } : {}),
     ...(azureDevOps ? { azureDevOps: { ...azureDevOps, ...token("azure-devops") } } : {}),
+    ...(github ? { github: { ...github, ...token("github") } } : {}),
     mapping: mappingOf(values),
     mappingFound: await readMappingFound(db),
     problems,

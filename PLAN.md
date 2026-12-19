@@ -2205,10 +2205,11 @@ Still open:
       tool as I saw it. Agreed 2026-12-14: sentences in hard rules 1, 3, 7, 8 and 9, in
       `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: every box
       but the rules', the first being whether the model uses a browser well.
-- [ ] M34: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; nothing
-      built. The issues of a GitHub Project are read beside Jira's and Azure DevOps's, shown
-      in every view, matched for duplicates across the three, and changed through the same
-      apply path. A spike first, reading only; then room for a third tool with no change in
+- [ ] M34: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; reading is
+      built and not released (2026-12-19): a Project set under Settings is read and shows in
+      every view, and its items can't be changed from the app yet. The issues of a GitHub
+      Project are read beside Jira's and Azure DevOps's, shown in every view, matched for
+      duplicates across the three, and changed through the same apply path. A spike first, reading only; then room for a third tool with no change in
       what the app does; then reading; then writing. Ten choices wait for my yes, and hard
       rules 1 to 3 get GitHub in their words. First box: those.
 - [ ] M35: the fields as a dictionary, and the field agents on it (below), asked and planned
@@ -7083,7 +7084,9 @@ closing when its Status becomes Done, which is tried from the app's window.
   GitHub item, with `pnpm eval:agent` no lower than before. Done when my project is read into
   the app with every count per type matching GitHub's (`pnpm sync:verify`), and the budgets
   hold.
-  *So far (2026-12-19): the reader itself, which nothing calls yet.*
+  *So far (2026-12-19): the reader, and the connection in Settings that starts it, so a
+  Project is read into the app and shows in the list, the graph, the board and an item's
+  details. Its items are read-only: nothing changes GitHub from the app yet.*
   `packages/connectors/src/github/reader.ts` and `map.ts` read a Project over REST: every issue
   in the Project's own order, its place as its rank, its Status as its state and its column,
   open or closed, the kind (choice 10), labels, the first assignee, the description and the
@@ -7100,17 +7103,42 @@ closing when its Status becomes Done, which is tried from the app's window.
   - **The comments are read an issue at a time**, four at once, for issues that have any, as
     Azure DevOps' are. That's a request for each such issue on a whole read, so the budget of
     60 requests for 2,000 items doesn't hold as it was proposed; it's for me to set again.
-  - **The mapping** has `kinds`, `kindLabels` and `statuses`, each empty until set: a type is
-    the kind its name says (Bug, Feature, Epic, Story, Task), and a Status option means what
-    its name says (`statusCategoryByName`).
+  - **The mapping** has `kinds`, `kindLabels` and `statuses`: a type is the kind its name says
+    (Bug, Feature, Epic, Story, Task), a Status option means what its name says
+    (`statusCategoryByName`), and the label `bug` makes an issue without a type a bug, which
+    is `kindLabels`' start and mine to change. Every line has an answer when it's left out, so
+    GitHub's part is never missing and a Project is read before sluis looked in it.
+  - **The connection** is `connections.github.projects`, `.readToken` and `.me`, under
+    **Settings**, **Connections**, **GitHub**. A Project is named by its owner and number
+    (`acme/1`) or by its address on github.com, which is kept as the owner and number; only
+    that shape gets as far as a path on api.github.com. There's no address to set (github.com
+    only) and no `writeToken` yet: that setting comes with the writer, so until then no token
+    of GitHub's that could change anything has a place in sluis. The read token is the secret
+    `github.read`. Saving the token starts the first read by itself, as for the others.
+    **Mapping** shows GitHub's three settings once it's connected. `tool = github`, the
+    filter's Tool and the problem report name GitHub (`OFFERED_SOURCES`), and the query line
+    takes an issue as GitHub writes it: `id = acme/shop#12`.
+  - **Read-only, and said so.** A change made in the app to a GitHub issue is a draft like any
+    other, and Apply is held back with "The app can't change GitHub items yet: they're read
+    here, and changing them from the app isn't built." The connection's box says the same.
+  - **Tried** on 2026-12-19: on my own Project, the whole path from the settings to the
+    database in memory, reading only (94 issues, 8 of them bugs by their label, 35 comments,
+    one board with every card placed; the first read 20 requests and 3.4 s, a read with
+    nothing new 5, since the issues inside the cursor's overlap have their comments asked
+    again); and in a browser on the recorded Project, from an empty folder: the Project's
+    address pasted under Connections, the token saved, the read starting by itself, and the
+    issues in the list, the board and the graph.
   - **The fixture** (`fixtures/github.json`) is my Project's real answers with every name,
     login, id, address and text replaced by a script, and the cases my Project lacks added by
     hand, as its note says.
-  - *Still open in this box:* the connection in Settings and the readers' wiring; `pnpm
-    fixtures:record` and `scrub.ts` for GitHub; the fake tool's GitHub side; `tool = github`,
-    the filter's Tool, the color and the words; the agent's prompt, tools and evals; `pnpm
-    sync:verify`. And what my issues have none of, so its shape is unseen: a parent, links,
-    iterations, and the Project's own fields beyond Status.
+  - *Still open in this box:* `pnpm fixtures:record` and `scrub.ts` for GitHub; the fake
+    tool's GitHub side, so the sample data has a Project too; GitHub's own color and words
+    where they're stand-ins; the agent's prompt, tools and evals; `pnpm sync:check` and
+    `pnpm sync:verify`; which token is the least that reads a Project (choice 7: tried with a
+    classic token that has `repo`, `read:org` and `project`, and no other). An issue with no
+    Status sits in the board's first column, where GitHub has a column of its own for it. And
+    what my issues have none of, so its shape is unseen: a parent, links, iterations, and the
+    Project's own fields beyond Status.
 - [ ] **Writing**: `packages/connectors/src/github/writer.ts`, reached only through the apply
   path. A field edit (title, body, labels, assignee, type, parent as a sub-issue, the project's
   fields), a move (choice 9), a rank (GraphQL's `updateProjectV2ItemPosition`), a create

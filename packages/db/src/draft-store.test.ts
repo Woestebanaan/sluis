@@ -44,6 +44,9 @@ async function draftTitle(title: string, author: "me" | "agent" = "me", batchId?
   return saved;
 }
 
+/** An item as a sync hands it on. */
+const synced = (item: WorkItem) => ({ workItem: item, relations: [], raw: {}, people: [], sprints: [] });
+
 describe("saveDrafts", () => {
   it("stores drafts as one batch, based on the item's revision", async () => {
     const saved = await saveDrafts(
@@ -66,6 +69,18 @@ describe("saveDrafts", () => {
     // The new item goes by its own draft's id.
     expect(saved.drafts[1]?.op).toMatchObject({ kind: "create", tempId: `new:${saved.drafts[1]!.id}` });
     expect((await listDrafts(db())).drafts.length).toBe(2);
+  });
+
+  it("takes a draft for an item of any tool, a GitHub issue too (PLAN.md M34)", async () => {
+    const source = { system: "github" as const, project: "acme/1", externalId: "acme/shop#12", url: "https://github.com/acme/shop/issues/12", type: "Issue", state: "Todo", revision: "2026-12-19T10:00:00.000Z" };
+    const { parentId: _parent, sprint: _sprint, ...own } = shop14;
+    const issue: WorkItem = { ...own, id: "gh:acme/shop#12", source };
+    await upsertSyncedItems(db(), [synced(issue)], clock.now());
+    const saved = await saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "update", itemId: issue.id, fields: { title: "Delivery date, always" } } }] }, clock);
+    expect(saved).toMatchObject({ ok: true, drafts: [{ state: "open", baseRevision: "2026-12-19T10:00:00.000Z" }] });
+    // An id that names no item is still refused, in the words that say what an id looks like.
+    const missing = await saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "update", itemId: "gh:acme/shop#404", fields: { title: "x" } } }] }, clock);
+    expect(missing).toMatchObject({ ok: false, problems: [{ message: expect.stringMatching(/There's no item gh:acme\/shop#404/) }] });
   });
 
   it("stores nothing when a draft has a problem, and says which", async () => {
@@ -182,8 +197,6 @@ describe("editDraft", () => {
 });
 
 describe("reconcileOpenDrafts", () => {
-  const synced = (item: WorkItem) => ({ workItem: item, relations: [], raw: {}, people: [], sprints: [] });
-
   it("marks a draft applied when the sync finds the tool already matches it", async () => {
     const saved = await draftTitle("Delivery date in the cart");
     await upsertSyncedItems(db(), [synced({ ...shop14, title: "Delivery date in the cart", updatedAt: "2026-11-08T13:00:00.000Z", source: { ...shop14.source, revision: "2026-11-08T13:00:00.000Z" } })], clock.now());

@@ -27,11 +27,11 @@
 import { z } from "zod";
 import { DEFAULT_FIELD_AGENT_CALLS, FIELD_AGENT_CALLS } from "./field-agents";
 import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
-import { adoMappingSchema, jiraMappingSchema, mappingSchema } from "./mapping";
+import { adoMappingSchema, githubMappingSchema, jiraMappingSchema, mappingSchema } from "./mapping";
 import { NOTIFICATION_KIND_LABELS } from "./notifications";
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
-import { adoConnectionSchema, aiSettingsSchema, jiraConnectionSchema } from "./settings";
+import { adoConnectionSchema, aiSettingsSchema, githubConnectionSchema, jiraConnectionSchema } from "./settings";
 import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
 import { skillsOnSchema } from "./skills";
 import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
@@ -61,8 +61,8 @@ export const SETTING_SECTION_LABELS = {
  * and Notifications have none. The tools' parts are their settings' own names for them.
  */
 export const SETTING_PARTS = {
-  connections: { azureDevOps: "Azure DevOps", jira: "Jira" },
-  mapping: { azureDevOps: "Azure DevOps", jira: "Jira" },
+  connections: { azureDevOps: "Azure DevOps", github: "GitHub", jira: "Jira" },
+  mapping: { azureDevOps: "Azure DevOps", github: "GitHub", jira: "Jira" },
   ai: { chat: "Chat model", memories: "Memories", skills: "Skills", mcp: "MCP servers", duplicates: "Duplicate detection" },
   terminals: { clusters: "Clusters", kinds: "Kinds of terminal" },
   planning: {},
@@ -199,6 +199,26 @@ export const SETTINGS = {
     description: "Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
     schema: personId.optional(),
   }),
+  "connections.github.projects": setting({
+    title: "GitHub Projects",
+    description: "The GitHub Projects sluis reads, each by its owner and number, such as acme/1, or by its address on github.com. Only the issues in a Project are read, from whichever repositories they're in.",
+    schema: githubConnectionSchema.shape.projects.optional(),
+    follows: "connections",
+    examples: [["acme/1"]],
+  }),
+  "connections.github.readToken": setting({
+    title: "GitHub: read token",
+    description: "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc. GitHub's items are read-only here for now.",
+    schema: secretReferenceSchema.default(secretReference("github.read")),
+    follows: "connections",
+    restricted: true,
+    secret: "read",
+  }),
+  "connections.github.me": setting({
+    title: "This is me, in GitHub",
+    description: "Which person you are in GitHub, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+    schema: personId.optional(),
+  }),
   "connections.jira.address": setting({
     was: ["jira.address"],
     title: "Jira's address",
@@ -307,6 +327,30 @@ export const SETTINGS = {
     schema: adoMappingSchema.shape.boards,
     follows: "mapping",
     examples: [[{ project: "Webshop", team: "Webshop Team", backlog: "Stories" }]],
+  }),
+  "mapping.github.kinds": setting({
+    title: "GitHub: kinds by issue type",
+    description: "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.",
+    schema: githubMappingSchema.shape.kinds,
+    follows: "mapping",
+    restricted: true,
+    examples: [{ Incident: "bug" }],
+  }),
+  "mapping.github.kindLabels": setting({
+    title: "GitHub: kinds by label",
+    description: "Which kind an issue without a type is, by a label it has. The first of its labels that's named here counts; an issue with none of them is a task. To start with, the label bug makes a bug.",
+    schema: githubMappingSchema.shape.kindLabels,
+    follows: "mapping",
+    restricted: true,
+    examples: [{ bug: "bug", epic: "epic" }],
+  }),
+  "mapping.github.statuses": setting({
+    title: "GitHub: what a Status means",
+    description: "What a Project's Status option means in sluis, by the option's name: todo, in_progress or done. An option that isn't named goes by its name, and is to do when its name doesn't say.",
+    schema: githubMappingSchema.shape.statuses,
+    follows: "mapping",
+    restricted: true,
+    examples: [{ Triage: "todo", "On staging": "in_progress" }],
   }),
   "mapping.jira.storyPointsField": setting({
     title: "Jira: story points field",

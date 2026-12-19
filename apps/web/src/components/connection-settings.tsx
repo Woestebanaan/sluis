@@ -1,7 +1,8 @@
 /**
- * The connections on the settings page (PLAN.md milestones 24 and 28): Jira and Azure DevOps,
- * each with where it is, which projects to read, which secrets hold its two tokens, and who I
- * am in it. Every one is a setting, a row that saves by itself (setting-row.tsx); a tool is
+ * The connections on the settings page (PLAN.md milestones 24 and 28; GitHub: M34): Jira, Azure
+ * DevOps and GitHub, each with where it is, which projects to read, which secrets hold its
+ * tokens, and who I am in it. GitHub is github.com, so it has Projects and no address, and no
+ * write token until its items can be changed from here. Every one is a setting, a row that saves by itself (setting-row.tsx); a tool is
  * connected once its address (or organization), the account's email for Jira, and a project
  * are set, and it's read once the secret its read token names is saved.
  *
@@ -11,7 +12,7 @@
  * connection's and its part of the mapping, since field ids chosen for one site are wrong for
  * another. Its secrets stay saved.
  */
-import { connectedTools, connectionNeeds, listWords, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
+import { connectedTools, connectionNeeds, hasTokenSetting, listWords, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
 import { useState, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
@@ -51,6 +52,8 @@ function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] 
     return secrets.some((secret) => secret.saved && secret.name === named?.name && secret.use === token);
   };
   if (!saved("read")) return { label: "No read token", detail: `${projects}. Nothing can be read until the secret its read token names is saved.`, connected: false };
+  // A tool whose items sluis can't change yet has no write token to save.
+  if (!hasTokenSetting(tool, "write")) return { label: "Read-only", detail: `${projects}. Read by the sync. Changing ${name}'s items from the app isn't built yet.`, connected: true };
   return saved("write")
     ? { label: "Connected", detail: `${projects}. Read by the sync, and changed when you save, drag, create, delete or apply.`, connected: true }
     : { label: "Read-only", detail: `${projects}. Read by the sync. Without a write token the app can't change its items.`, connected: true };
@@ -117,8 +120,9 @@ export function ConnectionSettings() {
   return (
     <div className="flex flex-col gap-6">
       {view.sampleData && <Note>This sluis runs on sample data, so nothing here is read from or sent to a real tool. Connections you set are kept, and used once it runs on your own.</Note>}
-      {!view.sampleData && !connected.jira && !connected.azureDevOps && <Note>Nothing is connected yet. Connect Jira, Azure DevOps or both, and the first read starts by itself.</Note>}
+      {!view.sampleData && !connected.jira && !connected.azureDevOps && !connected.github && <Note>Nothing is connected yet. Connect Jira, Azure DevOps, GitHub or several of them, and the first read starts by itself.</Note>}
       <Tool tool="azure-devops" values={values} changed={changed} />
+      <Tool tool="github" values={values} changed={changed} />
       <Tool tool="jira" values={values} changed={changed} />
     </div>
   );

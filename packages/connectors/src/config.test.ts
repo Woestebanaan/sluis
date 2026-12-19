@@ -114,7 +114,7 @@ describe("what a sync reads with", () => {
     const result = liveConfig({ problems: [] }, readerEnvSchema.parse({}));
     expect(result.jira).toBeUndefined();
     expect(result.azureDevOps).toBeUndefined();
-    expect(result.problems).toEqual(["Nothing is connected yet, so there's nothing to read. Add Jira or Azure DevOps in Settings, under Connections."]);
+    expect(result.problems).toEqual(["Nothing is connected yet, so there's nothing to read. Add Jira, Azure DevOps or GitHub in Settings, under Connections."]);
   });
 
   it("leaves out a tool without a token, and passes on why", () => {
@@ -144,6 +144,24 @@ describe("what a sync reads with", () => {
     expect(() => config({ ...full, mapping: withoutJira, mappingFound: { jira: { ...looked, problems: [] } } })).toThrow(/found no field named like story points, or no sprint field/);
     // Nothing saved at all is every connected tool's part missing.
     expect(() => config({ ...full, mapping: undefined as never })).toThrow(/Jira's fields aren't known yet[\s\S]*Azure DevOps's fields aren't known yet/);
+  });
+
+  it("takes GitHub's Projects and its token, and needs nothing of the mapping for them (PLAN.md M34)", () => {
+    const github = { projects: ["acme/1", "sam-lee/12"], token: "gh-token" };
+    const result = config({ github, problems: [] });
+    expect(result.github).toEqual({ token: "gh-token", projects: ["acme/1", "sam-lee/12"] });
+    expect([result.jira, result.azureDevOps, result.problems]).toEqual([undefined, undefined, []]);
+    expect(missingParts({ github, problems: [] })).toEqual([]);
+    // Without a token it's left out, as the others are, with why passed on.
+    const noToken = "GitHub has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as github.read.";
+    expect(config({ github: { projects: ["acme/1"] }, problems: [noToken] })).toMatchObject({ problems: [noToken] });
+    expect(config({ github: { projects: ["acme/1"] }, problems: [noToken] }).github).toBeUndefined();
+  });
+
+  it("refuses a Project that isn't an owner and a number, because they go into a path on api.github.com", () => {
+    for (const not of ["acme/1/../../user", "acme", "acme/shop", "https://example.com/orgs/acme/projects/1"]) {
+      expect(() => config({ github: { projects: [not], token: "gh-token" }, problems: [] }), not).toThrow("A GitHub Project is named by its owner and number, such as acme/1");
+    }
   });
 
   it("refuses a project key that isn't one, because keys go into JQL", () => {

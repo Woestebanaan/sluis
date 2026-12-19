@@ -27,11 +27,11 @@ export const SOURCE_PREFIX: Record<Source, string> = { jira: "jira", "azure-devo
 export const systemOfItemId = (id: string): Source | undefined => sourceSchema.options.find((source) => id.startsWith(`${SOURCE_PREFIX[source]}:`));
 
 /**
- * The tools that can be connected today, and so the ones the app offers: in the filter's Tool, the
- * query line's `tool =`, a problem report. GitHub has its place in the code and no reader yet
- * (PLAN.md M34): it joins this list with its reader, and shows nowhere until then.
+ * The tools that can be connected, and so the ones the app offers: in the filter's Tool, the
+ * query line's `tool =`, a problem report. A tool with a place in the code and no reader stays
+ * out of this list, and shows nowhere, until it has one (PLAN.md M34).
  */
-export const OFFERED_SOURCES: readonly Source[] = ["jira", "azure-devops"];
+export const OFFERED_SOURCES: readonly Source[] = sourceSchema.options;
 
 /** A tool's slot wherever each tool has one of its own by name: the connections, the mapping's parts, `Meta.writable`. */
 export const SOURCE_SLOT = { jira: "jira", "azure-devops": "azureDevOps", github: "github" } as const satisfies Record<Source, string>;

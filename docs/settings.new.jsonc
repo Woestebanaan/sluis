@@ -46,6 +46,29 @@
   // No default: it isn't set until you set it. Its line would be:
   // "connections.azureDevOps.me": "…",
 
+  // ── Connections › GitHub ───────────────────────────────────────────────────────────────────
+
+  // GitHub Projects
+  // The GitHub Projects sluis reads, each by its owner and number, such as acme/1, or by its
+  // address on github.com. Only the issues in a Project are read, from whichever repositories
+  // they're in.
+  // No default: it isn't set until you set it. For example:
+  // "connections.github.projects": ["acme/1"],
+
+  // GitHub: read token
+  // The secret that holds the token sluis reads GitHub with, by its name on Settings, under
+  // Secrets. The token itself is never written in settings.jsonc. GitHub's items are read-only
+  // here for now.
+  // Its value is a secret's name, written "${secret:name}".
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "connections.github.readToken": "${secret:github.read}",
+
+  // This is me, in GitHub
+  // Which person you are in GitHub, by the id sluis reads for people there. Leave it out to go
+  // by whom the read token belongs to.
+  // No default: it isn't set until you set it. Its line would be:
+  // "connections.github.me": "…",
+
   // ── Connections › Jira ─────────────────────────────────────────────────────────────────────
 
   // Jira's address
@@ -133,6 +156,27 @@
   // Azure DevOps: boards
   // The team boards that card places are read from, each by its project, team and backlog.
   // "mapping.azureDevOps.boards": [],
+
+  // ── Mapping › GitHub ───────────────────────────────────────────────────────────────────────
+
+  // GitHub: kinds by issue type
+  // Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by
+  // its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mapping.github.kinds": {},
+
+  // GitHub: kinds by label
+  // Which kind an issue without a type is, by a label it has. The first of its labels that's
+  // named here counts; an issue with none of them is a task. To start with, the label bug makes
+  // a bug.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mapping.github.kindLabels": { "bug": "bug" },
+
+  // GitHub: what a Status means
+  // What a Project's Status option means in sluis, by the option's name: todo, in_progress or
+  // done. An option that isn't named goes by its name, and is to do when its name doesn't say.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "mapping.github.statuses": {},
 
   // ── Mapping › Jira ─────────────────────────────────────────────────────────────────────────
 

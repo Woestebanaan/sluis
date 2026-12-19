@@ -32,9 +32,9 @@ export function StatusBanners() {
 
   // A new installation: nothing to show until a tool is connected, which is done on the settings page (PLAN.md milestone 24).
   const connected = connectedTools(valuesOf(settings));
-  const nothingConnected = settings !== undefined && !settings.sampleData && !connected.jira && !connected.azureDevOps;
+  const nothingConnected = settings !== undefined && !settings.sampleData && !connected.jira && !connected.azureDevOps && !connected.github;
   const banners: Banner[] = [
-    ...(nothingConnected ? [{ message: "Nothing is connected yet, so there's no work to show. Connect Jira or Azure DevOps in Settings, at the bottom of the menu.", destructive: false }] : []),
+    ...(nothingConnected ? [{ message: "Nothing is connected yet, so there's no work to show. Connect Jira, Azure DevOps or GitHub in Settings, at the bottom of the menu.", destructive: false }] : []),
     ...expiringTokens(meta.tokenExpiry, new Date()).map((token) => ({ message: tokenMessage(token), destructive: token.daysLeft <= 0 })),
     ...meta.projects
       .filter((project) => project.lastError)

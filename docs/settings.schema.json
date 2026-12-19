@@ -111,6 +111,41 @@
       "deprecated": true,
       "deprecationMessage": "This is called connections.azureDevOps.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
+    "connections.github.projects": {
+      "title": "GitHub Projects",
+      "description": "The GitHub Projects sluis reads, each by its owner and number, such as acme/1, or by its address on github.com. Only the issues in a Project are read, from whichever repositories they're in.",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "examples": [
+        [
+          "acme/1"
+        ]
+      ]
+    },
+    "connections.github.readToken": {
+      "title": "GitHub: read token",
+      "description": "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc. GitHub's items are read-only here for now.",
+      "default": "${secret:github.read}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
+    },
+    "connections.github.me": {
+      "title": "This is me, in GitHub",
+      "description": "Which person you are in GitHub, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+      "type": "string",
+      "minLength": 1
+    },
     "connections.jira.address": {
       "title": "Jira's address",
       "description": "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, under Secrets.",
@@ -356,6 +391,80 @@
             "backlog": "Stories"
           }
         ]
+      ]
+    },
+    "mapping.github.kinds": {
+      "title": "GitHub: kinds by issue type",
+      "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "epic",
+          "feature",
+          "story",
+          "task",
+          "bug"
+        ]
+      },
+      "examples": [
+        {
+          "Incident": "bug"
+        }
+      ]
+    },
+    "mapping.github.kindLabels": {
+      "title": "GitHub: kinds by label",
+      "description": "Which kind an issue without a type is, by a label it has. The first of its labels that's named here counts; an issue with none of them is a task. To start with, the label bug makes a bug.",
+      "default": {
+        "bug": "bug"
+      },
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "epic",
+          "feature",
+          "story",
+          "task",
+          "bug"
+        ]
+      },
+      "examples": [
+        {
+          "bug": "bug",
+          "epic": "epic"
+        }
+      ]
+    },
+    "mapping.github.statuses": {
+      "title": "GitHub: what a Status means",
+      "description": "What a Project's Status option means in sluis, by the option's name: todo, in_progress or done. An option that isn't named goes by its name, and is to do when its name doesn't say.",
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": [
+          "todo",
+          "in_progress",
+          "done"
+        ]
+      },
+      "examples": [
+        {
+          "Triage": "todo",
+          "On staging": "in_progress"
+        }
       ]
     },
     "mapping.jira.storyPointsField": {

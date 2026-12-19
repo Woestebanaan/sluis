@@ -10,6 +10,12 @@ shown beside it.
 
 ## Unreleased
 
+- **GitHub Projects, to read.** Under **Settings**, **Connections**, there's GitHub beside Jira and Azure
+  DevOps: name a Project by its owner and number (`acme/1`) or paste its address, save a token to read it
+  with, and its issues show in the list, the graph and the board, with the Project's Status as their column.
+  An issue labelled `bug` is a bug; **Mapping** has what else a label, an issue type or a Status means.
+  For now its issues are read only: a change you make stays a draft, and Apply says so.
+
 ## 0.69.1 — 2026-12-19
 
 - **Two quick changes in Settings keep both.** A change made right after another, such as a kind of terminal's

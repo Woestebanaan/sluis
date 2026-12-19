@@ -33,8 +33,10 @@ describe("a new settings.jsonc", () => {
     // The page's sections and their parts, in the page's order (M36). Skills and MCP servers are parts of AI, as on the page.
     expect(headings).toEqual([
       "Connections › Azure DevOps",
+      "Connections › GitHub",
       "Connections › Jira",
       "Mapping › Azure DevOps",
+      "Mapping › GitHub",
       "Mapping › Jira",
       "AI › Chat model",
       "AI › Memories",
