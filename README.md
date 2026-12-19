@@ -204,7 +204,7 @@ the app shows a banner "Nothing is connected yet".
 **c. Set your connections.** Select the gear at the bottom of the menu to open **Settings**. The settings are one
 list to scroll: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications** and **Background jobs**. The menu
 down the left side brings a section into view and follows the list as you scroll. Under a line in that menu is what
-isn't a setting, each on a page of its own: **Secrets**, **About** (with updates: Check for updates, and Look for new
+isn't a setting, each on a page of its own: **Variables**, **Secrets**, **About** (with updates: Check for updates, and Look for new
 versions) and **Reset**. Above the list, the search field finds a setting by a word, and **Changed**, at its end,
 shows only the settings you changed; both stay at the top while you scroll. To open the file itself, press ⌘K (Ctrl+K) and type **Open settings.jsonc**.
 
@@ -215,6 +215,11 @@ settings.jsonc**. What you change is written to `settings.jsonc` in the data fol
 sluis makes lists every setting with what it does and its default, each as a comment (`//`) until you set it:
 [docs/settings.new.jsonc](docs/settings.new.jsonc) is what a new one looks like. Only the lines without `//` are set.
 No token is ever in that file: a token's setting holds the name of its secret, such as `${secret:jira.read}`.
+
+A text that isn't secret can have a name too. **Variables** lists what sluis knows of this computer, such as
+`machine.clusterAddress`, its address as a terminal's container reaches it, and the ones you add with **New variable**.
+Any setting can name one, as `${variable:machine.clusterAddress}`; **Copy** beside it copies that text. The setting
+follows when the variable changes. Yours are kept in `variables.jsonc`, beside `settings.jsonc`.
 
 **Connections**, which is first, has one part per tool. Using only one of the two tools? Leave the other one's
 part as it is.
@@ -1027,13 +1032,15 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    or take the copy out of its setup and put `QWEN_CODE_SYSTEM_SETTINGS_PATH=/sluis/mcp.json` in front of its
    command.
    **Qwen Code** starts from the Qwen team's own image, `ghcr.io/qwenlm/qwen-code` with a version, so nothing is
-   installed at each start. In its settings file, set `OPENAI_BASE_URL` under `env` to your model server's
-   address, ending in `/v1`: without one, Qwen Code sends the key to Alibaba's own server, which says
-   `401 Incorrect API key provided`. Its secret is that server's key, as `OPENAI_API_KEY`; to use the chat
-   model's, choose `chat.key`. The setup asks the server for its models and uses the first one, unless
-   `OPENAI_MODEL` under `env` names one. It starts in yolo mode: it asks you about nothing, so what it does in
-   the container, it does at once. Its network has to reach that server: the internet, or the server's name or
-   addresses on port 443.
+   installed at each start. It asks the chat model you set under **AI**: its settings file names that one's
+   address and name as variables (`${variable:sluis.chatAddress}`), so there's nothing to fill in. A model server
+   on this computer has to listen on your network, not only on `localhost`, for a container to reach it. For
+   another server, put its address, ending in `/v1`, in `OPENAI_BASE_URL` under `env`, and its model in
+   `OPENAI_MODEL`; without that line the setup uses the first model the server lists. When the chat model has a
+   key, the kind names a secret for it, as `OPENAI_API_KEY`; to use the chat model's own, choose `chat.key`. It
+   starts in yolo mode: it asks you about nothing, so what it does in
+   the container, it does at once. Its network has to reach that server: where your clusters
+   hold a terminal to its network, the kind lists that server alone.
 5. **A first terminal**: **Terminals** in the menu on the left, **New terminal**. It shows what the terminal gets
    before you start it: the task, the kind, the cluster, the folders to copy in, the secrets, the network and
    the MCP servers. **Network** starts at the kind's, and what you choose there is for this start alone; on a

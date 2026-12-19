@@ -28,6 +28,8 @@ export const queryKeys = {
   settings: ["settings"] as const,
   // Under "settings": which secret a setting names shows in both, and whatever has one read again has the other too.
   secrets: ["settings", "secrets"] as const,
+  // Under "settings" too: changing a variable changes the settings that name it, and a change of one says who uses which.
+  variables: ["settings", "variables"] as const,
   // Under "settings" too: the MCP servers and their tools that are on are settings.
   mcpServers: ["settings", "mcp-servers"] as const,
   // Under "settings" too: which contexts are switched on and which files are read are settings.
@@ -263,6 +265,7 @@ async function showSettings(client: QueryClient, view: SettingsView): Promise<vo
   void client.invalidateQueries({ queryKey: queryKeys.meta });
   void client.invalidateQueries({ queryKey: queryKeys.jobs });
   void client.invalidateQueries({ queryKey: queryKeys.secrets });
+  void client.invalidateQueries({ queryKey: queryKeys.variables });
   void client.invalidateQueries({ queryKey: queryKeys.terminalClusters });
   // Whether fields have their agents is a setting.
   void client.invalidateQueries({ queryKey: queryKeys.memories });
@@ -328,6 +331,25 @@ export function useTerminals({ evenWhenOff = false }: { evenWhenOff?: boolean } 
 /** Settings, Secrets: the tokens and keys by name, with what they're for and which settings use them. Never a value. */
 export function useSecrets() {
   return useQuery({ queryKey: queryKeys.secrets, queryFn: api.secrets });
+}
+
+/** Settings, Variables (PLAN.md M38): mine and sluis's own with their values, and which settings name each. */
+export function useVariables(options: { enabled?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.variables, queryFn: api.variables, enabled: options.enabled ?? true });
+}
+
+/** Writes one of my variables, or takes it out (`value: null`). What names it follows: the settings, and what goes by them. */
+export function useChangeVariable() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, value }: { name: string; value: string | null }) => (value === null ? api.removeVariable(name) : api.saveVariable(name, value)),
+    onSuccess: async (view) => {
+      await client.cancelQueries({ queryKey: queryKeys.variables });
+      client.setQueryData(queryKeys.variables, view);
+      void client.invalidateQueries({ queryKey: queryKeys.settings, predicate: (query) => query.queryKey[1] !== "variables" });
+      void client.invalidateQueries({ queryKey: queryKeys.meta });
+    },
+  });
 }
 
 /** Settings › AI › MCP servers: each server with how it is now and its tools, and the calls the agents made. */

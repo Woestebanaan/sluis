@@ -21,6 +21,7 @@ import {
   type AgentSettingsReading,
   type AgentSettingsSection,
   type SettingsValues,
+  type VariableLayers,
 } from "@planner/core";
 import { listSecrets, listSyncStates, listTerminals, readClusterNetworks, readJobRuns, readKindTests, type Db } from "@planner/db";
 
@@ -31,10 +32,13 @@ export interface SettingsStateForAgent {
   problems: readonly { id?: string | undefined; line?: number | undefined; message: string }[];
   /** What counts for each setting without its line: what a proposed reset goes back to. */
   withoutFile: Readonly<Record<string, unknown>>;
+  /** The settings whose line names variables, as they're written, and the variables there are (M38). */
+  written?: Readonly<Record<string, unknown>>;
+  variables?: VariableLayers;
 }
 
 /** Of the store's state, what the agent's port is handed: no line numbers, no file's path, no revision. */
-export const settingsStateForAgent = (state: SettingsStateForAgent): SettingsStateForAgent => ({ from: state.from, held: state.held, problems: state.problems, withoutFile: state.withoutFile });
+export const settingsStateForAgent = (state: SettingsStateForAgent): SettingsStateForAgent => ({ from: state.from, held: state.held, problems: state.problems, withoutFile: state.withoutFile, ...(state.written ? { written: state.written } : {}), ...(state.variables ? { variables: state.variables } : {}) });
 
 export interface AgentSettingsDeps {
   db: Db;
@@ -48,13 +52,15 @@ export interface AgentSettingsDeps {
 export async function readAgentSettings(deps: AgentSettingsDeps, section?: AgentSettingsSection): Promise<AgentSettingsReading> {
   const { db } = deps;
   const values = deps.values();
-  const state = deps.state?.() ?? { from: {}, held: {}, problems: [], withoutFile: {} };
+  const state: SettingsStateForAgent = deps.state?.() ?? { from: {}, held: {}, problems: [], withoutFile: {} };
   const queues = JOB_KEYS.map((key) => JOB_QUEUES[key]);
   const [secrets, syncs, runs, networks, terminals, kindTests] = await Promise.all([listSecrets(db), listSyncStates(db), readJobRuns(db, queues), readClusterNetworks(db), listTerminals(db), readKindTests(db)]);
   return agentSettingsReading(
     {
       now: deps.now(),
       values,
+      written: state.written,
+      variables: state.variables,
       from: state.from,
       held: state.held,
       problems: state.problems,

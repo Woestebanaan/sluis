@@ -52,6 +52,7 @@ function doneText(asked: Asked): string {
   if (asked.kind === "factory") return "sluis is as on its first start. Connect Jira or Azure DevOps under Connections to begin.";
   const next = [
     ...(asked.parts.includes("settings") ? ["Connect your tools again under Connections."] : []),
+    ...(asked.parts.includes("variables") && !asked.parts.includes("settings") ? ["Add the variables your settings name again under Variables."] : []),
     ...(asked.parts.includes("secrets") ? ["Save your tokens and keys again under Secrets."] : []),
   ];
   return [`Reset: ${labelsOf(asked).join(", ")}.`, ...next].join(" ");

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES } from "./jobs";
-import { keyOfUse } from "./secrets";
+import { keyOfUse, looksSecret } from "./secrets";
 import { NO_AI } from "./settings";
-import { looksSecret, resolveSettings, sameValue, secretsUsed } from "./settings-layers";
+import { resolveSettings, sameValue, secretsUsed } from "./settings-layers";
 import { partTitle, SETTING_PARTS, SETTING_SECTIONS, settingIdNow, settingPart, settingPlaceWords, SETTINGS, settingSection, type Setting } from "./settings-list";
 
 const all = Object.entries<Setting>(SETTINGS);

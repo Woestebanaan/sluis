@@ -3725,7 +3725,8 @@ like vscode"; this replaces the issue's "tokens and keys keep their fields in pl
 token and key is a secret with a name, saved on Settings › Secrets. A setting that needs one
 holds only `${secret:name}`: `"connections.jira.readToken": "${secret:jira.read}"`. So the file says which
 token goes where, can be copied to another machine or shown to someone, and never holds a
-token. `${kind:name}` leaves room for other kinds of variable; `secret` is the only one.
+token. `${kind:name}` leaves room for other kinds of variable; `secret` was the only one until M38,
+which added `${variable:name}`, for a text that's no secret.
 
 The issue's open questions, **each taken as the issue proposed, for me to confirm**: flat ids
 (`"ai.chat.model"`), as VS Code has them; what sluis finds in a tool stays a layer below the
@@ -7302,6 +7303,66 @@ the page's order, each once. What went: `withResetPart`, `resetPartTakenBy`, `KE
   restart), and a browser test with the reset route stood in for.
 - [x] Taken without a try in the Mac app (2026-12-19, my word: "I can't try but I'm willing to
   take a leap of faith"). The desktop app's tests do each part on a real restart.
+
+### M38. Variables: texts a setting names, mine and this computer's
+
+Asked on 2026-12-19, after a Qwen Code terminal worked with this Mac's own address typed into its
+config file: "But I want the sluis configuration to work for new users out of the box. Can you
+add a settingssection in the settingspage above secrets called variables? which are not secret
+and should be visible in the interface but should be accessible the same in the settings.jsonc
+${variable:XXXX} but then add some system variables like the machine's ipaddress. And other
+machine (+ manually defined) variables that are needed to configure sluis. the user defined
+variables should be saved in variables.jsonc and have its own reset toggle in the resetsection".
+
+**A reference**, `${variable:name}`, stands anywhere in a setting's text: an address, a list's
+entry, a kind's command, setup or config file, an MCP server's environment. It's filled in
+before the setting is checked (core's `variables.ts`, `settings-layers.ts`), so a setting is
+used as if I had typed the value, and the file and the page keep it as it's written. In a
+config file that ends in `.json` the value goes in as JSON text.
+
+**sluis's own** start with `machine.` or `sluis.`, which no name of mine may:
+
+| Name | What it is |
+|---|---|
+| `machine.clusterAddress` | This computer's address as a terminal's container reaches it, for a server I run here |
+| `machine.address` | Its address on my network |
+| `machine.name`, `machine.user`, `machine.home`, `machine.system` | Its name, my user name, my home folder, and `macos`, `linux` or `windows` |
+| `sluis.chatAddress`, `sluis.chatServer`, `sluis.chatModel` | The chat model: its address as a container reaches it (localhost becomes `machine.clusterAddress`), the same as host and port for a kind's network, and its name |
+
+The addresses come from the system's own routes: a UDP socket "connected" towards the cluster's
+address, or any public one, sends nothing and says which address this computer would use
+(`packages/settings/src/machine.ts`). They're looked at every ten seconds. A terminal gets them as
+its own cluster sees this computer (`valuesFor`), also with several clusters switched on.
+
+**Mine** are lines of `variables.jsonc` in the data folder, beside `settings.jsonc` and kept like
+it: read and followed while sluis runs, comments kept, never written over while it can't be
+read. A name that reads like a key's is refused, and so is a value with a saved secret in it:
+a variable is plain text (hard rule 7).
+
+**Without a value**, a setting that's one text isn't used, and in a list or an object the
+reference stays and what would use it refuses to start, naming the variable: a terminal, a
+kind's test, an MCP server.
+
+**A restricted setting's yes** covers the line with my variables filled in and sluis's own by
+name. So `variables.jsonc` changed outside the app holds the lines that name what changed; sluis's
+own follow the computer without a question; and a change of mine in the window is my yes to
+the lines that name it, except one that already waited, and one I never said yes to because
+its variable had no value.
+
+**The page**: Settings › Variables, above Secrets. Yours, each value changed in place, with a name
+a setting uses that isn't there among them; then sluis's, which only show. Each has Copy and
+which settings name it. A setting's row shows the text as it's written, with what each variable in
+it is now under it. The agent reads both (`read_settings`) and may name one in a proposal; it
+changes none. Reset has a switch for `variables.jsonc`, which takes mine alone.
+
+**Out of the box**: the Qwen Code kind asks sluis's own chat model, by the three `sluis.chat…`
+variables, so it needs nothing typed. It has no secret unless the chat model has a key, and
+lists that one server as its network where every cluster I switched on holds one.
+
+- [x] Core, the store with `variables.jsonc`, the routes, terminals, MCP servers, the agent's
+  reading, the page, Reset, and the tests of each, with a browser test.
+- [x] A Qwen Code kind added from its start and started on a cluster, without a change to it: on
+  Minikube with the Mac's own model server, it answered 18 seconds after Start (2026-12-19).
 
 ## 20. Questions to ask me along the way
 

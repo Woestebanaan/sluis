@@ -1,0 +1,79 @@
+/**
+ * Settings › Variables (PLAN.md M38): sluis's own with what they are, one of mine added, named
+ * in a setting, changed and taken out, and a kind of terminal that follows this computer by itself.
+ */
+import { expect, test } from "@playwright/test";
+
+const API = "http://127.0.0.1:18080";
+const ADDRESS = "Chat model: address";
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
+});
+
+// One api serves every spec: the next one finds no variable, no kind and terminals switched off.
+test.afterAll(async ({ request }) => {
+  await request.post(`${API}/__test/reset`);
+});
+
+test("lists this computer's own, above Secrets in the menu, with what each is now", async ({ page }) => {
+  await page.goto("/settings");
+  const menu = page.getByRole("navigation", { name: "Settings" });
+  await expect(menu.locator("> ul > li > a").filter({ hasText: /^(Background jobs|Variables|Secrets)/ })).toHaveText(["Background jobs", "Variables", /^Secrets/]);
+  await menu.getByRole("link", { name: "Variables" }).click();
+  const own = page.getByRole("table", { name: "sluis's own variables" });
+  await expect(own.getByRole("row", { name: "machine.clusterAddress" })).toContainText("192.0.2.1");
+  await expect(own.getByRole("row", { name: "machine.home" })).toContainText("/Users/sanne");
+  await expect(page.getByText("None yet.")).toBeVisible();
+});
+
+test("one of mine: added, named in a setting that shows it as written with what it is, changed, and asked about before it goes", async ({ page }) => {
+  await page.goto("/settings?section=variables");
+  await page.getByRole("button", { name: "New variable" }).click();
+  const dialog = page.getByRole("dialog", { name: "New variable" });
+  await dialog.getByLabel("Name").fill("machine.mine");
+  await expect(dialog.getByText("sluis's own")).toBeVisible();
+  await dialog.getByLabel("Name").fill("model.host");
+  await dialog.getByLabel("Value").fill("models.example.com");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toBeHidden();
+  const mine = page.getByRole("table", { name: "Your variables" });
+  const value = mine.getByLabel("The value of model.host");
+  await expect(value).toHaveValue("models.example.com");
+
+  await page.goto("/settings?section=ai&setting=ai.chat.address");
+  const row = page.getByRole("group", { name: ADDRESS });
+  const field = row.getByRole("textbox");
+  await field.fill("https://${variable:model.host}/v1");
+  await field.press("Enter");
+  await expect(row.getByText("Saved.")).toBeVisible();
+  await expect(field).toHaveValue("https://${variable:model.host}/v1");
+  await expect(row.getByRole("list", { name: "Variables in it" })).toContainText("model.host is models.example.com");
+
+  await page.goto("/settings?section=variables");
+  await value.fill("other.example.com");
+  await value.press("Enter");
+  await expect(page.getByRole("table", { name: "sluis's own variables" }).getByRole("row", { name: "sluis.chatAddress" })).toContainText("https://other.example.com/v1");
+  await expect(mine.getByRole("link", { name: ADDRESS })).toBeVisible();
+
+  await mine.getByRole("button", { name: "Remove model.host" }).click();
+  await mine.getByRole("group", { name: "Remove model.host?" }).getByRole("button", { name: "Remove", exact: true }).click();
+  // Still named by the setting: it stays in the table without a value, to add where it shows.
+  await expect(value).toHaveValue("");
+  await expect(mine.getByText("A setting names it and it has no value")).toBeVisible();
+  await value.fill("third.example.com");
+  await value.press("Enter");
+  await expect(mine.getByText("A setting names it and it has no value")).toBeHidden();
+});
+
+test("Qwen Code's kind is added on sluis's own chat model, with nothing of this computer typed", async ({ page, request }) => {
+  const set = { "terminals.enabled": true, "ai.chat.address": "http://127.0.0.1:9931/v1", "ai.chat.model": "qwen", "terminals.kinds": [] };
+  expect((await request.patch(`${API}/api/settings`, { data: { set } })).ok()).toBe(true);
+  await page.goto("/settings?section=terminals&setting=terminals.kinds");
+  await page.getByRole("button", { name: "Add a kind" }).click();
+  await page.getByRole("menuitem", { name: "Qwen Code" }).click();
+  const kind = page.locator('[data-kind="Qwen Code"]');
+  await expect(kind.getByLabel("Qwen Code: ~/.qwen/settings.json")).toHaveValue(/\$\{variable:sluis\.chatAddress\}/);
+  await expect(kind.getByRole("list", { name: "Variables in it" })).toContainText("sluis.chatAddress is http://192.0.2.1:9931/v1");
+  await expect(kind.getByRole("list", { name: "Variables in it" })).toContainText("sluis.chatModel is qwen");
+});

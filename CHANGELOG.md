@@ -10,6 +10,14 @@ shown beside it.
 
 ## Unreleased
 
+- **Variables.** Settings has a new section, **Variables**, above Secrets: texts that any setting can name, as
+  `${variable:name}`, also in settings.jsonc. sluis fills in its own, such as this computer's address as a terminal's
+  container reaches it, your user name and your chat model's address, and they follow your computer. Add yours with
+  **New variable**: change it in one place and every setting that names it follows. They're kept in `variables.jsonc` in
+  the data folder, which has a switch of its own under **Reset**.
+- **A Qwen Code terminal works from its start.** The kind asks the chat model you set under AI, without an address, a
+  model or a key to type. A kind you added before stays as it is.
+
 ## 0.69.1 — 2026-12-19
 
 - **Two quick changes in Settings keep both.** A change made right after another, such as a kind of terminal's

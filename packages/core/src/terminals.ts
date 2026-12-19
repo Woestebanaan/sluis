@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { serverNameProblem } from "./mcp-servers";
 import { secretNameSchema, type SecretUser } from "./secrets";
+import { variableReference, variablesNamedIn } from "./variables";
 
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
 export const DEFAULT_KUBECONFIG: readonly string[] = ["~/.kube/config"];
@@ -102,6 +103,8 @@ export function networkNameOf(text: string): NetworkName | undefined {
 
 /** What's wrong with an entry of a network's list, in words for the page; nothing for an address or a name. */
 export function networkEntryProblem(text: string): string | undefined {
+  // A variable without a value: the kind says so, and a terminal of it doesn't start (variables.ts).
+  if (variablesNamedIn(text).length > 0) return undefined;
   if (networkAddressOf(text) || networkNameOf(text)) return undefined;
   if (text.includes("*")) return `${text.trim()}: a name with * in it can't be looked up. List each name.`;
   return `${text.trim()} is no address or name. ${NOT_AN_ADDRESS}`;
@@ -462,13 +465,14 @@ const CLAUDE_CODE_SETTINGS: TerminalConfigFile = {
 /**
  * Qwen Code's settings file (https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/):
  * usage statistics and telemetry off, the sign-in by an OpenAI-compatible key from its
- * environment, the server it asks as `OPENAI_BASE_URL` in its `env`, which it reads where the
- * variable isn't set, and yolo: it asks before nothing, a read outside /workspace such as
+ * environment, the server it asks and the model as `OPENAI_BASE_URL` and `OPENAI_MODEL` in its
+ * `env`, which it reads where the variable isn't set, and yolo: it asks before nothing, a read outside /workspace such as
  * /sluis/task.md included (2026-12-18: "can you make it start in yolo mode? and it asks
  * permissions to read all files inside the container"). Without an address it sends the key to
- * Alibaba's Model Studio, so the start has one to change. No model: the setup asks the server for
- * it (`QWEN_CODE_MODEL_STEP`), unless `OPENAI_MODEL` names one. Its MCP servers come from
- * /sluis/mcp.json, which its command names as its system settings file. As read in Qwen Code
+ * Alibaba's Model Studio. The server and the model are sluis's own chat model by their variables
+ * (M38), so the kind works as it comes; the key is one a server without keys takes, and a secret
+ * of the kind's counts before it. With `OPENAI_MODEL` taken out, the setup asks the server for a
+ * model (`QWEN_CODE_MODEL_STEP`). Its MCP servers come from /sluis/mcp.json, which its command names as its system settings file. As read in Qwen Code
  * 0.30.6's own code: docs/notes/terminals.md.
  */
 const QWEN_CODE_SETTINGS: TerminalConfigFile = {
@@ -477,7 +481,7 @@ const QWEN_CODE_SETTINGS: TerminalConfigFile = {
     privacy: { usageStatisticsEnabled: false },
     telemetry: { enabled: false },
     security: { auth: { selectedType: "openai" } },
-    env: { OPENAI_BASE_URL: "https://your-model-server/v1" },
+    env: { OPENAI_BASE_URL: variableReference("sluis.chatAddress"), OPENAI_MODEL: variableReference("sluis.chatModel"), OPENAI_API_KEY: "none" },
     tools: { approvalMode: "yolo" },
   }),
 };
@@ -517,6 +521,8 @@ export const QWEN_CODE_MODEL_STEP = [
   "}'",
 ].join("\n");
 
+const QWEN_CODE = "Qwen Code";
+
 /**
  * What Add a kind starts from, as text I change: a first kind is otherwise an image, a setup
  * and a command to know by heart. A harness's kind names the secret its program looks for; the
@@ -551,7 +557,7 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     addresses: [],
   },
   {
-    name: "Qwen Code",
+    name: QWEN_CODE,
     // The Qwen team's own image, with Qwen Code in it: nothing to install at each start, so the
     // network is only for its model's server (2026-12-18: "Is it possible to load a container
     // which already has qwen-code preinstalled?"). A version's tag, changed here for another.
@@ -565,6 +571,21 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     addresses: [],
   },
 ];
+
+/**
+ * A template as Add a kind adds it on this sluis (M38). Qwen Code asks sluis's own chat model,
+ * so its kind gets a secret only when that one has a key: named, for me to save. And it needs
+ * nothing but that server: where the clusters hold a terminal to its network it's the one
+ * address listed, since the internet leaves a private one out; elsewhere a list can't be chosen.
+ */
+export function kindOfTemplate(template: TerminalProfile, here: { chatHasKey: boolean; networkHeld: boolean }): TerminalProfile {
+  if (template.name !== QWEN_CODE) return template;
+  return {
+    ...template,
+    ...(here.chatHasKey ? {} : { secrets: [] }),
+    ...(here.networkHeld ? { network: "addresses" as const, addresses: [variableReference("sluis.chatServer")] } : {}),
+  };
+}
 
 /** What Add a file starts from in a kind: each harness's own config file, as its template has it. */
 export const CONFIG_FILE_TEMPLATES: readonly { label: string; file: TerminalConfigFile }[] = [

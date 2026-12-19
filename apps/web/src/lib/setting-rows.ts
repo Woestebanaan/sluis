@@ -58,6 +58,10 @@ export interface SettingState<Id extends SettingId = SettingId> {
   loaded: boolean;
   /** The value in use. */
   value: SettingsValues[Id];
+  /** The same as its line has it, with the variables it names by name (PLAN.md M38): what a control shows and a change starts from. */
+  written: SettingsValues[Id];
+  /** Whether its line names a variable. */
+  names: boolean;
   /** Where it's from: its default, what sluis found in a tool, or settings.jsonc. */
   from: "default" | "found" | "file";
   /** What counts without its line in the file: what Reset goes back to. */
@@ -72,13 +76,18 @@ export interface SettingState<Id extends SettingId = SettingId> {
 /** A problem of the file that is about this setting, under its id of today or an earlier one. */
 const isAbout = (id: SettingId, problemId: string | undefined): boolean => problemId === id || (problemId !== undefined && (settingOfId(id).was ?? []).includes(problemId));
 
+/** A setting as its line has it, when that names variables, else its value in use. */
+export const writtenOf = (view: SettingsView, id: SettingId): unknown => (Object.hasOwn(view.written, id) ? view.written[id] : view.values[id]);
+
 export function settingOf<Id extends SettingId>(view: SettingsView | undefined, id: Id): SettingState<Id> {
-  if (!view) return { loaded: false, value: DEFAULT_SETTINGS[id], from: "default", withoutFile: DEFAULT_SETTINGS[id], held: false, heldValue: undefined, problem: undefined };
+  if (!view) return { loaded: false, value: DEFAULT_SETTINGS[id], written: DEFAULT_SETTINGS[id], names: false, from: "default", withoutFile: DEFAULT_SETTINGS[id], held: false, heldValue: undefined, problem: undefined };
   const { values, withoutFile } = typedOf(view);
   const held = Object.hasOwn(view.held, id);
   return {
     loaded: true,
     value: values[id],
+    written: writtenOf(view, id) as SettingsValues[Id],
+    names: Object.hasOwn(view.written, id),
     from: view.from[id] ?? "default",
     withoutFile: withoutFile[id],
     held,
@@ -264,7 +273,7 @@ export function waitingSettings(view: SettingsView): WaitingSetting[] {
  * a value that isn't set can't be written.
  */
 export function putBack(view: SettingsView, id: SettingId): SettingsChange {
-  const inUse = view.values[id];
+  const inUse = writtenOf(view, id);
   return sameValue(inUse, view.withoutFile[id]) ? { reset: [id] } : { set: { [id]: inUse } };
 }
 

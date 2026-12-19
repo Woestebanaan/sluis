@@ -5,7 +5,6 @@ import {
   mcpInputFields,
   mcpResultPlain,
   mcpTryAnswerSchema,
-  isThisMachine,
   secretsOfTerminalForm,
   terminalFormOf,
   agentMcpCallSchema,
@@ -31,6 +30,7 @@ import {
 } from "./mcp-servers";
 import { resolveSettings, secretsUsed } from "./settings-layers";
 import { SETTINGS } from "./settings-list";
+import { isThisMachine } from "./variables";
 
 /** What the check says of one server's line, or nothing when it's taken. */
 function problems(server: unknown): string[] {

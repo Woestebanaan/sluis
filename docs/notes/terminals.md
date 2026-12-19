@@ -1086,3 +1086,21 @@ For M33's kind test, a `busybox:1.37.0` pod on Minikube (`kubectl run --rm`, in 
   kind's config file names for a server on the Mac, and the one to list.
 - Then sluis's own `testKind` on the `sluis-minikube` context, through `sluis`'s namespace file,
   took 5 seconds with the image there, and left no Job and no NetworkPolicy.
+
+## This computer's address, as a cluster sees it (2026-12-19)
+
+- A UDP socket's `connect` sends nothing: the system only picks the route, and the socket's local
+  address is the one this computer would use towards that address. Measured on this Mac with Node's
+  `dgram`: towards Minikube's 192.168.64.2 it's 192.168.64.1, towards an address elsewhere it's the
+  Wi-Fi's own, and towards 127.0.0.1 it's 127.0.0.1. So `machine.clusterAddress` is asked towards the
+  server in the context (`packages/settings/src/machine.ts`), and no list of network interfaces is
+  guessed from.
+- It's right where the containers' traffic leaves by the cluster's own machine, as Minikube's does. A
+  cluster elsewhere reaches this computer only if its network routes back to that address.
+- **Qwen Code 0.30.6 without a key**: with `selectedType` `openai` it wants `OPENAI_API_KEY` set, also
+  for a server that asks for none. `loadEnvironment` takes it from its settings' `env` when it isn't
+  set in the environment, and it isn't among the names left out there, so the kind's file says
+  `"none"` and a secret of the kind's comes first. Read in its code, then tried on Minikube: the kind
+  as Add a kind makes it, on a throwaway data folder with the chat model at `http://127.0.0.1:9931/v1`,
+  got `http://192.168.64.1:9931/v1`, its test reached that, and Qwen Code answered a sum 18 seconds
+  after Start, with no secret in the kind.

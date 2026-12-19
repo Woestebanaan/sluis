@@ -9,7 +9,7 @@
  * open it. "write": only an Apply I start may, since it's sealed with the key the background
  * jobs are never handed (hard rule 2). A setting takes only a secret of the use it needs.
  *
- * `${kind:name}` leaves room for other kinds of variable; "secret" is the only one there is.
+ * A text that isn't secret is a variable, named as `${variable:name}` (variables.ts, M38).
  *
  * A token runs out on a day, and that day is the secret's own: Secrets shows and sets it, and
  * the banner and the daily check warn about the tokens the connections name (settings-values.ts).
@@ -50,6 +50,13 @@ export const secretReferenceSchema = z
   .string()
   .trim()
   .regex(REFERENCE, { error: "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file." });
+
+/**
+ * An id that reads like a token, a key or a password. A setting with one takes only a secret's
+ * name (`secret` in the list); any other such line in settings.jsonc is refused, and so is a
+ * variable by such a name.
+ */
+export const looksSecret = (id: string): boolean => /token|secret|passw|credential|api[-_.]?key|\.key$/i.test(id) || /[a-z]Key$/.test(id);
 
 // ---------------------------------------------------------------------------
 // The page

@@ -134,6 +134,8 @@ import {
   mcpTryAnswerSchema,
   type McpTryAnswer,
   settingsViewSchema,
+  variablesViewSchema,
+  type VariablesView,
   resetStatusSchema,
   type ResetRequest,
   type ResetStatus,
@@ -271,6 +273,12 @@ export const api = {
   modelEfforts: (question: ModelEffortsInput, signal?: AbortSignal): Promise<ModelEfforts> =>
     request("/api/settings/ai/efforts", modelEffortsSchema, { ...postJson(question), ...(signal ? { signal } : {}) }),
   /** Settings, Secrets (M28): the tokens and keys by name. A value goes up and never comes back: every answer is the list. */
+  /** Settings, Variables (M38): mine and sluis's own, with their values: none is a secret. */
+  variables: (): Promise<VariablesView> => request("/api/variables", variablesViewSchema),
+  saveVariable: (name: string, value: string): Promise<VariablesView> => request(`/api/variables/${encodeURIComponent(name)}`, variablesViewSchema, postJson({ value }, "PUT")),
+  removeVariable: (name: string): Promise<VariablesView> => request(`/api/variables/${encodeURIComponent(name)}`, variablesViewSchema, { method: "DELETE" }),
+  /** Opens variables.jsonc in this computer's editor, made first when there's none. */
+  openVariablesFile: (): Promise<{ file: string }> => request("/api/variables/open", z.object({ file: z.string() }), { method: "POST" }),
   secrets: (): Promise<SecretsView> => request("/api/secrets", secretsViewSchema),
   saveSecret: ({ name, ...input }: { name: string } & SecretInput): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, postJson(input, "PUT")),
   /** Only the day a saved secret runs out; null for none. */

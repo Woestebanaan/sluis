@@ -1,7 +1,7 @@
 import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SETTINGS, settingsJsonSchema } from "@planner/core";
+import { DEFAULT_SETTINGS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SETTINGS, settingsJsonSchema, VARIABLES_SCHEMA_FILE } from "@planner/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readSettingsText } from "./file";
 import { EARLIER_SETTINGS_FILE, NEW_SETTINGS_FILE, openSettingsStore, putSettingsFileAside, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type ConfirmedSettings, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
@@ -70,7 +70,7 @@ describe("the settings store, opened", () => {
     expect(store.state().values).toMatchObject({ "ai.duplicates.enabled": false, "jobs.syncChanges.everyMinutes": 2, "planning.days": "calendar" });
     expect(store.state().values["connections.jira.address"]).toBeUndefined();
     expect(store.state().from["ai.duplicates.enabled"]).toBe("default");
-    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE]);
+    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
   });
 
   it("writes the schema beside it, and again only when it isn't this version's", async () => {
@@ -239,7 +239,7 @@ describe("a change made in the app", () => {
   it("makes no file to say that nothing differs", async () => {
     const store = await open();
     await store.change({ set: { "ai.duplicates.enabled": false }, reset: ["planning.days"] });
-    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE]);
+    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
   });
 
   it("writes a value tidied, and leaves my comments and the other lines as they were", async () => {
@@ -267,7 +267,7 @@ describe("a change made in the app", () => {
   it("takes a line out when its value is what sluis found, and keeps one that differs from it", async () => {
     const store = await open({ found: { "mapping.jira.storyPointsField": "customfield_10016" } });
     await store.change({ set: { "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.rankField": "customfield_10019" } });
-    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE]);
+    expect(await readdir(folder)).toEqual([SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
     await store.change({ set: { "mapping.jira.storyPointsField": "customfield_10030" } });
     expect(store.state().from["mapping.jira.storyPointsField"]).toBe("file");
     await store.change({ set: { "mapping.jira.storyPointsField": "customfield_10016" } });
@@ -349,7 +349,7 @@ describe("a change made in the app", () => {
     const store = await open();
     await Promise.all([store.change({ set: { "ai.duplicates.enabled": true } }), store.change({ set: { "planning.days": "working" } }), store.change({ set: { "jobs.fullSync.at": "04:00" } })]);
     expect(readSettingsText(await fileText()).values).toEqual({ $schema: "./settings.schema.json", "ai.duplicates.enabled": true, "planning.days": "working", "jobs.fullSync.at": "04:00" });
-    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE]);
+    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
   });
 
   it("writes through a link to where the file really is, and leaves the link", async () => {
@@ -851,7 +851,7 @@ describe("a file from before its name said it takes comments", () => {
     const store = await open();
     expect(store.state()).toMatchObject({ values: { "jobs.syncChanges.everyMinutes": 15 }, from: { "jobs.syncChanges.everyMinutes": "file" }, problems: [] });
     expect(await fileText()).toBe(mine);
-    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE]);
+    expect((await readdir(folder)).sort()).toEqual([SETTINGS_FILE, SETTINGS_SCHEMA_FILE, VARIABLES_SCHEMA_FILE]);
   });
 
   it("is left as it is when there's a file by the new name, which is the one that counts", async () => {

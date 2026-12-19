@@ -214,6 +214,19 @@ export function CommandMenu() {
           } satisfies MenuCommand,
         ]
       : []),
+    // My variables' file, the same way (PLAN.md M38).
+    ...(canOpenFile
+      ? [
+          {
+            id: "open-variables-file",
+            label: "Open variables.jsonc",
+            group: "Settings",
+            icon: FileJson,
+            keywords: ["variable", "file", "json", "editor", "edit", "text"],
+            run: () => void api.openVariablesFile().catch((error: unknown) => toast.add({ type: "error", title: "variables.jsonc didn't open", description: errorMessage(error), timeout: 0, priority: "high" })),
+          } satisfies MenuCommand,
+        ]
+      : []),
     // The memories' file, the same way: what the agent knows and the fields' memories, to edit as text.
     ...(canOpenMemories
       ? [

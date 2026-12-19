@@ -121,6 +121,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       canOpen: deps.open !== undefined,
       sampleData: deps.sampleData,
       values: state.values,
+      written: state.written,
       from: state.from,
       withoutFile: state.withoutFile,
       problems: state.problems,
@@ -170,7 +171,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       else after[id] = state.withoutFile[id];
     }
     for (const [id, value] of Object.entries(set)) {
-      const checked = checkSetting(SETTINGS, id, value);
+      const checked = checkSetting(SETTINGS, id, value, state.variables);
       if ("problem" in checked) fields[id] = checked.problem.startsWith(`${id}: `) ? checked.problem.slice(id.length + 2) : checked.problem;
       else after[id] = checked.value ?? (isSettingId(id) ? state.withoutFile[id] : undefined);
     }

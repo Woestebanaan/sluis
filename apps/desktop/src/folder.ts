@@ -12,7 +12,7 @@ import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, rea
 import { chmod, cp, mkdir, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { MEMORIES_FILE, MEMORIES_SCHEMA_FILE, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SKILLS_FOLDER } from "@planner/core";
+import { MEMORIES_FILE, MEMORIES_SCHEMA_FILE, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SKILLS_FOLDER, VARIABLES_FILE, VARIABLES_SCHEMA_FILE } from "@planner/core";
 import { EARLIER_SETTINGS_FILE, SETTINGS_FILE, SETTINGS_SCHEMA_FILE } from "@planner/settings";
 import { z } from "zod";
 
@@ -124,13 +124,13 @@ export function forgetKeys(folder: string): void {
  * the database, the two keys, settings.jsonc with its schema (and a settings.json from before
  * the file had that name, which the next start would take along as the settings, and the copies
  * kept beside it by Rename them and by a reset of it),
- * memories.jsonc with its schema, the skills folder with every skill in it (PLAN.md M29), an old
+ * variables.jsonc and memories.jsonc with their schemas, the skills folder with every skill in it (PLAN.md M29), an old
  * mapping.yaml, the version that last opened it, and the copy kept beside it before the last
  * update, which holds all of those. Anything else in the folder stays. Call it holding the
  * folder's lock, with the database closed.
  */
 export function emptyFolder(folder: string): void {
-  for (const name of [DATABASE_DIR, SETTINGS_KEY_FILE, WRITE_KEY_FILE, SETTINGS_FILE, EARLIER_SETTINGS_FILE, SETTINGS_SCHEMA_FILE, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, MEMORIES_FILE, MEMORIES_SCHEMA_FILE, SKILLS_FOLDER, MAPPING_FILE, VERSION_FILE]) {
+  for (const name of [DATABASE_DIR, SETTINGS_KEY_FILE, WRITE_KEY_FILE, SETTINGS_FILE, EARLIER_SETTINGS_FILE, SETTINGS_SCHEMA_FILE, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, VARIABLES_FILE, VARIABLES_SCHEMA_FILE, MEMORIES_FILE, MEMORIES_SCHEMA_FILE, SKILLS_FOLDER, MAPPING_FILE, VERSION_FILE]) {
     rmSync(path.join(folder, name), { recursive: true, force: true });
   }
   removeCopies(folder);

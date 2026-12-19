@@ -20,9 +20,10 @@ import type { ClusterNetwork, TerminalProfile } from "./terminals";
 import type { JobKey, JobRun } from "./jobs";
 import type { SecretView } from "./secrets";
 import { kindAddressChecks, kindAddressLabel, kindTestIsCurrent, kindTestLines, type KindTest } from "./kind-test";
-import { checkSetting, sameValue } from "./settings-layers";
+import { checkSetting, sameValue, type VariableLayers } from "./settings-layers";
 import { partTitle, SETTING_SECTION_LABELS, settingIdNow, settingPart, SETTINGS, settingSection } from "./settings-list";
 import { isSettingId } from "./settings-values";
+import { SYSTEM_VARIABLES, variableReference } from "./variables";
 import type { Source } from "./schemas";
 
 export const AGENT_SETTINGS_SECTIONS = Object.keys(SETTING_SECTION_LABELS) as (keyof typeof SETTING_SECTION_LABELS)[];
@@ -44,6 +45,10 @@ export interface AgentSettingsFacts {
   now: Date;
   /** Each setting's value in use, by id. */
   values: Readonly<Record<string, unknown>>;
+  /** The settings whose line names variables, each as it's written (M38). */
+  written?: Readonly<Record<string, unknown>> | undefined;
+  /** My own variables and sluis's, by name: the overview lists the names, for a value that could name one. */
+  variables?: VariableLayers | undefined;
   /** Where each value is from: its default, what sluis found in a tool, or the file. */
   from: Readonly<Record<string, "default" | "found" | "file">>;
   /** Restricted lines changed outside the app's window, which wait for my yes, with what they say. */
@@ -96,6 +101,8 @@ const agentSettingSchema = z.object({
   part: z.string().optional(),
   /** Left out: not set, and nothing counts for it. */
   value: z.unknown().optional(),
+  /** The same as its line has it, when that names variables as ${variable:name}. */
+  written: z.unknown().optional(),
   from: z.enum(["default", "found", "file"]),
   /** Only the person changes it, on the settings page: restricted, or it sets what the agent may reach. The agent can't propose a change to it. */
   onlyThePerson: z.literal(true).optional(),
@@ -119,6 +126,8 @@ export const agentSettingsOverviewSchema = z.object({
   sections: z.array(z.object({ section: sectionSchema, title: z.string(), settings: z.number(), wrong: z.array(z.string()) })),
   /** What's wrong in the file that's no setting's: a line that isn't JSON, say. */
   file: z.array(z.string()),
+  /** The variables a text of a setting can name, with what each of sluis's own is. Not their values: this machine's go to no model unasked. */
+  variables: z.array(z.string()).optional(),
 });
 
 export const agentSettingsReadingSchema = z.union([agentSettingsSectionSchema, agentSettingsOverviewSchema]);
@@ -306,6 +315,7 @@ function sectionSettings(section: AgentSettingsSection, facts: AgentSettingsFact
         title: setting.title,
         ...(part ? { part: partTitle(section, part) } : {}),
         ...(value === undefined ? {} : { value: cutLong(value) }),
+        ...(facts.written && Object.hasOwn(facts.written, id) ? { written: cutLong(facts.written[id]) } : {}),
         from: facts.from[id] ?? "default",
         ...(agentMayPropose(id) === undefined ? {} : { onlyThePerson: true as const }),
         ...(Object.hasOwn(facts.held, id) ? { waitsForYes: cutLong(facts.held[id]) } : {}),
@@ -331,6 +341,14 @@ export function agentSettingsReading(facts: AgentSettingsFacts, section?: AgentS
       return { section: one, title: SETTING_SECTION_LABELS[one], settings: settings.length, wrong: [...lines, ...wrongFound(one, facts)] };
     }),
     file: facts.problems.filter((problem) => sectionOf(problem.id) === undefined).map((problem) => (problem.line ? `Line ${problem.line}: ${problem.message}` : problem.message)),
+    ...(facts.variables
+      ? {
+          variables: [
+            ...Object.keys(facts.variables.mine).map((name) => `${variableReference(name)}: the person's own.`),
+            ...Object.entries(SYSTEM_VARIABLES).map(([name, what]) => `${variableReference(name)}: ${what}`),
+          ],
+        }
+      : {}),
   };
 }
 
@@ -399,13 +417,14 @@ export type SettingsProposalLine = z.infer<typeof settingsProposalLineSchema>;
 
 /**
  * The agent's lines checked, each with the value in use now as `before`: a line the agent may not
- * propose, a value its setting's own check refuses, or one that's in use already comes back as
+ * propose, a value its setting's own check refuses (with the variables it names filled in), or one that's in use already comes back as
  * the problem, in words for the model, and then nothing is kept.
  */
 export function checkSettingsProposal(
   changes: readonly z.infer<typeof proposedLineSchema>[],
   values: Readonly<Record<string, unknown>>,
   withoutFile: Readonly<Record<string, unknown>>,
+  variables?: VariableLayers,
 ): { lines: SettingsProposalLine[] } | { problem: string } {
   const problems: string[] = [];
   const lines: SettingsProposalLine[] = [];
@@ -440,7 +459,7 @@ export function checkSettingsProposal(
       problems.push(`${id}: give the value it should have, or reset: true.`);
       continue;
     }
-    const checked = checkSetting(SETTINGS, id, change.value);
+    const checked = checkSetting(SETTINGS, id, change.value, variables);
     if ("problem" in checked) {
       problems.push(checked.problem);
       continue;
@@ -449,7 +468,7 @@ export function checkSettingsProposal(
       problems.push(`${id} is ${settingValueWords(before)} already.`);
       continue;
     }
-    lines.push({ id, ...(before === undefined ? {} : { before }), ...(checked.value === undefined ? {} : { after: checked.value }) });
+    lines.push({ id, ...(before === undefined ? {} : { before }), ...(checked.value === undefined ? {} : { after: checked.written }) });
   }
   if (problems.length > 0) return { problem: `Nothing was proposed. ${problems.join(" ")}` };
   return { lines };

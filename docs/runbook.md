@@ -12,7 +12,7 @@ it's put together). Tokens never go in chat, a commit or a log: paste them into 
 
 `SLUIS_DATA_DIR` names another data folder for the first two. In the folder: `db/`, the database;
 `settings.jsonc`, every setting that differs from its default (no token is in it), with
-`settings.schema.json` beside it for an editor to check it by; `settings.key`, which seals the
+`settings.schema.json` beside it for an editor to check it by; `variables.jsonc`, your own variables, with its schema; `settings.key`, which seals the
 read tokens and the models' keys; `memories.jsonc` and `skills/`, what the agent knows and the skills; `write.key`, which seals the write tokens; `version.json`, the
 version of sluis that last opened it; and a lock while sluis has it open. Beside the folder, after a version changed its database: the copy from before, named
 after the folder and that version (`data-before-0.57.0`; `sluis-before-0.57.0` for
@@ -106,6 +106,11 @@ when sluis next starts.
   setting at what counts without it.
 - **A token in the file.** There is none and sluis refuses one: a setting that needs a token
   holds a secret's name, as `${secret:jira.read}`. Save the token itself under **Secrets**.
+- **"There's no variable model.host."** A setting names one, as `${variable:model.host}`, that isn't
+  there. **Settings**, **Variables** lists it at the top: give it a value there, or correct the name in
+  the setting. Until then the setting isn't used, and a terminal or an MCP server that needs it doesn't start.
+- **A terminal can't reach a model server on this computer.** Look at `machine.clusterAddress` under
+  **Variables**: that's the address the container uses. The server has to listen on it, not only on `localhost`.
 - **Start over with the settings alone.** Stop sluis and take `settings.jsonc` away: every
   setting is at its default again, the saved secrets stay.
 
@@ -148,6 +153,7 @@ Files in the data folder:
 | Part | What goes |
 |---|---|
 | settings.jsonc | The file, kept beside it as `settings-before-reset.jsonc`: every setting is back to its default. With it go what sluis found in the tools, and your yes to its restricted lines. To reset part of the settings, edit the file, or use **Reset setting** on a row |
+| variables.jsonc | Your own variables. A setting that names one has no value for it until you add it again; what sluis knows of this computer stays |
 | memories.jsonc | The general knowledge, and what each field's agent does and keeps in mind, with the changes to them the agent proposed. The title's and the description's go back to how sluis came with them |
 | Skills | `skills/` with every skill in it, how often each was used, and what the agent proposed. Which skills are on is a line of `settings.jsonc`, and stays |
 

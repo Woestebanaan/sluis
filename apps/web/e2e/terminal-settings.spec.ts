@@ -342,7 +342,7 @@ test.describe("Settings, Terminals", () => {
     // The Qwen team's image, and a setup that asks the server for its model and copies nothing over the file.
     await expect(qwen.getByLabel("Qwen Code: image")).toHaveValue("ghcr.io/qwenlm/qwen-code:0.30.6");
     await expect(qwen.getByLabel("Qwen Code: setup")).toHaveValue(/^# The model: OPENAI_MODEL under env in ~\/\.qwen\/settings\.json, or else the first one the server lists\.\nnode /);
-    await expect(settings).toHaveValue(/"OPENAI_BASE_URL": "https:\/\/your-model-server\/v1"/);
+    await expect(settings).toHaveValue(/"OPENAI_BASE_URL": "\$\{variable:sluis\.chatAddress\}"/);
     await expect(settings).toHaveValue(/"approvalMode": "yolo"/);
     await expect(qwen).not.toContainText("which sluis writes before the setup runs");
 

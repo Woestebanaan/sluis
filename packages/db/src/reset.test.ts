@@ -117,7 +117,7 @@ describe("resetData", () => {
     const tables = await rowsOf<{ name: string }>(db, sql`select tablename as name from pg_tables where schemaname = 'public'`);
     expect(tables.length).toBeGreaterThan(10);
     for (const { name } of tables) expect([name, parted.has(name) || byKey.has(name)]).toEqual([name, true]);
-    // And every part of the page does something here: with its tables, or by key.
-    for (const part of RESET_PARTS) expect([part, Boolean(RESET_TABLES[part]) || part === "secrets" || part === "settings"]).toEqual([part, true]);
+    // And every part of the page does something here: with its tables, or by key. variables.jsonc is a file and nothing else.
+    for (const part of RESET_PARTS) expect([part, Boolean(RESET_TABLES[part]) || part === "secrets" || part === "settings" || part === "variables"]).toEqual([part, true]);
   });
 });

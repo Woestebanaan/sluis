@@ -20,6 +20,6 @@ describe("the parts", () => {
   it("lists the database's first, then the files in the data folder", () => {
     const places = RESET_PARTS.map((part) => RESET_PART_WORDS[part].place);
     expect(places).toEqual([...places].sort((a, b) => (a === b ? 0 : a === "database" ? -1 : 1)));
-    expect(RESET_PARTS.filter((part) => RESET_PART_WORDS[part].place === "files")).toEqual(["settings", "memories", "skills"]);
+    expect(RESET_PARTS.filter((part) => RESET_PART_WORDS[part].place === "files")).toEqual(["settings", "variables", "memories", "skills"]);
   });
 });

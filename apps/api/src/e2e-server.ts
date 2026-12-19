@@ -90,7 +90,9 @@ const { db, listen } = await createTestDb();
 const folder = mkdtempSync(path.join(tmpdir(), "sluis-e2e-"));
 process.once("exit", () => rmSync(folder, { recursive: true, force: true }));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(0));
-const store = await openSettingsStore({ folder, confirmed: confirmedSettings(db), warn: (message) => console.warn(message) });
+/** The machine sluis's own variables are read from: the same on every computer the tests run on. */
+const pretendMachine = () => Promise.resolve({ address: "192.0.2.10", clusterAddress: "192.0.2.1", name: "planner", user: "sanne", home: "/Users/sanne", system: "macos" as const });
+const store = await openSettingsStore({ folder, confirmed: confirmedSettings(db), machine: pretendMachine, warn: (message) => console.warn(message) });
 // memories.jsonc beside it, followed the same way. No editor opens here: what the app asked to open is kept for a test to read.
 const memories = await openMemoriesStore({ folder, warn: (message) => console.warn(message) });
 // The skills folder beside them, as the desktop app has it.
@@ -171,7 +173,8 @@ async function prepare(database: Db): Promise<void> {
     ),
   );
   await seedSampleData(database);
-  // Every memory as sluis comes with it: no file, as in a new data folder.
+  // No variable of mine, and every memory as sluis comes with it: no file, as in a new data folder.
+  await store.variables.clear();
   await memories.clear();
   await skills.clear();
   openedFiles.length = 0;
@@ -375,7 +378,7 @@ const clusters = clustersFor(true);
 // sluis's MCP server in a terminal is the real agent the browser tests start, at E2E_AGENT_URL.
 const agentUrl = process.env.E2E_AGENT_URL;
 const mcp = agentUrl ? agentMcp({ url: () => agentUrl, headers: { [AGENT_TOKEN_HEADER]: AGENT_TOKEN } }) : undefined;
-const terminals = createTerminals({ db, clusters, values: () => store.state().values, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
+const terminals = createTerminals({ db, clusters, values: () => store.state().values, valuesFor: store.valuesFor, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
 // A screen the agent asks to read waits for my click on the public port (PLAN.md M33): the two ports share the reads.
 const terminalReads = createTerminalReads({ life: terminals, values: () => store.state().values, changed: () => events.publish({ type: "terminals.changed" }) });
 /** Every terminal off the list and off the pretend cluster, whatever the settings say by now. */

@@ -32,14 +32,24 @@ export interface SettingsText {
   lineOf: (id: string) => number | undefined;
 }
 
+/** What a file of lines calls itself and them, in what's said of a mistake: settings.jsonc, or variables.jsonc (variables-store.ts). */
+export interface FileWords {
+  file: string;
+  /** "setting": a line of it. */
+  line: string;
+  /** "id": what a line starts with. */
+  key: string;
+}
+const SETTINGS_WORDS: FileWords = { file: "settings.jsonc", line: "setting", key: "id" };
+
 /** What jsonc-parser found, in words. */
-const MISTAKES: Record<string, string> = {
+const mistakesOf = ({ line, key }: FileWords): Record<string, string> => ({
   InvalidSymbol: "there's a character that doesn't belong",
   InvalidNumberFormat: "a number isn't written as one",
-  PropertyNameExpected: "a setting's id is expected, in double quotes",
+  PropertyNameExpected: `a ${line}'s ${key} is expected, in double quotes`,
   ValueExpected: "a value is missing",
-  ColonExpected: "the colon between an id and its value is missing",
-  CommaExpected: "a comma is missing between two settings",
+  ColonExpected: `the colon between ${/^[aeiou]/.test(key) ? "an" : "a"} ${key} and its value is missing`,
+  CommaExpected: `a comma is missing between two ${line}s`,
   CloseBraceExpected: "the closing } is missing",
   CloseBracketExpected: "a closing ] is missing",
   EndOfFileExpected: "there's something after the closing }",
@@ -50,7 +60,7 @@ const MISTAKES: Record<string, string> = {
   InvalidUnicode: "a \\u in a text isn't followed by four hex digits",
   InvalidEscapeCharacter: "a backslash in a text is followed by something that can't follow one",
   InvalidCharacter: "a text holds a character that can't be written as it is",
-};
+});
 
 const PARSE = { allowTrailingComma: true, allowEmptyContent: true };
 
@@ -66,16 +76,16 @@ function linesOf(root: Node | undefined): { id: string; property: Node; value: N
   });
 }
 
-export function readSettingsText(text: string): SettingsText {
+export function readSettingsText(text: string, words: FileWords = SETTINGS_WORDS): SettingsText {
   const errors: ParseError[] = [];
   const root = parseTree(text, errors, PARSE);
   const [first] = errors;
   if (first) {
-    const what = MISTAKES[printParseErrorCode(first.error)] ?? "something isn't JSON";
-    return unreadable({ kind: "syntax", line: lineAt(text, first.offset), message: `settings.jsonc can't be read: near line ${lineAt(text, first.offset)}, ${what}.` });
+    const what = mistakesOf(words)[printParseErrorCode(first.error)] ?? "something isn't JSON";
+    return unreadable({ kind: "syntax", line: lineAt(text, first.offset), message: `${words.file} can't be read: near line ${lineAt(text, first.offset)}, ${what}.` });
   }
   if (root && root.type !== "object") {
-    return unreadable({ kind: "syntax", line: lineAt(text, root.offset), message: "settings.jsonc can't be read: it has to be one object, its settings between { and }." });
+    return unreadable({ kind: "syntax", line: lineAt(text, root.offset), message: `${words.file} can't be read: it has to be one object, its ${words.line}s between { and }.` });
   }
 
   // Without a prototype, so a line named "constructor" or "__proto__" is a line like any other.

@@ -16,7 +16,8 @@
  * A row saves by itself, as VS Code's do: a switch or a choice at once, a text field when I
  * leave it or press Enter (Escape puts back what was there; emptied, its line is taken out),
  * and says "Saved." beside its gear after. Under the control: why the last change of it was
- * refused, else what's wrong with its line in the file. Changing a setting changes nothing in Jira or Azure
+ * refused, else what's wrong with its line in the file, and before that what each variable it
+ * names is now (PLAN.md M38): a text is shown and changed as it's written, `${variable:name}`. Changing a setting changes nothing in Jira or Azure
  * DevOps.
  *
  * The control follows from what the setting is (lib/setting-rows.ts): a switch, a choice, a
@@ -24,7 +25,7 @@
  * field at all: it shows the secret it names, as a window on Secrets (secret-slot.tsx). A
  * setting that needs more gets its own control handed in (setting.tsx), built from the pieces here.
  */
-import { sameValue, type SettingId, type SettingsView } from "@planner/core";
+import { sameValue, variablesNamedIn, type SettingId, type SettingsView } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -39,10 +40,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { VariablesNow } from "@/components/variables-now";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
 import { useChangeSettings, useSetting, useSettings } from "@/lib/queries";
-import { briefOf, controlOf, jsonLineOf, listOfText, resetWords, settingOfId, textOf, titleParts, valueWords, type Choice } from "@/lib/setting-rows";
+import { briefOf, controlOf, jsonLineOf, listOfText, resetWords, settingOfId, textOf, titleParts, valueWords, writtenOf, type Choice } from "@/lib/setting-rows";
 
 // ---------------------------------------------------------------------------
 // The setting the address names: its row comes into view, marked for a moment
@@ -99,7 +101,7 @@ interface After {
 /** What a row hands its control. */
 export interface SettingControlProps {
   id: SettingId;
-  /** The value in use. */
+  /** The value as its line has it, with the variables it names by name; for a switch, a choice and a time, the value in use. */
   value: unknown;
   /** What's on its way, while a change of this setting is being saved. */
   pending: { value: unknown } | undefined;
@@ -150,7 +152,10 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
   const Control = control ?? DEFAULT_CONTROLS[kind];
   // A short control sits beside its words: a switch, a time, a pick from a list. Everything else under them.
   const beside = !control && (kind === "switch" || kind === "time" || (shape.kind === "choice" && !sideBySide(shape.choices)));
-  const changed = state.from === "file";
+  // A line whose variable has no value isn't used, and is there to change or take out all the same.
+  const changed = state.from === "file" || state.names;
+  // A text that names a variable is shown and changed as it's written; a control that only shows one of a few shows what's in use.
+  const value = kind === "switch" || kind === "choice" || kind === "time" ? state.value : state.written;
   const { first, rest } = briefOf(setting.description);
   const [more, setMore] = useState(false);
 
@@ -162,7 +167,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
 
   const props: SettingControlProps = {
     id,
-    value: state.value,
+    value,
     pending,
     changed,
     controlId,
@@ -231,10 +236,12 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
             </span>
           )}
           {beside && <Control {...props} />}
-          <RowMenu id={id} title={setting.title} value={state.value} changed={changed} withoutFile={state.withoutFile} busy={change.isPending} onReset={() => props.reset()} />
+          <RowMenu id={id} title={setting.title} value={state.written} changed={changed} withoutFile={state.withoutFile} busy={change.isPending} onReset={() => props.reset()} />
         </div>
       </div>
       {!beside && <Control {...props} />}
+      {/* A kind of terminal says them in its own box (terminal-controls.tsx). */}
+      {state.names && id !== "terminals.kinds" && <VariablesNow names={variablesNamedIn(state.written)} />}
       {refused ? (
         <p role="alert" className="text-xs text-destructive">
           {refused}
@@ -412,7 +419,7 @@ export function TextControl({ id, value, changed, controlId, describedBy, invali
     if (!draft.dirty || draft.text === refusedText) return;
     const typed = draft.text.trim();
     const next = kind === "list" ? listOfText(typed) : typed;
-    const after: After = { onSuccess: (view) => draft.settle(textOf(view.values[id])), onError: () => setRefusedText(draft.text) };
+    const after: After = { onSuccess: (view) => draft.settle(textOf(writtenOf(view, id))), onError: () => setRefusedText(draft.text) };
     if (typed === "" || (Array.isArray(next) && next.length === 0)) {
       // Nothing to take out when the file has no line for it: what counts shows again.
       if (changed) reset(after);

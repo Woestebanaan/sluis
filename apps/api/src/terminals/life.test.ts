@@ -82,7 +82,7 @@ function keeping(pretend: Clusters = pretendClusters()): { clusters: Clusters; s
   };
 }
 
-function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer, servers?: TerminalsDeps["servers"]) {
+function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp?: McpAnswer, servers?: TerminalsDeps["servers"], valuesFor?: TerminalsDeps["valuesFor"]) {
   const events = createEventHub();
   const heard: PlannerEvent[] = [];
   events.subscribe((event) => void heard.push(event));
@@ -90,7 +90,7 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
   /** The notifications queued, with their keys. */
   const queued: { job: NotifyJob; key?: string }[] = [];
   const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
-  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}) });
+  const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}), ...(valuesFor ? { valuesFor } : {}) });
   made.push(life);
   const app = new Hono();
   registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
@@ -181,6 +181,29 @@ describe("a start", () => {
     settings = { ...ON, "terminals.clusters.contexts": [{ name: "pretend", server: ADDRESS }] };
     const unready = await world().start({ context: "pretend" });
     expect([unready.status, await unready.json()]).toEqual([409, { error: "The namespace default of pretend isn't made ready for terminals. Settings, under Terminals, says how." }]);
+  });
+
+  it("gets its kind's variables as its own cluster has them, and nothing starts while one has no value (PLAN.md M38)", async () => {
+    const naming = (address: string): TerminalProfile => ({ ...SHELL, command: `run http://${address}:9931/v1`, network: "addresses", addresses: [`${address}:9931`] });
+    settings = { ...ON, "terminals.kinds": [naming("192.0.2.10")] };
+    const { clusters, specs } = keeping();
+    const asked: string[] = [];
+    const { started } = world(clusters, undefined, undefined, undefined, async (cluster) => (asked.push(cluster), { ...DEFAULT_SETTINGS, ...settings, "terminals.kinds": [naming("192.0.2.1")] }));
+    expect(await started()).toMatchObject({ command: "run http://192.0.2.1:9931/v1" });
+    expect(asked).toEqual([ADDRESS]);
+    expect(JSON.stringify(specs)).not.toContain("192.0.2.10");
+
+    settings = { ...ON, "terminals.kinds": [naming("${variable:model.host}")] };
+    const without = keeping();
+    const refused = world(without.clusters);
+    const response = await refused.start();
+    expect(response.status).toBe(409);
+    const { error } = (await response.json()) as { error: string };
+    expect(error).toContain("There's no variable model.host.");
+    expect(error).toContain("Nothing was started.");
+    const test = await refused.json("POST", "/api/terminals/kinds/test", { kind: "Shell", context: { name: "sluis-pretend", server: ADDRESS } });
+    expect([test.status, ((await test.json()) as { error: string }).error]).toEqual([409, expect.stringContaining("There's no variable model.host.")]);
+    expect(without.specs).toEqual([]);
   });
 
   it("comes up through its stages to a prompt, with what it was given said first on its screen", async () => {

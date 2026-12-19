@@ -929,7 +929,7 @@ test.describe("the Settings page's sections", () => {
   test("are listed beside the page: the settings' sections, which are one list to scroll, and under a line what isn't a setting, each on its own", async ({ page }) => {
     await page.goto("/settings");
     // Secrets carries a mark while a secret wants looking at (secrets.spec.ts).
-    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs", /^Secrets/, "About"]);
+    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs", "Variables", /^Secrets/, "About"]);
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
     await expect(connections(page)).toBeVisible();
     // Every section of the settings is on the page at once, and nothing of what isn't a setting.
@@ -1547,7 +1547,7 @@ test.describe("Reset, which only the desktop app answers (M37)", () => {
     const list = (name: string) => reset.getByRole("list", { name, exact: true });
     await expect(list("In the database").getByRole("switch")).toHaveCount(7);
     await expect(list("In the database").locator("label > span:first-child")).toHaveText(["Work items", "Drafts and changes", "Duplicates", "Chats", "Terminals", "Job history", "Secrets"]);
-    await expect(list("Files in the data folder").locator("label > span:first-child")).toHaveText(["settings.jsonc", "memories.jsonc", "Skills"]);
+    await expect(list("Files in the data folder").locator("label > span:first-child")).toHaveText(["settings.jsonc", "variables.jsonc", "memories.jsonc", "Skills"]);
     await expect(list("This window").getByRole("switch", { name: /This window's choices/ })).toBeVisible();
 
     const pick = reset.getByRole("button", { name: "Reset…", exact: true });

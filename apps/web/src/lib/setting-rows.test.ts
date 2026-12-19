@@ -4,7 +4,7 @@ import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSetti
 
 /** What the api says of settings.jsonc, with only what a test is about filled in. */
 function viewOf(part: Partial<SettingsView> = {}): SettingsView {
-  return { file: "/data/settings.jsonc", canOpen: false, sampleData: false, values: {}, from: {}, withoutFile: {}, problems: [], held: {}, lineNumbers: {}, mappingFound: {}, ...part };
+  return { file: "/data/settings.jsonc", canOpen: false, sampleData: false, values: {}, written: {}, from: {}, withoutFile: {}, problems: [], held: {}, lineNumbers: {}, mappingFound: {}, ...part };
 }
 
 describe("controlOf", () => {
@@ -76,9 +76,17 @@ describe("controlOf", () => {
 
 describe("settingOf", () => {
   it("is the default until the api has said", () => {
-    expect(settingOf(undefined, "planning.days")).toEqual({ loaded: false, value: "calendar", from: "default", withoutFile: "calendar", held: false, heldValue: undefined, problem: undefined });
+    expect(settingOf(undefined, "planning.days")).toEqual({ loaded: false, value: "calendar", written: "calendar", names: false, from: "default", withoutFile: "calendar", held: false, heldValue: undefined, problem: undefined });
     expect(settingOf(undefined, "connections.jira.address").value).toBeUndefined();
     expect(valuesOf(undefined)).toBe(DEFAULT_SETTINGS);
+  });
+
+  it("gives a line that names a variable as it's written beside the value in use, and puts it back as it's written (PLAN.md M38)", () => {
+    const address = "http://${variable:machine.clusterAddress}:9931/v1";
+    const view = viewOf({ values: { "ai.chat.address": "http://192.0.2.1:9931/v1" }, written: { "ai.chat.address": address }, from: { "ai.chat.address": "file" } });
+    expect(settingOf(view, "ai.chat.address")).toMatchObject({ value: "http://192.0.2.1:9931/v1", written: address, names: true });
+    expect(settingOf(view, "ai.chat.model")).toMatchObject({ written: undefined, names: false });
+    expect(putBack(view, "ai.chat.address")).toEqual({ set: { "ai.chat.address": address } });
   });
 
   it("gives the value in use, where it's from and what counts without the file", () => {

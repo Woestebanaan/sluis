@@ -10,8 +10,8 @@
  * message that says where to set something can link straight there. On a narrow window the menu
  * lies across the top instead.
  *
- * Under a line in the menu is what isn't a setting, each showing on its own: Secrets, About and
- * Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
+ * Under a line in the menu is what isn't a setting, each showing on its own: Variables, Secrets,
+ * About and Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
  * only names one, and its row is a window on it (secret-slot.tsx). Secrets carries a mark in
  * the menu when one wants looking at (lib/secret-rows.ts), so that shows from any section.
  * Memories, which were here too, have a page of their own (memories-page.tsx).
@@ -51,6 +51,8 @@
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
  * - Background jobs: the worker's jobs with when they run, how they're doing and Run now
  *   (job-settings.tsx).
+ * - Variables (PLAN.md M38): texts a setting names as ${variable:name}, mine and what sluis knows
+ *   of this computer, each with its value (variable-settings.tsx).
  * - Secrets: the tokens and keys by name, which a setting names as ${secret:name}.
  * - About: which version of sluis this page is: the release, its commit and when it was built
  *   (vite.config.ts); in the app's own window, whose shell does the updating, also Check for
@@ -62,7 +64,7 @@
 import { connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -76,6 +78,7 @@ import { Setting } from "@/components/setting";
 import { TerminalSettings } from "@/components/terminals/terminal-settings";
 import { MarkedSetting } from "@/components/setting-row";
 import { UpdateModeRow, VersionWithUpdates } from "@/components/update-settings";
+import { VariableActions, VariableSettings } from "@/components/variable-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
@@ -168,6 +171,15 @@ const SECTIONS: Record<SettingsSection, Section> = {
     title: "Background jobs",
     description: "What sluis does on its own, and when. A job only reads from Jira and Azure DevOps.",
     content: () => <JobSettings />,
+  },
+  variables: {
+    label: "Variables",
+    icon: Variable,
+    title: "Variables",
+    description: "Texts any setting can name, such as this computer's address. They aren't secret.",
+    words: "variable ${variable: reference placeholder machine computer ip address host name home user variables.jsonc",
+    action: () => <VariableActions />,
+    content: () => <VariableSettings />,
   },
   secrets: {
     label: "Secrets",
@@ -410,7 +422,7 @@ export function SettingsPage() {
                 const shown = active && showingList ? (parts?.(values) ?? partsOf(key)) : [];
                 return (
                   <Fragment key={key}>
-                    {/* What isn't a setting is under a line: Secrets, About and Reset. */}
+                    {/* What isn't a setting is under a line: Variables, Secrets, About and Reset. */}
                     {key === FIRST_APART && <li aria-hidden className="mx-1 shrink-0 border-l md:mx-0 md:my-2 md:border-t md:border-l-0" />}
                     <li className="shrink-0">
                       <MenuLink

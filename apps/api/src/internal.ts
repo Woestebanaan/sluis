@@ -287,7 +287,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.post("/internal/settings/proposals", async (c) => {
     const body = await jsonBody(c, settingsProposalRequestSchema, "proposed change to the settings");
     if ("response" in body) return body.response;
-    const checked = checkSettingsProposal(body.value.changes, values(), deps.settingsState?.().withoutFile ?? DEFAULT_SETTINGS);
+    const checked = checkSettingsProposal(body.value.changes, values(), deps.settingsState?.().withoutFile ?? DEFAULT_SETTINGS, deps.settingsState?.().variables);
     if ("problem" in checked) return c.json({ error: checked.problem }, 400);
     const kept = await proposeSettings(db, { lines: checked.lines, reason: body.value.reason.trim(), threadId: body.value.threadId }, clock.now());
     if ("problem" in kept) return c.json({ error: kept.problem }, 409);

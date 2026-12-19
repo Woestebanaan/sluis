@@ -51,6 +51,7 @@ export * from "./mcp-paste";
 export * from "./mcp-servers";
 export * from "./model-context";
 export * from "./secrets";
+export * from "./variables";
 export * from "./task-file";
 export * from "./terminal";
 export * from "./terminal-proposal";

@@ -1,6 +1,7 @@
 /** Terminals' shared shapes (terminals.ts): kubectl's files as text, a context I enabled, an address, and a kind of terminal. */
 import { describe, expect, it } from "vitest";
 import {
+  kindOfTemplate,
   aboutTokens,
   CONFIG_FILE_TEMPLATES,
   configFilePathProblem,
@@ -247,6 +248,17 @@ describe("a kind of terminal", () => {
     ]);
   });
 
+  it("adds Qwen Code's kind as this sluis needs it: a secret only for a model with a key, and only the model's server where a network is held", () => {
+    const [shellOne, , , qwen] = TERMINAL_PROFILE_TEMPLATES;
+    const local = kindOfTemplate(qwen!, { chatHasKey: false, networkHeld: false });
+    expect(local).toMatchObject({ secrets: [], network: "internet", addresses: [] });
+    expect(kindOfTemplate(qwen!, { chatHasKey: true, networkHeld: false })).toEqual(qwen);
+    const held = kindOfTemplate(qwen!, { chatHasKey: false, networkHeld: true });
+    expect(held).toMatchObject({ secrets: [], network: "addresses", addresses: ["${variable:sluis.chatServer}"] });
+    for (const kind of [local, held]) expect(terminalProfileSchema.parse(kind)).toEqual(kind);
+    expect(kindOfTemplate(shellOne!, { chatHasKey: true, networkHeld: true })).toBe(shellOne);
+  });
+
   it("writes its program's own config files, each at a path sluis may write, and a .json one as strict JSON", () => {
     const settings = { path: "~/.claude/settings.json", text: '{ "theme": "dark" }' };
     expect(terminalProfileSchema.parse({ ...shell, files: [settings] }).files).toEqual([settings]);
@@ -281,7 +293,8 @@ describe("a kind of terminal", () => {
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
       security: { auth: { selectedType: "openai" } },
-      env: { OPENAI_BASE_URL: "https://your-model-server/v1" },
+      // sluis's own chat model, as the container reaches it (M38): the kind works as it comes.
+      env: { OPENAI_BASE_URL: "${variable:sluis.chatAddress}", OPENAI_MODEL: "${variable:sluis.chatModel}", OPENAI_API_KEY: "none" },
       tools: { approvalMode: "yolo" },
     });
     expect(qwen?.files?.[0]?.path).toBe("~/.qwen/settings.json");

@@ -39,7 +39,7 @@
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { blankSecrets, type ClusterNetwork, type EnabledContext, fillSecrets, screenForAgent, kindAddresses, type KindTest, kindTestTried, kindTries, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, wordsTaskFile } from "@planner/core";
+import { blankSecrets, type ClusterNetwork, type EnabledContext, fillSecrets, screenForAgent, kindAddresses, type KindTest, kindTestTried, kindTries, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, type SettingsValues, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -83,6 +83,8 @@ export interface TerminalsDeps {
   clusters: Clusters;
   /** The settings in use. */
   values: () => SettingsValues;
+  /** The same as a terminal on the cluster at this address gets them: with this machine's address as that one reaches it (PLAN.md M38). Without it, as they're in use. */
+  valuesFor?: (cluster: string) => Promise<SettingsValues>;
   /** What opens the secrets I added: the app's own window's side has both keys. */
   keys: SettingsKeys;
   events: EventHub;
@@ -290,6 +292,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     const values = stillOn(terminal, removing);
     return deps.clusters.on(values["terminals.clusters.kubeconfig"], { name: terminal.context, server: terminal.server });
   };
+
+  /** The kinds of terminal as one on this cluster gets them, their variables filled in. */
+  const kindsFor = async (context: { server: string }) => (deps.valuesFor ? await deps.valuesFor(context.server) : deps.values())["terminals.kinds"];
 
   /** A terminal rang its bell or ended while no window looked at it: it wants me. */
   const wantsMe = (id: string): { rangAt?: Date } => (sessions.get(id)?.watched() ? {} : { rangAt: now() });
@@ -703,8 +708,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
       const enabled = values["terminals.clusters.contexts"].find((one) => one.name === context.name && sameAddress(one.server, context.server));
       if (!enabled) throw new TerminalRefusal(409, `${context.name} isn't switched on at ${context.server}. Switch it on in Settings, under Terminals.`);
-      const kind = values["terminals.kinds"].find((one) => one.name.toLowerCase() === name.toLowerCase());
+      const kind = (await kindsFor(enabled)).find((one) => one.name.toLowerCase() === name.toLowerCase());
       if (!kind) throw new TerminalRefusal(404, `There's no kind of terminal named ${name}. Look at the kinds again.`);
+      const missing = variablesMissing(kind);
+      if (missing) throw new TerminalRefusal(409, missing);
       const addresses = kindAddresses(kind.files, kind);
       const held = (await readClusterNetworks(db)).find((one) => one.context === enabled.name && sameAddress(one.server, enabled.server))?.held;
       const base = { kind: kind.name, context: enabled.name, server: enabled.server, network: kind.network, ...(held === undefined ? {} : { held }) };
@@ -737,10 +744,11 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
     start: async (request) => {
       const values = deps.values();
       if (!values["terminals.enabled"]) throw new TerminalRefusal(409, TERMINALS_OFF);
-      const profile = values["terminals.kinds"].find((kind) => kind.name === request.kind);
-      if (!profile) throw new TerminalRefusal(404, `There's no kind of terminal named ${request.kind}. Settings, under Terminals, lists the kinds.`);
+      if (!values["terminals.kinds"].some((kind) => kind.name === request.kind)) throw new TerminalRefusal(404, `There's no kind of terminal named ${request.kind}. Settings, under Terminals, lists the kinds.`);
       const context = values["terminals.clusters.contexts"].find((one) => one.name === request.context);
       if (!context) throw new TerminalRefusal(409, `${request.context} isn't a cluster you switched on. Switch it on in Settings, under Terminals.`);
+      const profile = (await kindsFor(context)).find((kind) => kind.name === request.kind);
+      if (!profile) throw new TerminalRefusal(409, `The kind ${request.kind} changed just now. Look at it, and start again.`);
 
       // The kind's secrets, less the ones left out of this start, and the ones added to it alone.
       const without = new Set(request.without);
@@ -749,6 +757,9 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
 
       // The network: the one chosen for this start, or the kind's (2026-12-18). A name in its list is looked up in the container, once it's up (bringUp).
       const network = request.network ? { network: request.network, addresses: request.network === "addresses" ? (request.addresses ?? []) : [] } : { network: profile.network, addresses: profile.addresses };
+      // The variables the kind names are filled in, for this cluster; one that's still named has no value.
+      const missing = variablesMissing({ ...profile, ...network });
+      if (missing) throw new TerminalRefusal(409, `${missing} Nothing was started.`);
       // A cluster that doesn't hold a terminal to its network: None and a list would promise what it doesn't keep.
       const found = (await readClusterNetworks(db)).find((one) => one.context === context.name && sameAddress(one.server, context.server));
       if (!networkChoosable(network.network, found)) throw new TerminalRefusal(409, `${networkNotHeldWords(context.name)} Choose the internet for this start, or test the cluster again in Settings, under Terminals, once it has one. Nothing was started.`);

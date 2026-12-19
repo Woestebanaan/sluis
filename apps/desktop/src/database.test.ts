@@ -194,7 +194,7 @@ describe("the data folder across versions", () => {
     mkdirSync(path.join(path.dirname(folder), "data-before-0.2.0", "db"), { recursive: true });
     // The settings, and a file by their name from before it said the file takes comments, which the next start would take along as the settings.
     // The memories too, with their schema: what the agent knows and the fields' memories go with a factory reset.
-    for (const name of ["settings.jsonc", "settings.json", "settings.schema.json", "memories.jsonc", "memories.schema.json"]) writeFileSync(path.join(folder, name), "{}\n");
+    for (const name of ["settings.jsonc", "settings.json", "settings.schema.json", "variables.jsonc", "variables.schema.json", "memories.jsonc", "memories.schema.json"]) writeFileSync(path.join(folder, name), "{}\n");
     writeFileSync(path.join(folder, "notes-of-mine.txt"), "mine\n");
     emptyFolder(folder);
     expect([beside(folder), readdirSync(folder).sort()]).toEqual([["data"], ["notes-of-mine.txt"]]);

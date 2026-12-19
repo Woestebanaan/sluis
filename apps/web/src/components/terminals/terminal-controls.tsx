@@ -22,7 +22,8 @@
  * it. A value is never typed, shown or sent here. A kind has no MCP servers: they're ticked at
  * each start, in New terminal alone (2026-12-14). Its config files, its program's own settings
  * such as Claude Code's ~/.claude/settings.json, are text set here alone, and New terminal shows
- * them as they are (2026-12-18). Under a kind, what its network won't let through of what it needs,
+ * them as they are (2026-12-18). Any of its texts can name a variable: it shows as it's written,
+ * and the opened kind says what each is now (PLAN.md M38). Under a kind, what its network won't let through of what it needs,
  * and Test it, which tries that from the cluster (kind-test.tsx; PLAN.md M33).
  */
 import {
@@ -33,6 +34,7 @@ import {
   EMPTY_TERMINAL_PROFILE,
   type EnabledContext,
   freeProfileName,
+  kindOfTemplate,
   kubeconfigFiles,
   kubeconfigText,
   makeReadyCommands,
@@ -42,6 +44,7 @@ import {
   networkEntriesOf,
   NO_NETWORK_WARNING,
   sameValue,
+  variablesNamedIn,
   signInSentence,
   TERMINAL_NETWORK_WORDS,
   TERMINAL_NETWORKS,
@@ -65,9 +68,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { VariablesNow } from "@/components/variables-now";
 import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
 import { isWindows } from "@/lib/keys";
+import { useSavedKey } from "@/lib/model-server";
 import { queryKeys, useSecrets, useSetting, useTerminalClusters } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 import { titleBar } from "@/lib/title-bar";
@@ -568,19 +573,21 @@ function KindFiles({ kind, onSave }: { kind: TerminalProfile; onSave: (change: (
 /** A kind's change, made to the kind as it's last been saved or is being saved. */
 type KindChange = (latest: TerminalProfile) => TerminalProfile;
 
-/** Whether no cluster I switched on holds a terminal to its network: then None and a list hold nowhere. */
-function useNoneHoldsNetwork(): boolean {
+/** Whether the clusters I switched on hold a terminal to its network: where `none` does, None and a list hold nowhere; where `all` do, a list is sure to. */
+function useNetworkHeld(): { none: boolean; all: boolean } {
   const used = (useTerminalClusters().data?.contexts ?? []).filter((row) => row.enabled && !row.moved);
-  return used.length > 0 && used.every((row) => row.network?.held === false);
+  return { none: used.length > 0 && used.every((row) => row.network?.held === false), all: used.length > 0 && used.every((row) => row.network?.held === true) };
 }
 
-function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; open: boolean; onSave: (change: KindChange, saved?: () => void) => void; onRemove: () => void }) {
+/** `kind` as it's written, with its variables by name, and `used` as a terminal gets it (PLAN.md M38). */
+function Kind({ kind, used, open: openAtFirst, onSave, onRemove }: { kind: TerminalProfile; used: TerminalProfile; open: boolean; onSave: (change: KindChange, saved?: () => void) => void; onRemove: () => void }) {
   const [open, setOpen] = useState(openAtFirst);
   const [sure, setSure] = useState(false);
   // "The addresses listed", chosen before any is: saved once there's one, since a kind can't list none.
   const [listing, setListing] = useState(false);
   const network = listing ? "addresses" : kind.network;
-  const unheld = useNoneHoldsNetwork();
+  const unheld = useNetworkHeld().none;
+  const variables = variablesNamedIn(kind);
   const secrets = kind.secrets.length === 0 ? "no secret" : kind.secrets.length === 1 ? "1 secret" : `${kind.secrets.length} secrets`;
   const set = (change: Partial<TerminalProfile>) => onSave((latest) => ({ ...latest, ...change }));
   /** Without the key at all once the last is taken out, as a kind that never had one. */
@@ -628,10 +635,15 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
           </Field>
           <Field
             label="Config files"
-            hint="The program's own settings, such as Claude Code's or Qwen Code's settings.json, written in at each path before the setup; ~ is the container's home. No secret goes here: it's kept as plain text in settings.jsonc. A secret goes in from Secrets, below, as a variable the program reads."
+            hint="The program's own settings, such as Claude Code's or Qwen Code's settings.json, written in at each path before the setup; ~ is the container's home. No secret goes here: it's kept as plain text in settings.jsonc. A secret goes in from Secrets, below. A variable can be named in any text here, as ${variable:name}."
           >
             <KindFiles kind={kind} onSave={setFiles} />
           </Field>
+          {variables.length > 0 && (
+            <Field label="Variables" hint="What the ones it names are now. Change yours under Variables.">
+              <VariablesNow names={variables} />
+            </Field>
+          )}
           {/* Added is in: what's listed goes into every terminal of this kind, and nothing else of Secrets does. */}
           <Field label="Secrets" hint="Every terminal of this kind gets these, and no other secret.">
             <KindSecrets kind={kind} onSave={(next) => set({ secrets: next })} />
@@ -677,7 +689,7 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
             {network === "none" && <p className="text-xs text-amber-700 dark:text-amber-400">{NO_NETWORK_WARNING}</p>}
           </Field>
           <Field label="Test" hint="Tries each address it needs from a small container with its network, on a cluster you switched on. No secret goes in.">
-            <KindTestPart kind={kind} />
+            <KindTestPart kind={used} />
           </Field>
           <Field label="Longest run" hint="Then its program is ended. Its files stay.">
             <KindNumber label={`${kind.name}: longest run`} value={kind.longestRunHours} unit="hours" onSave={(value) => without("longestRunHours", value)} />
@@ -713,6 +725,9 @@ function Kind({ kind, open: openAtFirst, onSave, onRemove }: { kind: TerminalPro
 /** The kinds of terminal, each opening to its lines, and Add a kind, which starts from one of a few as text to change. */
 export function ProfilesControl({ value, pending, save }: SettingControlProps) {
   const kinds = value as TerminalProfile[];
+  const inUse = useSetting("terminals.kinds").value;
+  const chatHasKey = useSavedKey("chat") !== null;
+  const networkHeld = useNetworkHeld().all;
   // A change builds on what's on its way, while one is being saved: a second change made before the first is back doesn't put back what the first changed.
   const latest = (pending?.value ?? value) as TerminalProfile[];
   // The kind added last opens by itself.
@@ -732,6 +747,7 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
             <Kind
               key={`${index}:${kind.name}`}
               kind={kind}
+              used={inUse[index] ?? kind}
               open={kind.name === added}
               onSave={(change, saved) => {
                 const base = latest[index]?.name === kind.name ? latest : kinds;
@@ -761,7 +777,7 @@ export function ProfilesControl({ value, pending, save }: SettingControlProps) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             {TERMINAL_PROFILE_TEMPLATES.map((template) => (
-              <DropdownMenuItem key={template.name} onSelect={() => add(template)}>
+              <DropdownMenuItem key={template.name} onSelect={() => add(kindOfTemplate(template, { chatHasKey, networkHeld }))}>
                 {template.name}
               </DropdownMenuItem>
             ))}

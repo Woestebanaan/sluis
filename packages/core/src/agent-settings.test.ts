@@ -173,6 +173,20 @@ describe("what the agent may propose of its settings (PLAN.md M33)", () => {
     expect(checkSettingsProposal([{ id: "terminals.removeAfterHours", reset: true }], values, withoutFile)).toEqual({ lines: [{ id: "terminals.removeAfterHours", before: 12, after: 24, reset: true }] });
   });
 
+  it("keeps a line that names a variable as it's written, checked with its value, and refuses one without a value (PLAN.md M38)", () => {
+    const model = "${variable:model.name}";
+    const variables = { mine: { "model.name": "qwen" }, system: {} };
+    expect(checkSettingsProposal([{ id: "ai.chat.model", value: model }], values, withoutFile, variables)).toMatchObject({ lines: [{ id: "ai.chat.model", after: model }] });
+    expect(checkSettingsProposal([{ id: "ai.chat.model", value: model }], values, withoutFile)).toMatchObject({ problem: expect.stringContaining("There's no variable model.name.") });
+  });
+
+  it("names the variables there are in the reading without a section, and none of their values", () => {
+    const reading = agentSettingsReading(facts({ variables: { mine: { "model.host": "models.example.com" }, system: { "machine.user": "sanne" } } }));
+    expect(JSON.stringify(reading)).toContain("${variable:model.host}: the person's own.");
+    expect(JSON.stringify(reading)).toContain("${variable:machine.user}");
+    expect(JSON.stringify(reading)).not.toMatch(/models\.example\.com|sanne/);
+  });
+
   it("keeps nothing when a line is refused, and says every problem", () => {
     const refused = checkSettingsProposal([{ id: "terminals.removeAfterHours", value: -3 }, { id: "connections.jira.address", value: "https://elsewhere.example.com" }, { id: "terminals.removeAfterHours", value: 12 }], values, withoutFile);
     expect(refused).toMatchObject({ problem: expect.stringMatching(/^Nothing was proposed\. terminals\.removeAfterHours: .+ Jira's address \(connections\.jira\.address\) is one only the person changes/) });

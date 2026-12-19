@@ -777,7 +777,7 @@ export function proposeTerminalTool(api: InternalApi, turn: AgentTurn) {
 const readSettingsDef = toolDefinition({
   name: "read_settings",
   description:
-    "Reads sluis's own settings as its settings page shows them, to answer a question about them or find why something of sluis doesn't work: each setting's value, where it's from and what's wrong with its line, and what sluis last found (each project's last sync, the secrets by name and when they run out, the background jobs' last runs, the clusters' networks, how the last terminals ended). Without a section: a line for each section with what's wrong in it, to choose one. It runs no check and changes nothing, and a secret's value is never in it.",
+    "Reads sluis's own settings as its settings page shows them, to answer a question about them or find why something of sluis doesn't work: each setting's value, where it's from and what's wrong with its line, and what sluis last found (each project's last sync, the secrets by name and when they run out, the background jobs' last runs, the clusters' networks, how the last terminals ended). Without a section: a line for each section with what's wrong in it, to choose one. A text can name a variable as ${variable:name}: written is the line as it names them, value has them filled in, and the reading without a section lists them. It runs no check and changes nothing, and a secret's value is never in it.",
   inputSchema: readSettingsInputSchema,
   outputSchema: orProblem(agentSettingsReadingSchema),
 });

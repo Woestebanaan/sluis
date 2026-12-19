@@ -71,7 +71,7 @@ export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
 
 /**
  * Empties what the parts hold, in one transaction. The new keys that go with the secrets are the
- * data folder's to make, and settings.jsonc, memories.jsonc and the skills folder are files:
+ * data folder's to make, and settings.jsonc, variables.jsonc, memories.jsonc and the skills folder are files:
  * whoever calls this does those once it's done (apps/desktop/src/desktop.ts).
  */
 export async function resetData(db: Db, parts: readonly ResetPart[], now: Date): Promise<void> {
