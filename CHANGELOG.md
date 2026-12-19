@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.71.0 — 2026-12-19
+
 - **Kinds of terminal are called Pods.** What a terminal starts from is a pod, in Settings › Terminals and in
   `settings.jsonc`, where `terminals.kinds` is now `terminals.pods`. Your line still works; **Rename them**, at the top
   of Settings, gives it its new name.
