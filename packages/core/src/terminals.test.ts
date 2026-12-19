@@ -235,21 +235,19 @@ describe("a kind of terminal", () => {
 
   it("starts from text that is itself a kind: every template, and the empty one", () => {
     for (const template of [...TERMINAL_PROFILE_TEMPLATES, EMPTY_TERMINAL_PROFILE]) expect(terminalProfileSchema.parse(template), template.name).toEqual(template);
-    expect(TERMINAL_PROFILE_TEMPLATES.map((template) => template.name)).toEqual(["Shell", "Claude Code", "Claude Code with a browser", "Qwen Code"]);
+    expect(TERMINAL_PROFILE_TEMPLATES.map((template) => template.name)).toEqual(["Shell", "Claude Code", "Qwen Code"]);
   });
 
   it("starts with no longest run, and names a harness's secret as the connections' are, what it's for and what it is", () => {
     for (const template of TERMINAL_PROFILE_TEMPLATES) expect(template.longestRunHours, template.name).toBeUndefined();
-    // Claude Code, Claude Code with a browser (M32), and Qwen Code.
     expect(TERMINAL_PROFILE_TEMPLATES.flatMap((template) => template.secrets)).toEqual([
-      { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" },
       { as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" },
       { as: "OPENAI_API_KEY", secret: "qwen-code.key" },
     ]);
   });
 
   it("adds Qwen Code's kind as this sluis needs it: a secret only for a model with a key, and only the model's server where a network is held", () => {
-    const [shellOne, , , qwen] = TERMINAL_PROFILE_TEMPLATES;
+    const [shellOne, , qwen] = TERMINAL_PROFILE_TEMPLATES;
     const local = kindOfTemplate(qwen!, { chatHasKey: false, networkHeld: false });
     expect(local).toMatchObject({ secrets: [], network: "internet", addresses: [] });
     expect(kindOfTemplate(qwen!, { chatHasKey: true, networkHeld: false })).toEqual(qwen);

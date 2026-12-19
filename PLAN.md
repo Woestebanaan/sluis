@@ -6200,7 +6200,8 @@ container gets `/sluis/mcp <name>`, and sluis passes its messages on: no network
 in the container. For a server that has a command, sluis starts it in the container and passes
 its messages on (below, "through sluis"), so the browser is in the container too and can open
 what the harness serves there. The image has to hold what the command needs,
-Node and a browser for Playwright MCP, and a kind for that is offered beside Claude Code's.
+Node and a browser for Playwright MCP: README step 20 has the setup for that, and a kind with
+it was offered beside Claude Code's until 2026-12-19.
 The other way, the server on my machine and passed through, would let a program in a
 container drive a browser on my machine, and with one tool a script there: the path rule 9
 says a container doesn't have. Rule 9's "Never a server on the machine itself" is read as:
@@ -6564,10 +6565,11 @@ tool of a server is on.
     into that process's environment alone; a value with a line break is refused. Its error
     output's last lines say why it ended, each secret's value put back as its name. Taken
     without my saying, and mine to change.
-  - **The kind** "Claude Code with a browser" beside Claude Code's: `node:22` with Claude Code,
+  - **A setup with a browser** (README step 20, 6; a kind of its own, "Claude Code with a
+    browser", until 2026-12-19, when I asked why it was there): `node:22` with Claude Code,
     Playwright MCP 0.0.87 and the Chromium of the Playwright it was built on (`--with-deps`),
     for a form for a container of `playwright-mcp --headless --isolated --browser chromium
-    --no-sandbox` (README step 20, 6). Microsoft's own image, `mcr.microsoft.com/playwright/mcp`,
+    --no-sandbox`. Microsoft's own image, `mcr.microsoft.com/playwright/mcp`,
     runs as the user `node`, which can't make `/sluis`, so it isn't the kind's.
   - **The pretend cluster** runs a server I added as the scripted server's tools in memory, and
     its program has `mcp-tools <server>` and `mcp-call <server> <tool>`; the browser tests tick

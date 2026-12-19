@@ -544,19 +544,6 @@ export const TERMINAL_PROFILE_TEMPLATES: readonly TerminalProfile[] = [
     addresses: [],
   },
   {
-    // For an MCP server I added that runs in the container (PLAN.md M32, "In a terminal"), such as
-    // Playwright MCP: the package, and the Chromium of the Playwright it was built on, with what
-    // Chromium needs of the system. Its form for a container then starts `playwright-mcp`.
-    name: "Claude Code with a browser",
-    image: "docker.io/library/node:22",
-    setup: 'npm install -g @anthropic-ai/claude-code @playwright/mcp@0.0.87 && node "$(npm root -g)/@playwright/mcp/node_modules/playwright/cli.js" install --with-deps chromium',
-    command: `claude --mcp-config ${MCP_CONFIG_PATH} -- "Read /sluis/task.md and start on it"`,
-    files: [CLAUDE_CODE_SETTINGS],
-    secrets: [{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }],
-    network: "internet",
-    addresses: [],
-  },
-  {
     name: QWEN_CODE,
     // The Qwen team's own image, with Qwen Code in it: nothing to install at each start, so the
     // network is only for its model's server (2026-12-18: "Is it possible to load a container

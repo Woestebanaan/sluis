@@ -1115,9 +1115,15 @@ changing them. sluis adds no server and switches on no tool by itself. A termina
    `/sluis/mcp.json`, and sluis passes every message on, so a tool you didn't tick is neither listed nor called.
    A server at an address is reached by sluis, and its key never enters the container. A server that has a
    command is started in the container by sluis, so the container's image needs what the command does: for
-   Playwright MCP, start from the kind **Claude Code with a browser**, and give the server a form for a
-   container with **Change** on its row, since `npx` and a path on this computer aren't there and Chromium as
-   root needs `--no-sandbox`:
+   Playwright MCP, add the kind **Claude Code** and put this in its **Setup**, which installs the server and
+   its browser at every start:
+
+   ```bash
+   npm install -g @anthropic-ai/claude-code @playwright/mcp@0.0.87 && node "$(npm root -g)/@playwright/mcp/node_modules/playwright/cli.js" install --with-deps chromium
+   ```
+
+   Then give the server a form for a container with **Change** on its row, since `npx` and a path on this
+   computer aren't there and Chromium as root needs `--no-sandbox`:
 
    ```json
    { "mcpServers": { "playwright": { "command": "npx", "args": ["@playwright/mcp@0.0.87", "--headless", "--isolated"],

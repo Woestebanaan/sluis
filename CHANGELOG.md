@@ -13,6 +13,8 @@ shown beside it.
 - **Variables is shorter.** Its tables no longer have the **Used by** column, and **Open variables.jsonc** is gone from
   the page; the command bar still opens the file. Removing a variable still says which settings name it.
 - **A kind of terminal no longer lists what its variables are now.** The Variables page does.
+- **Add a kind no longer offers Claude Code with a browser.** One you added stays. The README has its setup line, for a
+  terminal that uses Playwright MCP.
 
 ## 0.70.2 — 2026-12-19
 
