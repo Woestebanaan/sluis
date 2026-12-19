@@ -3,6 +3,7 @@
  * sync jobs and the re-sync after an apply may call this. Everything here is safe
  * to run twice with the same input, because polls overlap and jobs can retry.
  */
+import { toolFieldKey } from "@planner/core";
 import type {
   BoardSnapshot,
   ItemComment,
@@ -10,6 +11,7 @@ import type {
   Placement,
   ProjectToolFields,
   Source,
+  ToolFieldLabel,
   SprintSighting,
   SyncedItem,
   ToolCatalog,
@@ -131,6 +133,7 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
             remainingHours: excluded(workItems.remainingHours),
             startDate: excluded(workItems.startDate),
             endDate: excluded(workItems.endDate),
+            fields: excluded(workItems.fields),
             createdAt: excluded(workItems.createdAt),
             updatedAt: excluded(workItems.updatedAt),
             revision: excluded(workItems.revision),
@@ -197,6 +200,20 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
         UPDATE ${workItemVersions} AS v SET data = v.data || x.dates::jsonb
         FROM (VALUES ${dates}) AS x(item_id, revision, dates)
         WHERE v.item_id = x.item_id AND v.revision = x.revision AND NOT (v.data @> x.dates::jsonb)`);
+    }
+
+    // The same for a project's own fields (PLAN.md M35): a revision stored before they were read,
+    // or read with fewer, gets them now. The tool didn't change them, since the revision is the same.
+    const owned = fresh.filter((item) => existing.get(item.workItem.id)?.revision === item.workItem.source.revision && item.workItem.fields !== undefined);
+    for (const batch of chunks(owned)) {
+      const values = sql.join(
+        batch.map((item) => sql`(${item.workItem.id}, ${item.workItem.source.revision}, ${JSON.stringify(item.workItem.fields)})`),
+        sql`, `,
+      );
+      await tx.execute(sql`
+        UPDATE ${workItemVersions} AS v SET data = jsonb_set(v.data, '{fields}', x.fields::jsonb)
+        FROM (VALUES ${values}) AS x(item_id, revision, fields)
+        WHERE v.item_id = x.item_id AND v.revision = x.revision AND v.data->'fields' IS DISTINCT FROM x.fields::jsonb`);
     }
 
     await replaceRelations(tx, fresh, now);
@@ -639,6 +656,12 @@ export async function saveSprintsAndTypes(db: Db, catalog: Pick<ToolCatalog, "sp
   await upsertSprints(db, catalog.sprints);
   await saveTypes(db, catalog.types);
   await saveToolFields(db, catalog.fields ?? []);
+}
+
+/** What each tool's own field is called, by its key (`jira:customfield_10050`), for the activity's words (core's itemChanges). */
+export async function readToolFieldLabels(db: Db): Promise<Map<string, ToolFieldLabel>> {
+  const rows = await db.selectDistinct({ source: toolFields.source, id: toolFields.fieldId, name: toolFields.name, fieldType: toolFields.fieldType }).from(toolFields);
+  return new Map(rows.map((row) => [toolFieldKey(row.source, row.id), { name: row.name, longText: row.fieldType === "longText" }]));
 }
 
 /** A project's own fields as the catalog read them last, by type and then as the tool lists them. */

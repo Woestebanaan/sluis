@@ -8,7 +8,7 @@
  * it: `customfield_10001` in Jira, `Custom.Team` in Azure DevOps. The same name in two tools is
  * two fields, each said with its tool (choice 3). Which calls give them: docs/notes/tool-fields.md.
  */
-import type { Source } from "./schemas";
+import type { Source, ToolFieldValue } from "./schemas";
 
 /**
  * What kind of value a field holds, as sluis reads it, whatever the tool calls it: a field's
@@ -43,6 +43,18 @@ export interface ToolField {
   writable: boolean;
   /** Whether the tool asks for it on every item of the type. */
   required: boolean;
+}
+
+/** A tool's field as the dictionary and an item's `fields` know it, by its tool and its own id: `jira:customfield_10050`, `ado:Custom.Team`. */
+export function toolFieldKey(source: Source, id: string): string {
+  return `${source === "jira" ? "jira" : "ado"}:${id}`;
+}
+
+/** A value in words: a choice by its name, several by theirs, yes or no. */
+export function toolFieldValueText(value: ToolFieldValue): string {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (Array.isArray(value)) return value.map((one) => (typeof one === "string" ? one : one.name)).join(", ");
+  return typeof value === "object" ? value.name : String(value);
 }
 
 /** The fields of one project, read whole: they replace what was kept for it. A project that couldn't be read isn't in the catalog's list, and keeps what it had. */

@@ -1,4 +1,4 @@
-/** Turns Azure DevOps work item responses into the domain model (PLAN.md section 8). */
+/** Turns Azure DevOps work item responses into the domain model (PLAN.md section 8), with a project's own fields' values (M35). */
 import {
   dayInTimeZone,
   emailFromPersonId,
@@ -15,9 +15,12 @@ import {
   type SprintSighting,
   type SyncedItem,
   type ItemStatus,
+  type ToolField,
+  type ToolFieldValue,
 } from "@planner/core";
 import { z } from "zod";
 import type { AdoMapping } from "../config";
+import { ownFieldValues } from "../own-fields";
 import { htmlToMarkdown } from "./html";
 
 const identitySchema = z.looseObject({
@@ -79,6 +82,8 @@ export interface AdoMapContext {
    * from a process stays on the items that had it, so the reader sets this once a fresh process still lacks the state.
    */
   unlistedState?: ItemStatus;
+  /** The project's own fields, as the catalog last kept them (own-fields.ts). Without them a work item has no `fields`. */
+  own?: readonly ToolField[];
 }
 
 /**
@@ -156,6 +161,48 @@ function descriptionOf(item: AdoWorkItem): string | undefined {
   // Repro Steps first: it's what a bug's form shows, while its Description is hidden and can hold
   // something old. Other types don't have the field.
   return read("Microsoft.VSTS.TCM.ReproSteps") ?? read("System.Description");
+}
+
+/**
+ * One of a work item's own fields' value, by the field's kind; undefined for a value of another
+ * shape. A long text is Markdown when the item says it was saved so, HTML otherwise, as the
+ * description is.
+ */
+function adoFieldValue(item: AdoWorkItem): (field: ToolField, raw: unknown) => ToolFieldValue | undefined {
+  return (field, raw) => {
+    switch (field.fieldType) {
+      case "text":
+      case "other":
+        return typeof raw === "string" || typeof raw === "number" ? String(raw) : undefined;
+      case "longText": {
+        if (typeof raw !== "string") return undefined;
+        const isMarkdown = item.multilineFieldsFormat?.[field.id]?.toLowerCase() === "markdown";
+        return isMarkdown ? raw.trim() || undefined : htmlToMarkdown(raw);
+      }
+      case "number":
+        return typeof raw === "number" ? raw : undefined;
+      case "date":
+      case "dateTime":
+        return typeof raw === "string" && !Number.isNaN(Date.parse(raw)) ? new Date(raw).toISOString() : undefined;
+      case "yesNo":
+        return typeof raw === "boolean" ? raw : undefined;
+      case "oneOf":
+        return typeof raw === "string" || typeof raw === "number" ? { id: String(raw), name: String(raw) } : undefined;
+      case "severalOf":
+      case "tags":
+        return typeof raw === "string" ? raw.split(";").map((value) => value.trim()).filter(Boolean) : undefined;
+      case "person":
+      case "people": {
+        const parsed = identitySchema.safeParse(raw);
+        const person = parsed.success ? personOf(parsed.data) : undefined;
+        if (!person) return undefined;
+        const choice = { id: person.id, name: person.name };
+        return field.fieldType === "people" ? [choice] : choice;
+      }
+      case "item":
+        return typeof raw === "number" ? `ado:${raw}` : undefined;
+    }
+  };
 }
 
 function relationsOf(item: AdoWorkItem): { relations: Relation[]; parentId?: string } {
@@ -286,6 +333,7 @@ export function mapWorkItem(raw: unknown, context: AdoMapContext): SyncedItem | 
   const startDate = dayOf(fields, [mapping.startDateField], mapping.timeZone);
   const endDate = dayOf(fields, mapping.endDateFields, mapping.timeZone);
   const { relations, parentId } = relationsOf(item);
+  const own = ownFieldValues(context.own, typeName, fields, adoFieldValue(item));
   const estimate = {
     ...(typeof points === "number" ? { points } : {}),
     ...(typeof remaining === "number" ? { remainingHours: remaining } : {}),
@@ -317,6 +365,7 @@ export function mapWorkItem(raw: unknown, context: AdoMapContext): SyncedItem | 
       .filter(Boolean),
     ...(startDate ? { startDate } : {}),
     ...(endDate ? { endDate } : {}),
+    ...(own ? { fields: own } : {}),
     createdAt: new Date(fields["System.CreatedDate"]).toISOString(),
     updatedAt: new Date(fields["System.ChangedDate"]).toISOString(),
     source: {

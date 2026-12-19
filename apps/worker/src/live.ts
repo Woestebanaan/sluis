@@ -14,7 +14,7 @@
  */
 import { createReaders, findMapping, missingParts, type FetchLike, type Readers } from "@planner/connectors";
 import type { SettingsReader } from "@planner/core";
-import { fromSettings, readModelAccess, readSettingsRevision, readToolAccess, saveMappingFound, type Db, type SettingsKeys } from "@planner/db";
+import { fromSettings, readModelAccess, readSettingsRevision, readToolAccess, readToolFields, saveMappingFound, type Db, type SettingsKeys } from "@planner/db";
 import { modelSettingsOf, type ModelSettings } from "./models";
 
 /** The settings as the jobs get them: to read, and to say that something was found in a tool. */
@@ -64,7 +64,8 @@ export function liveReaders(db: Db, keys: SettingsKeys, settings: WorkerSettings
       lookedAt = await stamp();
       access = await readToolAccess(db, keys, settings.values(), "read");
     }
-    return createReaders(access, env, deps.fetch ? { fetch: deps.fetch } : {});
+    // Each project's own fields as the catalog last kept them, so their values are read with the items (PLAN.md M35).
+    return createReaders(access, env, { ...(deps.fetch ? { fetch: deps.fetch } : {}), toolFields: (source, project) => readToolFields(db, source, project) });
   });
 }
 

@@ -6,6 +6,7 @@ import { liveConfig, mappingSection, parseMapping, readerEnvSchema, type Mapping
 import { createReplayFetch, fixturePath, loadFixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
 import { createJiraReader } from "./jira/reader";
+import { ownFieldsOf, type ToolFieldsOf } from "./own-fields";
 import type { ToolReader } from "./reader";
 
 export const FIXTURE_JIRA_BASE_URL = "https://example.atlassian.net";
@@ -30,7 +31,8 @@ export function loadFixtureMapping(): Mapping {
  * network. The fixtures name their own projects, so the projects of the connections
  * don't apply.
  */
-export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: number) => Promise<void> } = {}): Readers {
+export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: number) => Promise<void>; toolFields?: ToolFieldsOf } = {}): Readers {
+  const { toolFields, ...timing } = deps;
   const mapping = loadFixtureMapping();
   const jira = loadFixtureFile("jira.json");
   const ado = loadFixtureFile("azure-devops.json");
@@ -47,7 +49,8 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
         mapping: mappingSection(mapping, "jira"),
         boards: mapping.jiraBoards,
         fetch: createReplayFetch(jira.exchanges, FIXTURE_JIRA_BASE_URL),
-        ...deps,
+        ...timing,
+        ...ownFieldsOf(toolFields, "jira"),
       }),
       createAdoReader({
         org: FIXTURE_ADO_ORG,
@@ -56,6 +59,7 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
         mapping: mappingSection(mapping, "azureDevOps"),
         fetch: createReplayFetch(ado.exchanges, `${ADO_BASE}${FIXTURE_ADO_ORG}`),
         ...(deps.sleep ? { sleep: deps.sleep } : {}),
+        ...ownFieldsOf(toolFields, "azure-devops"),
       }),
     ],
   };
@@ -64,12 +68,13 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
 /**
  * Real readers for the tools connected in Settings (`access`, with their read tokens), or the
  * fixture readers when CONNECTORS_MODE says so. No connection is no reader, not an error. Throws
- * a plain message when a connected tool's part of the mapping isn't filled in.
+ * a plain message when a connected tool's part of the mapping isn't filled in. With `toolFields`,
+ * the readers read each project's own fields' values too (PLAN.md M35).
  */
-export function createReaders(access: ToolAccess, env: Record<string, string | undefined>, deps: { fetch?: FetchLike } = {}): Readers {
+export function createReaders(access: ToolAccess, env: Record<string, string | undefined>, deps: { fetch?: FetchLike; toolFields?: ToolFieldsOf } = {}): Readers {
   const parsed = readerEnvSchema.safeParse(env);
   if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => issue.message).join(" "));
-  if (parsed.data.CONNECTORS_MODE === "fixtures") return createFixtureReaders();
+  if (parsed.data.CONNECTORS_MODE === "fixtures") return createFixtureReaders(deps.toolFields ? { toolFields: deps.toolFields } : {});
 
   const config = liveConfig(access, parsed.data);
   const readers: ToolReader[] = [];
@@ -81,6 +86,7 @@ export function createReaders(access: ToolAccess, env: Record<string, string | u
         boards: config.mapping.jiraBoards,
         ...(config.doneDays === undefined ? {} : { doneDays: config.doneDays }),
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
+        ...ownFieldsOf(deps.toolFields, "jira"),
       }),
     );
   }
@@ -91,6 +97,7 @@ export function createReaders(access: ToolAccess, env: Record<string, string | u
         mapping: mappingSection(config.mapping, "azureDevOps"),
         ...(config.doneDays === undefined ? {} : { doneDays: config.doneDays }),
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
+        ...ownFieldsOf(deps.toolFields, "azure-devops"),
       }),
     );
   }

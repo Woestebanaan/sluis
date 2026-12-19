@@ -73,6 +73,12 @@ const DROP_KEYS = new Set([
   "nextPageToken",
 ]);
 
+/** A Jira issue's own fields: the custom ones, and Jira's own that name what people chose (components, versions) or hold their words. */
+const JIRA_OWN_FIELD = /^customfield_\d+$/;
+const JIRA_OWN_SYSTEM_FIELDS = new Set(["components", "fixVersions", "versions", "environment"]);
+/** A day, a moment, or Jira's rank ("0|i0000f:"): kept in an own field's value, since they say nothing about anyone. */
+const KEPT_STRINGS = /^\d{4}-\d{2}-\d{2}([T ][\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$|^\d+\|[0-9a-z]+:[0-9a-z]*$/i;
+
 const HTML_KEYS = new Set(["System.Description", "Microsoft.VSTS.TCM.ReproSteps"]);
 const TEXT_KEYS = new Set(["summary", "goal", "comment", "System.Title", "description"]);
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -268,6 +274,7 @@ export function createScrubber(options: ScrubOptions): Scrubber {
 
   /** Kept of a field's own description besides its id, name and values. Help texts, default values and addresses go. */
   const FIELD_KEYS = new Set(["fieldId", "key", "required", "schema", "operations", "hasDefaultValue", "type", "readOnly", "isIdentity", "isPicklist", "isPicklistSuggested", "usage", "isDeleted", "alwaysRequired"]);
+  const isJiraIssue = (value: Record<string, unknown>) => typeof value.key === "string" && isObject(value.fields) && !isAdoFields(value.fields);
   const isJiraFieldMeta = (value: Record<string, unknown>) => typeof value.fieldId === "string" && isObject(value.schema);
   const isAdoFieldMeta = (value: Record<string, unknown>) =>
     typeof value.referenceName === "string" && ("alwaysRequired" in value || "isIdentity" in value || "usage" in value);
@@ -282,6 +289,42 @@ export function createScrubber(options: ScrubOptions): Scrubber {
     if (!jira) out.referenceName = adoReference(id);
     if (typeof value.name === "string") out.name = custom ? `Field ${fieldNumber(id)}` : value.name;
     if (Array.isArray(value.allowedValues)) out.allowedValues = value.allowedValues.map((option) => aliasOption(id, option));
+    return out;
+  }
+
+  /**
+   * A value of a project's own field on an item (PLAN.md M35): an option by the stand-in its
+   * field's list gave it, a person as any person, a document's structure, and dates, numbers and
+   * Jira's ranks as they are. Any other text is placeholder text.
+   */
+  function scrubOwnValue(field: string, value: unknown): unknown {
+    if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+    if (typeof value === "string") {
+      if (KEPT_STRINGS.test(value)) return value;
+      const option = optionNumbers.get(field)?.get(value);
+      return option !== undefined ? `Option ${option}` : value.trim() ? PLACEHOLDER_TEXT : value;
+    }
+    if (Array.isArray(value)) return value.map((one) => scrubOwnValue(field, one));
+    if (!isObject(value)) return value;
+    if (isPerson(value)) return scrubPerson(value);
+    if (isAdfDoc(value)) return scrubAdf(value);
+    if (isSprint(value)) return walk(value);
+    if (typeof value.value === "string" || (typeof value.name === "string" && "id" in value)) {
+      const out = aliasOption(field, value) as Record<string, unknown>;
+      // A cascading select's second level.
+      if (isObject(value.child)) out.child = aliasOption(`${field} child`, value.child);
+      return out;
+    }
+    return walk(value);
+  }
+
+  /** A Jira issue's fields: its own fields' values by scrubOwnValue, the rest as anywhere. */
+  function scrubJiraIssueFields(fields: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [field, entry] of Object.entries(fields)) {
+      if (DROP_KEYS.has(field)) continue;
+      out[field] = JIRA_OWN_FIELD.test(field) || JIRA_OWN_SYSTEM_FIELDS.has(field) ? scrubOwnValue(field, entry) : walk(entry, field);
+    }
     return out;
   }
 
@@ -309,8 +352,12 @@ export function createScrubber(options: ScrubOptions): Scrubber {
     const out: Record<string, unknown> = {};
     for (const [field, entry] of Object.entries(value)) {
       if (DROP_KEYS.has(field)) continue;
-      if (adoFields && !ADO_FIELDS.has(field) && !field.startsWith("WEF_")) continue;
-      out[scrubString(field)] = walk(entry, field);
+      // An organization's own field keeps its value's shape under its stand-in name (PLAN.md M35); Azure DevOps' others stay out.
+      if (adoFields && !ADO_FIELDS.has(field) && !field.startsWith("WEF_")) {
+        if (!isOwnAdoField(field)) out[adoReference(field)] = scrubOwnValue(field, entry);
+        continue;
+      }
+      out[scrubString(field)] = field === "fields" && isJiraIssue(value) && isObject(entry) ? scrubJiraIssueFields(entry) : walk(entry, field);
     }
 
     // Names that come from people rather than from the tool's vocabulary.

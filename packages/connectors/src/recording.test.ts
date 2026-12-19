@@ -186,6 +186,32 @@ describe("recording", () => {
       expect(own.find((field) => field.id === "components")?.name).toBe("Components");
     });
 
+    it("reads the issues' own fields' values, an option by the stand-in its field's list gave it and any text as placeholder text", async () => {
+      const { fields } = await reader().readCatalog();
+      const file = JSON.parse(jiraText) as FixtureFile;
+      const withOwn = createJiraReader({
+        baseUrl: "https://example.atlassian.net",
+        email: "fixtures@example.com",
+        token: "not-a-token",
+        projects: file.config?.projects ?? [],
+        mapping: file.config?.mapping?.jira ?? mapping.jira,
+        boards: [],
+        ownFields: async (project) => fields.find((read) => read.project === project)?.fields ?? [],
+        fetch: createReplayFetch(file.exchanges, "https://example.atlassian.net"),
+        sleep: async () => {},
+      });
+      const items = [];
+      for await (const page of withOwn.readItems("SHOP", null)) items.push(...page.items);
+      const story = items.find((item) => item.workItem.id === "jira:SHOP-14")?.workItem.fields;
+      expect(story).toMatchObject({
+        "jira:customfield_10050": { id: "10300", name: "Option 1" },
+        "jira:customfield_10051": { id: "10312", name: "Option 3" },
+        "jira:customfield_10058": "Scrubbed text.",
+        "jira:components": [{ id: "10100", name: "Option 1" }],
+      });
+      expect(story?.["jira:customfield_10057"]).toEqual([{ id: expect.stringMatching(/^person\d+@example\.com$/), name: expect.stringMatching(/^Person \d+$/) }]);
+    });
+
     it("reads one issue", async () => {
       await expect(reader().readItem("SHOP-1")).resolves.toMatchObject({ workItem: { id: "jira:SHOP-1" } });
     });
@@ -244,6 +270,29 @@ describe("recording", () => {
       const impact = own.find((field) => field.id.startsWith("Custom.") && field.options?.length === 3);
       expect(impact).toMatchObject({ id: expect.stringMatching(/^Custom\.Field\d+$/), name: expect.stringMatching(/^Field \d+$/), fieldType: "oneOf" });
       expect(impact?.options?.map((option) => option.name)).toEqual(["Option 1", "Option 2", "Option 3"]);
+    });
+
+    it("keeps an organization's field's value on a work item under its stand-in, an option as its field's list named it", async () => {
+      const { fields } = await reader().readCatalog();
+      const own = fields[0]?.fields ?? [];
+      const file = JSON.parse(adoText) as FixtureFile;
+      const withOwn = createAdoReader({
+        org: "example",
+        pat: "not-a-token",
+        projects: file.config?.projects ?? [],
+        mapping: file.config?.mapping?.azureDevOps ?? mapping.azureDevOps,
+        ownFields: async () => own,
+        fetch: createReplayFetch(file.exchanges, "https://dev.azure.com/example"),
+        sleep: async () => {},
+      });
+      const items = [];
+      for await (const page of withOwn.readItems("Phoenix", null)) items.push(...page.items);
+      const values = items.find((item) => item.workItem.id === "ado:1207")?.workItem.fields ?? {};
+      const team = own.find((field) => field.type === "User Story" && field.options?.[0]?.name === "Option 1" && `ado:${field.id}` in values);
+      expect(team).toBeDefined();
+      expect(Object.values(values)).toEqual(expect.arrayContaining([{ id: "Option 1", name: "Option 1" }, false]));
+      // Azure DevOps' own fields that aren't kept for sluis stay out of a recording, values and all.
+      expect(Object.keys(values).every((key) => key.startsWith("ado:Custom.Field"))).toBe(true);
     });
 
     it("reads one work item", async () => {

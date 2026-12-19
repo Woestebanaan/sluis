@@ -26,13 +26,10 @@ import { readItemAttachments } from "./attachments";
 import { readAppliedChange, readAppliedChangesFor } from "./drafts";
 import { drafts, workItemComments, workItems, workItemVersions } from "./schema";
 import { isSuggestion, readItemCandidates } from "./duplicate-store";
+import { readToolFieldLabels } from "./sync";
 
 async function readHistory(db: Db, itemId: string): Promise<ItemDetail["history"]> {
-  const rows = await db
-    .select()
-    .from(workItemVersions)
-    .where(eq(workItemVersions.itemId, itemId))
-    .orderBy(desc(workItemVersions.validFrom));
+  const [rows, labels] = await Promise.all([db.select().from(workItemVersions).where(eq(workItemVersions.itemId, itemId)).orderBy(desc(workItemVersions.validFrom)), readToolFieldLabels(db)]);
   return rows.map((row, index) => {
     // A version stored in an older shape can't be compared, but it still happened.
     const current = workItemSchema.safeParse(row.data);
@@ -41,7 +38,7 @@ async function readHistory(db: Db, itemId: string): Promise<ItemDetail["history"
     return {
       revision: row.revision,
       at: row.validFrom.toISOString(),
-      changes: current.success && previous?.success ? itemChanges(previous.data, current.data) : [],
+      changes: current.success && previous?.success ? itemChanges(previous.data, current.data, labels) : [],
       ...(row.syncedBy ? { job: row.syncedBy } : {}),
       ...(row.changedBy ? { by: row.changedBy } : {}),
     };

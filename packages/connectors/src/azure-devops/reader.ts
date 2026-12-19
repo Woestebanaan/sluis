@@ -24,6 +24,7 @@ import { z } from "zod";
 import type { AdoMapping } from "../config";
 import { basicAuth, createHttpClient, type FetchLike, type HttpClient } from "../http";
 import { checkList, errorText, plainMappingError, sprintStateOf, type Discovery, type FoundInAdo, type ToolReader } from "../reader";
+import type { OwnFields } from "../own-fields";
 import { adoToolField, orgFieldsSchema, typeFieldsWithValuesSchema, type AdoOrgField } from "./fields";
 import { ADO_IDENTITY_FIELDS, adoCommentCount, adoCommentListSchema, adoPersonIn, mapAdoComments, mapWorkItem, UnknownStateError, type AdoMapContext, type AdoProjectMeta } from "./map";
 
@@ -34,6 +35,8 @@ export interface AdoBoardRef {
 }
 
 export interface AdoReaderOptions {
+  /** Each project's own fields as the catalog last kept them (PLAN.md M35), mapped by kind. A work item comes with all its fields anyway. */
+  ownFields?: OwnFields;
   org: string;
   pat: string;
   projects: readonly string[];
@@ -373,8 +376,8 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
    * someone may have just added that state. If it's still missing, the state was removed from the process after the
    * item got it (Azure DevOps leaves it on the item), and the item counts as in progress, keeping its state's name.
    */
-  async function mapWithMeta(project: string, raw: unknown): Promise<SyncedItem | null> {
-    const context = async (): Promise<AdoMapContext> => ({ org, mapping, meta: (await getMeta(project)).meta });
+  async function mapWithMeta(project: string, raw: unknown, own: readonly ToolField[]): Promise<SyncedItem | null> {
+    const context = async (): Promise<AdoMapContext> => ({ org, mapping, meta: (await getMeta(project)).meta, own });
     try {
       return mapWorkItem(raw, await context());
     } catch (error) {
@@ -448,6 +451,8 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
 
     async *readItems(project: string, since: Date | null): AsyncIterable<ItemPage> {
       const condition = (since ? ` AND [System.ChangedDate] > '${since.toISOString()}'` : "") + (await doneWindow(project));
+      // Read once for the whole read: the catalog changes at the full sync, not between pages.
+      const own = (await options.ownFields?.(project)) ?? [];
       let asOf: string | undefined;
       for await (const result of queryIds(project, condition)) {
         // The first query's time is the safe one: anything that changed after it is newer than the cursor.
@@ -458,7 +463,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           const mapped: { raw: unknown; item: SyncedItem }[] = [];
           for (const raw of raws) {
             try {
-              const item = await mapWithMeta(project, raw);
+              const item = await mapWithMeta(project, raw, own);
               if (item) {
                 page.items.push(item);
                 mapped.push({ raw, item });
@@ -483,7 +488,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
       const project = (raw as { fields?: Record<string, unknown> }).fields?.["System.TeamProject"];
       // Moved to a project we don't read. As far as this app goes, it's gone.
       if (typeof project !== "string" || !projects.includes(project)) return null;
-      const item = await mapWithMeta(project, raw);
+      const item = await mapWithMeta(project, raw, (await options.ownFields?.(project)) ?? []);
       if (item) await withComments(project, [{ raw, item }]);
       return item;
     },

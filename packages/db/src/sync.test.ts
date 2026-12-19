@@ -8,6 +8,7 @@ import {
   countItemsByType,
   markMissingRemoved,
   readRawValues,
+  readToolFieldLabels,
   readToolFields,
   replacePlacements,
   saveBoards,
@@ -18,6 +19,7 @@ import {
   upsertSyncedItems,
 } from "./sync";
 import { readItemAttachments } from "./attachments";
+import { readStoredItem } from "./apply-reads";
 import { readItemComments } from "./items";
 import { createTestDb } from "./test-support";
 import { safeErrorText, type Db } from "./client";
@@ -398,10 +400,44 @@ describe("a project's own fields (PLAN.md M35)", () => {
     await expect(readToolFields(db, "jira", "SHOP")).resolves.toEqual([]);
   });
 
+  it("names each field by its key, for the activity's words", async () => {
+    await saveToolFields(db, [{ source: "jira", project: "SHOP", fields: [field("customfield_1", "SHOP", { name: "Team" }), field("customfield_1", "SHOP", { name: "Team", type: "Bug" }), field("customfield_2", "SHOP", { name: "Notes", fieldType: "longText" })] }]);
+    expect(await readToolFieldLabels(db)).toEqual(
+      new Map([
+        ["jira:customfield_1", { name: "Team", longText: false }],
+        ["jira:customfield_2", { name: "Notes", longText: true }],
+      ]),
+    );
+  });
+
   it("is saved with the types by the catalog's save, and a catalog without fields changes none", async () => {
     await saveSprintsAndTypes(db, { sprints: [], types: [], fields: [{ source: "jira", project: "SHOP", fields: [field("customfield_1")] }] });
     await saveSprintsAndTypes(db, { sprints: [], types: [] });
     await expect(readToolFields(db, "jira", "SHOP")).resolves.toHaveLength(1);
+  });
+});
+
+describe("an item's own fields' values (PLAN.md M35)", () => {
+  const team = (name: string) => ({ "jira:customfield_1": { id: name.toLowerCase(), name } });
+
+  it("keeps them with the item, and a version read again with them gets them rather than a new version", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1")], NOW);
+    expect((await item("jira:A-1"))?.fields).toBeNull();
+
+    // The same revision, read once the project's fields were: the tool didn't change, so no new version.
+    await upsertSyncedItems(db, [synced("jira:A-1", { fields: team("Kassa") })], NOW);
+    expect((await item("jira:A-1"))?.fields).toEqual(team("Kassa"));
+    const [only, ...more] = await versions("jira:A-1");
+    expect(more).toEqual([]);
+    expect((only?.data as { fields?: unknown }).fields).toEqual(team("Kassa"));
+
+    await upsertSyncedItems(db, [synced("jira:A-1", { revision: "r2", updatedAt: "2026-11-02T00:00:00.000Z", fields: team("Platform") })], NOW);
+    expect((await versions("jira:A-1")).map((version) => (version.data as { fields?: unknown }).fields)).toEqual(expect.arrayContaining([team("Kassa"), team("Platform")]));
+  });
+
+  it("comes with the stored item the pretend tools start from", async () => {
+    await upsertSyncedItems(db, [synced("jira:A-1", { fields: team("Kassa") })], NOW);
+    expect((await readStoredItem(db, "jira:A-1"))?.item.fields).toEqual(team("Kassa"));
   });
 });
 

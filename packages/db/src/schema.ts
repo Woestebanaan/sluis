@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, ToolFieldValue, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -80,6 +80,12 @@ export const workItems = pgTable(
     createdAt: timestamptz("created_at").notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
     revision: text("revision").notNull(),
+    /**
+     * The tool's own fields' values by key (PLAN.md M35, core's WorkItem.fields), written by the
+     * sync like every column here; null until the project's fields are read. Not in a view's
+     * columns (mapping.ts's ItemRow): the details read it.
+     */
+    fields: jsonb("fields").$type<Record<string, ToolFieldValue>>(),
     raw: jsonb("raw"),
     syncedAt: timestamptz("synced_at").notNull().defaultNow(),
     removedAt: timestamptz("removed_at"),

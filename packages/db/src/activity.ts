@@ -40,6 +40,7 @@ import { decodeCursor, encodeCursor } from "./cursor";
 import { readAppliedChangesById, readDrafts, type StoredChange } from "./drafts";
 import { personFromRow, rowToDraft, rowToItem } from "./mapping";
 import { anywhere, likeText, selectItems } from "./query";
+import { readToolFieldLabels } from "./sync";
 import { rowsOf } from "./raw";
 import { drafts, people, sprints, workItems } from "./schema";
 
@@ -241,6 +242,7 @@ const json = (value: unknown): unknown => (typeof value === "string" ? JSON.pars
 /** Each version with the one before it, compared the way an item's details do. */
 async function readVersions(db: Db, keys: readonly VersionKey[]): Promise<Map<string, VersionInfo>> {
   if (keys.length === 0) return new Map();
+  const labels = await readToolFieldLabels(db);
   const rows = await rowsOf<{ item_id: string; revision: string; data: unknown; previous: unknown; synced_by: VersionJob | null; changed_by: unknown }>(
     db,
     sql`
@@ -263,7 +265,7 @@ async function readVersions(db: Db, keys: readonly VersionKey[]): Promise<Map<st
       // A version stored in an older shape can't be compared, but it still happened.
       const current = workItemSchema.safeParse(json(row.data));
       const previous = row.previous === null ? undefined : workItemSchema.safeParse(json(row.previous));
-      const fields = current.success && previous?.success ? itemChanges(previous.data, current.data) : [];
+      const fields = current.success && previous?.success ? itemChanges(previous.data, current.data, labels) : [];
       const by = changedBySchema.safeParse(json(row.changed_by));
       const info: VersionInfo = { first: row.previous === null, fields, ...(row.synced_by ? { job: row.synced_by } : {}), ...(by.success ? { by: by.data } : {}) };
       return [versionKey({ itemId: row.item_id, revision: row.revision }), info];

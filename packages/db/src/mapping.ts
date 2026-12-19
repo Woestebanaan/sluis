@@ -69,6 +69,7 @@ export function itemToRow(item: WorkItem): WorkItemInsert {
     remainingHours: item.estimate?.remainingHours ?? null,
     startDate: item.startDate ?? null,
     endDate: item.endDate ?? null,
+    fields: item.fields ?? null,
     createdAt: new Date(item.createdAt),
     updatedAt: new Date(item.updatedAt),
     revision: item.source.revision,
@@ -77,7 +78,7 @@ export function itemToRow(item: WorkItem): WorkItemInsert {
 
 /** A work_items row with its assignee and sprint names joined on. */
 export interface ItemRow
-  extends Omit<InferSelectModel<typeof workItems>, "raw" | "search" | "syncedAt" | "removedAt" | "rankKey" | "treeParent" | "path" | "topId" | "doneAbove" | "boardId" | "boardColumn"> {
+  extends Omit<InferSelectModel<typeof workItems>, "raw" | "fields" | "search" | "syncedAt" | "removedAt" | "rankKey" | "treeParent" | "path" | "topId" | "doneAbove" | "boardId" | "boardColumn"> {
   assigneeName: string | null;
   sprintName: string | null;
   /** The sprint's first and last day ("2026-11-02"), when a reader joins them on (itemColumns does). */

@@ -20,11 +20,12 @@ export async function readItem(db: Db, id: string): Promise<WorkItem | null> {
 export async function readStoredItem(db: Db, id: string): Promise<{ item: WorkItem; raw: unknown; relations: Relation[]; placements: Placement[] } | null> {
   const [item, [rawRow], relations, placed] = await Promise.all([
     readItem(db, id),
-    db.select({ raw: workItems.raw }).from(workItems).where(eq(workItems.id, id)),
+    db.select({ raw: workItems.raw, fields: workItems.fields }).from(workItems).where(eq(workItems.id, id)),
     loadRelations(db, [id]),
     readItemPlacements(db, id),
   ]);
-  return item ? { item, raw: rawRow?.raw ?? null, relations, placements: placed } : null;
+  // With the tool's own fields' values, which a view's item leaves out: a pretend tool starts from this, and keeps them.
+  return item ? { item: { ...item, ...(rawRow?.fields ? { fields: rawRow.fields } : {}) }, raw: rawRow?.raw ?? null, relations, placements: placed } : null;
 }
 
 export async function readItemPlacements(db: Db, itemId: string): Promise<Placement[]> {

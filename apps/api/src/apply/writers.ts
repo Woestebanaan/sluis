@@ -11,7 +11,7 @@ import { writerConfig, writerEnvSchema } from "@planner/connectors";
 import type { SettingsValues, ToolAccess } from "@planner/core";
 import { createAdoWriter } from "@planner/connectors/azure-devops/writer";
 import { createJiraWriter } from "@planner/connectors/jira/writer";
-import { readToolAccess, type Db, type SettingsKeys } from "@planner/db";
+import { readToolAccess, readToolFields, type Db, type SettingsKeys } from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { Writers } from "./applier";
 import { createFakeWriters } from "./fake-writers";
@@ -35,8 +35,12 @@ function createWriters(access: ToolAccess, env: Record<string, string | undefine
 
   const config = writerConfig(access);
   const writers: Writers = {};
-  if (config.jira && config.mapping?.jira) writers.jira = createJiraWriter({ ...config.jira, mapping: config.mapping.jira });
-  if (config.azureDevOps && config.mapping?.azureDevOps) writers["azure-devops"] = createAdoWriter({ ...config.azureDevOps, mapping: config.mapping.azureDevOps });
+  // The item read again after a change keeps its own fields' values (PLAN.md M35).
+  const ownFields = (source: "jira" | "azure-devops") => (project: string) => readToolFields(db, source, project);
+  if (config.jira && config.mapping?.jira) writers.jira = createJiraWriter({ ...config.jira, mapping: config.mapping.jira, ownFields: ownFields("jira") });
+  if (config.azureDevOps && config.mapping?.azureDevOps) {
+    writers["azure-devops"] = createAdoWriter({ ...config.azureDevOps, mapping: config.mapping.azureDevOps, ownFields: ownFields("azure-devops") });
+  }
   return { writers, mode: "live", notes: config.notes };
 }
 

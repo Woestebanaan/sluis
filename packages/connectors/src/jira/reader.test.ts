@@ -2,6 +2,7 @@ import type { ItemPage, SyncedItem } from "@planner/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createReplayFetch, loadFixtureFile } from "../fixtures";
 import type { FetchLike } from "../http";
+import type { OwnFields } from "../own-fields";
 import type { ToolReader } from "../reader";
 import { mappingSection } from "../config";
 import { loadFixtureMapping } from "../readers";
@@ -14,7 +15,7 @@ const mapping = { ...fixtureMapping, jira: mappingSection(fixtureMapping, "jira"
 const fixture = loadFixtureFile("jira.json");
 const NOW = new Date("2026-11-06T10:00:00.000Z");
 
-function setup(overrides: { boards?: number[]; baseUrl?: string; fetch?: FetchLike; doneDays?: number } = {}) {
+function setup(overrides: { boards?: number[]; baseUrl?: string; fetch?: FetchLike; doneDays?: number; ownFields?: OwnFields } = {}) {
   const sent: { url: string; method: string; body: { jql?: string; fields?: string[]; maxResults?: number; nextPageToken?: string } }[] = [];
   const replay = createReplayFetch(fixture.exchanges, overrides.baseUrl ?? BASE);
   const fetch: FetchLike = (url, init) => {
@@ -31,6 +32,7 @@ function setup(overrides: { boards?: number[]; baseUrl?: string; fetch?: FetchLi
     token: "not-a-token",
     projects: ["SHOP"],
     ...(overrides.doneDays === undefined ? {} : { doneDays: overrides.doneDays }),
+    ...(overrides.ownFields ? { ownFields: overrides.ownFields } : {}),
     mapping: mapping.jira,
     boards: overrides.boards ?? [42],
     fetch,
@@ -477,6 +479,46 @@ describe("a project's own fields (PLAN.md M35)", () => {
     expect(fields).toEqual([]);
     expect(types.length).toBe(4);
     expect(errors).toEqual([expect.stringContaining("Couldn't read the fields of Jira project SHOP")]);
+  });
+});
+
+describe("a project's own fields' values (PLAN.md M35)", () => {
+  /** The fixtures' own catalog, as the worker would hand it over from tool_fields. */
+  const catalogOwnFields = async (): Promise<OwnFields> => {
+    const { fields } = await setup().reader.readCatalog();
+    return async (project) => fields.find((read) => read.project === project)?.fields ?? [];
+  };
+
+  it("asks for them with the issues and maps each by its kind", async () => {
+    const { reader, sent } = setup({ ownFields: await catalogOwnFields() });
+    const items = (await collect(reader, null)).flatMap((page) => page.items);
+    expect(sent.find((request) => request.url.endsWith("/search/jql"))?.body.fields).toEqual(expect.arrayContaining(["summary", "customfield_10050", "components", "customfield_10057"]));
+
+    const story = items.find((item) => item.workItem.id === "jira:SHOP-14")?.workItem;
+    expect(story?.fields).toEqual({
+      "jira:customfield_10050": { id: "10300", name: "Kassa" },
+      "jira:customfield_10051": { id: "10312", name: "High" },
+      "jira:customfield_10058": "https://example.com/designs/delivery-date",
+      "jira:customfield_10057": [{ id: "priya@example.com", name: "Priya Shah" }],
+      "jira:components": [{ id: "10100", name: "Checkout" }],
+    });
+    const bug = items.find((item) => item.workItem.id === "jira:SHOP-15")?.workItem;
+    expect(bug?.fields).toEqual({ "jira:customfield_10054": { id: "10341", name: "Major" }, "jira:environment": "Safari 18 on a Mac" });
+    // An issue whose type has fields, none with a value: an empty dictionary, not a missing one.
+    expect(items.find((item) => item.workItem.id === "jira:SHOP-1")?.workItem.fields).toEqual({});
+  });
+
+  it("asks for them when it reads one issue, by its key's project", async () => {
+    const { reader, sent } = setup({ ownFields: await catalogOwnFields() });
+    await reader.readItem("SHOP-16");
+    expect(decodeURIComponent(sent.find((request) => request.url.includes("/issue/SHOP-16"))?.url ?? "")).toContain("customfield_10050");
+  });
+
+  it("reads no values for a project whose fields weren't read yet, and leaves the item without them", async () => {
+    const { reader, sent } = setup({ ownFields: async () => [] });
+    const items = (await collect(reader, null)).flatMap((page) => page.items);
+    expect(items.every((item) => item.workItem.fields === undefined)).toBe(true);
+    expect(sent.find((request) => request.url.endsWith("/search/jql"))?.body.fields).not.toContain("customfield_10050");
   });
 });
 

@@ -49,6 +49,18 @@ const sprintRefSchema = z.object({
 });
 export type SprintRef = z.infer<typeof sprintRefSchema>;
 
+/** A choice a tool's field holds: an option, a person, by the tool's id or the person's and the name shown. */
+const toolFieldChoiceSchema = z.object({ id: z.string(), name: z.string() });
+
+/**
+ * A value of a tool's own field (PLAN.md M35), by the field's kind (tool-fields.ts): text, long
+ * text (Markdown) and a work item's id as a string, a number, yes or no, a day ("2026-11-19") or
+ * a moment (ISO) as a string, one of a list or a person as a choice, several of a list or people
+ * as choices, tags as strings.
+ */
+const toolFieldValueSchema = z.union([z.string(), z.number(), z.boolean(), toolFieldChoiceSchema, z.array(z.union([z.string(), toolFieldChoiceSchema]))]);
+export type ToolFieldValue = z.infer<typeof toolFieldValueSchema>;
+
 export const workItemSchema = z.object({
   /** Prefixed by tool: "jira:SHOP-14", "ado:1207". */
   id: z.string().min(1),
@@ -70,6 +82,12 @@ export const workItemSchema = z.object({
   startDate: daySchema.optional(),
   /** The day it should be finished: Azure DevOps' Target Date (or Due Date, Finish Date), Jira's due date. */
   endDate: daySchema.optional(),
+  /**
+   * The values of the tool's own fields, beyond these twelve (PLAN.md M35), by the field's key
+   * (`jira:customfield_10050`, `ado:Custom.Team`): each field of the item's type in the catalog
+   * that has a value. Absent when the project's fields weren't read yet.
+   */
+  fields: z.record(z.string(), toolFieldValueSchema).optional(),
   createdAt: timestamp,
   updatedAt: timestamp,
   source: z.object({

@@ -21,6 +21,7 @@ import {
   type FetchLike,
   type RequestParty,
 } from "../http";
+import type { OwnFields } from "../own-fields";
 import { errorText } from "../reader";
 import { PartialWriteError, WriteRefusedError, type MoveTarget, type RankTarget, type ToolWriter, type WriteContext, type WriteOutcome } from "../writing";
 import { markdownToAdf } from "./adf";
@@ -34,6 +35,8 @@ export interface JiraWriterOptions {
   /** Items outside these projects read as gone, as they do for the sync. */
   projects: readonly string[];
   mapping: JiraMapping;
+  /** Each project's own fields as the catalog last kept them (PLAN.md M35), so the item read again after a change keeps their values. */
+  ownFields?: OwnFields;
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
@@ -107,6 +110,7 @@ export function createJiraWriter(options: JiraWriterOptions): ToolWriter {
     mapping,
     boards: [],
     tokenName: TOKEN_NAME,
+    ...(options.ownFields ? { ownFields: options.ownFields } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
     ...(options.now ? { now: options.now } : {}),

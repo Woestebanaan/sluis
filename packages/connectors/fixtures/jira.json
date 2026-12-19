@@ -69,6 +69,11 @@
               "id": "10014",
               "key": "SHOP-14",
               "fields": {
+                "customfield_10050": { "self": "https://example.atlassian.net/rest/api/3/customFieldOption/10300", "value": "Kassa", "id": "10300" },
+                "customfield_10051": { "value": "High", "id": "10312" },
+                "customfield_10058": "https://example.com/designs/delivery-date",
+                "customfield_10057": [{ "accountId": "acc-priya", "displayName": "Priya Shah", "emailAddress": "priya@example.com" }],
+                "components": [{ "self": "https://example.atlassian.net/rest/api/3/component/10100", "id": "10100", "name": "Checkout" }],
                 "summary": "Show expected delivery date in the cart",
                 "description": {
                   "type": "doc",
@@ -122,6 +127,8 @@
               "id": "10015",
               "key": "SHOP-15",
               "fields": {
+                "customfield_10054": { "value": "Major", "id": "10341" },
+                "environment": { "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Safari 18 on a Mac" }] }] },
                 "summary": "Cart total is wrong with a discount code",
                 "description": null,
                 "status": { "id": "5", "name": "Done", "statusCategory": { "id": 3, "key": "done", "name": "Done" } },

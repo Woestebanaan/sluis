@@ -90,6 +90,7 @@ import {
   readPeopleAccounts,
   readItem,
   readItemPlacements,
+  readToolFieldLabels,
   readVersion,
   recordDuplicateDecision,
   removeLocalLink,
@@ -313,7 +314,7 @@ export function createApplier(deps: ApplierDeps): Applier {
       current: current.workItem,
       draft,
       rows: conflictRows(draft.op, current.workItem, await namesFor(draft.op)),
-      changes: base ? itemChanges(base, current.workItem) : [],
+      changes: base ? itemChanges(base, current.workItem, await readToolFieldLabels(db)) : [],
     };
   }
 

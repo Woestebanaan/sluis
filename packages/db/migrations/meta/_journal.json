@@ -274,6 +274,13 @@
       "when": 1797663835796,
       "tag": "0038_tool_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797665618341,
+      "tag": "0039_item_fields",
+      "breakpoints": true
     }
   ]
 }

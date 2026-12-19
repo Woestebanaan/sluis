@@ -382,7 +382,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `work_items` | current snapshot | `id` pk, `source`, `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `raw jsonb`, `synced_at`, `removed_at` |
+| `work_items` | current snapshot | `id` pk, `source`, `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `fields jsonb` (the tool's own fields' values by key, M35; migration 0039), `raw jsonb`, `synced_at`, `removed_at` |
 | `work_item_versions` | history | `item_id`, `revision`, `data jsonb`, `valid_from` (indexed, for Activity: migration 0018, `docs/notes/activity-scale.md`), `valid_to`, `synced_by` (the job that stored it: `poll`, `full` or `apply`; null before migration 0022), `changed_by jsonb` (who changed it in the tool: Azure DevOps' `System.ChangedBy`; the full sync fills it in for a revision stored before) |
 | `relations` | native links from the tools | `id`, `from_id`, `to_id`, `type`, `source_system`, `raw_type`, `link_id`, `comment`, `synced_at` |
 | `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
@@ -6949,9 +6949,9 @@ place and the Memories page (2026-12-18), and the catalog, all but a real site's
 pictures and not committed.
 
 What it's for: a work item has twelve fields sluis knows (`FIELD_NAMES`), each a column of
-`work_items` and a field of `workItemSchema`. A tool's other fields are read with the item and
-kept whole in `work_items.raw`, but nothing shows, filters or changes them: M30 left them out ("a
-field of a tool that sluis doesn't have"). With M35 every field of an item is an entry of one
+`work_items` and a field of `workItemSchema`. Azure DevOps sends a work item's every field, kept whole in
+`work_items.raw`; Jira sends the fields asked for, which were the mapping's. Nothing shows,
+filters or changes the others: M30 left them out ("a field of a tool that sluis doesn't have"). With M35 every field of an item is an entry of one
 dictionary, keyed by the field's key, and a field's agent belongs to any entry. Jira's custom
 fields, Azure DevOps's own and a GitHub Project's show, filter, change and get agents the same
 way, and a fourth tool's fields come with its catalog, not with code.
@@ -7086,6 +7086,18 @@ M34's reader fills the dictionary from its first day, so that part isn't done tw
 - [ ] **The values**: each `map.ts` fills `fields` from what it reads already, checked by type;
   `work_items.fields` (migration, additive) is filled at the next full sync; a version carries
   it, so the activity shows a change in one.
+  Built 2026-12-19, all but a real site's answer. A reader is handed a lookup of each project's
+  fields from `tool_fields` (`ownFields`, `packages/connectors/src/own-fields.ts`), by the
+  worker for the sync and by the api for each writer's read after an apply; Jira asks for those
+  fields too, since its search sends only the ones named. Each `map.ts` turns a value by the
+  field's kind (an option as its id and name, a person as the people table's id, long text as
+  Markdown) into `WorkItem.fields`, keyed `jira:<id>` and `ado:<id>`; a value of another shape is
+  left out. `work_items.fields` is migration 0039 (one nullable column), left out of the views'
+  rows. The catalog is read after the items, so after an update the second full sync fills the
+  values (or Run now twice); a version of the same revision gets them in place, as M20's dates
+  did, so that's no change in the activity. The activity names a changed field by the catalog's
+  name, or by its key once the catalog no longer has it (choice 5). A recording keeps a value's
+  shape under the same stand-ins as the catalog's.
 - [ ] **Showing and filtering**: More fields in the details (each of the tool's fields with its
   value), a tool's field as a column of the list, and the query's condition on a field by its key
   (is, empty, before and after) with an index. Measured at a million items, within the budgets.

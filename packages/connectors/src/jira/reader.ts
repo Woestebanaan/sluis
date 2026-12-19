@@ -22,10 +22,13 @@ import { z } from "zod";
 import type { JiraMapping } from "../config";
 import { basicAuth, createHttpClient, ToolRequestError, type FetchLike, type HttpClient } from "../http";
 import { checkList, errorText, plainMappingError, sprintStateOf, type Discovery, type FoundInJira, type ToolReader } from "../reader";
+import type { OwnFields } from "../own-fields";
 import { createMetaFieldsSchema, createMetaTypesSchema, jiraToolField } from "./fields";
 import { jiraCommentPageSchema, jiraCommentsIncomplete, jiraFieldList, jiraIssueSchema, jiraPerson, jiraTimestamp, kindOf, mapIssue, mapJiraComments, statusCategoryOf } from "./map";
 
 export interface JiraReaderOptions {
+  /** Each project's own fields as the catalog last kept them (PLAN.md M35): asked for with each issue, and mapped by kind. */
+  ownFields?: OwnFields;
   baseUrl: string;
   email: string;
   token: string;
@@ -146,6 +149,8 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
     ...(options.sleep ? { sleep: options.sleep } : {}),
   });
   const fields = jiraFieldList(mapping);
+  /** The fields asked for with an issue: the mapping's, and the project's own. */
+  const withOwn = (own: readonly ToolField[]) => [...new Set([...fields, ...own.map((field) => field.id)])];
 
   let siteUrl: Promise<string> | undefined;
   /**
@@ -348,8 +353,9 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
     ...(options.doneDays === undefined ? {} : { doneDays: options.doneDays }),
 
     async *readItems(project: string, since: Date | null): AsyncIterable<ItemPage> {
-      const context = { siteUrl: await getSiteUrl(), mapping };
-      const body = { jql: changedJql(project, since), fields, maxResults: pageSize };
+      const own = (await options.ownFields?.(project)) ?? [];
+      const context = { siteUrl: await getSiteUrl(), mapping, own };
+      const body = { jql: changedJql(project, since), fields: withOwn(own), maxResults: pageSize };
       for await (const page of searchPages(body, searchPageSchema)) {
         const items: SyncedItem[] = [];
         const skipped: ItemPage["skipped"] = [];
@@ -375,10 +381,12 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
     },
 
     async readItem(externalId: string): Promise<SyncedItem | null> {
+      // The key's project, which is the issue's unless it moved: then it's dropped below anyway.
+      const own = (await options.ownFields?.(externalId.replace(/-\d+$/, ""))) ?? [];
       const [context, raw] = await Promise.all([
-        getSiteUrl().then((url) => ({ siteUrl: url, mapping })),
+        getSiteUrl().then((url) => ({ siteUrl: url, mapping, own })),
         http.getOrNull(
-          `/rest/api/3/issue/${encode(externalId)}?fields=${encode(fields.join(","))}`,
+          `/rest/api/3/issue/${encode(externalId)}?fields=${encode(withOwn(own).join(","))}`,
           jiraIssueSchema,
         ),
       ]);

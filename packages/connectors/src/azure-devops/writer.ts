@@ -22,6 +22,7 @@ import {
   type FetchLike,
   type RequestParty,
 } from "../http";
+import type { OwnFields } from "../own-fields";
 import { errorText } from "../reader";
 import { PartialWriteError, WriteConflictError, WriteRefusedError, type AttachmentUpload, type MoveTarget, type RankTarget, type ToolWriter, type WriteContext } from "../writing";
 import { markdownToHtml } from "./html";
@@ -33,6 +34,8 @@ export interface AdoWriterOptions {
   /** Items outside these projects read as gone, as they do for the sync. */
   projects: readonly string[];
   mapping: AdoMapping;
+  /** Each project's own fields as the catalog last kept them (PLAN.md M35), so the item read again after a change keeps their values. */
+  ownFields?: OwnFields;
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -97,6 +100,7 @@ export function createAdoWriter(options: AdoWriterOptions): ToolWriter {
     projects: options.projects,
     mapping,
     tokenName: TOKEN_NAME,
+    ...(options.ownFields ? { ownFields: options.ownFields } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
   });

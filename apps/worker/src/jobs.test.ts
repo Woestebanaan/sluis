@@ -193,6 +193,19 @@ describe("sync.full on the fixtures", () => {
     await expect(readToolFields(db, "jira", "SHOP")).resolves.toHaveLength(jira.length);
   });
 
+  it("reads each item's own fields' values once the catalog has the project's fields, without a version for it (PLAN.md M35)", async () => {
+    const readers = createFixtureReaders({ now, sleep: async () => {}, toolFields: (source, project) => readToolFields(db, source, project) }).readers;
+    await syncFull({ db, readers, now });
+    // The catalog is read after the items: the first full sync keeps the fields, the next reads their values.
+    expect((await item("jira:SHOP-14"))?.fields).toBeNull();
+    await syncFull({ db, readers, now });
+    expect((await item("jira:SHOP-14"))?.fields).toMatchObject({ "jira:customfield_10050": { id: "10300", name: "Kassa" } });
+    expect((await item("ado:1207"))?.fields).toMatchObject({ "ado:Custom.Team": { id: "Kassa", name: "Kassa" }, "ado:Custom.Blocked": false });
+    const stored = await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "jira:SHOP-14"));
+    expect(stored).toHaveLength(1);
+    expect((stored[0]?.data as { fields?: unknown }).fields).toMatchObject({ "jira:customfield_10050": { name: "Kassa" } });
+  });
+
   it("is safe to run twice", async () => {
     const readers = fixtureReaders();
     await syncFull({ db, readers, now });

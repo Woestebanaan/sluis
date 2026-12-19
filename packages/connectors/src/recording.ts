@@ -3,12 +3,14 @@
  * fixture files. Reads only, and only a small sample. The CLI is record-fixtures.ts.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
+import type { ToolField } from "@planner/core";
 import { join } from "node:path";
 import { createAdoReader } from "./azure-devops/reader";
 import { mappingSection, type LiveConfig } from "./config";
 import { createRecordingFetch, type Exchange, type FixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
 import { createJiraReader } from "./jira/reader";
+import type { OwnFields } from "./own-fields";
 import type { ToolReader } from "./reader";
 import { createScrubber, type ScrubOptions } from "./scrub";
 
@@ -29,10 +31,17 @@ function aliasesFor(realNames: readonly string[], pool: readonly string[], fallb
   return realNames.map((from, index) => ({ from, to: free[index] ?? `${fallback}${index + 1}` }));
 }
 
-/** Reads a little of everything a reader depends on. */
-async function exercise(reader: ToolReader): Promise<void> {
+/** Each project's own fields as the recording's catalog read found them, for its item reads (PLAN.md M35). */
+function catalogFields(): { found: Map<string, readonly ToolField[]>; ownFields: OwnFields } {
+  const found = new Map<string, readonly ToolField[]>();
+  return { found, ownFields: async (project) => found.get(project) ?? [] };
+}
+
+/** Reads a little of everything a reader depends on: the catalog first, so the items come with their own fields' values. */
+async function exercise(reader: ToolReader, found: Map<string, readonly ToolField[]>): Promise<void> {
   const catalog = await reader.readCatalog();
   for (const error of catalog.errors) console.warn(`  Warning: ${error}`);
+  for (const read of catalog.fields) found.set(read.project, read.fields);
 
   for (const project of reader.projects) {
     let firstId: string | undefined;
@@ -67,14 +76,16 @@ function writeRecording(dir: string, file: string, recording: FixtureFile, optio
 
 export async function recordJira(config: NonNullable<LiveConfig["jira"]>, mapping: LiveConfig["mapping"], realFetch: FetchLike, dir: string): Promise<boolean> {
   const log: Exchange[] = [];
+  const own = catalogFields();
   const reader = createJiraReader({
+    ownFields: own.ownFields,
     ...config,
     mapping: mappingSection(mapping, "jira"),
     boards: mapping.jiraBoards,
     pageSize: SAMPLE_SIZE,
     fetch: createRecordingFetch(realFetch, config.baseUrl, log),
   });
-  await exercise(reader);
+  await exercise(reader, own.found);
 
   const replacements = aliasesFor(config.projects, JIRA_ALIASES, "PROJ");
   return writeRecording(
@@ -101,13 +112,15 @@ export async function recordAdo(config: NonNullable<LiveConfig["azureDevOps"]>, 
   const log: Exchange[] = [];
   const adoMapping = mappingSection(mapping, "azureDevOps");
   const baseUrl = `https://dev.azure.com/${encodeURIComponent(config.org)}`;
+  const own = catalogFields();
   const reader = createAdoReader({
+    ownFields: own.ownFields,
     ...config,
     mapping: adoMapping,
     queryLimit: SAMPLE_SIZE,
     fetch: createRecordingFetch(realFetch, baseUrl, log),
   });
-  await exercise(reader);
+  await exercise(reader, own.found);
 
   const projects = aliasesFor(config.projects, ADO_ALIASES, "Project");
   const teamNames = [...new Set(adoMapping.boards.map((board) => board.team))];

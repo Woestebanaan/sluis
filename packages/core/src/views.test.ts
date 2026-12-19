@@ -185,6 +185,38 @@ describe("itemChanges", () => {
   it("notes a changed description without repeating it", () => {
     expect(itemChanges(before, { ...before, description: "New text" })).toEqual([{ label: "Description" }]);
   });
+
+  describe("the tool's own fields (PLAN.md M35)", () => {
+    const labels = new Map([
+      ["jira:customfield_10050", { name: "Team", longText: false }],
+      ["jira:customfield_10052", { name: "Acceptance notes", longText: true }],
+      ["jira:components", { name: "Components", longText: false }],
+    ]);
+    const owned: WorkItem = { ...before, fields: { "jira:customfield_10050": { id: "1", name: "Kassa" }, "jira:customfield_10052": "Old notes", "jira:components": [{ id: "7", name: "Checkout" }] } };
+
+    it("names each by its name in the catalog, with both values in words", () => {
+      const after: WorkItem = {
+        ...owned,
+        fields: { "jira:customfield_10050": { id: "2", name: "Platform" }, "jira:customfield_10052": "New notes", "jira:components": [{ id: "7", name: "Checkout" }, { id: "8", name: "Catalog" }], "jira:customfield_10070": true },
+      };
+      expect(itemChanges(owned, after, labels)).toEqual([
+        { label: "Team", from: "Kassa", to: "Platform" },
+        { label: "Acceptance notes" },
+        { label: "Components", from: "Checkout", to: "Checkout, Catalog" },
+        // Gone from the catalog: by its key, as the Memories page lists it (choice 5).
+        { label: "jira:customfield_10070", to: "Yes" },
+      ]);
+    });
+
+    it("shows a value going away, and says nothing for a version stored before the fields were read", () => {
+      expect(itemChanges(owned, { ...owned, fields: {} }, labels)).toEqual([
+        { label: "Team", from: "Kassa" },
+        { label: "Acceptance notes" },
+        { label: "Components", from: "Checkout" },
+      ]);
+      expect(itemChanges(before, owned, labels)).toEqual([]);
+    });
+  });
 });
 
 describe("searching by id", () => {

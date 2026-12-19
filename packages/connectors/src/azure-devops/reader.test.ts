@@ -2,6 +2,7 @@ import type { ItemPage, SyncedItem } from "@planner/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createReplayFetch, loadFixtureFile } from "../fixtures";
 import type { FetchLike } from "../http";
+import type { OwnFields } from "../own-fields";
 import type { ToolReader } from "../reader";
 import { mappingSection } from "../config";
 import { loadFixtureMapping } from "../readers";
@@ -14,7 +15,9 @@ const fixtureMapping = loadFixtureMapping();
 const mapping = { ...fixtureMapping, azureDevOps: mappingSection(fixtureMapping, "azureDevOps") };
 const fixture = loadFixtureFile("azure-devops.json");
 
-function setup(overrides: { fetch?: FetchLike; queryLimit?: number; resolvedStatus?: "in_progress" | "done"; boards?: typeof mapping.azureDevOps.boards; doneDays?: number } = {}) {
+function setup(
+  overrides: { fetch?: FetchLike; queryLimit?: number; resolvedStatus?: "in_progress" | "done"; boards?: typeof mapping.azureDevOps.boards; doneDays?: number; ownFields?: OwnFields } = {},
+) {
   const sent: { url: string; method: string; authorization: string; body: { query?: string; ids?: number[]; $expand?: string; errorPolicy?: string } }[] = [];
   const replay = createReplayFetch(fixture.exchanges, BASE);
   const fetch: FetchLike = (url, init) => {
@@ -37,6 +40,7 @@ function setup(overrides: { fetch?: FetchLike; queryLimit?: number; resolvedStat
     },
     fetch,
     sleep: async () => {},
+    ...(overrides.ownFields ? { ownFields: overrides.ownFields } : {}),
     ...(overrides.queryLimit ? { queryLimit: overrides.queryLimit } : {}),
     ...(overrides.doneDays === undefined ? {} : { doneDays: overrides.doneDays }),
   });
@@ -699,6 +703,29 @@ describe("a project's own fields (PLAN.md M35)", () => {
     expect(fields).toEqual([]);
     expect(types.length).toBe(5);
     expect(errors).toEqual([expect.stringContaining("Couldn't read the organization's fields in Azure DevOps")]);
+  });
+});
+
+describe("a project's own fields' values (PLAN.md M35)", () => {
+  it("maps each by its kind: a picklist's choice, yes or no, HTML as Markdown, an area path as it is", async () => {
+    const { fields } = await setup().reader.readCatalog();
+    const lookups: string[] = [];
+    const ownFields: OwnFields = async (project) => {
+      lookups.push(project);
+      return fields.find((read) => read.project === project)?.fields ?? [];
+    };
+    const { reader } = setup({ ownFields });
+    const items: SyncedItem[] = [];
+    for await (const page of reader.readItems("Phoenix", null)) items.push(...page.items);
+    expect(items.find((item) => item.workItem.id === "ado:1207")?.workItem.fields).toEqual({
+      "ado:Custom.Team": { id: "Kassa", name: "Kassa" },
+      "ado:Custom.CustomerImpact": { id: "High", name: "High" },
+      "ado:Custom.Blocked": false,
+      "ado:Microsoft.VSTS.Common.AcceptanceCriteria": "The cart shows the **day** it arrives.",
+      "ado:System.AreaPath": "Phoenix\\Checkout",
+    });
+    // Looked up once for the whole read, not once a work item.
+    expect(lookups).toEqual(["Phoenix"]);
   });
 });
 
