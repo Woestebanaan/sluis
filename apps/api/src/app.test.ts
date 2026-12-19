@@ -82,7 +82,7 @@ describe("GET /api/meta", () => {
     const response = await request();
     const meta = metaSchema.parse(await response.json());
 
-    expect(meta.tokenExpiry).toEqual({ jira: "2027-03-01", azureDevOps: null });
+    expect(meta.tokenExpiry).toEqual({ jira: "2027-03-01", azureDevOps: null, github: null });
     expect(meta.projects).toContainEqual({
       source: "jira",
       key: "SHOP",
@@ -116,7 +116,7 @@ describe("GET /api/meta", () => {
 
   it("says which tools the app can change, without saying how", async () => {
     const meta = metaSchema.parse(await (await request()).json());
-    expect(meta.writable).toEqual({ jira: false, azureDevOps: false });
+    expect(meta.writable).toEqual({ jira: false, azureDevOps: false, github: false });
   });
 
   it("doesn't expose account ids or tool internals", async () => {

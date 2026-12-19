@@ -43,6 +43,8 @@ export interface DraftProblem {
 const LINK_TYPES_BY_TOOL: Record<Source, ReadonlySet<Relation["type"]>> = {
   jira: new Set(["blocks", "duplicates", "relates", "clones", "link"]),
   "azure-devops": new Set(["blocks", "duplicates", "relates", "tests", "link"]),
+  // An issue blocks, relates to, or is closed as a duplicate of another (docs/notes/github-api.md). No link to an address.
+  github: new Set(["blocks", "duplicates", "relates"]),
 };
 
 const list = (values: readonly string[], most = 12) =>

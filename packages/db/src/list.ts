@@ -56,6 +56,7 @@ import { rowToItem, withoutDescription } from "./mapping";
 import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext, possibleDuplicateIds, textQuery } from "./query";
 import { rowsOf } from "./raw";
 import { people, sprints, workItems as w } from "./schema";
+import { toolOrder } from "./tool-order";
 
 /** Thrown for a cursor or group this api didn't make. The route answers 400. */
 export class ListCursorError extends StaleRequestError {}
@@ -76,10 +77,14 @@ const text = (expr: SQL): SQL => sql`(${expr}) COLLATE "C"`;
 
 /** Each column's key: never null, so pages can start after a row by comparing values alone. */
 const FIELD_KEYS: Record<ListSort[number]["field"], { expr: SQL; cast: Cast }> = {
-  // "SHOP-14" and "#1207" in natural order, as the table's alphanumeric sort had them.
+  // "SHOP-14", "#1207" and "owner/repo#12" in natural order, as the table's alphanumeric sort had them: the number last, as a number.
   id: {
     expr: text(
-      sql`case when ${w.source} = 'azure-devops' then '#' || lpad(${w.externalId}, 12, '0') else lower(split_part(${w.externalId}, '-', 1)) || '-' || lpad(split_part(${w.externalId}, '-', 2), 12, '0') end`,
+      sql`case ${w.source}
+            when 'azure-devops' then '#' || lpad(${w.externalId}, 12, '0')
+            when 'github' then lower(split_part(${w.externalId}, '#', 1)) || '#' || lpad(split_part(${w.externalId}, '#', 2), 12, '0')
+            else lower(split_part(${w.externalId}, '-', 1)) || '-' || lpad(split_part(${w.externalId}, '-', 2), 12, '0')
+          end`,
     ),
     cast: "text",
   },
@@ -103,7 +108,7 @@ const FIELD_KEYS: Record<ListSort[number]["field"], { expr: SQL; cast: Cast }> =
   updated: { expr: sql`${w.updatedAt}`, cast: "timestamptz" },
   created: { expr: sql`${w.createdAt}`, cast: "timestamptz" },
   // The tool and its rank in one key (card-order.ts: Jira first, items without a rank last), for ordering groups by it too. keysOf adds the rest.
-  rank: { expr: text(sql`(case when ${w.source} = 'azure-devops' then '1' else '0' end) || coalesce(${w.rankKey}, '~')`), cast: "text" },
+  rank: { expr: text(sql`${toolOrder(w.source)}::text || coalesce(${w.rankKey}, '~')`), cast: "text" },
 };
 
 /** After the rank, the backlog order goes by priority and then title, as compareItems does. */

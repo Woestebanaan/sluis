@@ -10,9 +10,11 @@ export const noSprintLabel = (system: Source) => `No ${SPRINT_WORD[system]}`;
 export const labelsLabel = (system: Source) => capital(LABELS_WORD[system].many);
 
 /** What a description written here as Markdown reaches the tool as. */
-export const DESCRIPTION_FORMAT: Record<Source, string> = { jira: "its own document format", "azure-devops": "HTML" };
+export const DESCRIPTION_FORMAT: Record<Source, string> = { jira: "its own document format", "azure-devops": "HTML", github: "Markdown, as it is" };
 
 export const SOURCE_DOT: Record<Source, string> = {
   jira: "bg-blue-500",
   "azure-devops": "bg-teal-500",
+  // Until GitHub's own look is settled with its reader (docs/notes/tool-styles.md).
+  github: "bg-violet-500",
 };

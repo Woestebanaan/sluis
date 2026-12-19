@@ -11,6 +11,7 @@
  */
 import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, KindTest, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SettingsProposalLine, SettingsProposalStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, ToolFieldValue, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
+import { toolOrder } from "./tool-order";
 import {
   boolean,
   customType,
@@ -132,7 +133,7 @@ export const workItems = pgTable(
     index("work_items_tree_idx")
       .on(
         t.treeParent,
-        sql`(${t.source} = 'azure-devops')`,
+        toolOrder(t.source),
         sql`(${t.rankKey} COLLATE "C")`,
         sql`coalesce(${t.priority}, 5)`,
         sql`(${t.title} COLLATE "C")`,
@@ -158,7 +159,7 @@ export const workItems = pgTable(
       .on(
         t.boardId,
         t.boardColumn,
-        sql`(${t.source} = 'azure-devops')`,
+        toolOrder(t.source),
         sql`(${t.rankKey} COLLATE "C")`,
         sql`coalesce(${t.priority}, 5)`,
         sql`(${t.title} COLLATE "C")`,
@@ -175,7 +176,7 @@ export const workItems = pgTable(
     index("work_items_loose_card_idx")
       .on(
         t.status,
-        sql`(${t.source} = 'azure-devops')`,
+        toolOrder(t.source),
         sql`(${t.rankKey} COLLATE "C")`,
         sql`coalesce(${t.priority}, 5)`,
         sql`(${t.title} COLLATE "C")`,
@@ -313,6 +314,8 @@ export const people = pgTable("people", {
   name: text("name").notNull(),
   jiraAccountId: text("jira_account_id"),
   adoUniqueName: text("ado_unique_name"),
+  /** The login GitHub knows the person by (PLAN.md M34). */
+  githubLogin: text("github_login"),
 });
 
 export const sprints = pgTable("sprints", {

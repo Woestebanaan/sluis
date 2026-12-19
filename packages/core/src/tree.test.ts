@@ -10,6 +10,8 @@ import {
   describeAllowedParents,
   expandToDepth,
   isGroupId,
+  parseGroupId,
+  TREE_GROUP_IDS,
   visibleIds,
   type HierarchyOptions,
   type WorkTree,
@@ -172,5 +174,18 @@ describe("moving an item under another parent", () => {
     expect(allowedParents(tree, "ado:1230")).toEqual([]);
     const stories = sampleItems.filter((i) => i.source.system === "azure-devops" && i.kind === "story").map((i) => i.id);
     expect(new Set(allowedParents(tree, "ado:1216"))).toEqual(new Set(stories));
+  });
+});
+
+describe("a third tool's groups (PLAN.md M34)", () => {
+  it("reads a group's tool from its id, any of the three, and nothing from another name", () => {
+    expect(parseGroupId("group:github:bug")).toEqual({ system: "github", kind: "bug" });
+    expect(parseGroupId("group:azure-devops:story")).toEqual({ system: "azure-devops", kind: "story" });
+    expect(parseGroupId("group:gitlab:bug")).toBeUndefined();
+  });
+
+  it("lists every tool's groups, the tools in their order", () => {
+    const tools = TREE_GROUP_IDS.map((id) => parseGroupId(id)!.system);
+    expect(tools.filter((tool, i) => tool !== tools[i - 1])).toEqual(["jira", "azure-devops", "github"]);
   });
 });

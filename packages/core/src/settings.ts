@@ -45,6 +45,14 @@ export const adoConnectionSchema = z.object({
 });
 export type AdoConnection = z.infer<typeof adoConnectionSchema>;
 
+/**
+ * GitHub's connection: the Projects that are read, each by its owner and number, as "my-org/12"
+ * (PLAN.md M34, choice 1). There's no setting that makes one yet: it comes with GitHub's reader.
+ */
+export interface GithubConnection {
+  projects: string[];
+}
+
 // ---------------------------------------------------------------------------
 // AI: whether it's on, and the models
 // ---------------------------------------------------------------------------
@@ -191,6 +199,7 @@ export type SettingsKeyName = "settings" | "write";
 export interface ToolAccess {
   jira?: { baseUrl: string; email: string; projects: string[]; token?: string };
   azureDevOps?: { org: string; projects: string[]; token?: string };
+  github?: { projects: string[]; token?: string };
   /** The mapping saved on the settings page. Without it no connected tool has a part. */
   mapping?: Mapping;
   /** What the worker found in the tools, for saying why a part is missing. */

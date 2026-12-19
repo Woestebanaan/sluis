@@ -34,6 +34,8 @@ export interface PersonSighting {
   name: string;
   jiraAccountId?: string;
   adoUniqueName?: string;
+  /** The login GitHub knows them by. */
+  githubLogin?: string;
 }
 
 /**
@@ -235,9 +237,9 @@ export const metaSchema = z.object({
    * Dates like 2027-03-01, as I gave them with the tokens in Settings; null when I gave none.
    * They drive the expiry banner. Each is the earlier of that tool's read and write token.
    */
-  tokenExpiry: z.object({ jira: z.string().nullable(), azureDevOps: z.string().nullable() }),
+  tokenExpiry: z.object({ jira: z.string().nullable(), azureDevOps: z.string().nullable(), github: z.string().nullable().default(null) }),
   /** Whether the api holds a write token for each tool, so the app can make changes there. */
-  writable: z.object({ jira: z.boolean(), azureDevOps: z.boolean() }),
+  writable: z.object({ jira: z.boolean(), azureDevOps: z.boolean(), github: z.boolean().default(false) }),
   /** Whether duplicate detection is on in Settings. Off, the app shows no possible duplicates. */
   duplicates: z.boolean(),
   /**
@@ -275,8 +277,8 @@ export interface ExpiringToken {
 }
 
 /** The tokens to warn about, soonest first. A token is good through its expiry date. */
-export function expiringTokens(tokenExpiry: Meta["tokenExpiry"], now: Date, withinDays = 14): ExpiringToken[] {
-  const entries = sourceSchema.options.map((tool): [Source, string | null] => [tool, tokenExpiry[SOURCE_SLOT[tool]]]);
+export function expiringTokens(tokenExpiry: Partial<Meta["tokenExpiry"]>, now: Date, withinDays = 14): ExpiringToken[] {
+  const entries = sourceSchema.options.map((tool): [Source, string | null] => [tool, tokenExpiry[SOURCE_SLOT[tool]] ?? null]);
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const found: ExpiringToken[] = [];
   for (const [tool, date] of entries) {

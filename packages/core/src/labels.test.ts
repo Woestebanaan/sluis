@@ -145,3 +145,17 @@ describe("a tag's chip, light in its board color's hue", () => {
     expect(contrastOf("navy", "#000000")).toBeUndefined();
   });
 });
+
+describe("a third tool's labels (PLAN.md M34)", () => {
+  it("takes a GitHub label with spaces, which Jira's can't have", () => {
+    expect(labelProblem("github", "good first issue")).toBeNull();
+    expect(labelProblem("jira", "good first issue")).toContain("can't contain spaces");
+    expect(labelProblem("github", " ")).toBe("A label can't be empty.");
+  });
+
+  it('heads them "Labels" where every tool calls them that, and "Tags" once Azure DevOps is among them', () => {
+    expect(labelsHeading(["jira", "github"])).toBe("Labels");
+    expect(labelsHeading(["github"])).toBe("Labels");
+    expect(labelsHeading(["github", "azure-devops"])).toBe("Tags");
+  });
+});

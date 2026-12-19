@@ -646,6 +646,7 @@ function parseCell(id: string): { lane: string; column: string } | undefined {
 const NO_BOARDS = {
   jira: { id: NO_BOARD, system: "jira", name: "no board", columns: [] },
   "azure-devops": { id: NO_BOARD, system: "azure-devops", name: "no board", columns: [] },
+  github: { id: NO_BOARD, system: "github", name: "no board", columns: [] },
 } as const satisfies Record<NativeBoard["system"], NativeBoard>;
 const noBoard = (system: NativeBoard["system"]): NativeBoard => NO_BOARDS[system];
 

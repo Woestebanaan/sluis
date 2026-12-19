@@ -134,7 +134,7 @@ const sectionOf = (id: string | undefined): AgentSettingsSection | undefined => 
   return now ? settingSection(now) : undefined;
 };
 
-const SOURCE_NAMES: Record<Source, string> = { jira: "Jira", "azure-devops": "Azure DevOps" };
+const SOURCE_NAMES: Record<Source, string> = { jira: "Jira", "azure-devops": "Azure DevOps", github: "GitHub" };
 
 const JOB_NAMES: Record<JobKey, string> = {
   poll: "Sync changes",

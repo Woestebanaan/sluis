@@ -617,7 +617,7 @@ async function readCell(db: Db, view: View, config: UnifiedBoardConfig, args: Ce
   const rows =
     branches.length === 0 || room === 0
       ? []
-      : await rowsOf<{ id: string; k0: boolean; k1: string; k2: number; k3: string; k4: string }>(
+      : await rowsOf<{ id: string; k0: number; k1: string; k2: number; k3: string; k4: string }>(
           db,
           sql`select id, k0, k1, k2, k3, k4 from (${sql.join(branches, sql` union all `)}) c order by k0, k1, k2, k3, k4 limit ${room + 1}`,
         );

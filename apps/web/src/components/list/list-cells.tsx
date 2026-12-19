@@ -45,7 +45,7 @@ export function ListEditingProvider({ scrolling, children }: { scrolling: boolea
   const { data: meta } = useMeta();
   const { submit } = useChanges();
   const value = useMemo<ListEditing>(
-    () => ({ meta, submit, writable: { jira: canWrite(meta, "jira"), "azure-devops": canWrite(meta, "azure-devops") } }),
+    () => ({ meta, submit, writable: { jira: canWrite(meta, "jira"), "azure-devops": canWrite(meta, "azure-devops"), github: canWrite(meta, "github") } }),
     [meta, submit],
   );
   return (

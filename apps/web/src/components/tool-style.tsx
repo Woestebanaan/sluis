@@ -78,11 +78,13 @@ const JIRA_KINDS: Record<Kind, TypeStyle> = {
  * for its status, and Azure Boards' card with its type's color down the edge and a dot for its state.
  */
 export type ToolLook = "flat" | "edged";
-export const TOOL_LOOK: Record<Source, ToolLook> = { jira: "flat", "azure-devops": "edged" };
+export const TOOL_LOOK: Record<Source, ToolLook> = { jira: "flat", "azure-devops": "edged", github: "flat" };
 
+// GitHub's items borrow the flat look and Jira's icons by kind until its own look is settled with its reader (PLAN.md M34, docs/notes/tool-styles.md).
 const TYPE_STYLES: Record<Source, { types: Record<string, TypeStyle>; kinds: Record<Kind, TypeStyle> }> = {
   jira: { types: JIRA_TYPES, kinds: JIRA_KINDS },
   "azure-devops": { types: ADO_TYPES, kinds: ADO_KINDS },
+  github: { types: {}, kinds: JIRA_KINDS },
 };
 
 /** The tool's style for a type, by its name in the tool, or by kind for a type it doesn't know. */

@@ -16,10 +16,10 @@ import { mappingFoundSchema, USUAL_KINDS, type Mapping, type MappingFound } from
 import type { NotificationSettings, TokenExpiry } from "./notifications";
 import { SOURCE_SLOT, sourceSchema, type Source } from "./schemas";
 import { secretNameOf, type SavedSecret, type SecretUse } from "./secrets";
-import type { AdoConnection, AiSettings, JiraConnection } from "./settings";
+import type { AdoConnection, AiSettings, GithubConnection, JiraConnection } from "./settings";
 import { resolveSettings } from "./settings-layers";
 import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
-import { earliestDate } from "./sync";
+import { earliestDate, type Meta } from "./sync";
 
 /**
  * The settings as a part of sluis reads them: the values in use now, and a count that goes up
@@ -43,15 +43,21 @@ export const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTIN
 export interface Connections {
   jira: JiraConnection | null;
   azureDevOps: AdoConnection | null;
+  github: GithubConnection | null;
 }
 
-/** The tools that are connected: Jira once its address, the account's email and a project are set, Azure DevOps once its organization and a project are. */
+/**
+ * The tools that are connected: Jira once its address, the account's email and a project are
+ * set, Azure DevOps once its organization and a project are. GitHub never is yet: no setting
+ * names a Project to read (PLAN.md M34).
+ */
 export function connectedTools(values: SettingsValues): Connections {
   const { "connections.jira.address": baseUrl, "connections.jira.email": email, "connections.jira.projects": projects } = values;
   const { "connections.azureDevOps.organization": org, "connections.azureDevOps.projects": adoProjects } = values;
   return {
     jira: baseUrl && email && projects ? { baseUrl, email, projects } : null,
     azureDevOps: org && adoProjects ? { org, projects: adoProjects } : null,
+    github: null,
   };
 }
 
@@ -65,8 +71,10 @@ const list = listWords;
  * token isn't among them: a saved token connects nothing by itself, and the page says so
  * with this where one is saved for a tool that lacks the rest.
  */
-export function connectionNeeds(values: SettingsValues): { jira: string[]; azureDevOps: string[] } {
+export function connectionNeeds(values: SettingsValues): { jira: string[]; azureDevOps: string[]; github: string[] } {
   return {
+    // No setting names one yet (PLAN.md M34).
+    github: ["a Project"],
     jira: [values["connections.jira.address"] ? undefined : "its address", values["connections.jira.email"] ? undefined : "the account's email", values["connections.jira.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
     azureDevOps: [values["connections.azureDevOps.organization"] ? undefined : "its organization", values["connections.azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
   };
@@ -81,11 +89,12 @@ export function unfinishedConnections(values: SettingsValues): string[] {
   ];
 }
 
-/** The setting that names a tool's token, and the use it needs of the secret. */
+/** The setting that names a tool's token, and the use it needs of the secret. Null for GitHub, which has no settings yet (PLAN.md M34). */
 const TOKEN_SETTINGS = {
   jira: { read: "connections.jira.readToken", write: "connections.jira.writeToken" },
   "azure-devops": { read: "connections.azureDevOps.readToken", write: "connections.azureDevOps.writeToken" },
-} as const satisfies Record<Source, Record<SecretUse, SettingId>>;
+  github: null,
+} as const satisfies Record<Source, Record<SecretUse, SettingId> | null>;
 
 /** A secret as a setting names it: the setting, the secret's name, and what the setting needs it for. Nothing when the setting names none. */
 export interface NamedSecret {
@@ -101,7 +110,10 @@ function namedBy(values: SettingsValues, id: SettingId): NamedSecret | undefined
 }
 
 /** The secret a tool's read or write token is taken from. */
-export const tokenSecretOf = (values: SettingsValues, tool: Source, token: SecretUse): NamedSecret | undefined => namedBy(values, TOKEN_SETTINGS[tool][token]);
+export const tokenSecretOf = (values: SettingsValues, tool: Source, token: SecretUse): NamedSecret | undefined => {
+  const settings = TOKEN_SETTINGS[tool];
+  return settings ? namedBy(values, settings[token]) : undefined;
+};
 /** The secret a model server's key is taken from. */
 export const modelKeySecretOf = (values: SettingsValues, model: "chat" | "embeddings"): NamedSecret | undefined => namedBy(values, model === "chat" ? "ai.chat.key" : "ai.duplicates.embeddingsKey");
 
@@ -122,9 +134,9 @@ export function tokenDatesOf(values: SettingsValues, secrets: readonly Pick<Save
 }
 
 /** The banner warns about whichever of a tool's two tokens runs out first. */
-export function tokenExpiryOf(dates: readonly TokenExpiry[]): { jira: string | null; azureDevOps: string | null } {
+export function tokenExpiryOf(dates: readonly TokenExpiry[]): Meta["tokenExpiry"] {
   const earliest = (tool: Source) => earliestDate(...dates.filter((token) => token.tool === tool).map((token) => token.date));
-  return { jira: earliest("jira"), azureDevOps: earliest("azure-devops") };
+  return { jira: earliest("jira"), azureDevOps: earliest("azure-devops"), github: earliest("github") };
 }
 
 /** My person ids across the tools: for each, whom I chose, else whom its read token belongs to (the layer under the file). */
@@ -177,7 +189,7 @@ export function mappingOf(values: SettingsValues): Mapping {
 /** What sluis found by itself: what each tool offers for the mapping, and whom each read token belongs to (null: the tool didn't say; left out: never asked). */
 export interface FoundInTools {
   mapping: MappingFound;
-  me: { jira?: string | null; azureDevOps?: string | null };
+  me: { jira?: string | null; azureDevOps?: string | null; github?: string | null };
 }
 
 /**

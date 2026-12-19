@@ -43,6 +43,8 @@ describe("parseQueryText", () => {
   it("puts what the filter bar's fields show into the flat fields", () => {
     expect(parse('project in (SHOP) and status in (todo, "in progress") and kind = bug')).toEqual({ projects: ["SHOP"], status: ["todo", "in_progress"], kinds: ["bug"] });
     expect(parse("tool = jira")).toEqual({ sources: ["jira"] });
+    // GitHub can't be connected yet, so the query line doesn't know it (PLAN.md M34).
+    expect(() => parse("tool = github")).toThrow(QueryTextError);
     expect(parse('tool = "Azure DevOps" and status = "To do"')).toEqual({ sources: ["azure-devops"], status: ["todo"] });
     expect(parse('text ~ "delivery date" and updated >= 2026-11-01')).toEqual({ text: "delivery date", updatedSince: "2026-11-01T00:00:00Z" });
     expect(parse("drafted = yes and planned = yes")).toEqual({ drafted: true, planned: true });

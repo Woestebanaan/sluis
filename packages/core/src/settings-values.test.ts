@@ -44,7 +44,7 @@ describe("the settings of a new installation", () => {
   });
 
   it("connect nothing, map nothing, ask no model, and run the jobs as they come", () => {
-    expect(connectedTools(DEFAULT_SETTINGS)).toEqual({ jira: null, azureDevOps: null });
+    expect(connectedTools(DEFAULT_SETTINGS)).toEqual({ jira: null, azureDevOps: null, github: null });
     expect(unfinishedConnections(DEFAULT_SETTINGS)).toEqual([]);
     expect(mappingOf(DEFAULT_SETTINGS)).toEqual(NO_MAPPING);
     expect(aiSettingsOf(DEFAULT_SETTINGS)).toEqual(NO_AI);
@@ -61,12 +61,12 @@ describe("the settings of a new installation", () => {
 
 describe("the connected tools", () => {
   it("has Jira once its address, the account's email and a project are set", () => {
-    expect(connectedTools(valuesOf(JIRA))).toEqual({ jira: { baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] }, azureDevOps: null });
+    expect(connectedTools(valuesOf(JIRA))).toEqual({ jira: { baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] }, azureDevOps: null, github: null });
     for (const missing of Object.keys(JIRA) as (keyof typeof JIRA)[]) expect(connectedTools(valuesOf({ ...JIRA, [missing]: undefined })).jira, missing).toBeNull();
   });
 
   it("has Azure DevOps once its organization and a project are set", () => {
-    expect(connectedTools(valuesOf(ADO))).toEqual({ jira: null, azureDevOps: { org: "example", projects: ["Phoenix"] } });
+    expect(connectedTools(valuesOf(ADO))).toEqual({ jira: null, azureDevOps: { org: "example", projects: ["Phoenix"] }, github: null });
     expect(connectedTools(valuesOf({ "connections.azureDevOps.organization": "example" })).azureDevOps).toBeNull();
     expect(connectedTools(valuesOf({ ...JIRA, ...ADO }))).toMatchObject({ jira: { projects: ["SHOP"] }, azureDevOps: { org: "example" } });
   });
@@ -78,7 +78,7 @@ describe("the connected tools", () => {
 
 describe("what a connection still needs", () => {
   it("is all of it for a tool that isn't begun, which a saved token doesn't change, and nothing once it's connected", () => {
-    expect(connectionNeeds(DEFAULT_SETTINGS)).toEqual({ jira: ["its address", "the account's email", "a project"], azureDevOps: ["its organization", "a project"] });
+    expect(connectionNeeds(DEFAULT_SETTINGS)).toEqual({ jira: ["its address", "the account's email", "a project"], azureDevOps: ["its organization", "a project"], github: ["a Project"] });
     expect(connectionNeeds(valuesOf({ "connections.azureDevOps.organization": "example" }))).toMatchObject({ azureDevOps: ["a project"] });
     expect(connectionNeeds(valuesOf({ ...JIRA }))).toMatchObject({ jira: [] });
   });
@@ -166,8 +166,8 @@ describe("when tokens run out", () => {
   });
 
   it("gives the banner the earlier of a tool's two days", () => {
-    expect(tokenExpiryOf(tokenDatesOf(valuesOf({ ...JIRA, ...ADO }), secrets))).toEqual({ jira: "2027-01-15", azureDevOps: "2026-12-24" });
-    expect(tokenExpiryOf([])).toEqual({ jira: null, azureDevOps: null });
+    expect(tokenExpiryOf(tokenDatesOf(valuesOf({ ...JIRA, ...ADO }), secrets))).toEqual({ jira: "2027-01-15", azureDevOps: "2026-12-24", github: null });
+    expect(tokenExpiryOf([])).toEqual({ jira: null, azureDevOps: null, github: null });
   });
 });
 

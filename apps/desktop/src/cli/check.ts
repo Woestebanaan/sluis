@@ -9,12 +9,10 @@
  * first read (apps/worker/src/live.ts).
  */
 import { fileURLToPath } from "node:url";
-import { createReaders, loadMapping, missingParts, type Readers, type ToolReader } from "@planner/connectors";
-import { MAPPING_PART_TOOL, NO_MAPPING, SETTINGS_MAPPING } from "@planner/core";
+import { createReaders, loadMapping, missingParts, type Readers } from "@planner/connectors";
+import { MAPPING_PART_TOOL, NO_MAPPING, SETTINGS_MAPPING, SOURCE_LABELS } from "@planner/core";
 import { readToolAccess, safeErrorText } from "@planner/db";
 import { openDataFolder } from "./data-folder";
-
-const SYSTEM_NAMES: Record<ToolReader["system"], string> = { jira: "Jira", "azure-devops": "Azure DevOps" };
 
 async function main(): Promise<boolean> {
   const { db, keys, values, close } = await openDataFolder();
@@ -43,7 +41,7 @@ async function main(): Promise<boolean> {
   let allOk = true;
   const hints: string[] = [];
   for (const reader of readers) {
-    console.log(`${SYSTEM_NAMES[reader.system]}:`);
+    console.log(`${SOURCE_LABELS[reader.system]}:`);
     const { checks, mappingHints } = await reader.discover();
     for (const check of checks) {
       const failed = !check.ok && check.needed !== false;

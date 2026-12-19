@@ -107,14 +107,19 @@ function restoredFields(changed: EditableFields, before: WorkItem): EditableFiel
   return fields;
 }
 
-/** What a delete does in each tool: what reverting a create comes to, and why a delete can't be reverted here. */
-const DELETE_DOES: Record<Source, string> = {
+/**
+ * What a delete does in each tool: what reverting a create comes to, and why a delete can't be
+ * reverted here. Null where sluis deletes nothing: a GitHub issue (PLAN.md M34, choice 5).
+ */
+const DELETE_DOES: Record<Source, string | null> = {
   jira: "Jira deletes are permanent.",
   "azure-devops": "It goes to the Azure DevOps Recycle Bin.",
+  github: null,
 };
 const DELETED: Record<Source, string> = {
   jira: `${SOURCE_LABELS.jira} deletes are permanent, so this can't be reverted.`,
   "azure-devops": `The item is in the ${SOURCE_LABELS["azure-devops"]} Recycle Bin. Restore it there.`,
+  github: `${SOURCE_LABELS.github} deletes are permanent, so this can't be reverted.`,
 };
 
 /** Works out the draft that undoes an applied change, or says why there can't be one. */
@@ -163,6 +168,9 @@ export function inverseOf(change: AppliedChange): InverseResult {
       };
     }
     case "create":
+      if (tool && DELETE_DOES[tool] === null) {
+        return { revertible: false, reason: `Reverting this would delete the item, and sluis deletes nothing in ${SOURCE_LABELS[tool]}. Close it, or delete it in ${SOURCE_LABELS[tool]} itself.` };
+      }
       return {
         revertible: true,
         op: { kind: "delete", itemId: change.itemId },

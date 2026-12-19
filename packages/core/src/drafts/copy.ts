@@ -14,8 +14,8 @@ export interface CopyContext {
   sprints?: ReadonlyMap<string, SprintRef>;
 }
 
-const NEW_ITEM_NAMES: Record<Source, string> = { jira: "issue", "azure-devops": "work item" };
-const LINK_WORD: Record<Source, string> = { jira: "a remote link", "azure-devops": "a hyperlink" };
+const NEW_ITEM_NAMES: Record<Source, string> = { jira: "issue", "azure-devops": "work item", github: "issue" };
+const LINK_WORD: Record<Source, string> = { jira: "a remote link", "azure-devops": "a hyperlink", github: "a link" };
 
 /** "SHOP-14" or "#1207" from an item id. Anything else, such as a URL or a draft's temp id, as it is. */
 const shortId = displayIdOf;

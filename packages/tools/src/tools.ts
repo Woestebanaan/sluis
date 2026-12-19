@@ -158,7 +158,7 @@ function relationOf(op: { from: string; to: string; type: Relation["type"]; comm
       to: op.to,
       type: op.type,
       ...(op.comment ? { comment: op.comment } : {}),
-      source: { system, rawType: op.type === "link" ? (system === "app" ? "Hyperlink" : WEB_LINK_TYPE[system]) : op.type },
+      source: { system, rawType: op.type === "link" ? (system === "app" ? "Hyperlink" : (WEB_LINK_TYPE[system] ?? op.type)) : op.type },
     },
     local,
   };

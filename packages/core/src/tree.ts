@@ -209,9 +209,13 @@ export interface HierarchyOptions {
   hasFeatures?: (system: Source, project: string) => boolean;
 }
 
-/** Each tool's usual levels: whether Feature sits between Epic and Story, and whether a bug may sit under a story. */
-export const TOOL_HAS_FEATURES: Record<Source, boolean> = { jira: false, "azure-devops": true };
-const BUG_UNDER_STORY: Record<Source, boolean> = { jira: false, "azure-devops": true };
+/**
+ * Each tool's usual levels: whether Feature sits between Epic and Story, and whether a bug may
+ * sit under a story. GitHub lets any issue sit under any other and has Feature among its own
+ * types; the levels sluis knows hold there too, so it gets the widest of them.
+ */
+export const TOOL_HAS_FEATURES: Record<Source, boolean> = { jira: false, "azure-devops": true, github: true };
+const BUG_UNDER_STORY: Record<Source, boolean> = { jira: false, "azure-devops": true, github: true };
 
 const defaultHasFeatures = (system: Source) => TOOL_HAS_FEATURES[system];
 

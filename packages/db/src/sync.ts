@@ -348,6 +348,7 @@ export async function upsertPeople(db: Db, sightings: readonly PersonSighting[])
           name: person.name,
           jiraAccountId: person.jiraAccountId ?? null,
           adoUniqueName: person.adoUniqueName ?? null,
+          githubLogin: person.githubLogin ?? null,
         })),
       )
       .onConflictDoUpdate({
@@ -356,6 +357,7 @@ export async function upsertPeople(db: Db, sightings: readonly PersonSighting[])
           name: excluded(people.name),
           jiraAccountId: sql`coalesce(${excluded(people.jiraAccountId)}, ${people.jiraAccountId})`,
           adoUniqueName: sql`coalesce(${excluded(people.adoUniqueName)}, ${people.adoUniqueName})`,
+          githubLogin: sql`coalesce(${excluded(people.githubLogin)}, ${people.githubLogin})`,
         },
       });
   }

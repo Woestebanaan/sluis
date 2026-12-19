@@ -19,6 +19,8 @@ const LIMIT_MB = Math.round(ATTACHMENT_SIZE_LIMIT / (1024 * 1024));
 const IMAGES_REFUSED: Record<Source, string | undefined> = {
   jira: "Images can't go into a Jira description from here yet. Add the image as a file under Attachments instead.",
   "azure-devops": undefined,
+  // PLAN.md M34, choice 6.
+  github: "Images can't go into a GitHub description from here: GitHub's API takes no file. Add the image on GitHub itself.",
 };
 
 /** Why a tool's descriptions take no images from here, or undefined when they do. */

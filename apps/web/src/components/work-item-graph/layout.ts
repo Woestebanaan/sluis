@@ -3,7 +3,7 @@
  * so dagre can lay out before React Flow measures anything.
  */
 import dagre from "@dagrejs/dagre";
-import { canHaveParent, type HierarchyOptions, type Source, type TreeGroup, type WorkItem } from "@planner/core";
+import { canHaveParent, SOURCE_ORDER, sourceSchema, type HierarchyOptions, type Source, type TreeGroup, type WorkItem } from "@planner/core";
 import { Position, type Edge, type Node } from "@xyflow/react";
 import type { Gap, LoadedGraph } from "./loaded-tree";
 
@@ -58,9 +58,9 @@ export interface TreeLayout {
   edges: Edge[];
 }
 
-/** Space between Jira's tree and Azure DevOps' tree. */
+/** Space between one tool's tree and the next tool's: Jira's first (SOURCE_ORDER). */
 const TOOL_GAP = 160;
-const SYSTEMS: Source[] = ["jira", "azure-devops"];
+const SYSTEMS: Source[] = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]);
 
 const systemOf = (graph: LoadedGraph, id: string): Source => graph.tree.items.get(id)?.source.system ?? graph.tree.groups.get(id)?.system ?? graph.gaps.get(id)!.system;
 

@@ -795,11 +795,11 @@ describe("the token dates", () => {
     await change({ set: jira });
     await saveNamedSecret(db, keys, { name: "jira.read", use: "read", value: "not-a-token", expiresAt: "2027-03-01" }, new Date());
     await saveNamedSecret(db, keys, { name: "jira.write", use: "write", value: "not-a-write-token", expiresAt: "2027-01-15" }, new Date());
-    expect(((await (await send(app(), "GET", "/api/meta")).json()) as { tokenExpiry: unknown }).tokenExpiry).toEqual({ jira: "2027-01-15", azureDevOps: null });
+    expect(((await (await send(app(), "GET", "/api/meta")).json()) as { tokenExpiry: unknown }).tokenExpiry).toEqual({ jira: "2027-01-15", azureDevOps: null, github: null });
     // Another secret named for reading: its day counts, and the first one's no longer does.
     await saveNamedSecret(db, keys, { name: "work.jira", use: "read", value: "not-a-token", expiresAt: "2026-12-24" }, new Date());
     await change({ set: { "connections.jira.readToken": "${secret:work.jira}" } });
-    expect(((await (await send(app(), "GET", "/api/meta")).json()) as { tokenExpiry: unknown }).tokenExpiry).toEqual({ jira: "2026-12-24", azureDevOps: null });
+    expect(((await (await send(app(), "GET", "/api/meta")).json()) as { tokenExpiry: unknown }).tokenExpiry).toEqual({ jira: "2026-12-24", azureDevOps: null, github: null });
   });
 });
 

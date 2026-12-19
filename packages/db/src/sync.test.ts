@@ -303,7 +303,7 @@ describe("people", () => {
   it("merges the same email seen in both tools", async () => {
     await upsertSyncedItems(db, [synced("jira:A-1", { people: [{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc" }] })], NOW);
     await upsertSyncedItems(db, [synced("jira:A-2", { people: [{ id: "s@example.com", name: "Sanne V", adoUniqueName: "s@example.com" }] })], NOW);
-    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne V", jiraAccountId: "acc", adoUniqueName: "s@example.com" }]);
+    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne V", jiraAccountId: "acc", adoUniqueName: "s@example.com", githubLogin: null }]);
   });
 
   it("merges sightings of one person within a page", async () => {
@@ -312,7 +312,7 @@ describe("people", () => {
       [synced("jira:A-1", { people: [{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc" }] }), synced("jira:A-2", { people: [{ id: "s@example.com", name: "Sanne", adoUniqueName: "x" }] })],
       NOW,
     );
-    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc", adoUniqueName: "x" }]);
+    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc", adoUniqueName: "x", githubLogin: null }]);
   });
 });
 

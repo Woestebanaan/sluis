@@ -15,7 +15,7 @@ export async function readMeta(db: Db): Promise<Omit<Meta, "tokenExpiry" | "writ
     db.select().from(syncState).orderBy(syncState.source, syncState.project),
     db.select().from(boards).orderBy(boards.source, boards.name),
     db.select().from(sprints).orderBy(sprints.source, sprints.name),
-    db.select({ id: people.id, name: people.name, jiraAccountId: people.jiraAccountId, adoUniqueName: people.adoUniqueName }).from(people).orderBy(people.name),
+    db.select({ id: people.id, name: people.name, jiraAccountId: people.jiraAccountId, adoUniqueName: people.adoUniqueName, githubLogin: people.githubLogin }).from(people).orderBy(people.name),
   ]);
 
   const projects = new Map<string, Meta["projects"][number]>();

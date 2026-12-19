@@ -93,6 +93,7 @@ export function unifiedConfigFor(boards: readonly NativeBoard[], options: { stat
 export const SOURCE_LABELS: Record<Source, string> = {
   jira: "Jira",
   "azure-devops": "Azure DevOps",
+  github: "GitHub",
 };
 
 export const KIND_LABELS: Record<Kind, string> = {
@@ -118,18 +119,19 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
 };
 
 /** What each tool calls where an item stands, and the sprint it's in. */
-export const STATE_WORD: Record<Source, string> = { jira: "status", "azure-devops": "state" };
-export const SPRINT_WORD: Record<Source, string> = { jira: "sprint", "azure-devops": "iteration" };
-/** What each tool calls a link to a web address, as its own link type. */
-export const WEB_LINK_TYPE: Record<Source, string> = { jira: "Remote link", "azure-devops": "Hyperlink" };
+export const STATE_WORD: Record<Source, string> = { jira: "status", "azure-devops": "state", github: "status" };
+export const SPRINT_WORD: Record<Source, string> = { jira: "sprint", "azure-devops": "iteration", github: "iteration" };
+/** What each tool calls a link to a web address, as its own link type. GitHub has none: an issue's links are to other issues. */
+export const WEB_LINK_TYPE: Record<Source, string | null> = { jira: "Remote link", "azure-devops": "Hyperlink", github: null };
 
 /** How each tool writes an item's own id. */
 const SHOWN_ID: Record<Source, (externalId: string) => string> = {
   jira: (externalId) => externalId,
   "azure-devops": (externalId) => `#${externalId}`,
+  github: (externalId) => externalId,
 };
 
-/** "SHOP-14" for Jira, "#1207" for Azure DevOps. */
+/** "SHOP-14" for Jira, "#1207" for Azure DevOps, "owner/repo#12" for GitHub. */
 export function displayId(item: Pick<WorkItem, "source">): string {
   return SHOWN_ID[item.source.system](item.source.externalId);
 }
@@ -143,14 +145,17 @@ export function displayIdOf(itemId: string): string {
 /**
  * Whose a sprint is, as a key and a name: all of Jira's projects share its sprints, and an Azure
  * DevOps iteration is one project's, which its id starts with. sprintGroupKeyOf gives an item's.
+ * A GitHub iteration is one Project's too; none is read yet (PLAN.md M34, after the first
+ * version), and its id will start with its Project as Azure DevOps' does.
  */
 export function sprintGroup(sprint: { id: string; source: Source }): { key: string; label: string } {
   switch (sprint.source) {
     case "jira":
       return { key: "jira", label: SOURCE_LABELS.jira };
-    case "azure-devops": {
+    case "azure-devops":
+    case "github": {
       const project = sprint.id.slice(SOURCE_PREFIX[sprint.source].length + 1).split("\\")[0] ?? "";
-      return { key: `azure-devops:${project}`, label: project || SOURCE_LABELS[sprint.source] };
+      return { key: `${sprint.source}:${project}`, label: project || SOURCE_LABELS[sprint.source] };
     }
   }
 }
@@ -161,7 +166,8 @@ export function sprintGroupKeyOf(source: Pick<WorkItem["source"], "system" | "pr
     case "jira":
       return "jira";
     case "azure-devops":
-      return `azure-devops:${source.project}`;
+    case "github":
+      return `${source.system}:${source.project}`;
   }
 }
 
@@ -175,6 +181,7 @@ export function sprintIsFor(sprint: { id: string; source: Source }, system: Sour
     case "jira":
       return true;
     case "azure-devops":
+    case "github":
       return sprint.id.startsWith(`${SOURCE_PREFIX[system]}:${project}\\`);
   }
 }
@@ -285,7 +292,7 @@ function compareRank(a: string, b: string): number {
 }
 
 /** The order the tools come in wherever they're shown side by side: Jira's first. */
-export const SOURCE_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1 };
+export const SOURCE_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1, github: 2 };
 
 /**
  * Each tool's items together, in the tool's own order, which is its rank. Ranks from

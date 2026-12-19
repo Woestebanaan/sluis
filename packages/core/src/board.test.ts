@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { NO_BOARD, nativeColumnsFor, resolveColumn, unifiedConfigFor, type NativeBoard } from "./board";
+import { displayId, displayIdOf, NO_BOARD, nativeColumnsFor, resolveColumn, SOURCE_ORDER, sprintGroup, sprintGroupKeyOf, sprintIsFor, unifiedConfigFor, type NativeBoard } from "./board";
+import { OFFERED_SOURCES, sourceSchema, systemOfItemId } from "./schemas";
+import { toolFieldKey } from "./tool-fields";
 
 const jira: NativeBoard = {
   id: "jira:42",
@@ -43,5 +45,47 @@ describe("an item on no board", () => {
     const config = unifiedConfigFor([]);
     expect(config.columns.map((column) => column.id)).toEqual(["todo", "in_progress", "done"]);
     expect(resolveColumn(config, NO_BOARD, "done")?.id).toBe("done");
+  });
+});
+
+describe("three tools (PLAN.md M34)", () => {
+  it("knows an item's tool by how its id starts, and writes the id as that tool does", () => {
+    expect(["jira:SHOP-14", "ado:1207", "gh:acme/shop#12"].map(systemOfItemId)).toEqual(["jira", "azure-devops", "github"]);
+    // Not a tool's: an address, a draft's new item, and a tool's name where its prefix goes.
+    expect(["https://example.com/x", "draft-1", "github:acme/shop#12"].map(systemOfItemId)).toEqual([undefined, undefined, undefined]);
+    expect(["jira:SHOP-14", "ado:1207", "gh:acme/shop#12", "https://example.com/x"].map(displayIdOf)).toEqual(["SHOP-14", "#1207", "acme/shop#12", "https://example.com/x"]);
+    expect(displayId({ source: { system: "github", project: "acme/1", externalId: "acme/shop#12", url: "", type: "Bug", state: "Todo", revision: "1" } })).toBe("acme/shop#12");
+    expect(toolFieldKey("github", "PVTSSF_1")).toBe("gh:PVTSSF_1");
+  });
+
+  it("gives every tool a place of its own in the order, Jira's first", () => {
+    const places = sourceSchema.options.map((tool) => SOURCE_ORDER[tool]);
+    expect(new Set(places).size).toBe(sourceSchema.options.length);
+    expect([...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b])).toEqual(["jira", "azure-devops", "github"]);
+  });
+
+  it("offers only the tools that can be connected, which GitHub can't yet", () => {
+    expect(OFFERED_SOURCES).toEqual(["jira", "azure-devops"]);
+  });
+
+  it("keeps an iteration to its own project in Azure DevOps and GitHub, and Jira's sprints to all of Jira", () => {
+    const jira = { id: "jira:sprint:5", source: "jira" as const };
+    const ado = { id: "ado:Phoenix\\Sprint 1", source: "azure-devops" as const };
+    const github = { id: "gh:acme/1\\Iteration 3", source: "github" as const };
+    expect([sprintIsFor(jira, "jira", "SHOP"), sprintIsFor(jira, "jira", "OPS")]).toEqual([true, true]);
+    expect([sprintIsFor(ado, "azure-devops", "Phoenix"), sprintIsFor(ado, "azure-devops", "Atlas")]).toEqual([true, false]);
+    expect([sprintIsFor(github, "github", "acme/1"), sprintIsFor(github, "github", "acme/2")]).toEqual([true, false]);
+    // Never another tool's.
+    expect([sprintIsFor(jira, "github", "SHOP"), sprintIsFor(github, "azure-devops", "acme/1"), sprintIsFor(ado, "jira", "Phoenix")]).toEqual([false, false, false]);
+
+    expect([jira, ado, github].map(sprintGroup)).toEqual([
+      { key: "jira", label: "Jira" },
+      { key: "azure-devops:Phoenix", label: "Phoenix" },
+      { key: "github:acme/1", label: "acme/1" },
+    ]);
+    // An item's key is its sprints' group's.
+    expect(sprintGroupKeyOf({ system: "github", project: "acme/1" })).toBe(sprintGroup(github).key);
+    expect(sprintGroupKeyOf({ system: "azure-devops", project: "Phoenix" })).toBe(sprintGroup(ado).key);
+    expect(sprintGroupKeyOf({ system: "jira", project: "SHOP" })).toBe(sprintGroup(jira).key);
   });
 });

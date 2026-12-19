@@ -23,6 +23,8 @@ import {
   type ItemFacts,
   overlayDrafts,
   parseGroupId,
+  SOURCE_ORDER,
+  sourceSchema,
   treeGroup,
   treeLevelRequestSchema,
   treeLevelsRequestSchema,
@@ -54,6 +56,7 @@ import { z } from "zod";
 import type { Db } from "./client";
 import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
 import { beforeKey, fromKey, isKey, keyOf, ORDER, ORDER_TUPLE, type Key } from "./card-order";
+import { toolOrder } from "./tool-order";
 import { rowToItem } from "./mapping";
 import { factsAmong, filtersOf, isFiltered, idMatch, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, possibleDuplicateIds, textQuery, titleMatch } from "./query";
 import { rowsOf } from "./raw";
@@ -303,30 +306,37 @@ async function shownGroupCount(db: Db, view: View): Promise<number> {
 
 const systemOfCard = (card: TreeCard): Source => (card.kind === "item" ? card.item.source.system : card.group.system);
 
-/** Whether a top-level page reaches a tool's groups: it ends, or it passes from Jira's items to Azure DevOps'. */
+/** The tools in the order their items come in (SOURCE_ORDER): Jira's first. */
+const TOOLS_IN_ORDER: readonly Source[] = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]);
+
+/** The place among the tools a top-level page starts in: its first card's tool, or the first tool on the first page. */
+const startTool = (start: { key?: Key }): number => start.key?.[0] ?? SOURCE_ORDER[TOOLS_IN_ORDER[0]!];
+
+/** Whether a top-level page reaches a tool's groups: it ends, or it passes from one tool's items to the next tool's. */
 const showsGroups = (page: readonly { source: Source }[], hasMore: boolean, start: { key?: Key }) =>
-  !hasMore || (start.key?.[0] !== true && page.some((row) => row.source === "azure-devops"));
+  !hasMore || page.some((row) => SOURCE_ORDER[row.source] > startTool(start));
 
 /**
- * The top level's order: Jira's items, Jira's groups, Azure DevOps' items, Azure DevOps'
- * groups. Groups come whole, after the last item of their tool, so a page can run a few over.
- * `rows` are the page's items (one more than a page when there are more); `startsAfterJira`:
- * the page starts past Jira's items, so its groups were on an earlier page.
+ * The top level's order, a tool at a time: its items, then its groups; Jira first. Groups come
+ * whole, after the last item of their tool, so a page can run a few over. `items` are the
+ * page's items; `from` is the place among the tools the page starts in (startTool): the groups
+ * of the tools before it were on an earlier page.
  */
-function topLevelPage(items: TreeCard[], hasMore: boolean, groups: TreeCard[], startsAfterJira: boolean): TreeCard[] {
+function topLevelPage(items: TreeCard[], hasMore: boolean, groups: TreeCard[], from: number): TreeCard[] {
   const cards: TreeCard[] = [];
-  let jiraGroupsShown = startsAfterJira;
-  for (const card of items) {
-    if (!jiraGroupsShown && systemOfCard(card) === "azure-devops") {
-      cards.push(...groups.filter((group) => systemOfCard(group) === "jira"));
-      jiraGroupsShown = true;
+  const waiting = TOOLS_IN_ORDER.filter((tool) => SOURCE_ORDER[tool] >= from);
+  /** The groups of every tool whose items end before this place among the tools. */
+  const groupsBefore = (place: number) => {
+    while (waiting.length > 0 && SOURCE_ORDER[waiting[0]!] < place) {
+      const tool = waiting.shift();
+      cards.push(...groups.filter((group) => systemOfCard(group) === tool));
     }
+  };
+  for (const card of items) {
+    groupsBefore(SOURCE_ORDER[systemOfCard(card)]);
     cards.push(card);
   }
-  if (!hasMore) {
-    if (!jiraGroupsShown) cards.push(...groups.filter((group) => systemOfCard(group) === "jira"));
-    cards.push(...groups.filter((group) => systemOfCard(group) === "azure-devops"));
-  }
+  if (!hasMore) groupsBefore(Infinity);
   return cards;
 }
 
@@ -359,7 +369,7 @@ async function plainLevel(db: Db, view: View, parent: string | null, start: Star
   let total = start.total;
   if (parent === null) {
     const groups = showsGroups(page, hasMore, start) ? await groupCards(db, view) : [];
-    cards = topLevelPage(items, hasMore, groups, start.key?.[0] === true);
+    cards = topLevelPage(items, hasMore, groups, startTool(start));
     total ??= (await countRows(db, level)) + (await shownGroupCount(db, view));
   } else {
     total ??= await countRows(db, level);
@@ -435,7 +445,7 @@ async function filteredLevel(db: Db, view: View, parent: string | null, start: S
 
   // Groups with matches show, so the hits' total counts them already.
   const total = start.total ?? Number(hits.find((hit) => hit.part === "total")?.matches ?? 0);
-  const cards = parent === null ? topLevelPage(items, hasMore, groups, start.key?.[0] === true) : items;
+  const cards = parent === null ? topLevelPage(items, hasMore, groups, startTool(start)) : items;
   const last = page.at(-1);
   return {
     parent,
@@ -537,8 +547,9 @@ function withDrafts(view: View, level: TreeLevel, drafted: DraftedTree): TreeLev
     for (const id of TREE_GROUP_IDS) {
       const added = delta.get(id) ?? 0;
       const group = parseGroupId(id)!;
-      const endsTool = level.next === null || cards.some((card) => systemOfCard(card) === "azure-devops") || group.system === "azure-devops";
-      if (added <= 0 || present.has(id) || !endsTool || (level.next !== null && group.system === "azure-devops")) continue;
+      // The page ends a tool when it's the last, or holds a card of a tool that comes after it.
+      const endsTool = level.next === null || cards.some((card) => SOURCE_ORDER[systemOfCard(card)] > SOURCE_ORDER[group.system]);
+      if (added <= 0 || present.has(id) || !endsTool) continue;
       const types = moved.filter(([, parent]) => parent === id).map(([member]) => drafted.items.get(member)!.source.type);
       const card: TreeCard = { kind: "group", group: treeGroup(group.system, group.kind, types), childCount: added, childTotal: added, rollup: null };
       const after = cards.findLastIndex((other) => systemOfCard(other) === group.system);
@@ -617,12 +628,12 @@ interface Placed {
   title: string;
 }
 
-/** Where the card with `key` sits among its level's cards. At the top, Jira's groups come before Azure DevOps' items. */
+/** Where the card with `key` sits among its level's cards. At the top, a tool's groups come before the next tool's items. */
 async function positionOf(db: Db, view: View, parent: string | null, key: Key): Promise<number> {
   const before = await countLevelBefore(db, view, parent, key);
-  if (parent !== null || !key[0]) return before;
+  if (parent !== null || key[0] <= startTool({})) return before;
   const groups = await groupCards(db, view);
-  return before + groups.filter((card) => systemOfCard(card) === "jira").length;
+  return before + groups.filter((card) => SOURCE_ORDER[systemOfCard(card)] < key[0]).length;
 }
 
 /** The level's item cards before `key` (all of them without one). */
@@ -714,7 +725,7 @@ async function levelsDownTo(db: Db, view: View, steps: readonly string[], last?:
 /** The key of the last top-level item of a group's tool (or before it), so a page from it on shows the group. */
 async function lastTopKey(db: Db, view: View, groupId: string): Promise<Key | undefined> {
   const group = parseGroupId(groupId)!;
-  const toolCondition = group.system === "jira" ? sql`${w.source} = 'jira'` : sql`true`;
+  const toolCondition = sql`${toolOrder(w.source)} <= ${SOURCE_ORDER[group.system]}`;
   if (!view.filtered) {
     const [row] = await selectCards(db)
       .where(and(plainLevelOf(view, null), toolCondition))

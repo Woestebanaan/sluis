@@ -10,7 +10,7 @@
  * The + on a graph card opens the dialog for an item under that card (childChoice): in the card's
  * tool and project, as a type that can sit under it.
  */
-import { allowedChildKinds, allowedParentKinds, type DraftTarget, type EditableFields, type Kind, type Meta, type Source, type WorkItem } from "@planner/core";
+import { allowedChildKinds, allowedParentKinds, sourceSchema, type DraftTarget, type EditableFields, type Kind, type Meta, type Source, type WorkItem } from "@planner/core";
 import { z } from "zod";
 import { hierarchyOptions, statesOf, typesOf } from "./editing";
 import { remember, remembered } from "./remembered";
@@ -22,7 +22,7 @@ export interface NewItemChoice {
 }
 
 const KEY = "planner.newItem.last";
-const choiceSchema = z.object({ system: z.enum(["jira", "azure-devops"]), project: z.string(), type: z.string() });
+const choiceSchema = z.object({ system: sourceSchema, project: z.string(), type: z.string() });
 
 export function readLastChoice(): Partial<NewItemChoice> | undefined {
   return remembered(

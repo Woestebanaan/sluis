@@ -62,6 +62,7 @@ import {
   type DuplicateDecisionResponse,
   type EditableFields,
   type EditRequest,
+  type Meta,
   type Relation,
   type RevertResponse,
   type Source,
@@ -135,7 +136,7 @@ export interface Applier {
    * the decision. Nothing reaches a tool here.
    */
   decide(pairId: string, decision: "same" | "different"): Promise<DuplicateDecisionResponse>;
-  writable(): { jira: boolean; azureDevOps: boolean };
+  writable(): Meta["writable"];
 }
 
 /** A tool's own words where it gave any, otherwise what went wrong here. Never a query's parameters. */
@@ -724,6 +725,6 @@ export function createApplier(deps: ApplierDeps): Applier {
         return { results, ...(drafted ? { drafted } : {}) };
       }),
 
-    writable: () => ({ jira: Boolean(writers.jira), azureDevOps: Boolean(writers["azure-devops"]) }),
+    writable: () => ({ jira: Boolean(writers.jira), azureDevOps: Boolean(writers["azure-devops"]), github: Boolean(writers.github) }),
   };
 }

@@ -69,10 +69,19 @@ export const adoMappingSchema = z.strictObject({
   boards: z.array(adoBoardRefSchema).default([]),
 });
 
+/**
+ * GitHub's part. So far only the kinds, by an issue type's or a label's name (PLAN.md M34, choice
+ * 10); each Status option's category and the Project's fields come with its reader.
+ */
+const githubMappingSchema = z.strictObject({
+  kinds: kindsSchema.default({}),
+});
+
 /** A tool's part is needed only when that tool is connected, and can be left out otherwise. */
 export const mappingSchema = z.strictObject({
   jira: jiraMappingSchema.optional(),
   azureDevOps: adoMappingSchema.optional(),
+  github: githubMappingSchema.optional(),
   /** The ids of the Jira boards placements and sprints are read from. */
   jiraBoards: z.array(z.number().int().positive()).default([]),
 });
@@ -83,7 +92,7 @@ export type AdoMapping = NonNullable<Mapping["azureDevOps"]>;
 /** No tool has a part, and no board is read: a new installation. */
 export const NO_MAPPING: Mapping = { jiraBoards: [] };
 
-export type MappingPart = "jira" | "azureDevOps";
+export type MappingPart = "jira" | "azureDevOps" | "github";
 
 /** Where the mapping is changed, as every message about it ends. */
 export const SETTINGS_MAPPING = "Settings, under Mapping";
@@ -121,17 +130,21 @@ const adoFoundSchema = z.object({
 });
 export type AdoFound = z.infer<typeof adoFoundSchema>;
 
-export const mappingFoundSchema = z.object({ jira: jiraFoundSchema.optional(), azureDevOps: adoFoundSchema.optional() });
+/** What a GitHub Project has to pick from. So far only when it was looked in: the rest comes with GitHub's reader. */
+const githubFoundSchema = z.object({ ...lookSchema });
+
+export const mappingFoundSchema = z.object({ jira: jiraFoundSchema.optional(), azureDevOps: adoFoundSchema.optional(), github: githubFoundSchema.optional() });
 export type MappingFound = z.infer<typeof mappingFoundSchema>;
 
 /** Bug is a bug in both tools, whatever level or category its type has: what counts for a tool sluis looked in, until I say otherwise. */
 export const USUAL_KINDS = { Bug: "bug" } as const;
 
 /** Each part's tool by name, and what a look that found nothing to map means there. */
-export const MAPPING_PART_TOOL: Record<MappingPart, string> = { jira: "Jira", azureDevOps: "Azure DevOps" };
+export const MAPPING_PART_TOOL: Record<MappingPart, string> = { jira: "Jira", azureDevOps: "Azure DevOps", github: "GitHub" };
 const NOTHING_FOUND: Record<MappingPart, string> = {
   jira: "sluis found no field named like story points, or no sprint field, on this site",
   azureDevOps: "sluis found no estimate field it knows on the projects' story type",
+  github: "sluis found no Status field on the Project",
 };
 
 /** Why a connected tool can't be read or written yet: its part of the mapping is missing. Says what was tried and what to do. */

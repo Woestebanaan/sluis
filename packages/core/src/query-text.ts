@@ -20,7 +20,7 @@ import { KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "./board";
 import { isDay } from "./dates";
 import { itemRef } from "./notifications";
 import { UNASSIGNED } from "./query";
-import { DAY_COMPARISONS, itemStatusSchema, kindSchema, querySchema, sourceSchema, type Condition, type DayComparison, type Query, type Where } from "./schemas";
+import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, type Condition, type DayComparison, type Query, type Where } from "./schemas";
 
 /** The names a query's ids go by on screen, so the text can say "Sanne" and "Sprint 12". All optional: without them, ids stay ids. */
 export interface QueryNames {
@@ -197,7 +197,7 @@ function yesOrNo(field: Field, token: Token): boolean {
 function valuesOf(field: Field, token: Token, names: QueryNames): string[] {
   switch (field) {
     case "tool":
-      return [oneOf("a tool", sourceSchema.options, SOURCE_LABELS, { ado: "azure-devops", azure: "azure-devops", devops: "azure-devops" }, token)];
+      return [oneOf("a tool", OFFERED_SOURCES, SOURCE_LABELS, { ado: "azure-devops", azure: "azure-devops", devops: "azure-devops" }, token)];
     case "kind":
       return [oneOf("a kind", kindSchema.options, KIND_LABELS, {}, token)];
     case "status":

@@ -101,7 +101,11 @@ export function fromSettings<T>(db: Db, settings: SettingsReader, build: () => P
 // What sluis found by itself
 // ---------------------------------------------------------------------------
 
-const meFoundSchema = z.object({ jira: z.string().min(1).nullable().optional(), azureDevOps: z.string().min(1).nullable().optional() });
+const meFoundSchema = z.object({
+  jira: z.string().min(1).nullable().optional(),
+  azureDevOps: z.string().min(1).nullable().optional(),
+  github: z.string().min(1).nullable().optional(),
+});
 const PART = SOURCE_SLOT;
 
 /** What the worker found in each tool the last time it looked. */

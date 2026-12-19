@@ -217,7 +217,7 @@ describe("sluis as one process on sample data", () => {
     const after = await json<ItemDetail>(desktop, `/api/items/${id}`);
     expect(after.item.title).toBe(title);
     expect(after.item.source.revision).not.toBe(before.item.source.revision);
-    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: true, azureDevOps: true });
+    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: true, azureDevOps: true, github: false });
   });
 
   it("refuses a second sluis on the same folder, and has everything still there after a restart", async () => {
@@ -285,7 +285,7 @@ describe("sluis as one process, connected to nothing yet", () => {
 
   it("changes a tool once it has a write token and the tool's fields, and no job can open that token", async () => {
     const folder = options("live").folder;
-    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false });
+    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false, github: false });
     expect((await json<SecretsView>(desktop, "/api/secrets")).canSave).toEqual({ read: true, write: true });
 
     // A write token and no read token, so no job has anything to read with: this test calls no tool.
@@ -299,7 +299,7 @@ describe("sluis as one process, connected to nothing yet", () => {
     // The answer to a change waits for the writers, so the very next question already has them.
     const mapped = await change(desktop, { set: { "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] } });
     expect(mapped.status).toBe(200);
-    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: true });
+    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: true, github: false });
     // Neither the token nor a key is in the file: only the lines I set.
     expect(readFileSync(settingsFile(folder), "utf8")).not.toMatch(/not-a-real-token/);
     expect(linesIn(folder)).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"], "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] });
@@ -312,7 +312,7 @@ describe("sluis as one process, connected to nothing yet", () => {
 
     // The secret taken away again, and so is the writer; then the connection's lines.
     expect((await ask(desktop, "/api/secrets/azure-devops.write", { method: "DELETE" })).status).toBe(200);
-    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false });
+    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false, github: false });
     expect((await change(desktop, { reset: ["connections.azureDevOps.organization", "connections.azureDevOps.projects", "mapping.azureDevOps.storyPointsField"] })).status).toBe(200);
     expect(linesIn(folder)).toEqual({});
   });
@@ -663,7 +663,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       const view = await settingsOf(desktop);
       for (const id of Object.keys(set)) expect([id, view.values[id as keyof typeof view.values]]).toEqual([id, DEFAULT_SETTINGS[id as keyof typeof DEFAULT_SETTINGS]]);
       expect([view.held, view.problems]).toEqual([{}, []]);
-      expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false });
+      expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false, github: false });
       // The secrets are the Secrets part's, and the memories memories.jsonc's.
       expect((await listSecrets(desktop.db)).map((secret) => secret.name)).toEqual(["azure-devops.write", "chat.key", "work.jira.write"]);
       expect((await json<MemoriesView>(desktop, "/api/memories")).knowledge.entries).toMatchObject([{ text: "Sprints run two weeks." }]);

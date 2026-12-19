@@ -125,6 +125,14 @@ describe("inverseOf", () => {
     expect(inverseOf(change(op, {}, "azure-devops")).reason).toContain("Recycle Bin");
   });
 
+  it("can't undo a create in GitHub, where sluis deletes nothing (PLAN.md M34, choice 5)", () => {
+    const op: DraftOp = { kind: "create", tempId: "t", target: { system: "github", project: "acme/1", type: "Bug" }, fields: { title: "x" } };
+    expect(inverseOf(change(op, {}, "github"))).toEqual({
+      revertible: false,
+      reason: "Reverting this would delete the item, and sluis deletes nothing in GitHub. Close it, or delete it in GitHub itself.",
+    });
+  });
+
   it("can't undo a delete, and says what's possible in each tool", () => {
     const op: DraftOp = { kind: "delete", itemId: before.id };
     expect(inverseOf(change(op, {}, "jira"))).toEqual({ revertible: false, reason: "Jira deletes are permanent, so this can't be reverted." });

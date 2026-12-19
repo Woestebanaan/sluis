@@ -51,6 +51,9 @@ function sampleBoardConfig(board: NativeBoard): BoardConfig {
         ],
         url: "https://dev.azure.com/example/Phoenix/_boards/board/t/Phoenix%20Team/Stories",
       };
+    case "github":
+      // The sample data keeps its two tools (PLAN.md M34).
+      throw new Error("The sample data has no GitHub board.");
   }
 }
 

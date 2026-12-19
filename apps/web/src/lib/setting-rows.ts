@@ -23,6 +23,7 @@ import {
   type SettingsChange,
   type SettingsValues,
   type SettingsView,
+  type MappingPart,
 } from "@planner/core";
 import { scheduleWords } from "./jobs";
 
@@ -274,10 +275,10 @@ export function fileProblems(view: SettingsView): { line?: number; message: stri
 }
 
 /** A tool's connection settings: its rows under Connections. */
-export const connectionSettings = (tool: "jira" | "azureDevOps"): SettingId[] => SETTING_IDS.filter((id) => id.startsWith(`connections.${tool}.`));
+export const connectionSettings = (tool: MappingPart): SettingId[] => SETTING_IDS.filter((id) => id.startsWith(`connections.${tool}.`));
 
 /**
  * A tool's part of the mapping: its rows under Mapping. "Remove connection" takes these out of
  * the file with the connection's own, since field ids chosen for one site are wrong for another.
  */
-export const mappingSettings = (tool: "jira" | "azureDevOps"): SettingId[] => SETTING_IDS.filter((id) => id.startsWith(`mapping.${tool}.`));
+export const mappingSettings = (tool: MappingPart): SettingId[] => SETTING_IDS.filter((id) => id.startsWith(`mapping.${tool}.`));

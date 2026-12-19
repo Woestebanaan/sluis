@@ -20,12 +20,13 @@ import { canWrite, statesOf } from "@/lib/editing";
 import { useMeta, useSetting } from "@/lib/queries";
 import { stateLabel } from "@/lib/tools";
 
-/** What a delete does in each tool, and what its button says. */
-const DELETE_MEANS: Record<Source, string> = {
+/** What a delete does in each tool, and what its button says. Null where sluis offers none: a GitHub issue is deleted on GitHub (PLAN.md M34, choice 5). */
+const DELETE_MEANS: Record<Source, string | null> = {
   jira: "Jira deletes are permanent. It can't be undone, from here or in Jira, and its comments and history go with it.",
   "azure-devops": "It goes to the Azure DevOps Recycle Bin, where it can be restored. This app can't restore it for you.",
+  github: null,
 };
-const DELETE_BUTTON: Record<Source, string> = { jira: "Delete from Jira for good", "azure-devops": "Delete from Azure DevOps" };
+const DELETE_BUTTON: Record<Source, string | null> = { jira: "Delete from Jira for good", "azure-devops": "Delete from Azure DevOps", github: null };
 
 export function Problem({ text }: { text: string | null }) {
   if (!text) return null;
@@ -81,6 +82,7 @@ export function ItemActions({
   const closeTo = item.status === "done" ? undefined : closeStates(statesOf(meta, system, item.source.project, type)).find((s) => s.name !== item.source.state)?.name;
 
   const terminals = useSetting("terminals.enabled").value;
+  const deletes = DELETE_MEANS[system] !== null;
 
   if (item.status === "removed" || (!apply && !writable && !terminals)) return null;
 
@@ -100,7 +102,7 @@ export function ItemActions({
         {(apply || writable) && (
           <ButtonGroup aria-label="Actions" className="ml-auto">
             {apply}
-            {writable && (
+            {writable && deletes && (
               <Button size="xs" variant="outline" className="text-destructive hover:text-destructive" aria-expanded={confirming} onClick={() => setConfirming(true)}>
                 <Trash2 />
                 Delete…

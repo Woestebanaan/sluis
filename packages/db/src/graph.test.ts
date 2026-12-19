@@ -58,6 +58,31 @@ async function addJira(count: number, kind: "epic" | "bug", from = 1) {
   );
 }
 
+/** GitHub issues with nothing but a title and a kind, in the project acme/1, without a parent. */
+async function addGithub(count: number, kind: "epic" | "bug", from = 1) {
+  await db.insert(workItems).values(
+    Array.from({ length: count }, (_, i) => {
+      const n = from + i;
+      return {
+        id: `gh:acme/shop#${n}`,
+        source: "github" as const,
+        project: "acme/1",
+        externalId: `acme/shop#${n}`,
+        url: `https://github.com/acme/shop/issues/${n}`,
+        kind,
+        type: kind === "epic" ? "Epic" : "Bug",
+        title: `GitHub ${kind} ${String(n).padStart(3, "0")}`,
+        status: "todo" as const,
+        state: "Todo",
+        rank: String(n).padStart(6, "0"),
+        createdAt: NOW,
+        updatedAt: NOW,
+        revision: "1",
+      };
+    }),
+  );
+}
+
 describe("the graph a level at a time", () => {
   it("has the same tree as buildTree, level by level, in the same order", async () => {
     const tree = buildTree(sampleItems);
@@ -115,6 +140,31 @@ describe("the graph a level at a time", () => {
     expect(ids.at(-1)!.startsWith("group:azure-devops:")).toBe(true);
     const first = await readTreeLevel(db, { parent: null });
     expect(first.total).toBe(cards.length);
+  });
+
+  it("gives a third tool's items and groups a place of their own, after Azure DevOps' (PLAN.md M34)", async () => {
+    await addJira(70, "epic");
+    await addGithub(60, "epic");
+    await addGithub(3, "bug", 61);
+    const cards = await wholeLevel({ parent: null });
+    // Each stretch of the top level: a tool's items, then its groups, the tools in their order.
+    const stretches = cards.map((card) => (card.kind === "item" ? `${card.item.source.system} items` : `${card.group.system} groups`));
+    expect(stretches.filter((stretch, i) => stretch !== stretches[i - 1])).toEqual(["jira items", "jira groups", "azure-devops items", "azure-devops groups", "github items", "github groups"]);
+    expect(cards.filter((card) => card.kind === "item" && card.item.source.system === "github")).toHaveLength(60);
+    expect(cards.map(cardId).filter((id) => id.startsWith("group:github:"))).toEqual(["group:github:bug"]);
+    expect((await readTreeLevel(db, { parent: null })).total).toBe(cards.length);
+
+    // Opened at a GitHub item, the top level starts where that item sits: after the other tools' items and their groups.
+    const reveal = (await revealInTree(db, { id: "gh:acme/shop#40" }))!;
+    const top = reveal.levels[0]!;
+    expect(cardId(top.cards[0]!)).toBe("gh:acme/shop#40");
+    expect(top.offset).toBe(cards.findIndex((card) => cardId(card) === "gh:acme/shop#40"));
+    expect(top.cards.map(cardId)).toEqual(cards.slice(top.offset, top.offset + top.cards.length).map(cardId));
+
+    // And at one of its bugs without a parent: the page that holds the bug's group, GitHub's last.
+    const bug = (await revealInTree(db, { id: "gh:acme/shop#62" }))!;
+    expect(bug.path).toEqual(["group:github:bug"]);
+    expect(bug.levels[0]!.cards.map(cardId)).toContain("group:github:bug");
   });
 
   it("with filters, shows matches under their real parents, and dims parents that only hold matches", async () => {

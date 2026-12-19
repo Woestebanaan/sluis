@@ -158,6 +158,7 @@ describe("sync.full on the fixtures", () => {
         name: "Sanne de Vries",
         jiraAccountId: "5b10a2844c20165700ede21g",
         adoUniqueName: "SANNE@example.com",
+        githubLogin: null,
       },
     ]);
   });

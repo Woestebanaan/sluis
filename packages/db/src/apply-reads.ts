@@ -62,12 +62,14 @@ export interface PersonAccounts {
   name: string;
   jiraAccountId: string | null;
   adoUniqueName: string | null;
+  githubLogin: string | null;
 }
 
 /** Where a person's account in each tool is kept: what the tool knows them by. */
 const ACCOUNT: Record<Source, (person: Omit<PersonAccounts, "name">) => string | null> = {
   jira: (person) => person.jiraAccountId,
   "azure-devops": (person) => person.adoUniqueName,
+  github: (person) => person.githubLogin,
 };
 
 /** A person's account in a tool; null when they haven't been seen there. */
@@ -76,7 +78,7 @@ export const accountIn = (person: Omit<PersonAccounts, "name">, system: Source):
 export async function readPeopleAccounts(db: Db, ids: readonly string[]): Promise<Map<string, PersonAccounts>> {
   if (ids.length === 0) return new Map();
   const rows = await db.select().from(people).where(inArray(people.id, [...ids]));
-  return new Map(rows.map((row) => [row.id, { name: row.name, jiraAccountId: row.jiraAccountId, adoUniqueName: row.adoUniqueName }]));
+  return new Map(rows.map((row) => [row.id, { name: row.name, jiraAccountId: row.jiraAccountId, adoUniqueName: row.adoUniqueName, githubLogin: row.githubLogin }]));
 }
 
 export async function readTypeInfo(db: Db, source: Source, project: string, type: string): Promise<{ kind: Kind; states: WorkflowState[] } | null> {
@@ -108,7 +110,7 @@ export async function columnNeighbors(db: Db, itemId: string, boardId: string): 
           eq(workItems.boardId, boardId),
           eq(workItems.boardColumn, own.column),
           sql`${workItems.status} <> 'removed'`,
-          sql`(${workItems.source} = 'azure-devops') = ${me.source === "azure-devops"}`,
+          eq(workItems.source, me.source),
           sql`${workItems.rank} IS NOT NULL`,
           side === "above" ? sql`${key} < ${mine}` : sql`${key} > ${mine}`,
         ),

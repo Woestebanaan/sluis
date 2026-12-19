@@ -8,7 +8,7 @@
  * (`DraftsMode` in lib/view-spec.ts), and, while duplicate detection is on, Possible duplicates,
  * three buttons the same (`DuplicatesMode`).
  */
-import { KIND_LABELS, kindSchema, SOURCE_LABELS, sourceSchema, STATUS_LABELS, itemStatusSchema, tagFinds, UNASSIGNED, type Query, type TagColor } from "@planner/core";
+import { KIND_LABELS, kindSchema, OFFERED_SOURCES, SOURCE_LABELS, STATUS_LABELS, itemStatusSchema, tagFinds, UNASSIGNED, type Query, type TagColor } from "@planner/core";
 import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, Eye, EyeOff, Focus, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -164,7 +164,7 @@ export function useFilterFields(query: Query): Field[] {
     return [
       listField(
         { id: "tool", label: "Tool", find: "a tool", icon: Plug },
-        sourceSchema.options.map((value) => ({ value, label: SOURCE_LABELS[value] })),
+        OFFERED_SOURCES.map((value) => ({ value, label: SOURCE_LABELS[value] })),
         query.sources,
         (sources) => ({ sources }),
       ),

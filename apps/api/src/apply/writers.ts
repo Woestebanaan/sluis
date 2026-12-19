@@ -8,7 +8,7 @@
  * With CONNECTORS_MODE=fixtures, changes go to a pretend tool in memory instead.
  */
 import { writerConfig, writerEnvSchema } from "@planner/connectors";
-import type { SettingsValues, ToolAccess } from "@planner/core";
+import { sourceSchema, type SettingsValues, type ToolAccess } from "@planner/core";
 import { createAdoWriter } from "@planner/connectors/azure-devops/writer";
 import { createJiraWriter } from "@planner/connectors/jira/writer";
 import { readToolAccess, readToolFields, type Db, type SettingsKeys } from "@planner/db";
@@ -73,7 +73,7 @@ export function writersFromSettings(options: { db: Db; keys: SettingsKeys; value
   const build = async (): Promise<void> => {
     if (built && sampleData) return;
     const setup = createWriters(await readToolAccess(db, keys, options.values(), "write"), env, db);
-    for (const tool of ["jira", "azure-devops"] as const) {
+    for (const tool of sourceSchema.options) {
       const writer = setup.writers[tool];
       if (writer) writers[tool] = writer;
       else delete writers[tool];

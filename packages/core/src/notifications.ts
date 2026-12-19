@@ -328,7 +328,7 @@ export interface TokenExpiry {
   date: string;
 }
 
-const NO_TOKEN_DATES: Meta["tokenExpiry"] = { jira: null, azureDevOps: null };
+const NO_TOKEN_DATES: Meta["tokenExpiry"] = { jira: null, azureDevOps: null, github: null };
 
 /** The sync kind's token warnings: each token within a week of running out, or already out. */
 export function tokenWarnings(tokens: readonly TokenExpiry[], now: Date): NotifyJob[] {

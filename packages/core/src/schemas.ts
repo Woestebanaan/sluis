@@ -17,17 +17,24 @@ export const daySchema = z.iso.date();
 // Work items
 // ---------------------------------------------------------------------------
 
-export const sourceSchema = z.enum(["jira", "azure-devops"]);
+export const sourceSchema = z.enum(["jira", "azure-devops", "github"]);
 export type Source = z.infer<typeof sourceSchema>;
 
-/** How an item's id starts, by its tool: `jira:SHOP-14`, `ado:1207`. A tool's own field's key starts the same (tool-fields.ts). */
-export const SOURCE_PREFIX: Record<Source, string> = { jira: "jira", "azure-devops": "ado" };
+/** How an item's id starts, by its tool: `jira:SHOP-14`, `ado:1207`, `gh:owner/repo#12`. A tool's own field's key starts the same (tool-fields.ts). */
+export const SOURCE_PREFIX: Record<Source, string> = { jira: "jira", "azure-devops": "ado", github: "gh" };
 
 /** The tool an item's id names, by how it starts; undefined for anything else, such as a draft's new item or an address. */
 export const systemOfItemId = (id: string): Source | undefined => sourceSchema.options.find((source) => id.startsWith(`${SOURCE_PREFIX[source]}:`));
 
+/**
+ * The tools that can be connected today, and so the ones the app offers: in the filter's Tool, the
+ * query line's `tool =`, a problem report. GitHub has its place in the code and no reader yet
+ * (PLAN.md M34): it joins this list with its reader, and shows nowhere until then.
+ */
+export const OFFERED_SOURCES: readonly Source[] = ["jira", "azure-devops"];
+
 /** A tool's slot wherever each tool has one of its own by name: the connections, the mapping's parts, `Meta.writable`. */
-export const SOURCE_SLOT = { jira: "jira", "azure-devops": "azureDevOps" } as const satisfies Record<Source, string>;
+export const SOURCE_SLOT = { jira: "jira", "azure-devops": "azureDevOps", github: "github" } as const satisfies Record<Source, string>;
 
 export const kindSchema = z.enum(["epic", "feature", "story", "task", "bug"]);
 export type Kind = z.infer<typeof kindSchema>;

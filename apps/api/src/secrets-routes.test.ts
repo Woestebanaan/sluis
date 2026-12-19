@@ -258,7 +258,7 @@ describe("PUT /api/secrets/:name/expires", () => {
     expect(after).toEqual({ ...before, expiresAt: "2027-06-01" });
     // No reader or writer is built from a day, so none is rebuilt; the banner goes by it, and every open window hears.
     expect(followed).toEqual([]);
-    expect(metaSchema.parse(await (await send(target, "GET", "/api/meta")).json()).tokenExpiry).toEqual({ jira: "2027-06-01", azureDevOps: null });
+    expect(metaSchema.parse(await (await send(target, "GET", "/api/meta")).json()).tokenExpiry).toEqual({ jira: "2027-06-01", azureDevOps: null, github: null });
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
   });
 

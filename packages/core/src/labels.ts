@@ -8,10 +8,11 @@ import { SOURCE_LABELS } from "./board";
 import { sourceSchema, type Source } from "./schemas";
 import type { BoardSnapshot } from "./sync";
 
-/** What the tool calls them: "Tags" in Azure DevOps, "Labels" in Jira. */
+/** What the tool calls them: "Tags" in Azure DevOps, "Labels" in Jira and GitHub. */
 export const LABELS_WORD: Record<Source, { one: string; many: string }> = {
   "azure-devops": { one: "tag", many: "tags" },
   jira: { one: "label", many: "labels" },
+  github: { one: "label", many: "labels" },
 };
 
 /** "Tags" or "Labels" for items of these tools; "Tags" where both mix, or when none is known. */
@@ -35,6 +36,9 @@ export function labelProblem(system: Source, label: string): string | null {
       return null;
     case "jira":
       return /\s/.test(label) ? `"${label}" can't be a label: Jira labels can't contain spaces. Try "${label.replace(/\s+/g, "-")}".` : null;
+    case "github":
+      // A label may hold spaces. What else GitHub refuses, it says when the label is written.
+      return null;
   }
 }
 

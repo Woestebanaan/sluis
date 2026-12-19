@@ -57,8 +57,8 @@ const STATUS_PREFIX = "status:";
 /** Jira's status id in the pretend tool: the sample boards list their statuses this way. */
 const fakeStatusId = (state: string) => `${STATUS_PREFIX}${state}`;
 
-/** The tools there's a pretend one of. */
-export type PretendSystem = Source;
+/** The tools there's a pretend one of. GitHub's comes with its reader and writer (PLAN.md M34): its entry in WAYS then, and a case in each switch here. */
+export type PretendSystem = Exclude<Source, "github">;
 
 /** What the two pretend tools do differently, a tool at a time. */
 interface PretendWays {
