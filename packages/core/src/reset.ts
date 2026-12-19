@@ -1,5 +1,5 @@
 /**
- * Reset, on the settings page (PLAN.md milestone 26, "Reset", made simpler in M37): what the
+ * Reset, in Settings › About (PLAN.md milestone 26, "Reset", made simpler in M37): what the
  * desktop app can clear to start over, and the words the page and the api use for each part.
  * One part for each kind of data in the database, and one for each of the files settings.jsonc,
  * variables.jsonc and memories.jsonc and the skills folder; none takes another along. The database's side is

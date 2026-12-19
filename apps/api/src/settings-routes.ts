@@ -145,7 +145,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     if (!was || !after || was.toLowerCase() === after.toLowerCase()) return undefined;
     const items = await storedItemsOf(db, "azure-devops");
     if (items === 0) return undefined;
-    return `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. To switch organizations, reset the work items first, in Settings, under Reset.`;
+    return `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. To switch organizations, reset the work items first, in Settings, under About.`;
   };
 
   const answer = async (c: Context): Promise<Response> => {

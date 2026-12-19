@@ -65,7 +65,7 @@ items, drafts and the history of applied changes aren't touched.
 1. If you still have the old file, stop sluis, put it back, and start sluis again: everything works
    again.
 2. If not, either stop sluis and remove the file, and sluis makes a new one at its next start; or
-   use **Settings**, **Reset**, **Secrets**, which removes every saved secret and makes new keys,
+   use **Settings**, **About**, **Reset…**, **Secrets**, which removes every saved secret and makes new keys,
    since new keys can't open what the old ones sealed.
 3. Open **Settings** and save each read token, write token and model key again.
 
@@ -127,14 +127,14 @@ exist only here and aren't touched by it.
 - To compare the result with the tools, stop sluis and run `pnpm sync:verify` (`pnpm dev`'s
   folder) or `pnpm --filter @planner/desktop verify` (`pnpm desktop`'s, or `SLUIS_DATA_DIR`'s).
 - If what was read is wrong and has to go (for example after a mapping change that changes ids):
-  **Settings**, **Reset**, **Work items**. sluis starts again without them, and reads them again
+  **Settings**, **About**, **Reset…**, **Work items**. sluis starts again without them, and reads them again
   while a tool is connected.
 
 ## Reset
 
-**Settings**, **Reset** clears what sluis keeps on this computer, the parts you pick or all of it,
-and sluis starts again without them. Nothing in Jira or Azure DevOps changes. Each reset asks
-first, with the word typed, since nothing of it comes back.
+**Settings**, **About**, **Reset…** opens a dialog that clears what sluis keeps on this computer,
+the parts you switch on or all of it, and sluis starts again without them. Nothing in Jira or
+Azure DevOps changes. It goes on only once you typed the word, since nothing of it comes back.
 
 In the database:
 

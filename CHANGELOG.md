@@ -10,6 +10,9 @@ shown beside it.
 
 ## Unreleased
 
+- **Reset is in About.** Settings › About has a **Reset…** button, and Reset is no longer a section of its own. It
+  opens one dialog with every switch, Factory reset as the last, and asks for the word there too.
+
 ## 0.70.0 — 2026-12-19
 
 - **Variables.** Settings has a new section, **Variables**, above Secrets: texts that any setting can name, as

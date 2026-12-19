@@ -81,7 +81,7 @@ beside `pnpm dev` (`sync:check`, `sync:verify`, `fixtures:record`) open the same
 running one; it says so if you didn't.
 
 Fixture items stay in the folder until you clear it. Before connecting real tools, start with an empty one so they
-don't sit next to your real items: stop `pnpm dev` and remove `.sluis-dev`, or use **Settings**, **Reset**.
+don't sit next to your real items: stop `pnpm dev` and remove `.sluis-dev`, or use **Settings**, **About**, **Reset…**.
 
 ### 3. Set up Jira
 
@@ -204,8 +204,8 @@ the app shows a banner "Nothing is connected yet".
 **c. Set your connections.** Select the gear at the bottom of the menu to open **Settings**. The settings are one
 list to scroll: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications** and **Background jobs**. The menu
 down the left side brings a section into view and follows the list as you scroll. Under a line in that menu is what
-isn't a setting, each on a page of its own: **Variables**, **Secrets**, **About** (with updates: Check for updates, and Look for new
-versions) and **Reset**. Above the list, the search field finds a setting by a word, and **Changed**, at its end,
+isn't a setting, each on a page of its own: **Variables**, **Secrets** and **About** (with updates: Check for updates, and Look for new
+versions; and **Reset…**, to start over). Above the list, the search field finds a setting by a word, and **Changed**, at its end,
 shows only the settings you changed; both stay at the top while you scroll. To open the file itself, press ⌘K (Ctrl+K) and type **Open settings.jsonc**.
 
 Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
@@ -249,7 +249,7 @@ memory) isn't used until you say yes to it in Settings, which lists such lines a
 **Use it** and **Put it back**. A mistake in the file is said there too, with its line.
 
 The Azure DevOps organization can't be changed while work items of another organization are stored, because
-item ids are numbers per organization. Switching needs an empty one: **Settings**, **Reset**, or a new data folder.
+item ids are numbers per organization. Switching needs an empty one: **Settings**, **About**, **Reset…**, or a new data folder.
 
 **d. Look at the mapping, and pick your boards.** Which field holds the story points, which one the sprint, and
 which boards there are differs per Jira site and per Azure DevOps process. Before a tool's first read, the worker

@@ -360,7 +360,7 @@ export function useMcpServers(options: { enabled?: boolean } = {}) {
 
 /**
  * Which run of sluis answers, for Settings' Reset. Only the desktop app answers it: Playwright's
- * api has no such route, so the question fails there once, isn't asked again, and the page lists no Reset.
+ * api has no such route, so the question fails there once, isn't asked again, and About has no Reset.
  */
 export function useResetStatus() {
   return useQuery({ queryKey: queryKeys.reset, queryFn: api.resetStatus, retry: false, staleTime: Infinity });

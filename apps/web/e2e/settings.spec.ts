@@ -7,7 +7,7 @@
  * search result opening its row, and the sections: the settings as one list to scroll with the
  * menu following it, and what isn't a setting on its own. Every row is in the section and the
  * part its id names, and Rename them gives a line under an earlier id its id of today (M36).
- * Reset's section (M37), with the desktop app's reset route stood in for: this api has none.
+ * About's Reset (M37), with the desktop app's reset route stood in for: this api has none.
  * A token is never here: its setting names a secret, and its row is a window on that secret,
  * where the token is added or replaced. The e2e api keeps a real settings.jsonc in
  * a temporary folder and has routes to read it and to write it as an editor would
@@ -1532,9 +1532,9 @@ test.describe("AI on the Settings page", () => {
   });
 });
 
-test.describe("Reset, which only the desktop app answers (M37)", () => {
-  test("has a switch for each kind of data in the database and each file, asks with what goes, and sends the parts picked", async ({ page }) => {
-    // The desktop app's route, stood in for: a run answers until a reset is asked for, then the next one.
+test.describe("About's Reset, which only the desktop app answers (M37)", () => {
+  /** The desktop app's route, stood in for: a run answers until a reset is asked for, then the next one. What was asked is kept. */
+  const standIn = async (page: Page): Promise<unknown[]> => {
     const asked: unknown[] = [];
     await page.route("**/api/reset", async (route) => {
       if (route.request().method() === "POST") {
@@ -1542,33 +1542,72 @@ test.describe("Reset, which only the desktop app answers (M37)", () => {
         await route.fulfill({ status: 202, json: { run: "first" } });
       } else await route.fulfill({ json: { run: asked.length > 0 ? "next" : "first" } });
     });
-    await page.goto("/settings?section=reset");
-    const reset = page.getByRole("region", { name: "Reset", exact: true });
-    const list = (name: string) => reset.getByRole("list", { name, exact: true });
-    await expect(list("In the database").getByRole("switch")).toHaveCount(7);
+    return asked;
+  };
+  const openDialog = async (page: Page): Promise<Locator> => {
+    await page.goto("/settings?section=about");
+    await page.getByRole("region", { name: "About sluis" }).getByRole("button", { name: "Reset…", exact: true }).click();
+    return page.getByRole("dialog", { name: "Reset sluis" });
+  };
+
+  test("is a button in About that opens a dialog with every switch, and sends the parts picked", async ({ page }) => {
+    const asked = await standIn(page);
+    const dialog = await openDialog(page);
+    await expect(page.getByRole("link", { name: "Reset", exact: true, includeHidden: true })).toHaveCount(0);
+    const list = (name: string) => dialog.getByRole("list", { name, exact: true });
     await expect(list("In the database").locator("label > span:first-child")).toHaveText(["Work items", "Drafts and changes", "Duplicates", "Chats", "Terminals", "Job history", "Secrets"]);
     await expect(list("Files in the data folder").locator("label > span:first-child")).toHaveText(["settings.jsonc", "variables.jsonc", "memories.jsonc", "Skills"]);
     await expect(list("This window").getByRole("switch", { name: /This window's choices/ })).toBeVisible();
+    await expect(list("Everything").getByRole("switch", { name: /^Factory reset/ })).toBeVisible();
 
-    const pick = reset.getByRole("button", { name: "Reset…", exact: true });
-    await expect(pick).toBeDisabled();
-    // Picked out of order, sent in the page's order; none turns another on.
-    await reset.getByRole("switch", { name: /^settings\.jsonc/ }).click();
-    await reset.getByRole("switch", { name: /^Secrets/ }).click();
-    await expect(reset.getByRole("switch", { checked: true })).toHaveCount(2);
-    await pick.click();
-
-    const dialog = page.getByRole("dialog", { name: "Reset these?" });
-    await expect(dialog.getByRole("listitem")).toHaveText(["Secrets", "settings.jsonc"]);
+    // The word alone isn't enough, and neither is a switch alone.
+    const go = dialog.getByRole("button", { name: "Reset", exact: true });
+    const word = dialog.getByLabel("Type reset to go on");
+    await word.fill("reset");
+    await expect(go).toBeDisabled();
+    await word.fill("");
+    // Picked out of order, sent in the dialog's order; none turns another on.
+    await dialog.getByRole("switch", { name: /^settings\.jsonc/ }).click();
+    await dialog.getByRole("switch", { name: /^Secrets/ }).click();
+    await expect(dialog.getByRole("switch", { checked: true })).toHaveCount(2);
     await expect(dialog).toContainText("The copy of the data folder kept before the last update goes too");
-    await expect(dialog.getByRole("button", { name: "Reset", exact: true })).toBeDisabled();
-    await dialog.getByLabel("Type reset to go on").fill("reset");
-    await dialog.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(go).toBeDisabled();
+    await word.fill("reset");
+    await go.click();
 
-    // sluis starts again, and the section opens afresh and says what was reset and where to go next.
+    // sluis starts again, and About opens afresh and says what was reset and where to go next.
     await expect(page.getByRole("status")).toContainText("Reset: Secrets, settings.jsonc. Connect your tools again under Connections. Save your tokens and keys again under Secrets.");
+    await expect(page).toHaveURL(/section=about/);
     expect(asked).toEqual([{ kind: "parts", parts: ["secrets", "settings"] }]);
     await expect(page.getByRole("link", { name: "Go to Secrets" })).toHaveAttribute("href", /section=secrets/);
     await expect(page.getByRole("link", { name: "Go to Connections" })).toBeVisible();
+  });
+
+  test("has Factory reset as its last switch, which turns the others on and holds them", async ({ page }) => {
+    const asked = await standIn(page);
+    const dialog = await openDialog(page);
+    const chats = dialog.getByRole("switch", { name: /^Chats/ });
+    const everything = dialog.getByRole("switch", { name: /^Factory reset/ });
+    await chats.click();
+    await everything.click();
+    await expect(dialog.getByRole("switch", { checked: false })).toHaveCount(0);
+    await expect(chats).toBeDisabled();
+    // Off again, what was picked before is what's picked.
+    await everything.click();
+    await expect(dialog.getByRole("switch", { checked: true })).toHaveCount(1);
+    await expect(chats).toBeEnabled();
+
+    await everything.click();
+    await dialog.getByLabel("Type reset to go on").fill("reset");
+    await dialog.getByRole("button", { name: "Factory reset", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("sluis is as on its first start.");
+    expect(asked).toEqual([{ kind: "factory" }]);
+  });
+
+  test("isn't in About where no reset is", async ({ page }) => {
+    await page.goto("/settings?section=about");
+    const about = page.getByRole("region", { name: "About sluis" });
+    await expect(about.getByText("Built", { exact: true })).toBeVisible();
+    await expect(about.getByRole("button", { name: "Reset…" })).toHaveCount(0);
   });
 });

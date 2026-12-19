@@ -276,7 +276,7 @@ describe("PATCH /api/settings", () => {
     const response = await change({ set: { "connections.azureDevOps.organization": "other", "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } });
     expect(response.status).toBe(409);
     const { error, fields } = await refusal(response);
-    expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To switch organizations, reset the work items first, in Settings, under Reset\. Nothing was saved\.$/);
+    expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To switch organizations, reset the work items first, in Settings, under About\. Nothing was saved\.$/);
     expect(Object.keys(fields ?? {})).toEqual(["connections.azureDevOps.organization"]);
     expect(lines()).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] });
     // The same organization written another way is no other one, and its projects are mine to change.

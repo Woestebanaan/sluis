@@ -3153,7 +3153,7 @@ process with the internal token and nothing else, and the internal port has no a
   opens (`resetData` in `packages/db/src/reset.ts`, which empties each part's tables with one
   `TRUNCATE`; the folder's files in `folder.ts`), and starts on the same address with the same
   key, so the window carries on. `GET /api/reset` says which run answers; the page waits for
-  another, then loads `/settings?section=reset` afresh and says what was reset. Each reset is
+  another, then loads Settings' About (its Reset until 2026-12-19) afresh and says what was reset. Each reset is
   asked about in a dialog that lists what goes and wants "reset" typed. A restart that fails
   ends the process, so the shell says Node is gone. Tests: core (the parts and what each takes
   along), db (each part empties its tables and leaves the rest; every table belongs to a part,
@@ -3985,7 +3985,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   pictures show (2026-12-11: "Perfect implement this"):
   - **Secrets is in the page's menu, apart from the settings' sections**
     (`components/settings-page.tsx`). The menu lists the settings' sections, then under a line
-    what isn't a setting: **Secrets**, About and Reset, each showing on its own. Secrets
+    what isn't a setting: **Secrets** and About, each showing on its own (Variables before them
+    since M38; Reset was one too until 2026-12-19, and is a button in About since). Secrets
     carries a mark there with how many want looking at (`secretsToMind` in
     `lib/secret-rows.ts`): a connected tool's read token that isn't saved, a secret that's
     saved for the wrong use, and one whose day is within two weeks or past. A write token or a
@@ -7301,6 +7302,15 @@ the page's order, each once. What went: `withResetPart`, `resetPartTakenBy`, `KE
   settings), the desktop app's restart (`putSettingsFileAside` in `packages/settings`), the
   page in three groups, and the tests: core, db, settings, api, desktop (each part on a real
   restart), and a browser test with the reset route stood in for.
+**In About since 2026-12-19** ("can you move the reset feature in the settings page to the about
+section? Add a button in the about section and add a button to reset that will start a dialog
+with all the toggles"). Reset is no section of its own any more: About's last row is a
+**Reset…** button, there only where the api has a reset. It opens one dialog with every switch in
+the groups above, then **Everything**, whose one switch is the factory reset: on, it shows the
+others on and holds them, and off again it leaves what I had picked. The word is typed in the same
+dialog, which took the place of the one that asked after the button. After a reset, About opens
+afresh and says what was reset.
+
 - [x] Taken without a try in the Mac app (2026-12-19, my word: "I can't try but I'm willing to
   take a leap of faith"). The desktop app's tests do each part on a real restart.
 

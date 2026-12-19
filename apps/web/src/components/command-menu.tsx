@@ -180,14 +180,14 @@ export function CommandMenu() {
     { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
     // Each of Settings' sections, by its name, as the page's own menu lists them, and after it each of its parts, named
     // as the page and settings.jsonc's headings name it: "Settings: AI › MCP servers" (M36, core's SETTING_PARTS).
-    // Reset is only in the app's own window, as in the list beside the page.
-    ...SETTINGS_SECTION_LIST.filter(({ key }) => key !== "reset" || updates !== undefined).flatMap(({ key, label, icon }): MenuCommand[] => [
+    // "reset" finds About, where its button is.
+    ...SETTINGS_SECTION_LIST.flatMap(({ key, label, icon }): MenuCommand[] => [
       {
         id: `settings-${key}`,
         label: `Settings: ${label}`,
         group: "Settings",
         icon,
-        keywords: ["preferences"],
+        keywords: key === "about" ? ["preferences", "version", "reset", "factory reset"] : ["preferences"],
         run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
       },
       ...partsOf(key).map(

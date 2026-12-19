@@ -10,8 +10,8 @@
  * message that says where to set something can link straight there. On a narrow window the menu
  * lies across the top instead.
  *
- * Under a line in the menu is what isn't a setting, each showing on its own: Variables, Secrets,
- * About and Reset. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
+ * Under a line in the menu is what isn't a setting, each showing on its own: Variables, Secrets
+ * and About. Secrets are kept apart from the settings on purpose (secret-settings.tsx): a setting
  * only names one, and its row is a window on it (secret-slot.tsx). Secrets carries a mark in
  * the menu when one wants looking at (lib/secret-rows.ts), so that shows from any section.
  * Memories, which were here too, have a page of their own (memories-page.tsx).
@@ -57,14 +57,14 @@
  * - About: which version of sluis this page is: the release, its commit and when it was built
  *   (vite.config.ts); in the app's own window, whose shell does the updating, also Check for
  *   updates (or Restart to update) beside the version with how updates are going below it, and
- *   Look for new versions, when sluis looks (update-settings.tsx; M27, step 9d).
- * - Reset: clears what sluis keeps, the parts I pick or all of it, and starts it again
- *   (reset-settings.tsx). Listed only in the desktop app, whose api has the reset route.
+ *   Look for new versions, when sluis looks (update-settings.tsx; M27, step 9d). Last, Reset: a
+ *   button that opens a dialog to clear what sluis keeps, the parts I pick or all of it
+ *   (reset-settings.tsx), only in the desktop app, whose api has the reset route.
  */
 import { connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, RotateCcw, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -72,7 +72,7 @@ import { Problem } from "@/components/item-actions";
 import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
 import { NotificationSettings } from "@/components/notification-settings";
-import { ResetSettings } from "@/components/reset-settings";
+import { ResetDone, ResetRow } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
 import { TerminalSettings } from "@/components/terminals/terminal-settings";
@@ -86,7 +86,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { ApiError } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
-import { useChangeSettings, useConfirmSettings, useRenameSettingLines, useResetStatus, useSecrets, useSettings } from "@/lib/queries";
+import { useChangeSettings, useConfirmSettings, useRenameSettingLines, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
 import { changedBySection, changedCount, fileProblems, putBack, valuesOf, waitingSettings } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, partsOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
@@ -190,15 +190,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     action: () => <NewSecretButton />,
     content: () => <SecretSettings />,
   },
-  about: { label: "About", icon: Info, title: "About sluis", words: "version release commit built update updates new versions check restart", content: () => <About /> },
-  reset: {
-    label: "Reset",
-    icon: RotateCcw,
-    title: "Reset",
-    description: "Start over: clear what sluis keeps on this computer, a part at a time or all of it. Nothing in Jira or Azure DevOps changes.",
-    words: "factory erase delete data forget",
-    content: () => <ResetSettings />,
-  },
+  about: { label: "About", icon: Info, title: "About sluis", words: "version release commit built update updates new versions check restart reset factory erase delete data forget", content: () => <About /> },
 };
 
 /** The sections by name, each with its icon, for the command menu's "Settings: …" commands, a section's and each of its parts'. */
@@ -311,9 +303,6 @@ function usePlaces(showing: boolean, ready: boolean) {
 export function SettingsPage() {
   const search = useSearch({ from: "/_site/settings" });
   const current = search.section ?? SETTINGS_SECTIONS[0];
-  // Only the desktop app answers the reset route; elsewhere the section isn't listed, though its address still says why.
-  const resetOffered = useResetStatus().isSuccess;
-  const listed = SETTINGS_SECTIONS.filter((key) => key !== "reset" || resetOffered || current === "reset");
   const view = useSettings().data;
   const values = valuesOf(view);
   const secrets = useSecrets().data?.secrets;
@@ -416,13 +405,13 @@ export function SettingsPage() {
           {/* Beside the list on a wide window, where it stays in sight while the list scrolls, under the search row; across the top on a narrow one. */}
           <nav aria-label="Settings" className="-mx-1 shrink-0 overflow-x-auto px-1 md:sticky md:top-17 md:mx-0 md:w-48 md:overflow-visible md:px-0">
             <ul className="flex gap-1 md:flex-col md:gap-0.5">
-              {listed.map((key) => {
+              {SETTINGS_SECTIONS.map((key) => {
                 const { label, icon: Icon, parts } = SECTIONS[key];
                 const active = key === marked;
                 const shown = active && showingList ? (parts?.(values) ?? partsOf(key)) : [];
                 return (
                   <Fragment key={key}>
-                    {/* What isn't a setting is under a line: Variables, Secrets, About and Reset. */}
+                    {/* What isn't a setting is under a line: Variables, Secrets and About. */}
                     {key === FIRST_APART && <li aria-hidden className="mx-1 shrink-0 border-l md:mx-0 md:my-2 md:border-t md:border-l-0" />}
                     <li className="shrink-0">
                       <MenuLink
@@ -488,7 +477,7 @@ export function SettingsPage() {
               {onlyChanged ? (
                 <ChangedSettings view={view} query={query} />
               ) : query ? (
-                <SearchResults query={query} listed={listed} onOpen={showSection} />
+                <SearchResults query={query} onOpen={showSection} />
               ) : showingList ? (
                 // Room under the last section, so it comes further up than the window's bottom edge.
                 <div className="flex flex-col gap-8 pb-24">
@@ -780,8 +769,8 @@ function ChangedSettings({ view, query }: { view: SettingsView | undefined; quer
  * the words, then the settings, best first. A section is a link to it; a setting to its section
  * and its row there.
  */
-function SearchResults({ query, listed, onOpen }: { query: string; listed: readonly SettingsSection[]; onOpen: () => void }) {
-  const sections = listed.filter((key) => matchesSearch(`${SECTIONS[key].label} ${SECTIONS[key].title} ${SECTIONS[key].description ?? ""} ${SECTIONS[key].words ?? ""}`, query));
+function SearchResults({ query, onOpen }: { query: string; onOpen: () => void }) {
+  const sections = SETTINGS_SECTIONS.filter((key) => matchesSearch(`${SECTIONS[key].label} ${SECTIONS[key].title} ${SECTIONS[key].description ?? ""} ${SECTIONS[key].words ?? ""}`, query));
   const settings = searchSettings(SETTINGS, query);
   const count = sections.length + settings.length;
   // The section before the setting in the address, whichever was there before; an item that's open stays open.
@@ -855,21 +844,25 @@ function Block({ id, title, description, action, children }: { id?: string; titl
 function About() {
   const { version, commit, builtAt } = __SLUIS_ABOUT__;
   return (
-    <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-sm">
-      <dt className="text-muted-foreground">Version</dt>
-      <dd>
-        {/* In the app's own window, with Check for updates beside it and how updates go below. */}
-        <VersionWithUpdates>
-          <span>{version ? `v${version}` : "Unknown"}</span>
-        </VersionWithUpdates>
-      </dd>
-      <dt className="text-muted-foreground">Commit</dt>
-      <dd className="tabular-nums" title={commit || undefined}>
-        {commit ? commit.slice(0, 7) : "Unknown"}
-      </dd>
-      <dt className="text-muted-foreground">Built</dt>
-      <dd>{dateTime(builtAt)}</dd>
-      <UpdateModeRow />
-    </dl>
+    <div className="flex flex-col gap-4">
+      <ResetDone />
+      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-2 text-sm">
+        <dt className="text-muted-foreground">Version</dt>
+        <dd>
+          {/* In the app's own window, with Check for updates beside it and how updates go below. */}
+          <VersionWithUpdates>
+            <span>{version ? `v${version}` : "Unknown"}</span>
+          </VersionWithUpdates>
+        </dd>
+        <dt className="text-muted-foreground">Commit</dt>
+        <dd className="tabular-nums" title={commit || undefined}>
+          {commit ? commit.slice(0, 7) : "Unknown"}
+        </dd>
+        <dt className="text-muted-foreground">Built</dt>
+        <dd>{dateTime(builtAt)}</dd>
+        <UpdateModeRow />
+        <ResetRow />
+      </dl>
+    </div>
   );
 }

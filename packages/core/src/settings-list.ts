@@ -38,7 +38,7 @@ import { DEFAULT_KUBECONFIG, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, 
 
 /**
  * The sections of the Settings page that hold settings, in the page's order: each id's first
- * part. Secrets, About and Reset hold none. Skills and MCP servers were sections until
+ * part. Variables, Secrets and About hold none. Skills and MCP servers were sections until
  * 2026-12-18 and are parts of AI since.
  */
 export const SETTING_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs"] as const;

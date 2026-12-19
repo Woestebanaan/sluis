@@ -6,7 +6,7 @@ import { SETTING_IDS } from "./setting-rows";
 describe("the Settings page's sections", () => {
   it("has the settings' sections first, in the menu's order, and then what isn't a setting", () => {
     expect(SETTINGS_SECTIONS.slice(0, LIST_SECTIONS.length)).toEqual([...LIST_SECTIONS]);
-    expect(SETTINGS_SECTIONS.filter((key) => !isListSection(key))).toEqual(["variables", "secrets", "about", "reset"]);
+    expect(SETTINGS_SECTIONS.filter((key) => !isListSection(key))).toEqual(["variables", "secrets", "about"]);
   });
 
   it("has every setting in a section of the list, so its row is on the page that scrolls", () => {
