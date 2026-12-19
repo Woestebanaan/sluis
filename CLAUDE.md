@@ -161,6 +161,9 @@ env; `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls no 
 - Validate with zod at every boundary: HTTP input, connector responses, LLM output, env vars.
 - `packages/core` takes everything as arguments (including the current time) so it stays testable.
 - Name things the way the interface talks to me: "draft", "apply", "work item", not internal jargon.
+- What the tools do differently goes in a table keyed by the tool (`Record<Source, …>`) or a
+  `switch` with a case for each, so the compiler finds the place when a tool is added. Never a
+  choice between two answers on one tool's name: eslint refuses it (`PLAN.md` M34).
 - Error messages say what went wrong and what to do next, in plain words.
 - Every source file starts with a comment that says what it owns and where its plan is. Keep it
   true when the file changes.

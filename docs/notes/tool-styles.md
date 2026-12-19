@@ -49,3 +49,11 @@ square.
 Statuses are lozenges in the Atlassian Design System's colors per status category: grey for To
 Do (`#DFE1E6` on `#44546F`), blue for In Progress (`#CCE0FF` on `#0055CC`) and green for Done
 (`#BAF3DB` on `#216E4E`), with their dark-theme counterparts.
+
+## GitHub
+
+Not settled: GitHub has no reader yet (PLAN.md M34), so nothing shows a GitHub item. Until its
+look is read from GitHub itself, as the other two were, its place in the tables holds what lets
+the code compile (`TOOL_LOOK`, `TYPE_STYLES`, `SOURCE_DOT`): Jira's flat card and icons by kind,
+and a violet dot (`bg-violet-500`). Replace all three with what GitHub draws, and say here where
+it was read.

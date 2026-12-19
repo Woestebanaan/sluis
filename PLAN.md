@@ -388,7 +388,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
 | `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:1207/<guid>`, `jira:SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
 | `attachment_files` | files I added, until their draft sends them to the tool (not synced data; deleted once the tool has them, or a day after no waiting draft names them) | `id` (`att_…`), `name`, `content_type`, `size`, `content bytea`, `created_at` |
-| `people` | identities across tools | `id` (email), `name`, `jira_account_id`, `ado_unique_name` |
+| `people` | identities across tools | `id` (email), `name`, `jira_account_id`, `ado_unique_name`, `github_login` (M34; migration 0042) |
 | `sprints` | iterations and sprints | `id`, `source`, `name`, `start`, `end`, `state` |
 | `boards` | board configuration | `id`, `source`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
 | `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `project`, `name`, `kind`, `states jsonb` |
@@ -6828,7 +6828,9 @@ cluster's own words about a terminal's pod (its events), which only the clusters
 Asked on 2026-12-13: "can you make a plan to implement:
 https://github.com/Woestebanaan/sluis/issues/7", my own proposal there ("Proposal: GitHub
 Projects as a third tool"), whose table, gaps and seven choices this takes as its start.
-**Planned; nothing is built.** What the spike finds goes in `docs/notes/github-api.md`.
+**Being built since 2026-12-19, the first version first** (below). Built so far: room for a
+third tool; GitHub has no reader yet, so it shows nowhere. What the spike finds goes in
+`docs/notes/github-api.md`.
 
 What it's for: sluis reads the issues of one or more GitHub Projects, shows them in the graph,
 the list, the board and Planning beside Jira's and Azure DevOps's, finds duplicates across all
@@ -6939,8 +6941,9 @@ GraphQL answer of 200 with `errors`, which becomes an error in words.
 - No new dependency: `fetch` and zod, no Octokit or GraphQL client, so rule 5's check stays as
   it is.
 
-**The first version** (proposed 2026-12-19, for me to confirm; asked: "think about what a good
-mvp will be to support GitHub. which features should it have?"). It reads a Project, as choice
+**The first version** (proposed 2026-12-19, asked: "think about what a good mvp will be to
+support GitHub. which features should it have?"; my yes the same day: "ok start implementing
+it"). It reads a Project, as choice
 1 has it. What the plan above didn't count on: GitHub's REST API has a project's items and its
 fields, and changes an item's field (the reference, read 2026-12-19 and not tried;
 `docs/notes/github-api.md`). So the first version reads with GET alone and writes with REST
@@ -6988,7 +6991,9 @@ Project over REST (choice 7; the reference as read didn't say), and whether the 
 workflows close an issue whose Status becomes Done.
 
 - [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
-  naming GitHub.
+  naming GitHub. So far: choice 1, and the first version as it's written above, which takes
+  choices 2, 4, 5, 6, 8 and 10 as they stand and choice 9's other way (2026-12-19). Open: choice
+  3, choice 7, and the rules' words, which no code needs before GitHub's writer.
 - [ ] **The spike**, against a real project of mine of each owner I have (an organization's
   and a personal account's), reading only, through `gh api` with my own login (after my
   `gh auth refresh -s read:project`), so no token passes through a file or a log here. It
@@ -7001,17 +7006,41 @@ workflows close an issue whose Status becomes Done.
   budgets above should be. Written in `docs/notes/github-api.md` with the links. Nothing is
   written to GitHub in the spike: the writes are tried from the app's window, by me (the
   writing box).
-- [ ] **Room for a third tool, and nothing else changes.** `sourceSchema` gets `"github"`, and
-  so does a relation's `source.system`; each tool's named slot gets GitHub's: the connections
-  (`connectedTools`), `Meta.writable`, the mapping's parts, `Discovery.found`, "me",
-  `PersonSighting` and `people`, the readers' and writers' wiring (`config.ts`, `live.ts`,
-  `writersFromSettings`). Each of the 46 either/or branches becomes a `Record<Source, …>` or a
-  `switch` that ends in `never`, so the compiler finds all of them for a fourth tool, and
-  eslint's `no-restricted-syntax` refuses a new `system === "jira" ? … : …`. GitHub shows
-  nowhere until it's connected. One migration: `people.github_login`, nothing breaking. The
-  sample data keeps its two tools and GitHub's sample items are a set of their own, for the
-  tests that need them, so no count in the browser tests moves. Done when typecheck, lint, the
-  tests and the browser tests pass unchanged.
+- [x] **Room for a third tool, and nothing else changes.** *Built 2026-12-19.* `sourceSchema`
+  has `"github"`, and so does a relation's `source.system`. What the tools do differently sits
+  in tables keyed by the tool, or a `switch` with a case for each, so the compiler finds every
+  place for a fourth: the words (`SOURCE_LABELS`, `STATE_WORD`, `SPRINT_WORD`, `LABELS_WORD`),
+  how an id starts and is written (`SOURCE_PREFIX`: GitHub's is `gh:`; `displayId`), the order
+  (`SOURCE_ORDER`), the levels (`TOOL_HAS_FEATURES`), whose a sprint is (`sprintIsFor`), what a
+  delete does, the card's look (`TOOL_LOOK`). Each tool's slot by name (`SOURCE_SLOT`) has
+  GitHub's: the connections (`connectedTools`, where it's never connected: no setting names a
+  Project yet), the tokens, `Meta.writable` and `Meta.tokenExpiry`, the mapping's part and what
+  was found for it, "me", `PersonSighting` and `people`. eslint refuses a choice between two
+  answers on one tool's name (`eitherOrOnATool` in `eslint.config.mjs`); a rule for one tool
+  alone (`system === "azure-devops" && …`) stays as it is. GitHub shows nowhere: only the tools
+  that can be connected are offered (`OFFERED_SOURCES`), in the filter's Tool, the query line's
+  `tool =` and a problem report, and GitHub joins that list with its reader. Checks: typecheck,
+  lint and every package's tests pass, and the browser tests in Chromium (449). WebKit's two
+  didn't start on the machine this was built on, which has no WebKit; CI runs them.
+
+  What turned out different from this box as it was written:
+  - **The order of cards by tool was in SQL too**, as a yes or no on Azure DevOps, in the
+    graph's levels, a board's cells, the list sorted by rank, and three indexes. It's the tool's
+    place among the tools now (`packages/db/src/tool-order.ts`), and the graph's top level puts
+    each tool's groups after its items for any number of tools. So the migration, 0042, also
+    builds `work_items_tree_idx`, `work_items_card_idx` and `work_items_loose_card_idx` again;
+    nothing of the data changes. A test holds the indexes to the order
+    (`tool-order.test.ts`), and one reads the graph's top level with three tools.
+  - **The readers' and writers' wiring** (`config.ts`, `live.ts`, `writersFromSettings`) and
+    `Discovery.found` get GitHub's slot with its reader and writer: there's nothing to wire
+    before them.
+  - **The pretend tool stays Jira and Azure DevOps**, by its type (`PretendSystem`), with what
+    the two do differently in one table (`WAYS`); GitHub's side comes with its reader.
+  - **GitHub's sample items**: the tests that need a GitHub item make their own
+    (`graph.test.ts`); there's no set of them yet, and the sample data keeps its two tools.
+  - **Three things have a stand-in until GitHub's reader settles them**: its look
+    (`docs/notes/tool-styles.md`), the mapping's part (the kinds only), and an iteration's id,
+    taken to start with its Project as Azure DevOps' does.
 - [ ] **Reading.** The connection in Settings (`github.projects`, a list of project addresses
   or `owner/number`, and `github.readToken`, `github.writeToken` and `github.me` as the others
   have, with choice 7's words), github.com only; Mapping's part (`mapping.github.*`: the kinds,
