@@ -1,14 +1,14 @@
 # GitHub's API, for GitHub Projects as a third tool
 
-The spike of PLAN.md M34 (issue #7). **Half done**: what an issue is and offers was read on
-2026-12-13; everything about a project waits for a login that may read projects. What the
-reference says of a project over REST was added on 2026-12-19, read and not tried. Nothing here
-was written to GitHub, and no mutation was called.
+The spike of PLAN.md M34 (issue #7). **Not done yet**: what an issue is and offers was read on
+2026-12-13, and a project's items and fields over REST on 2026-12-19, on a public Project of
+GitHub's own, because I have no Project yet. What a Project of mine has to show is listed where
+that read ends. Nothing here was written to GitHub, and no mutation was called.
 
 How it was read: `gh api` with my own login, against an organization of mine (three
 repositories with 442 issues, the largest 348) and my personal account (four issues). The
 login's scopes were `repo` and `read:org`. `gh project list` refuses without `read:project` and
-names the scope, so the second half starts with `gh auth refresh -s read:project`.
+names the scope; it was added on 2026-12-19 with `gh auth refresh -s read:project`.
 
 ## An issue, as the list gives it
 
@@ -120,8 +120,8 @@ A rank can go only after another item (`afterId`), never before one.
 
 ## A project over REST, as the reference has it
 
-Read in GitHub's reference on 2026-12-19, for the first version of M34. **Not tried**: the
-login here still lacks `read:project`. The pages give `X-GitHub-Api-Version: 2026-03-10` as the
+Read in GitHub's reference on 2026-12-19, for the first version of M34. What the calls answer
+is the next part; where the two differ, that one is right. The pages give `X-GitHub-Api-Version: 2026-03-10` as the
 current version. `{owner}` below is `orgs/{org}` or `users/{username}`: every call exists for
 both.
 
@@ -150,19 +150,92 @@ both.
 
 What the pages don't have:
 
-- **An item's place in the project.** No call sets it or names it, so a rank is GraphQL's alone
-  (`updateProjectV2ItemPosition`).
+- **An item's place in the project.** No call sets it or names it, so changing a rank is
+  GraphQL's alone (`updateProjectV2ItemPosition`). Reading it isn't: the list comes in order
+  (below).
 - **"Changed since"** for a project's items, or a word on whether `updated_at` moves when only a
-  field's value changes.
+  field's value changes. Both have an answer below: the list's `q` takes `updated:>=<day>`.
 - **Which tokens each call takes.** The box that says so wasn't in the pages as they were read
   here, so whether a fine-grained token reads a personal account's project over REST is still
   open (the plan's choice 7).
 
-One thing to look at again: the reference lists `parent_issue_url` on an issue, where the list
-read on 2026-12-13 showed nothing that says an issue has a parent.
+The reference lists `parent_issue_url` on an issue. The list has no such key, on 2026-12-13
+and again on 2026-12-19.
 
 Links block issues one way in REST: `POST` and `DELETE` exist for `…/dependencies/blocked_by`
 only, and `…/dependencies/blocking` is read only.
+
+## A project over REST, as it answers
+
+Tried on 2026-12-19, with `read:project` added to the login. Neither my personal account nor
+the organization read above has a Project: none owned, none linked to a repository, open or
+closed. So the shape was read from a public Project of GitHub's own, its roadmap
+(`orgs/github/projectsV2/4247`: 680 items, 17 fields, every item an issue of one repository).
+Reading only, and nothing of its text is kept here. What it couldn't show is at the end.
+
+- **Any login with `read:project` reads a public Project**, also of an organization it isn't
+  in. `x-accepted-oauth-scopes` is empty on these calls, so the header doesn't name the scope a
+  token lacks, as it does elsewhere.
+- **The items' list brings each issue whole.** `content` is the issue as
+  `GET /repos/…/issues` gives it (`title`, `body`, `state`, `state_reason`, `labels`,
+  `assignees`, `milestone`, `type`, `status`, the two summaries, `comments` as a count,
+  `html_url`, `updated_at`), and `repository` beside them: the whole repository object, 81 keys
+  and about 5 KB, in every item again. So a Project's issues need no read of their own. Not in
+  it: the comments' text, the parent and the links.
+- **`fields` holds the fields asked for**, with `fields[]=<id>` once for each, and the title
+  alone when none is asked. An entry is `{ id, name, data_type, value }`, and an item has one
+  for every field asked: `value` is `null` where the item has none.
+
+  | `data_type` | `value`, as seen |
+  |---|---|
+  | `title` | `{ raw, html }` |
+  | `single_select` | `{ id, name: { raw, html }, description: { raw, html }, color }`; `id` is the option's, eight hex digits, as the fields' list has it |
+  | `date` | a string |
+  | `labels` | the labels, as an issue has them |
+  | `repository` | the repository object |
+  | `linked_pull_requests` | the pull requests, whole |
+  | `assignees` | `[]` on every item; not seen filled |
+  | `milestone`, `reviewers`, `issue_type`, `parent_issue`, `sub_issues_progress` | `null` on every item; not seen filled |
+
+  Not seen at all: a text, a number and an iteration.
+- **In the fields' list an option's `name` and `description` are `{ raw, html }` too**, not the
+  strings the reference reads as. A field's own `id` is a number and its `name` a string.
+- **Paging**: 100 a page, the next page in `Link` as `after=<cursor>`, and only `rel="next"`.
+- **The list comes in the Project's own order.** The 680 items came exactly as GraphQL gives
+  them with `orderBy: { field: POSITION }`, through all seven pages. So an item's place in the
+  list is its rank, and reading the order needs no GraphQL. Changing it still does.
+- **"Changed since" exists, by the day**: `q=updated:>=2026-12-10` gave the 5 items changed
+  since that day, and `updated:>@today-7d` works as well. It goes by the item's own
+  `updated_at`, not the issue's: for `>=2026-08-21` it gave 288, which is the count by the
+  items' times, where the issues' times give 235. It takes no time of day:
+  `updated:>=2026-12-15T20:00:00Z` gave nothing, without an error. A word the filter doesn't
+  know gives nothing too, and no error either, so a mistyped filter reads as "nothing changed".
+  GitHub's page on filtering has `updated:` with `@today` and its offsets, and dates as
+  `YYYY-MM-DD`. It says when an issue counts as updated (made, reopened, edited, commented on,
+  labeled, assigned, given a milestone, moved) and nothing of a field's change, which the
+  count above says is in it as well.
+- **An item's `updated_at` moves with its issue, and by itself.** Every one of the 680 is later
+  than its issue's: 260 by under a minute, where the issue changed and the item followed, and
+  418 by more than a day, where the item changed and the issue didn't, as a field's change
+  would do. Read off what was there, not shown by a change of my own: nothing was written.
+- **What it costs**: the 680 items with one field took 7 requests and 7.9 seconds. A page of
+  100 is 1.1 MB with the title alone and 1.8 MB with all 17 fields, most of it descriptions and
+  the repository in every item. The same 100 over GraphQL, ids only, cost 1 point and 1.1
+  seconds.
+- **One item**, `GET …/items/{id}`, has the same shape. **Views** can't be listed
+  (`GET …/views` is 404); only one view's items can be asked for.
+- `q=is:archived` gave items whose `archived_at` is `null`, so it isn't the way to ask for
+  archived items. The plain list had none archived.
+
+On the organization read before, with the scope: `Issue.projectItems` is 0 on every issue, so
+"none", not "hidden". And the issues' list has no `parent_issue_url`, nor any other key that
+says an issue has a parent (36 keys, read again).
+
+**Not seen, and for a Project of my own to show**: a draft and a pull request among the items;
+an archived item; a text, a number and an iteration's value; a filled assignees, type, parent
+and sub-issues field; a personal account's Project, and which tokens read one (the plan's
+choice 7); what a fine-grained token gets; whether the Project's workflows close an issue whose
+Status becomes Done; and, with one field changed by me on GitHub, `updated_at` moving.
 
 ## Limits and scopes
 
@@ -180,17 +253,13 @@ An issue with a type, with a parent or sub-issues, with a blocked-by or a relate
 more than one assignee, or closed as a duplicate. For their shapes, a few issues of mine need
 them first, made by me on GitHub.
 
-## Still to read, with `read:project`
+## Still to read, on a Project of my own
 
-- A project of each owner: its fields, its items with their field values, through REST and
-  through GraphQL, with the requests, points and time per 100 items.
-- Whether an item's `updatedAt` moves when only a project field changes.
-- What `items(query: …)` takes, and whether it can ask for what changed.
-- The order the items come in, and what a rank is built from.
-- How the project's Status field and the issue's own status relate, and what the project's
-  workflows do when an issue closes.
-- An issue's project items (`Issue.projectItems` answered 0 without the scope, which may mean
-  none or hidden).
+What the public Project couldn't show is listed where that read ends. Beside it:
+
+- A project through GraphQL with its field values, and the points for 100 items read that way.
+  Not needed for the first version, which reads over REST alone.
+- How the project's Status field and the issue's own status relate.
 - Whether an image in a private repository's description shows in the app.
 
 ## Sources
@@ -205,4 +274,6 @@ them first, made by me on GitHub.
 - REST: [a project's items](https://docs.github.com/en/rest/projects/items),
   [fields](https://docs.github.com/en/rest/projects/fields),
   [projects](https://docs.github.com/en/rest/projects/projects) (read 2026-12-19)
-- The rest is what the API answered on 2026-12-13.
+- [Filtering projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/filtering-projects)
+  (read 2026-12-19): the `q` of a project's items takes these words
+- The rest is what the API answered on 2026-12-13 and 2026-12-19.

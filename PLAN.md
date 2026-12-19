@@ -6945,11 +6945,12 @@ GraphQL answer of 200 with `errors`, which becomes an error in words.
 support GitHub. which features should it have?"; my yes the same day: "ok start implementing
 it"). It reads a Project, as choice
 1 has it. What the plan above didn't count on: GitHub's REST API has a project's items and its
-fields, and changes an item's field (the reference, read 2026-12-19 and not tried;
-`docs/notes/github-api.md`). So the first version reads with GET alone and writes with REST
-alone. **It needs no GraphQL**, and nothing of "What holds rule 2 for GitHub's GraphQL" is
-built for it: the reader's client stays as it is. Only the order of a project's items has no
-REST call, and that waits.
+fields, and changes an item's field (the reference, read 2026-12-19, and the reading tried the
+same day on a public Project; `docs/notes/github-api.md`). So the first version reads with GET
+alone and writes with REST alone. **It needs no GraphQL**, and nothing of "What holds rule 2
+for GitHub's GraphQL" is built for it: the reader's client stays as it is. The list comes in
+the Project's own order, so the cards' order is read too. Only changing it has no REST call,
+and that waits.
 
 In it:
 
@@ -6973,7 +6974,7 @@ In it:
 Later, each a step of its own:
 
 - **Sprints and Planning**: the iteration field as sprints, and priority, points, start and
-  end. They show first as the Project's own fields (M35's dictionary, `github:<field id>`),
+  end. They show first as the Project's own fields (M35's dictionary, `gh:<field id>`),
   which needs no part under Mapping for each, and are mapped onto sluis's own after that.
 - **A card reordered within its column**: GraphQL's `updateProjectV2ItemPosition`, and with it
   the fixed queries above.
@@ -6981,14 +6982,23 @@ Later, each a step of its own:
   duplicate of the other.
 - What "Not in M34" lists stays out.
 
-What a poll costs: the reference has no "changed since" for a project's items, so each poll
-reads them whole, 100 a page. A project of 500 issues is 5 requests a poll and 150 an hour at
-a poll every 2 minutes, of the 5,000.
+What a poll costs (as the spike found it, 2026-12-19): the items' list takes the Project's own
+filter, and `updated:>=<day>` gives what changed since that day, by the item's own change
+time, which moves with its issue and with a field. So a poll asks for what changed since the
+day before the last one, which is one request while little changed: 30 an hour at a poll every
+2 minutes, of the 5,000. Two things it doesn't see, and a whole read does, 100 a page (a
+Project of 500 issues is 5 requests): an item taken out of the Project, which just stops
+coming, and a card moved within its column, if that leaves its change time alone (not seen).
+How often the whole read runs is the reading box's to say.
 
-Still the spike's, with `read:project`: whether the items' list brings the issue whole or only
-what's asked for by field, the order it gives them in, which tokens read a personal account's
-Project over REST (choice 7; the reference as read didn't say), and whether the Project's own
-workflows close an issue whose Status becomes Done.
+One request brings each issue whole, with its description, labels, assignees, type and state,
+so a Project's issues need no read of their own. Not in it: the comments' text (a repository's
+comments come 100 a page, changed since a time), the parent and the links.
+
+Still the spike's, on a Project of my own, which I don't have yet: a draft and a pull request
+among the items, the values of an iteration, a number and a text field, which tokens read a
+personal account's Project over REST (choice 7), and whether the Project's own workflows close
+an issue whose Status becomes Done.
 
 - [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
   naming GitHub. So far: choice 1, and the first version as it's written above, which takes
@@ -7006,6 +7016,16 @@ workflows close an issue whose Status becomes Done.
   budgets above should be. Written in `docs/notes/github-api.md` with the links. Nothing is
   written to GitHub in the spike: the writes are tried from the app's window, by me (the
   writing box).
+  *So far (2026-12-19):* the issues' half on 2026-12-13, and a Project's items and fields over
+  REST on 2026-12-19, on a public Project of GitHub's own, since neither my personal account
+  nor my organization has one. Settled there: REST is enough for reading (one request for 100
+  items, each issue whole); the items come in the Project's own order, so a rank is an item's
+  place in the list; `updated_at` moves with the issue and with a field, and the list's filter
+  asks for what changed since a day. *Open, for a Project of my own:* a personal account's
+  Project and its tokens, a draft, a pull request and an archived item, the fields not seen
+  filled, the workflows on Done, where issue status overlaps Status, an image of a private
+  repository, and the budgets. The update and delete endpoints are in the reference and are
+  tried from the app's window, in the writing box.
 - [x] **Room for a third tool, and nothing else changes.** *Built 2026-12-19.* `sourceSchema`
   has `"github"`, and so does a relation's `source.system`. What the tools do differently sits
   in tables keyed by the tool, or a `switch` with a case for each, so the compiler finds every
