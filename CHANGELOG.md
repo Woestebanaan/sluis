@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.70.2 — 2026-12-19
+
 - **The advice about a terminal's network fits your cluster.** On a cluster that doesn't hold a terminal to its network,
   such as Minikube as it comes, Settings and New terminal no longer say that nothing gets through, or tell you to list
   an address there: they say to choose the internet, which reaches everything there.
