@@ -13,6 +13,10 @@ shown beside it.
 - **A setting you changed in `settings.jsonc` is asked about, not warned about.** Settings asks "Use your change to
   settings.jsonc?", and for a list, such as the kinds of terminal, shows only what you changed instead of both texts
   whole.
+- **Qwen Code knows how much your chat model's context holds.** A new variable, `${variable:sluis.chatContext}`, is what
+  the model's server says, and a Qwen Code kind you add now uses it. Qwen Code took 262,144 tokens for any Qwen model. A
+  kind you already have stays as it is: add
+  `"model": { "generationConfig": { "contextWindowSize": "${variable:sluis.chatContext}" } }` to its `settings.json`.
 
 ## 0.70.4 — 2026-12-19
 

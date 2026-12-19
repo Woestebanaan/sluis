@@ -44,6 +44,16 @@ describe("naming a variable", () => {
     expect(fillVariables({ path: "~/a.conf", text: "at=${variable:home}" }, home).text).toBe("at=C:\\Users\\sanne");
   });
 
+  it("writes the chat model's context as a number in a config file that's JSON, where it has the quotes to itself", () => {
+    const values = { "sluis.chatContext": "131072", mine: "5" };
+    const filled = (text: string, path = "~/a.json") => fillVariables({ path, text }, values).text;
+    const text = '{ "size": "${variable:sluis.chatContext}", "words": "at most ${variable:sluis.chatContext}", "said": "\\"${variable:sluis.chatContext}", "mine": "${variable:mine}", "${variable:sluis.chatContext}" : 1 }';
+    expect(JSON.parse(filled(text))).toEqual({ size: 131_072, words: "at most 131072", said: '"131072', mine: "5", "131072": 1 });
+    expect(filled('size = "${variable:sluis.chatContext}"', "~/a.toml")).toBe('size = "131072"');
+    // Without a value it stays, as any other does.
+    expect(fillVariables({ path: "~/a.json", text }, {}).text).toBe(text);
+  });
+
   it("tells a mistyped reference from a shell's own", () => {
     expect(brokenVariableReference(["${variable:a b}"])).toBe(true);
     expect(brokenVariableReference("${variable:")).toBe(true);
@@ -60,7 +70,8 @@ describe("naming a variable", () => {
 describe("sluis's own variables", () => {
   it("gives each one it lists a value, the chat model's with this machine as a container reaches it", () => {
     expect(Object.keys(system).sort()).toEqual(Object.keys(SYSTEM_VARIABLES).sort());
-    expect(system).toMatchObject({ "sluis.chatAddress": "http://192.0.2.1:9931/v1", "sluis.chatServer": "192.0.2.1:9931", "sluis.chatModel": "qwen4-35b" });
+    expect(system).toMatchObject({ "sluis.chatAddress": "http://192.0.2.1:9931/v1", "sluis.chatServer": "192.0.2.1:9931", "sluis.chatModel": "qwen4-35b", "sluis.chatContext": "64000" });
+    expect(chatVariables({ ...CHAT, context: 131_072 }, FACTS)["sluis.chatContext"]).toBe("131072");
     expect(chatVariables({ address: "http://[::1]:8080/v1" }, FACTS)["sluis.chatAddress"]).toBe("http://192.0.2.1:8080/v1");
     expect(chatVariables({ address: "https://models.example.com/v1" }, FACTS)).toEqual({ "sluis.chatAddress": "https://models.example.com/v1", "sluis.chatServer": "models.example.com:443" });
     expect(chatVariables({}, FACTS)).toEqual({});
@@ -118,7 +129,7 @@ describe("a setting that names a variable", () => {
     const qwen = TERMINAL_PROFILE_TEMPLATES.at(-1)!;
     const { values, problems } = read({ "terminals.kinds": [shell, qwen] }, { system: machineVariables(FACTS) });
     expect(values["terminals.kinds"].map((kind) => kind.name)).toEqual(["Shell", "Qwen Code"]);
-    expect(variablesNamedIn(values["terminals.kinds"][1])).toEqual(["sluis.chatAddress", "sluis.chatModel", "sluis.chatServer"]);
+    expect(variablesNamedIn(values["terminals.kinds"][1])).toEqual(["sluis.chatAddress", "sluis.chatModel", "sluis.chatContext", "sluis.chatServer"]);
     expect(problems).toMatchObject([{ kind: "variable", id: "terminals.kinds" }]);
     expect(problems[0]?.message).toContain("choose a chat model in Settings, under AI");
   });

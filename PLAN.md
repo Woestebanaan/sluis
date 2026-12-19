@@ -7356,11 +7356,20 @@ config file that ends in `.json` the value goes in as JSON text.
 | `machine.address` | Its address on my network |
 | `machine.name`, `machine.user`, `machine.home`, `machine.system` | Its name, my user name, my home folder, and `macos`, `linux` or `windows` |
 | `sluis.chatAddress`, `sluis.chatServer`, `sluis.chatModel` | The chat model: its address as a container reaches it (localhost becomes `machine.clusterAddress`), the same as host and port for a kind's network, and its name |
+| `sluis.chatContext` | How many tokens the chat model's context holds, as its server said it last; 64,000 while it never did, which is what sluis's own agent counts with then (`CONTEXT_WHEN_UNSAID`) |
 
 The addresses come from the system's own routes: a UDP socket "connected" towards the cluster's
 address, or any public one, sends nothing and says which address this computer would use
 (`packages/settings/src/machine.ts`). They're looked at every ten seconds. A terminal gets them as
 its own cluster sees this computer (`valuesFor`), also with several clusters switched on.
+
+The context is llama.cpp's to say (`GET /props`), and only while the model is loaded, so the last
+answer is kept in the database by address and model (`apps/api/src/chat-context.ts`). It's asked
+when sluis starts, when the chat model changes, when the Variables page is read and before a
+terminal starts, at most once in half a minute, and never has the server load a model. In a
+`.json` config file it's filled in as a number where it has the quotes to itself,
+`"contextWindowSize": "${variable:sluis.chatContext}"`, since the file has to be JSON as it's
+written too; every other variable goes in as text there.
 
 **Mine** are lines of `variables.jsonc` in the data folder, beside `settings.jsonc` and kept like
 it: read and followed while sluis runs, comments kept, never written over while it can't be
@@ -7386,8 +7395,9 @@ written, with what each variable in it is now under it; a kind of terminal doesn
 2026-12-19. The agent reads both (`read_settings`) and may name one in a proposal; it
 changes none. Reset has a switch for `variables.jsonc`, which takes mine alone.
 
-**Out of the box**: the Qwen Code kind asks sluis's own chat model, by the three `sluis.chat…`
-variables, so it needs nothing typed. It has no secret unless the chat model has a key, and
+**Out of the box**: the Qwen Code kind asks sluis's own chat model, by the `sluis.chat…`
+variables, with that model's context (2026-12-19: Qwen Code takes 262,144 tokens for any model
+whose name starts with qwen), so it needs nothing typed. It has no secret unless the chat model has a key, and
 lists that one server as its network where every cluster I switched on holds one.
 
 - [x] Core, the store with `variables.jsonc`, the routes, terminals, MCP servers, the agent's

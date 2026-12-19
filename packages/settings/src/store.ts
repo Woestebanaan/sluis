@@ -201,11 +201,19 @@ export interface SettingsStore {
   };
   /** The values as a terminal on the cluster at this address gets them: with this machine's address as that one reaches it. */
   valuesFor(cluster: string): Promise<SettingsValues>;
+  /** What the server at this address said of this model's context, in tokens: `sluis.chatContext`, while that's the chat model. */
+  chatContext(said: ChatContextSaid): void;
   /** What sluis found in the tools, by id: the layer between the defaults and the file. */
   found(values: Readonly<Record<string, unknown>>): void;
   /** Reads the file again now, without waiting to be told it changed. */
   reload(): Promise<void>;
   close(): void;
+}
+
+interface ChatContextSaid {
+  address: string;
+  model: string;
+  tokens: number;
 }
 
 /** The restricted settings' values I said yes to in the app's window, by id, kept outside the data folder's files. */
@@ -268,6 +276,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? yesOfToday(await options.confirmed.read()) : undefined;
   const machine = options.machine ?? readMachine;
   let facts: MachineFacts = await machine(undefined);
+  let contextSaid: ChatContextSaid | undefined;
 
   /**
    * The settings from the file's lines with these variables. The chat model's own variables come
@@ -277,8 +286,10 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   const resolveWith = (file: Readonly<Record<string, unknown>>, mine: Variables, about: MachineFacts): { resolved: ResolvedSettings<typeof SETTINGS>; variables: VariableLayers } => {
     const resolve = (variables: VariableLayers) => resolveSettings(SETTINGS, { file, found, gone: GONE_SETTINGS, variables, ...(confirmed ? { confirmed } : {}) });
     const ofMachine = machineVariables(about);
-    const first = resolve({ mine, system: ofMachine }).values;
-    const variables = { mine, system: { ...ofMachine, ...chatVariables({ address: first["ai.chat.address"], model: first["ai.chat.model"] }, about) } };
+    const { "ai.chat.address": address, "ai.chat.model": model } = resolve({ mine, system: ofMachine }).values;
+    // Only of the model it was said of: another one's context is another's.
+    const context = contextSaid && contextSaid.address === address && contextSaid.model === model ? contextSaid.tokens : undefined;
+    const variables = { mine, system: { ...ofMachine, ...chatVariables({ address, model, context }, about) } };
     return { resolved: resolve(variables), variables };
   };
   const first = resolveWith({}, {}, facts);
@@ -606,6 +617,11 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
         }),
     },
     valuesFor: async (server) => resolveWith(lines, mineStore.state().variables, await machine(server)).resolved.values,
+    chatContext: (said) => {
+      if (sameValue(contextSaid, said)) return;
+      contextSaid = said;
+      settle();
+    },
     found: (values) => {
       found = values;
       settle();

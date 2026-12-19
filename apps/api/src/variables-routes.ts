@@ -27,6 +27,8 @@ export interface VariablesRouteDeps {
   store: Pick<SettingsStore, "state" | "variables">;
   open?: ((file: string) => Promise<void>) | undefined;
   followed?: (() => Promise<void>) | undefined;
+  /** Asks the chat model's server for its context (chat-context.ts). The windows hear it when that changes a variable. */
+  lookAtChat?: (() => Promise<void>) | undefined;
 }
 
 /** A shorter value is in many a text by chance, and no key (as core's secretInConfigFiles). */
@@ -54,7 +56,10 @@ export function registerVariablesRoutes(app: Hono, deps: VariablesRouteDeps): vo
     return c.json(view());
   };
 
-  app.get("/api/variables", (c) => c.json(view()));
+  app.get("/api/variables", (c) => {
+    void deps.lookAtChat?.();
+    return c.json(view());
+  });
 
   app.put("/api/variables/:name", async (c) => {
     const body = await jsonBody(c, variableInputSchema, "variable");

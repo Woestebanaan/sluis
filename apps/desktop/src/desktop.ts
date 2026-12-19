@@ -55,6 +55,7 @@ import { settingsStateForAgent } from "../../api/src/agent-settings";
 import { createInternalApp } from "../../api/src/internal";
 import { jobsOn } from "../../api/src/jobs";
 import { requireSameOrigin } from "../../api/src/origin";
+import { followChatContext } from "../../api/src/chat-context";
 import { followSettings } from "../../api/src/settings-follow";
 import { createTerminals } from "../../api/src/terminals/life";
 import { createTerminalReads } from "../../api/src/terminals/reads";
@@ -388,7 +389,10 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const guarded = () => [{ path: options.folder, what: "sluis's data folder" }, ...copiesBeside(options.folder).map((copy) => ({ path: copy, what: "a copy sluis keeps of its data folder" }))];
     // sluis's MCP server in a terminal is the agent's endpoint, with the agent's token, which reads and drafts (CLAUDE.md, rule 3).
     const mcp = options.agent ? agentMcp({ url: () => agent?.url, headers: { [AGENT_TOKEN_HEADER]: agentToken } }) : undefined;
-    const terminals = createTerminals({ db, clusters, values, valuesFor: store.valuesFor, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}), servers: mcpServers });
+    // How much the chat model's context holds, for a kind that names it: its server is asked before a start (M38).
+    const chatContext = await followChatContext({ db, keys: readKeys, store });
+    opened.push(() => chatContext.stop());
+    const terminals = createTerminals({ db, clusters, values, valuesFor: chatContext.valuesFor, keys, events, underWay: writes.track, guarded, notifications: jobs, ...(mcp ? { mcp } : {}), servers: mcpServers });
     // Lets go of their streams; stops none of them. After the changes under way are done.
     opened.push(() => terminals.close());
     // A screen the agent asks to read waits for my Allow this once in this window (PLAN.md M33; CLAUDE.md, rules 7 and 8):
@@ -421,6 +425,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
           store,
           // An answer waits for the writers, so a change I make right after goes where the settings say.
           followed: settings.followed,
+          lookAtChat: chatContext.look,
           changed: settings.changed,
           open: openInSystem,
         },

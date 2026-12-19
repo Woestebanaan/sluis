@@ -78,6 +78,7 @@ test("Qwen Code's kind is added on sluis's own chat model, with nothing of this 
   // It reaches that model's server and nothing else, by its variable too.
   await expect(kind.getByRole("combobox", { name: "Qwen Code: network" })).toHaveText("The addresses listed");
   await expect(kind.getByLabel("Qwen Code: addresses")).toHaveValue("${variable:sluis.chatServer}");
+  await expect(kind.getByLabel("Qwen Code: ~/.qwen/settings.json")).toHaveValue(/"contextWindowSize": "\$\{variable:sluis\.chatContext\}"/);
   // What they are now is on the Variables page, not here.
   await expect(kind.getByRole("list", { name: "Variables in it" })).toHaveCount(0);
 });

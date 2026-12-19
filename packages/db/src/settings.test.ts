@@ -22,12 +22,14 @@ import {
   readFoundSettings,
   readMappingFound,
   readModelAccess,
+  readModelContext,
   readModelEfforts,
   readSettingsRevision,
   readToolAccess,
   removeNamedSecret,
   saveDetectedMe,
   saveMappingFound,
+  saveModelContext,
   saveModelEfforts,
   saveNamedSecret,
   saveSecretDay,
@@ -374,8 +376,12 @@ describe("AI and its models", () => {
 
   it("forget every level a server named when AI is reset", async () => {
     await saveModelEfforts(db(), "http://localhost:8080/v1", "qwen4", ["low", "high"], NOW);
+    await saveModelContext(db(), "http://localhost:8080/v1", "qwen4", 131_072, NOW);
+    expect(await readModelContext(db(), "http://localhost:8080/v1", "qwen4")).toBe(131_072);
+    expect(await readModelContext(db(), "http://localhost:9090/v1", "qwen4")).toBeUndefined();
     await forgetModelEfforts(db(), NOW);
     expect(await readModelEfforts(db(), "http://localhost:8080/v1", "qwen4")).toBeUndefined();
+    expect(await readModelContext(db(), "http://localhost:8080/v1", "qwen4")).toBeUndefined();
   });
 });
 

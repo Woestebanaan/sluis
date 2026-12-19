@@ -70,6 +70,7 @@ import { settingsStateForAgent } from "./agent-settings";
 import { createInternalApp } from "./internal";
 import type { JobControl, NotificationQueue, ScanRequester, SyncRequester } from "./jobs";
 import { createMcpServers, mcpServersFolderOf } from "./mcp-servers/servers";
+import { followChatContext } from "./chat-context";
 import { followSettings } from "./settings-follow";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -378,7 +379,8 @@ const clusters = clustersFor(true);
 // sluis's MCP server in a terminal is the real agent the browser tests start, at E2E_AGENT_URL.
 const agentUrl = process.env.E2E_AGENT_URL;
 const mcp = agentUrl ? agentMcp({ url: () => agentUrl, headers: { [AGENT_TOKEN_HEADER]: AGENT_TOKEN } }) : undefined;
-const terminals = createTerminals({ db, clusters, values: () => store.state().values, valuesFor: store.valuesFor, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
+const chatContext = await followChatContext({ db, keys: settingsKeys, store });
+const terminals = createTerminals({ db, clusters, values: () => store.state().values, valuesFor: chatContext.valuesFor, keys: settingsKeys, events, lookEveryMs: 150, ...(mcp ? { mcp } : {}), servers: mcpServers });
 // A screen the agent asks to read waits for my click on the public port (PLAN.md M33): the two ports share the reads.
 const terminalReads = createTerminalReads({ life: terminals, values: () => store.state().values, changed: () => events.publish({ type: "terminals.changed" }) });
 /** Every terminal off the list and off the pretend cluster, whatever the settings say by now. */
@@ -503,7 +505,7 @@ app.route(
     jobs,
     notifications,
     applier,
-    settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, changed: settings.changed },
+    settings: { keys: settingsKeys, sampleData: true, store, followed: settings.followed, lookAtChat: chatContext.look, changed: settings.changed },
     // The file is real; the editor isn't: the path is noted for a test to read.
     memories: { memories, open: async (file) => void openedFiles.push(file) },
     skills: { skills, open: async (file) => void openedFiles.push(file) },

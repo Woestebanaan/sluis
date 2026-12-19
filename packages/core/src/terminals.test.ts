@@ -307,6 +307,7 @@ describe("a kind of terminal", () => {
       security: { auth: { selectedType: "openai" } },
       // sluis's own chat model, as the container reaches it (M38): the kind works as it comes.
       env: { OPENAI_BASE_URL: "${variable:sluis.chatAddress}", OPENAI_MODEL: "${variable:sluis.chatModel}", OPENAI_API_KEY: "none" },
+      model: { generationConfig: { contextWindowSize: "${variable:sluis.chatContext}" } },
       tools: { approvalMode: "yolo" },
     });
     expect(qwen?.files?.[0]?.path).toBe("~/.qwen/settings.json");

@@ -1035,10 +1035,13 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    command.
    **Qwen Code** starts from the Qwen team's own image, `ghcr.io/qwenlm/qwen-code` with a version, so nothing is
    installed at each start. It asks the chat model you set under **AI**: its settings file names that one's
-   address and name as variables (`${variable:sluis.chatAddress}`), so there's nothing to fill in. A model server
+   address, name and context size as variables (`${variable:sluis.chatAddress}`), so there's nothing to fill in. A model server
    on this computer has to listen on your network, not only on `localhost`, for a container to reach it. For
    another server, put its address, ending in `/v1`, in `OPENAI_BASE_URL` under `env`, and its model in
-   `OPENAI_MODEL`; without that line the setup uses the first model the server lists. When the chat model has a
+   `OPENAI_MODEL`; without that line the setup uses the first model the server lists. Put how many tokens that
+   model's context holds in `contextWindowSize`, as a number: Qwen Code goes by the model's name otherwise. A
+   Qwen Code kind you added before this has no such line yet: add
+   `"model": { "generationConfig": { "contextWindowSize": "${variable:sluis.chatContext}" } }` to its settings file. When the chat model has a
    key, the kind names a secret for it, as `OPENAI_API_KEY`; to use the chat model's own, choose `chat.key`. It
    starts in yolo mode: it asks you about nothing, so what it does in
    the container, it does at once. Its network is that server alone, listed as

@@ -1047,6 +1047,11 @@ to Alibaba's Model Studio, the package was read: `npm pack @qwen-code/qwen-code@
   to `/models` is a probe of a private address's context window (`probeServerContextWindow`).
   So the start's setup asks the server itself (`QWEN_CODE_MODEL_STEP` in
   `packages/core/src/terminals.ts`).
+- **Its context window**, read in 0.30.6's package on 2026-12-19: `model.generationConfig.contextWindowSize` in
+  `settings.json`, a number, comes first (its own docs, `configuration/settings.md`; a model from `modelProviders` takes
+  it from that entry instead). Without it: what the server says, asked only at a local address (`isProbeableLocalBaseUrl`,
+  `applyLocalServerContextWindowProbe`), and else by the model's name, where `/^qwen/` is 262,144
+  (`findTokenLimit`; the 1M of `qwen4` is only for Qwen's own service).
 - **Variables.** `loadEnvironment` reads `~/.env` and `~/.qwen/.env`, and then the settings'
   `env`, each only where a variable isn't set yet; `OPENAI_BASE_URL` and `OPENAI_MODEL` aren't
   among the ones it refuses. So `OPENAI_BASE_URL` under `env` in `settings.json` and a line the

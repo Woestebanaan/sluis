@@ -53,6 +53,7 @@ import {
   readModelKeyFor,
   readSettingsProposal,
   readTerminalSecrets,
+  saveModelContext,
   saveModelEfforts,
   safeErrorText,
   storedItemsOf,
@@ -73,7 +74,7 @@ export interface SettingsRouteDeps {
   /** CONNECTORS_MODE=fixtures: the app runs on sample data, so the page says the connections aren't used. */
   sampleData: boolean;
   /** settings.jsonc, as the store has it. */
-  store: Pick<SettingsStore, "file" | "state" | "change" | "confirm" | "rename" | "create">;
+  store: Pick<SettingsStore, "file" | "state" | "change" | "confirm" | "rename" | "create" | "chatContext">;
   /** Opens a file in whatever this computer opens it with: the desktop app's (open-file.ts). Without it, the page shows where the file is. */
   open?: (file: string) => Promise<void>;
   /**
@@ -82,6 +83,8 @@ export interface SettingsRouteDeps {
    * right after goes where the settings say.
    */
   followed?: () => Promise<void>;
+  /** Asks the chat model's server for its context, for the Variables page (chat-context.ts). */
+  lookAtChat?: () => Promise<void>;
   /** How a model server is asked for its models. The tests give their own. */
   send?: typeof fetch;
   now?: () => Date;
@@ -329,6 +332,12 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     if ("response" in body) return body.response;
     const { baseUrl, apiKey, savedKey, model, load } = body.value;
     const said: ModelEfforts = await modelEfforts({ baseUrl, model, load, apiKey: apiKey ?? (await savedKeyFor(savedKey, baseUrl)), send: deps.send });
+    if (said.context) {
+      // And what `sluis.chatContext` is, when it's the chat model that was asked about (chat-context.ts).
+      await saveModelContext(db, baseUrl, model, said.context, now());
+      const { "ai.chat.address": address, "ai.chat.model": chatModel } = store.state().values;
+      if (address === baseUrl && chatModel === model) store.chatContext({ address, model, tokens: said.context });
+    }
     if ("efforts" in said) {
       await saveModelEfforts(db, baseUrl, model, said.efforts, now());
       return c.json(said);

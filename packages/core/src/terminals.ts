@@ -515,6 +515,8 @@ const QWEN_CODE_SETTINGS: TerminalConfigFile = {
     telemetry: { enabled: false },
     security: { auth: { selectedType: "openai" } },
     env: { OPENAI_BASE_URL: variableReference("sluis.chatAddress"), OPENAI_MODEL: variableReference("sluis.chatModel"), OPENAI_API_KEY: "none" },
+    // Without it Qwen Code goes by the model's name: any Qwen is 262,144 tokens, whatever its server was started with (2026-12-19).
+    model: { generationConfig: { contextWindowSize: variableReference("sluis.chatContext") } },
     tools: { approvalMode: "yolo" },
   }),
 };

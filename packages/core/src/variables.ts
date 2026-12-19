@@ -21,6 +21,7 @@
  * Pure: the store reads the file and the machine (packages/settings).
  */
 import { z } from "zod";
+import { CONTEXT_WHEN_UNSAID } from "./model-context";
 import { looksSecret } from "./secrets";
 
 // ---------------------------------------------------------------------------
@@ -55,20 +56,29 @@ const fill = (text: string, values: Variables, as: (value: string) => string = (
 /** A text as it stands between the quotes of a JSON string: a folder of Windows has backslashes. */
 export const inJson = (value: string): string => JSON.stringify(value).slice(1, -1);
 
+/**
+ * In a JSON text, a variable that's a number and has quotes to itself, written as the number: the
+ * file has to be JSON as I write it too, where a reference can only stand in a text, and a
+ * program that wants a number doesn't take "131072". Not a key, which JSON has in quotes.
+ */
+const fillNumbers = (text: string, values: Variables): string =>
+  text.replaceAll(/(?<!\\)"\$\{variable:([\w.-]+)\}"(?!\s*:)/g, (written, name: string) => (NUMBER_VARIABLES.has(name) && Object.hasOwn(values, name) ? values[name]! : written));
+
 /** A kind's config file: a path with its text. */
 const isConfigFile = (value: object): value is { path: string; text: string } => typeof (value as { path?: unknown }).path === "string" && typeof (value as { text?: unknown }).text === "string";
 
 /**
  * A value with every variable it names filled in, where `values` has one; the others stay as
  * they're written. In a config file that's JSON a value is written as JSON has it, since a
- * reference there stands inside a text.
+ * reference there stands inside a text; one of sluis's own that's a number, alone between its
+ * quotes, becomes the number (`fillNumbers`).
  */
 export function fillVariables<T>(value: T, values: Variables): T;
 export function fillVariables(value: unknown, values: Variables): unknown {
   if (typeof value === "string") return fill(value, values);
   if (Array.isArray(value)) return value.map((one) => fillVariables(one as unknown, values));
   if (value === null || typeof value !== "object") return value;
-  if (isConfigFile(value) && /\.json$/i.test(value.path)) return { ...value, path: fill(value.path, values), text: fill(value.text, values, inJson) };
+  if (isConfigFile(value) && /\.json$/i.test(value.path)) return { ...value, path: fill(value.path, values), text: fill(fillNumbers(value.text, values), values, inJson) };
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, fillVariables(one as unknown, values)]));
 }
 
@@ -118,9 +128,13 @@ export const SYSTEM_VARIABLES = {
   "sluis.chatAddress": "Your chat model's address, as a terminal's container reaches it.",
   "sluis.chatServer": "The same as a host and a port, for a kind's network.",
   "sluis.chatModel": "Your chat model's name.",
+  "sluis.chatContext": `How many tokens your chat model's context holds, as its server last said; ${CONTEXT_WHEN_UNSAID} until it has. A number in a .json file.`,
 } as const;
 type SystemVariable = keyof typeof SYSTEM_VARIABLES;
 const isSystemVariable = (name: string): name is SystemVariable => Object.hasOwn(SYSTEM_VARIABLES, name);
+
+/** Those that are a number, which a JSON config file gets as one. */
+const NUMBER_VARIABLES: ReadonlySet<string> = new Set<SystemVariable>(["sluis.chatContext"]);
 
 /** What sluis's own names start with. A name of mine never does, so one added later takes none of mine. */
 const OWN_PREFIXES = ["machine.", "sluis."] as const;
@@ -150,13 +164,18 @@ function serverOf(address: string): string | undefined {
 /**
  * The chat model's, from the settings in use: its address with this machine's own name for
  * itself (localhost) changed to the one a container reaches it at, that address's host and port,
- * and its name. None while it isn't set.
+ * its name, and its context as its server said it. None while it isn't set; a context its server
+ * hasn't said is the one sluis's own agent counts with then, so a kind that names it always starts.
  */
-export function chatVariables(chat: { address?: string | undefined; model?: string | undefined }, facts: Pick<MachineFacts, "clusterAddress">): Variables {
+export function chatVariables(chat: { address?: string | undefined; model?: string | undefined; context?: number | undefined }, facts: Pick<MachineFacts, "clusterAddress">): Variables {
   const { address: set, model } = chat;
   const address = set && isThisMachine(set) ? set.replace(/^(https?:\/\/)(\[[^\]]+\]|[^/:?#]+)/i, `$1${facts.clusterAddress}`) : set;
   const server = address ? serverOf(address) : undefined;
-  return { ...(address ? { "sluis.chatAddress": address } : {}), ...(server ? { "sluis.chatServer": server } : {}), ...(model ? { "sluis.chatModel": model } : {}) };
+  return {
+    ...(address ? { "sluis.chatAddress": address } : {}),
+    ...(server ? { "sluis.chatServer": server } : {}),
+    ...(model ? { "sluis.chatModel": model, "sluis.chatContext": String(chat.context ?? CONTEXT_WHEN_UNSAID) } : {}),
+  };
 }
 
 /** Why a variable has no value, and what to do. */
