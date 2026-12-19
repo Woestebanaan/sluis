@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.70.5 — 2026-12-19
+
 - **A setting you changed in `settings.jsonc` is asked about, not warned about.** Settings asks "Use your change to
   settings.jsonc?", and for a list, such as the kinds of terminal, shows only what you changed instead of both texts
   whole.
