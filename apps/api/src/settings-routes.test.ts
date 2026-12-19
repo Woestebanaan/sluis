@@ -230,6 +230,12 @@ describe("PATCH /api/settings", () => {
     // Naming the variable it comes in as is fine: Qwen Code reads it from its environment.
     await viewOf(await change({ set: { "terminals.kinds": [kind('{ "security": { "auth": { "apiKey": "$OPENAI_API_KEY" } } }')] } }));
     expect(lines()["terminals.kinds"]).toMatchObject([{ files: [{ path: "~/.qwen/settings.json" }] }]);
+    // A text in its environment is refused the same way.
+    const written = await change({ set: { "terminals.kinds": [{ ...kind("{}"), env: { OPENAI_API_KEY: "sk-made-up-qwen-key-0123" } }] } });
+    expect(written.status).toBe(400);
+    const said = await written.text();
+    expect(said).toContain("OPENAI_API_KEY in Qwen Code's environment holds the value of a saved secret");
+    expect(said).not.toContain("sk-made-up-qwen-key-0123");
   });
 
   it("has no switch for AI: the chat model's address and name are saved and taken away one at a time", async () => {

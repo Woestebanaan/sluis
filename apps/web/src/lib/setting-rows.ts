@@ -271,7 +271,7 @@ export interface WaitingChange extends Omit<ValueChange, "at"> {
 }
 
 /** A kind of terminal's fields as its page names them; nothing for one whose own name says enough, such as a config file's text. */
-const KIND_FIELDS: Readonly<Record<string, string>> = { files: "", text: "", secret: "", secrets: "secret", addresses: "network list", memoryGb: "memory (GB)", longestRunHours: "longest run (hours)" };
+const KIND_FIELDS: Readonly<Record<string, string>> = { files: "", text: "", secret: "", secrets: "secret", env: "environment", addresses: "network list", memoryGb: "memory (GB)", longestRunHours: "longest run (hours)" };
 
 const placeWords = (id: SettingId, at: readonly string[]): string =>
   at

@@ -102,7 +102,6 @@ test.describe("Terminals", () => {
     await list(page).getByRole("button", { name: "New terminal" }).click();
     // All it gets, before it starts: no task, the kind's command and image, the cluster, no secret, no network.
     await expect(dialog(page).getByRole("combobox", { name: "Task" })).toHaveText("No work item. Choose one…");
-    await expect(dialog(page)).toContainText("Shell has no config files.");
     await expect(dialog(page)).toContainText("bash");
     await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
     await expect(dialog(page).getByRole("combobox", { name: "Where" })).toContainText("sluis-pretend");
@@ -161,15 +160,14 @@ test.describe("Terminals", () => {
     await expect(page.getByRole("dialog", { name: "The task it was given" }).getByLabel("The task's file")).toContainText("# The task: SHOP-14");
   });
 
-  test("its task is chosen in New terminal, with my own words, and the kind's config files are shown and written in", async ({ page, request }) => {
+  test("its task is chosen in New terminal, with my own words, and the kind's config files are written in and not shown there", async ({ page, request }) => {
     const settingsFile = { path: "~/.claude/settings.json", text: '{\n  "env": { "DISABLE_TELEMETRY": "1" }\n}\n' };
     await switchOn(request, [{ ...SHELL, name: "Configured", files: [settingsFile] }, SHELL]);
     await open(page);
     await list(page).getByRole("button", { name: "New terminal" }).click();
-    // The kind's config file, as Settings has it, read only.
-    await expect(dialog(page)).toContainText("Written in before the setup. Configured's own settings, its telemetry among them, are changed in Settings, under Terminals.");
-    await dialog(page).getByRole("button", { name: "Show ~/.claude/settings.json" }).click();
-    await expect(dialog(page).getByLabel("~/.claude/settings.json", { exact: true })).toContainText('"DISABLE_TELEMETRY": "1"');
+    // The kind's config file is Settings' alone.
+    await expect(dialog(page)).toContainText("in docker.io/library/debian:13");
+    await expect(dialog(page)).not.toContainText("settings.json");
 
     // A task chosen here, by searching, and taken back again.
     await dialog(page).getByRole("combobox", { name: "Task" }).click();
@@ -209,8 +207,6 @@ test.describe("Terminals", () => {
     await page.reload();
     await expect(dialog(page)).toContainText("chat.keyin ~/.qwen/settings.json");
     await expect(dialog(page)).not.toContainText("No secret is saved as chat.key");
-    await dialog(page).getByRole("button", { name: "Show ~/.qwen/settings.json" }).click();
-    await expect(dialog(page).getByLabel("~/.qwen/settings.json", { exact: true })).toContainText("${secret:chat.key}");
     await dialog(page).getByRole("button", { name: "Start" }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(screen(page)).toContainText("[sluis] Secrets  chat.key in a config file");
@@ -323,6 +319,22 @@ test.describe("Terminals", () => {
     await expect(dialog(page)).toContainText("192.168.64.1:9931, from ~/.qwen/settings.json: It's in the list for port 443 only. Add 192.168.64.1:9931.");
     await addresses.fill("192.168.64.1:9931");
     await expect(dialog(page)).not.toContainText("from ~/.qwen/settings.json");
+  });
+
+  test("a kind's texts are shown before Start with their variables filled in, go into its environment, and can be left out of one start", async ({ page, request }) => {
+    expect((await request.put(`${API}/api/variables/model.name`, { data: { value: "made-up-model" } })).ok()).toBe(true);
+    await switchOn(request, [{ ...SHELL, name: "Harness", env: { OPENAI_MODEL: "${variable:model.name}", MODE: "fast" } }]);
+    await open(page);
+    await list(page).getByRole("button", { name: "New terminal" }).click();
+    await expect(dialog(page)).toContainText("OPENAI_MODELmade-up-model");
+    await dialog(page).getByRole("button", { name: "Leave MODE out of this terminal" }).click();
+    await expect(dialog(page)).not.toContainText("MODEfast");
+    await dialog(page).getByRole("button", { name: "Start" }).click();
+    await expect(dialog(page)).toBeHidden();
+    await expect(screen(page)).toContainText("/workspace #");
+    await type(page, "env");
+    await expect(screen(page)).toContainText("OPENAI_MODEL=made-up-model");
+    await expect(screen(page)).not.toContainText("MODE=fast");
   });
 
   test("a secret goes in by its name, can be left out of one start, and is never shown", async ({ page, request }) => {

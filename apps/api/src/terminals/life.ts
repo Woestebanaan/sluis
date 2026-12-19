@@ -713,10 +713,13 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       const profile = (await kindsFor(context)).find((kind) => kind.name === request.kind);
       if (!profile) throw new TerminalRefusal(409, `The kind ${request.kind} changed just now. Look at it, and start again.`);
 
-      // The kind's secrets, less the ones left out of this start, and the ones added to it alone.
+      // The kind's secrets and texts, less the ones left out of this start, and the secrets added to it alone.
       const without = new Set(request.without);
       const secrets = [...profile.secrets.filter((secret) => !without.has(secret.as)), ...request.secrets];
-      if (new Set(secrets.map((secret) => secret.as)).size !== secrets.length) throw new TerminalRefusal(400, "Two secrets have the same name in the container. Leave one of them out.");
+      const env = Object.fromEntries(Object.entries(profile.env ?? {}).filter(([name]) => !without.has(name)));
+      const names = [...secrets.map((secret) => secret.as), ...Object.keys(env)];
+      const twice = names.find((name, index) => names.indexOf(name) !== index);
+      if (twice) throw new TerminalRefusal(400, `${twice} is in the container's environment twice. Leave one of them out.`);
 
       // The network: the one chosen for this start, or the kind's (2026-12-18). A name in its list is looked up in the container, once it's up (bringUp).
       const network = request.network ? { network: request.network, addresses: request.network === "addresses" ? (request.addresses ?? []) : [] } : { network: profile.network, addresses: profile.addresses };
@@ -830,6 +833,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
         command: profile.command,
         keepSeconds,
         secrets: { ...Object.fromEntries(secrets.map((secret) => [secret.as, opened.values.get(secret.secret) ?? ""])), ...(mcpOn && mcpToken ? { [MCP_TOKEN_NAME]: mcpToken } : {}) },
+        env,
         network: networkOf(network),
         ...(profile.longestRunHours ? { longestRunSeconds: Math.round(profile.longestRunHours * 3600) } : {}),
         ...(profile.memoryGb ? { memoryGb: profile.memoryGb } : {}),

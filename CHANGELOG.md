@@ -10,6 +10,11 @@ shown beside it.
 
 ## Unreleased
 
+- **A kind of terminal has an Environment instead of Secrets.** Each name its programs look for is a text, one of your
+  variables or a secret, so `OPENAI_MODEL` can be `${variable:sluis.chatModel}` without a config file. The secrets you
+  added stay as they are. New terminal shows all of it before you start, and you can leave any of it out of one start.
+- **New terminal no longer shows the kind's config files.** They're in Settings › Terminals, as before.
+
 ## 0.70.5 — 2026-12-19
 
 - **A setting you changed in `settings.jsonc` is asked about, not warned about.** Settings asks "Use your change to

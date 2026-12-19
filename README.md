@@ -1016,16 +1016,20 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    then shows in the list by itself: switch that one on, not `minikube`, whose namespace is `default`. sluis looks
    first and says whether the namespace is ready.
 4. **A first kind.** Under **Kinds of terminal**, **Add a kind** starts from Shell, Claude Code or Qwen
-   Code: an image, a setup that runs once, a command, the secrets it gets by name, and its network (the
+   Code: an image, a setup that runs once, a command, its environment, and its network (the
    internet, or the addresses and names you list, such as `model.example.com:443`; with none listed it reaches
    nothing). A kind's network is where New
-   terminal starts, and you can choose another there for one start. A secret is one of **Settings**, **Secrets**, under the name the program looks
+   terminal starts, and you can choose another there for one start.
+   **Environment** is what its programs find under a name, such as `OPENAI_MODEL`: a text, one of your
+   variables, or a secret. A secret is one of **Settings**, **Secrets**, under the name the program looks
    for it (`CLAUDE_CODE_OAUTH_TOKEN`); it goes in only because you added it, to the kind or to one start.
+   A text is kept in `settings.jsonc` as it is, so a key is always a secret: sluis refuses a text that holds a
+   saved one.
    Claude Code's start names `claude-code.token`: while it isn't saved, the kind says so, and its link opens
    Secrets with that secret's Add ready for the token.
    **Config files** are the program's own settings, written in at their paths before the setup: Claude Code's
    start has `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json`, both with telemetry off. Change
-   them here as text, or **Add a file**; New terminal shows them and changes nothing. A `.json` file has to be
+   them here as text, or **Add a file**; New terminal doesn't show them. A `.json` file has to be
    strict JSON, without comments. Never write a key itself in one: the file is kept in `settings.jsonc` as it is,
    and sluis refuses one that holds a saved secret. Name the secret instead, as in
    `"OPENAI_API_KEY": "${secret:chat.key}"`: it's filled in when a terminal starts, in the container's copy alone.

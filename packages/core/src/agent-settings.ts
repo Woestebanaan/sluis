@@ -236,7 +236,7 @@ function heldAnywhere(facts: AgentSettingsFacts): false | undefined {
 /** What a kind's network won't let through of what it needs, from the settings alone: a line for each. */
 const kindNetworkLines = (facts: AgentSettingsFacts): string[] =>
   kindsOf(facts).flatMap((kind) =>
-    kindAddressChecks(kind.files, kind, heldAnywhere(facts))
+    kindAddressChecks(kind, kind, heldAnywhere(facts))
       .filter((check) => check.verdict === "blocked" || check.verdict === "itself")
       .map((check) => `${kind.name} needs ${kindAddressLabel(check)} (from ${check.from.join(" and ")}), and its network won't let it through: ${check.words}`),
   );

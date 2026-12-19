@@ -572,7 +572,7 @@ export const SETTINGS = {
     was: ["terminals.profiles"],
     title: "Kinds of terminal",
     description:
-      "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, the secrets you added to it, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. A secret is named as it's saved under Secrets and as its program looks for it. Its value is never written here.",
+      "What New terminal offers under Start: for each kind the image it starts from, the lines that set it up, the command that runs, what's in its environment, its network and its limits. Its network is the addresses listed, of which none reaches nothing, or the internet. Its environment has texts, in env, and secrets, each named as it's saved under Secrets and as its program looks for it. A secret's value is never written here.",
     schema: terminalProfilesSchema.default([]),
     ofToday: kindsOfToday,
     restricted: true,

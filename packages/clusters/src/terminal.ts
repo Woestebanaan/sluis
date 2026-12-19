@@ -104,6 +104,8 @@ export interface TerminalSpec {
   longestRunSeconds?: number;
   /** The secrets I added, each under the name its program looks for. */
   secrets: Readonly<Record<string, string>>;
+  /** The kind's texts for its environment. They go the secrets' way: the Job's own `env` would have the cluster fill in a `$(NAME)` in one. */
+  env?: Readonly<Record<string, string>>;
   network: TerminalNetwork;
   memoryGb?: number;
   processors?: number;
@@ -216,14 +218,17 @@ export function networkTestJobOf(name: string): Record<string, unknown> {
 /** What makes the cluster take a thing along when it takes the Job. */
 const ownedBy = (name: string, uid: string) => [{ apiVersion: "batch/v1", kind: "Job", name, uid, controller: false, blockOwnerDeletion: false }];
 
-/** The terminal's secrets, as a Secret that belongs to its Job. */
+/** What I put in the terminal's environment, its secrets and its texts. */
+const environmentOf = (spec: TerminalSpec): Record<string, string> => ({ ...spec.env, ...spec.secrets });
+
+/** The terminal's environment, as a Secret that belongs to its Job. */
 export function secretOf(spec: TerminalSpec, jobUid: string): Record<string, unknown> {
   return {
     apiVersion: "v1",
     kind: "Secret",
     metadata: { name: spec.name, labels: { ...MANAGED, [LABEL]: spec.name }, ownerReferences: ownedBy(spec.name, jobUid) },
     type: "Opaque",
-    stringData: { ...spec.secrets },
+    stringData: environmentOf(spec),
   };
 }
 
@@ -583,7 +588,7 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
 
     start: async (spec) => {
       const namespace = await cluster.namespace();
-      const hasSecret = Object.keys(spec.secrets).length > 0;
+      const hasSecret = Object.keys(environmentOf(spec)).length > 0;
       const job = await cluster.call("POST", jobs(namespace), made, { body: jobOf(spec, hasSecret) });
       try {
         if (hasSecret) await cluster.call("POST", `/api/v1/namespaces/${q(namespace)}/secrets`, anything, { body: secretOf(spec, job.metadata.uid) });

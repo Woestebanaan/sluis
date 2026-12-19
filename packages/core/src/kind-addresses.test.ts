@@ -11,20 +11,22 @@ describe("the addresses a kind needs (PLAN.md M33)", () => {
       { path: "~/.claude/settings.json", text: '{"env": {"ANTHROPIC_BASE_URL": "https://api.example.com", "OTHER": "http://model.example.com/v1", "AGAIN": "http://192.168.64.1:9931/v1/models"}}' },
       { path: "~/.config/x.toml", text: 'url = "http://[::1]:8080"\nother = "http://${HOST}:1"' },
     ];
-    expect(kindAddresses(files, { network: "addresses", addresses: ["192.168.64.1:9931", "llm.example.com:443", "10.0.0.0/8", "203.0.113.5"] })).toEqual([
+    expect(kindAddresses({ files }, { network: "addresses", addresses: ["192.168.64.1:9931", "llm.example.com:443", "10.0.0.0/8", "203.0.113.5"] })).toEqual([
       { host: "192.168.64.1", port: 9931, from: ["~/.qwen/settings.json", "~/.claude/settings.json", "the network's list"] },
       { host: "api.example.com", port: 443, from: ["~/.claude/settings.json"] },
       { host: "model.example.com", port: 80, from: ["~/.claude/settings.json"] },
       { host: "llm.example.com", port: 443, from: ["the network's list"] },
       { host: "203.0.113.5", from: ["the network's list"] },
     ]);
+    // A text in its environment names one as well.
+    expect(kindAddresses({ env: { OPENAI_BASE_URL: "http://192.168.64.1:9931/v1", MODE: "fast" } }, { network: "internet", addresses: [] })).toEqual([{ host: "192.168.64.1", port: 9931, from: ["OPENAI_BASE_URL in its environment"] }]);
     // A list that isn't the network isn't used.
-    expect(kindAddresses(undefined, { network: "internet", addresses: ["192.168.64.1:9931"] })).toEqual([]);
+    expect(kindAddresses({}, { network: "internet", addresses: ["192.168.64.1:9931"] })).toEqual([]);
   });
 
   it("says how each network treats each address, from the settings alone", () => {
     const words = (network: "internet" | "addresses", addresses: string[] = [], files = QWEN_FILES) =>
-      kindAddressChecks(files, { network, addresses }).map((check) => [check.host, check.verdict, check.words]);
+      kindAddressChecks({ files }, { network, addresses }).map((check) => [check.host, check.verdict, check.words]);
     expect(words("internet")).toEqual([["192.168.64.1", "blocked", "A private address, which the internet leaves out. Choose The addresses listed, and list 192.168.64.1:9931."]]);
     expect(words("addresses")).toEqual([["192.168.64.1", "blocked", "Nothing is listed. Add 192.168.64.1:9931."]]);
     expect(words("addresses", ["192.168.64.1:9931"])).toEqual([["192.168.64.1", "through", "It's in the list."]]);
@@ -35,7 +37,7 @@ describe("the addresses a kind needs (PLAN.md M33)", () => {
     ]);
     expect(words("addresses", ["model.example.com:443"])[0]).toEqual(["192.168.64.1", "blocked", "It isn't in the list. Add 192.168.64.1:9931."]);
 
-    const named = (network: "internet" | "addresses", url: string, addresses: string[] = []) => kindAddressChecks([{ path: "~/.x.json", text: `{"u": "${url}"}` }], { network, addresses })[0];
+    const named = (network: "internet" | "addresses", url: string, addresses: string[] = []) => kindAddressChecks({ files: [{ path: "~/.x.json", text: `{"u": "${url}"}` }] }, { network, addresses })[0];
     expect(named("internet", "https://api.example.com")).toMatchObject({ verdict: "maybe", words: expect.stringContaining("isn't a private one") });
     expect(named("internet", "http://host.minikube.internal:9931")).toMatchObject({ verdict: "blocked", words: expect.stringContaining("most likely a private address") });
     expect(named("internet", "http://llama:9931")).toMatchObject({ verdict: "blocked" });
@@ -48,13 +50,13 @@ describe("the addresses a kind needs (PLAN.md M33)", () => {
   });
 
   it("keeps nothing back on a cluster known not to hold a terminal to its network, and gives no advice that can't be followed there", () => {
-    const on = (network: "internet" | "addresses", held: boolean | undefined) => kindAddressChecks(QWEN_FILES, { network, addresses: [] }, held).map((check) => check.verdict);
+    const on = (network: "internet" | "addresses", held: boolean | undefined) => kindAddressChecks({ files: QWEN_FILES }, { network, addresses: [] }, held).map((check) => check.verdict);
     for (const network of ["internet", "addresses"] as const) {
       expect(on(network, false)).toEqual(["through"]);
       expect(on(network, true)).toEqual(["blocked"]);
       expect(on(network, undefined)).toEqual(["blocked"]);
     }
     // The container itself is no matter of the network.
-    expect(kindAddressChecks([{ path: "~/.x.json", text: '{"u": "http://localhost:9931"}' }], { network: "internet", addresses: [] }, false)[0]).toMatchObject({ verdict: "itself" });
+    expect(kindAddressChecks({ files: [{ path: "~/.x.json", text: '{"u": "http://localhost:9931"}' }] }, { network: "internet", addresses: [] }, false)[0]).toMatchObject({ verdict: "itself" });
   });
 });

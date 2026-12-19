@@ -80,6 +80,10 @@ describe("a terminal's secret and its network", () => {
   it("belong to its Job, so the cluster takes them with it", () => {
     const owner = [{ apiVersion: "batch/v1", kind: "Job", name: SPEC.name, uid: "the-uid", controller: false, blockOwnerDeletion: false }];
     expect(secretOf(SPEC, "the-uid")).toMatchObject({ kind: "Secret", metadata: { name: SPEC.name, ownerReferences: owner }, stringData: { HARNESS_TOKEN: "the-value" } });
+    // The kind's texts go the same way, where the cluster fills nothing in, and not into the Job.
+    const withTexts = { ...SPEC, env: { MODE: "$(HARNESS_TOKEN)" } };
+    expect(secretOf(withTexts, "the-uid")).toMatchObject({ stringData: { MODE: "$(HARNESS_TOKEN)", HARNESS_TOKEN: "the-value" } });
+    expect(JSON.stringify(jobOf(withTexts, true))).not.toContain("MODE");
     expect(networkPolicyOf(SPEC, "the-uid")).toMatchObject({ kind: "NetworkPolicy", metadata: { name: SPEC.name, ownerReferences: owner } });
   });
 

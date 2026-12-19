@@ -31,7 +31,7 @@ export interface VariablesRouteDeps {
   lookAtChat?: (() => Promise<void>) | undefined;
 }
 
-/** A shorter value is in many a text by chance, and no key (as core's secretInConfigFiles). */
+/** A shorter value is in many a text by chance, and no key (as core's secretWrittenOut). */
 const SHORTEST_SECRET = 8;
 
 export function registerVariablesRoutes(app: Hono, deps: VariablesRouteDeps): void {

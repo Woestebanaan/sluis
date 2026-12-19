@@ -128,7 +128,7 @@ export function pretendClusters(): Clusters {
   const enter = (terminal: Pretended, line: string) => {
     const [command = "", ...rest] = line.trim().split(/\s+/);
     if (command === "echo") write(terminal, `${rest.join(" ")}\r\n`);
-    else if (command === "env") write(terminal, `${Object.keys(terminal.spec.secrets).map((name) => `${name}=(a secret)`).join("\r\n")}\r\n`);
+    else if (command === "env") write(terminal, `${[...Object.entries(terminal.spec.env ?? {}).map(([name, text]) => `${name}=${text}`), ...Object.keys(terminal.spec.secrets).map((name) => `${name}=(a secret)`)].join("\r\n")}\r\n`);
     else if (command === "network") {
       const { network } = terminal.spec;
       const to = network.kind === "addresses" ? [...network.to, ...terminal.allowed] : [];

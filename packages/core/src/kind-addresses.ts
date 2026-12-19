@@ -1,6 +1,6 @@
 /**
  * The addresses a kind of terminal needs, and whether a network lets each through, from the
- * settings alone (PLAN.md M33): each address its config files name (an `http://` or `https://`
+ * settings alone (PLAN.md M33): each address its config files and its environment name (an `http://` or `https://`
  * address, with its port, or 443 and 80 without one) and each entry of its network's list, held
  * against that network. New terminal says it for the network and the cluster chosen, before any
  * container, and `read_settings` for each kind. Until 2026-12-19 a kind could be tested from
@@ -10,8 +10,11 @@
  */
 import { networkAddressOf, networkNameOf, privateRanges, reachesNothing, type TerminalNetworkChoice, type TerminalProfile } from "./terminals";
 
-/** Where an address came from: a config file's path, or the network's list. */
+/** Where an address came from, beside a config file's path and a name in its environment. */
 const FROM_THE_LIST = "the network's list";
+
+/** What of a kind names addresses. */
+type KindTexts = Pick<TerminalProfile, "files" | "env">;
 
 /** At most this many addresses are checked: a config file can name any number. */
 const MOST_ADDRESSES = 20;
@@ -41,11 +44,11 @@ function addressesInText(text: string): { host: string; port: number }[] {
 }
 
 /**
- * What a kind needs to reach: the addresses its config files name, then the entries of its
+ * What a kind needs to reach: the addresses its config files and its environment's texts name, then the entries of its
  * network's list while that's its network (an address or a name, not a range), each once with
  * where it's named. A start may choose another network than its kind's: `choice` is that.
  */
-export function kindAddresses(files: TerminalProfile["files"], choice: TerminalNetworkChoice): KindAddress[] {
+export function kindAddresses(kind: KindTexts, choice: TerminalNetworkChoice): KindAddress[] {
   const found = new Map<string, KindAddress>();
   const add = (host: string, port: number | undefined, from: string) => {
     const key = kindAddressLabel({ host, ...(port === undefined ? {} : { port }) });
@@ -56,7 +59,8 @@ export function kindAddresses(files: TerminalProfile["files"], choice: TerminalN
       found.set(key, { host, ...(port === undefined ? {} : { port }), from: [from] });
     }
   };
-  for (const file of files ?? []) for (const address of addressesInText(file.text)) add(address.host, address.port, file.path);
+  for (const file of kind.files ?? []) for (const address of addressesInText(file.text)) add(address.host, address.port, file.path);
+  for (const [name, text] of Object.entries(kind.env ?? {})) for (const address of addressesInText(text)) add(address.host, address.port, `${name} in its environment`);
   if (choice.network === "addresses") {
     for (const entry of choice.addresses) {
       const named = networkNameOf(entry);
@@ -132,6 +136,6 @@ function kindAddressVerdict(address: Pick<KindAddress, "host" | "port">, choice:
 }
 
 /** Each address a kind needs, with how the network treats it: what New terminal says before any container. */
-export function kindAddressChecks(files: TerminalProfile["files"], choice: TerminalNetworkChoice, held?: boolean): KindAddressCheck[] {
-  return kindAddresses(files, choice).map((address) => ({ ...address, ...kindAddressVerdict(address, choice, held) }));
+export function kindAddressChecks(kind: KindTexts, choice: TerminalNetworkChoice, held?: boolean): KindAddressCheck[] {
+  return kindAddresses(kind, choice).map((address) => ({ ...address, ...kindAddressVerdict(address, choice, held) }));
 }

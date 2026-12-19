@@ -1814,9 +1814,9 @@ terminal's overwrites it. Download all of /workspace is an icon in the panel's l
 **New terminal** shows whole what a terminal gets before my Start: the task (a work item, the one
 it opened on or one I search for, or none; the agent's proposal's text; and Context, my own
 words, at the top of the task's file or its task without an item), the kind of terminal with its
-command, image and config files, shown as they are, the cluster, the
+command and image, the cluster, the
 folders whose copies go in (picked in the system's dialog in the app, typed in a browser, each
-looked at first), the secrets by name with Leave out and Add, the network, and the MCP servers:
+looked at first), its environment (the kind's texts, and the secrets by name) with Leave out, and Add for a secret, the network, and the MCP servers:
 sluis's own and each one I added, a tree of tools each, off at every start, with a line for each
 one I added that's ticked on how it reaches the program (M32). It opens from the
 page, from Open a terminal in an item's details, from the command menu, and from Start… on a
@@ -1825,8 +1825,8 @@ and Don't start.
 
 **Settings › Terminals** has the switch for terminals as a whole, kubectl's files, the clusters
 with the look before one is switched on and the kubectl that makes its namespace ready, to
-copy, the kinds of terminal with their secrets by name and their config files, and how long an
-ended one stays.
+copy, the kinds of terminal with their environment (texts, and secrets by name) and their config
+files, and how long an ended one stays.
 Switched off while terminals are still on their clusters, it says how many, where, and when each
 goes, and removes them behind a yes. A notification says when a terminal rang its bell or ended
 while I wasn't looking (Settings › Notifications, "Terminals").
@@ -5559,6 +5559,7 @@ or have pushed. The page says of such a terminal that it's gone, and since when.
 | The kind's config files | Each at its path, `~` the container's home | The kind's own, as Settings has it at the start: its program's own settings, Claude Code's `~/.claude/settings.json` and Qwen Code's `~/.qwen/settings.json` with telemetry off to start with, written before the setup (2026-12-18, below) |
 | Copies of my files | `/workspace/<the folder's name>` | The folders I added in New terminal for this start, each without what its `.gitignore` leaves out and with its `.git` (my answer, 2026-12-13: "It might be useful for the specialised harness or tool"), so a harness sees the history and can commit. A `.git` holds no sign-in as a rule: those are in the system's keychain. The two places one can be are a remote's address with a password in it and an `extraheader`, both in `.git/config`: sluis looks, says so in New terminal, and takes them out of the copy unless I say otherwise (Copy them too). As built (2026-12-13): an address stays, without the name and password in it, so the remote is still there for a sign-in of the harness's own; an `extraheader` line goes whole; an `ssh://` address keeps its user, which is no secret, and loses a password. The same for a submodule's `config` under `.git/modules`. None is a choice: a harness can also fetch a repository itself |
 | Secrets | Its environment, or a config file that names one | The ones I added, to the profile or to this start, each under its name, and the ones the kind's config files name as `${secret:name}`, filled in there (2026-12-19). The first: In the cluster they're a Secret that belongs to the terminal's Job and goes with it, not text in the pod's own description (2026-12-13: "yes that is a good proposal"). They stay as long as the pod does, the time after its end included, which an ended terminal's line says; Remove is how they go. One I change in sluis afterwards is as it was there, and whoever may read the namespace can read them |
+| Texts | Its environment | The kind's `env` (2026-12-19, below): each a name and a text, its variables filled in, less the ones I left out of this start. They go with the secrets, in the same Secret, since a text in the pod's own description has its `$(NAME)` filled in by the cluster |
 | A network | | The one chosen in New terminal for this start, the kind's to start with, as a NetworkPolicy, and a second one for the names in its list once its container looked them up (below) |
 | sluis's MCP servers | `/sluis/mcp.json`, and the command `/sluis/mcp` | The ones ticked for this start in New terminal (sluis's own, and since M32 the ones I added), as a harness's MCP file names them, each offering the tools ticked for it alone. Every container has the file, empty when none is on; the command and the token `SLUIS_MCP_TOKEN` in its Secret only when one is (below) |
 | The first lines on screen | | Written by the page: the task's file or that there's none, the config files by path, the copies, the secrets by name, the network, the MCP servers, the image |
@@ -5920,7 +5921,8 @@ the line to it does).
   profile, at most 8, each a path from `~/` or `/` outside `/sluis` and `/workspace` and its
   text, at most 64,000 characters, strict JSON when the path ends in `.json`), changed in
   Settings › Terminals as text, with Add a file from Claude Code's or Qwen Code's settings or
-  an empty one; New terminal shows them by path with Show and nothing to change. sluis writes
+  an empty one; New terminal showed them by path with Show until 2026-12-19, when I had that
+  taken out, and names only a secret one of them names. sluis writes
   each at its path with the folders it's in, by the container's own `sh` with the path as an
   argument, before the setup runs; a setup or command that names one of them says beside Setup
   that what it does to the file is what the program finds. Claude Code's start has
@@ -5929,8 +5931,8 @@ the line to it does).
   `~/.qwen/settings.json` with `privacy.usageStatisticsEnabled` and `telemetry.enabled` false,
   and its command reads sluis's MCP file as the system settings, over the user's
   (`docs/notes/terminals.md`). No secret is written in a config file: `PATCH /api/settings` refuses one
-  that holds a saved secret's value, as the file is plain text; a secret goes in as a variable
-  from the kind's Secrets, which Qwen Code's file can name as `$VAR`, or by its name in the file
+  that holds a saved secret's value, as the file is plain text; a secret goes in by its name
+  from the kind's Environment, which Qwen Code's file can name as `$VAR`, or by its name in the file
   (below). A kind saved before keeps
   its setup and gets none, and a terminal kept from before shows none. **The task**: chosen in
   New terminal by searching, or cleared, whatever it opened on; Context (`words` on a start, at

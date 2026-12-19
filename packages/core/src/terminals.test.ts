@@ -9,7 +9,6 @@ import {
   fillFileSecrets,
   configFilesOverwritten,
   QWEN_CODE_MODEL_STEP,
-  secretInConfigFiles,
   defaultMcpTools,
   EMPTY_TERMINAL_PROFILE,
   enabledContextsSchema,
@@ -35,6 +34,7 @@ import {
   networkOf,
   reachesNothing,
   secretsInFiles,
+  secretWrittenOut,
   secretsOfKinds,
   signInSentence,
   TERMINAL_PROFILE_TEMPLATES,
@@ -360,10 +360,27 @@ describe("a kind of terminal", () => {
 
   it("finds a saved secret's value in a config file, which would be plain text in settings.jsonc", () => {
     const kinds = [{ name: "Shell" }, { name: "Qwen Code", files: [{ path: "~/.qwen/settings.json", text: '{ "security": { "auth": { "apiKey": "sk-made-up-key-1234" } } }' }] }];
-    expect(secretInConfigFiles(kinds, ["other-value-123", "sk-made-up-key-1234"])).toEqual({ kind: "Qwen Code", path: "~/.qwen/settings.json" });
-    expect(secretInConfigFiles(kinds, ["other-value-123"])).toBeUndefined();
+    expect(secretWrittenOut(kinds, ["other-value-123", "sk-made-up-key-1234"])).toMatch(/^~\/\.qwen\/settings\.json in Qwen Code holds the value of a saved secret, .* Write \$\{secret:name\} there instead/);
+    expect(secretWrittenOut(kinds, ["other-value-123"])).toBeUndefined();
     // A short value is in many a file by chance, and no key.
-    expect(secretInConfigFiles([{ name: "Qwen Code", files: [{ path: "~/a.json", text: '{ "on": true }' }] }], ["true"])).toBeUndefined();
+    expect(secretWrittenOut([{ name: "Qwen Code", files: [{ path: "~/a.json", text: '{ "on": true }' }] }], ["true"])).toBeUndefined();
+    // A text in its environment is plain text there as well.
+    const said = secretWrittenOut([{ name: "Shell", env: { MODE: "fast", KEY: "Bearer sk-made-up-key-1234" } }], ["sk-made-up-key-1234"]);
+    expect(said).toMatch(/^KEY in Shell's environment holds the value of a saved secret/);
+    expect(said).not.toContain("sk-made-up");
+  });
+
+  it("has texts in its environment beside its secrets, each name once and none of the container's own", () => {
+    const kind = { name: "Shell", image: "docker.io/library/debian:13", command: "bash" };
+    const problem = (change: object) => terminalProfileSchema.safeParse({ ...kind, ...change }).error?.issues[0]?.message;
+    const env = { OPENAI_BASE_URL: "${variable:sluis.chatAddress}", EMPTY: "" };
+    expect(terminalProfileSchema.parse({ ...kind, env }).env).toEqual(env);
+    expect(terminalProfileSchema.parse(kind)).not.toHaveProperty("env");
+    expect(problem({ env: { SLUIS_KEEP: "1" } })).toBe("That name is taken by the container itself. Choose another.");
+    expect(problem({ env: { "a-b": "1" } })).toContain("letters, digits and underscores");
+    expect(problem({ env: { KEY: "${secret:chat.key}" } })).toContain('A secret goes under "secrets" instead');
+    expect(problem({ env: { KEY: "x" }, secrets: [{ as: "KEY", secret: "chat.key" }] })).toBe("KEY is in its environment twice, as a secret and as a text. Take one of them out.");
+    expect(problem({ env: Object.fromEntries(Array.from({ length: 65 }, (_, at) => [`N${at}`, ""])) })).toContain("at most 64 texts");
   });
 
   it("says which secrets the kinds use, each kind's once, for Settings › Secrets", () => {

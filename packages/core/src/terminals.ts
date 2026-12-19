@@ -159,12 +159,30 @@ const oneOfEach = (secrets: readonly TerminalSecret[]) => new Set(secrets.map((s
 export const terminalSecretsSchema = z.array(terminalSecretSchema).max(32, { error: "That's more secrets than a terminal takes: add at most 32." }).refine(oneOfEach, { error: "Two secrets have the same name in the container. Give each its own." });
 
 /**
+ * What else a kind puts in its container's environment, beside its secrets (2026-12-19): a name
+ * to a text, which may name variables of sluis's. Plain text in settings.jsonc, so never a secret
+ * (CLAUDE.md, hard rule 7): one is added by its name, in `secrets`, and a name is in one of the two.
+ */
+const terminalEnvironmentSchema = z
+  .record(
+    z.string(),
+    z
+      .string()
+      .max(4000, { error: "A text in the environment is at most 4,000 characters." })
+      .refine((text) => !text.includes("${secret:"), { error: 'A secret goes under "secrets" instead, such as { "as": "OPENAI_API_KEY", "secret": "chat.key" }, and not in "env".' }),
+  )
+  .superRefine((env, ctx) => {
+    for (const name of Object.keys(env)) for (const issue of environmentNameSchema.safeParse(name).error?.issues ?? []) ctx.addIssue({ code: "custom", path: [name], message: issue.message });
+    if (Object.keys(env).length > 64) ctx.addIssue({ code: "custom", message: "That's more than a terminal's environment takes: give at most 64 texts." });
+  });
+
+/**
  * A kind's config file (2026-12-18): its program's own settings, such as Claude Code's
  * `~/.claude/settings.json` or Qwen Code's `~/.qwen/settings.json`, as text. sluis writes it into
  * the container at its path before the setup runs, `~` being the container's home. It's kept as
  * plain text in settings.jsonc, so it holds no secret (CLAUDE.md, hard rule 7), only the name of
  * one, as `${secret:name}`, which is filled in on its way into the container (`fillFileSecrets`).
- * A secret goes in as a variable too, from the kind's Secrets.
+ * A secret goes into the environment too, from the kind's Environment.
  */
 /** The most config files a kind writes, and the most characters one holds. */
 const MOST_CONFIG_FILES = 8;
@@ -182,7 +200,7 @@ export function configFilePathProblem(path: string): string | undefined {
 }
 
 /** A file whose name says JSON: it's checked as strict JSON, which Claude Code's settings file is. */
-export const isJsonFile = (path: string): boolean => /\.json$/i.test(path);
+const isJsonFile = (path: string): boolean => /\.json$/i.test(path);
 
 const terminalConfigFileSchema = z
   .strictObject({
@@ -261,13 +279,19 @@ export function fillFileSecrets(files: readonly TerminalConfigFile[] | undefined
 }
 
 /**
- * The first kind and config file that holds the value of a saved secret, which would then be
- * plain text in settings.jsonc (CLAUDE.md, hard rule 7). A value shorter than eight characters is
- * passed over: it's no key, and it's in many a file by chance.
+ * The first config file of a kind, or text in its environment, that holds the value of a saved
+ * secret, which would then be plain text in settings.jsonc (CLAUDE.md, hard rule 7), in words. A
+ * value shorter than eight characters is passed over: it's no key, and it's in many a text by chance.
  */
-export function secretInConfigFiles(profiles: readonly Pick<TerminalProfile, "name" | "files">[], values: Iterable<string>): { kind: string; path: string } | undefined {
+export function secretWrittenOut(profiles: readonly Pick<TerminalProfile, "name" | "files" | "env">[], values: Iterable<string>): string | undefined {
   const secrets = [...values].filter((value) => value.length >= 8);
-  for (const profile of profiles) for (const file of profile.files ?? []) if (secrets.some((value) => file.text.includes(value))) return { kind: profile.name, path: file.path };
+  const holdsOne = (text: string) => secrets.some((value) => text.includes(value));
+  for (const profile of profiles) {
+    const file = profile.files?.find((one) => holdsOne(one.text));
+    if (file) return `${file.path} in ${profile.name} holds the value of a saved secret, and a config file is kept as plain text in settings.jsonc. Write \${secret:name} there instead, with the name it has under Secrets: sluis fills it in when a terminal starts.`;
+    const [name] = Object.entries(profile.env ?? {}).find(([, text]) => holdsOne(text)) ?? [];
+    if (name) return `${name} in ${profile.name}'s environment holds the value of a saved secret, and a text there is kept as plain text in settings.jsonc. Add it as a secret instead, with the name it has under Secrets.`;
+  }
   return undefined;
 }
 
@@ -422,12 +446,17 @@ export const terminalProfileSchema = z
     /** Its program's own settings, written in before the setup. Left out of a kind that has none, as kinds saved before 2026-12-18 are. */
     files: terminalConfigFilesSchema.optional(),
     secrets: terminalSecretsSchema.default([]),
+    /** The texts in its environment. Left out of a kind that has none, as kinds saved before 2026-12-19 are. */
+    env: terminalEnvironmentSchema.optional(),
     /** What New terminal starts with; a start can choose another (2026-12-18). */
     network: z.enum(TERMINAL_NETWORKS).default("addresses"),
     addresses: networkEntriesSchema.default([]),
     memoryGb: z.number().positive({ error: "Give its memory in GB, such as 4." }).max(1024).optional(),
     processors: z.number().positive({ error: "Give its processors as a number, such as 2." }).max(256).optional(),
     longestRunHours: z.number().positive({ error: "Give its longest run in hours, such as 4." }).max(720, { error: "The longest run is at most 720 hours." }).optional(),
+  })
+  .superRefine((kind, ctx) => {
+    for (const { as } of kind.secrets) if (Object.hasOwn(kind.env ?? {}, as)) ctx.addIssue({ code: "custom", path: ["env", as], message: `${as} is in its environment twice, as a secret and as a text. Take one of them out.` });
   });
 export type TerminalProfile = z.infer<typeof terminalProfileSchema>;
 

@@ -239,6 +239,7 @@ describe("a start", () => {
       command: "bash",
       keepSeconds: 86_400,
       secrets: { HARNESS_TOKEN: "the-harness-value", JIRA_TOKEN: "the-write-value" },
+      env: {},
       network: { kind: "internet" },
       longestRunSeconds: 14_400,
       memoryGb: 2,
@@ -287,7 +288,7 @@ describe("a start", () => {
     expect(terminal.secrets).toEqual([]);
     expect(specs[0]?.secrets).toEqual({});
     const twice = await start({ kind: "Harness", secrets: [{ as: "HARNESS_TOKEN", secret: "harness" }] });
-    expect([twice.status, await twice.json()]).toEqual([400, { error: "Two secrets have the same name in the container. Leave one of them out." }]);
+    expect([twice.status, await twice.json()]).toEqual([400, { error: "HARNESS_TOKEN is in the container's environment twice. Leave one of them out." }]);
   });
 
   it("starts nothing when a secret I added can't be opened, and says which", async () => {

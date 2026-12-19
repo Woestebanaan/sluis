@@ -361,7 +361,7 @@ test.describe("Settings, Terminals", () => {
     // A secret named in it is listed with the kind's, and is filled in at a start (2026-12-19).
     await settings.fill('{ "env": { "OPENAI_API_KEY": "${secret:chat.key}" } }');
     await settings.blur();
-    await expect(qwen).toContainText("chat.keyin ~/.qwen/settings.json");
+    await expect(qwen).toContainText("chat.key in ~/.qwen/settings.json");
     await expect(qwen).toContainText("No secret is saved as chat.key yet. Save it under Secrets.");
     await settings.fill('{ "telemetry": { "enabled": false } }');
     await settings.blur();
@@ -396,7 +396,7 @@ test.describe("Settings, Terminals", () => {
     await expect(claude).toContainText("CLAUDE_CODE_OAUTH_TOKEN");
     await expect(claude).toContainText("No secret is saved as claude-code.token yet. Save it under Secrets.");
 
-    await claude.getByLabel("A secret's name in Claude Code's container").fill("JIRA_TOKEN");
+    await claude.getByLabel("A name in Claude Code's environment").fill("JIRA_TOKEN");
     await claude.getByLabel("The secret to add to Claude Code").fill("jira.write");
     await claude.getByRole("button", { name: "Add", exact: true }).click();
     await expect(claude).toContainText("Saved for changing: a program in the terminal can do with it whatever it allows, without asking you.");
@@ -408,10 +408,58 @@ test.describe("Settings, Terminals", () => {
     await expect.poll(async () => ((await fileLines(request))["terminals.kinds"] as { secrets: unknown[] }[])[0]?.secrets).toEqual([{ as: "CLAUDE_CODE_OAUTH_TOKEN", secret: "claude-code.token" }]);
 
     // A name the container keeps for itself is refused, and says so.
-    await claude.getByLabel("A secret's name in Claude Code's container").fill("SLUIS_KEEP");
+    await claude.getByLabel("A name in Claude Code's environment").fill("SLUIS_KEEP");
     await claude.getByLabel("The secret to add to Claude Code").fill("jira.read");
     await claude.getByRole("button", { name: "Add", exact: true }).click();
     await expect(row(page, "terminals.kinds").getByRole("alert")).toContainText("That name is taken by the container itself. Choose another.");
+  });
+
+  test("adds a text and a variable to a kind's environment, changes one in place, and says when a name is taken or a key would be plain text", async ({ page, request }) => {
+    expect((await request.put(`${API}/api/variables/model.name`, { data: { value: "made-up-model" } })).ok()).toBe(true);
+    await open(page);
+    await row(page, "terminals.kinds").getByRole("button", { name: "Add a kind" }).click();
+    await page.getByRole("menuitem", { name: "Shell", exact: true }).click();
+    const shell = kind(page, "Shell");
+    const environment = shell.getByRole("group", { name: "Environment" });
+    const saved = async () => {
+      const [first] = (await fileLines(request))["terminals.kinds"] as { env?: unknown; secrets?: unknown }[];
+      return [first?.env, first?.secrets];
+    };
+    const choose = async (way: string) => {
+      await environment.getByRole("combobox", { name: "What to add to Shell's environment" }).click();
+      await page.getByRole("option", { name: way, exact: true }).click();
+    };
+    // A secret to start with, so a key isn't kept as text by not looking.
+    await expect(environment.getByRole("combobox", { name: "What to add to Shell's environment" })).toHaveText("Secret");
+
+    await choose("Text");
+    await environment.getByLabel("A name in Shell's environment").fill("API_KEY");
+    await expect(environment).toContainText("A text is kept as it is in settings.jsonc. For a real key, choose Secret.");
+    await environment.getByLabel("A name in Shell's environment").fill("MODE");
+    await expect(environment).not.toContainText("For a real key");
+    await environment.getByLabel("The text to add to Shell").fill("fast");
+    await environment.getByRole("button", { name: "Add", exact: true }).click();
+    await expect.poll(saved).toEqual([{ MODE: "fast" }, []]);
+
+    await choose("Variable");
+    await environment.getByLabel("A name in Shell's environment").fill("OPENAI_MODEL");
+    await environment.getByLabel("The variable to add to Shell").fill("model.name");
+    await environment.getByRole("button", { name: "Add", exact: true }).click();
+    await expect.poll(saved).toEqual([{ MODE: "fast", OPENAI_MODEL: "${variable:model.name}" }, []]);
+    await expect(environment.getByLabel("Shell: OPENAI_MODEL")).toHaveValue("${variable:model.name}");
+    await expect(shell.getByRole("button", { name: /^Shell/ }).first()).toContainText("2 texts in its environment");
+
+    // Changed in place; a variable without a value is said.
+    await environment.getByLabel("Shell: OPENAI_MODEL").fill("${variable:gone}");
+    await environment.getByLabel("Shell: OPENAI_MODEL").press("Enter");
+    await expect(environment).toContainText("gone has no value under Variables, so no terminal of this kind starts.");
+
+    // One name, one value.
+    await environment.getByLabel("A name in Shell's environment").fill("MODE");
+    await expect(environment).toContainText("MODE is in it already. Take that one out first.");
+    await environment.getByRole("button", { name: "Take OPENAI_MODEL out of Shell" }).click();
+    await environment.getByRole("button", { name: "Take MODE out of Shell" }).click();
+    await expect.poll(saved).toEqual([undefined, []]);
   });
 
   test("opens a missing secret's Add on Secrets from its link under a kind, with the cursor in its value", async ({ page, request }) => {
