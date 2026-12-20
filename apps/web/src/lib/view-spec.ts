@@ -76,7 +76,7 @@ const LAST_VIEW_KEY = "planner.lastView";
 
 const lastViewSchema = z.object({ type: viewTypeSchema, search: z.record(z.string(), z.unknown()) });
 
-/** Remembers the last view for `/`. Only a convenience: storage can be blocked, and then `/` opens the graph. */
+/** Remembers the last view, for its filters (`rememberedFilters`). Only a convenience: storage can be blocked, and then a view opens without any. */
 export function rememberView(type: ViewType, search: ViewSearch): void {
   try {
     localStorage.setItem(LAST_VIEW_KEY, JSON.stringify({ type, search }));

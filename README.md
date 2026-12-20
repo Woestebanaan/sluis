@@ -200,10 +200,10 @@ pnpm dev
 ```
 
 and open <http://localhost:5173>. A new data folder starts with nothing connected: the background jobs wait, and
-the app shows a banner "Nothing is connected yet".
+the app opens on a start page with a row for each tool to connect.
 
 **c. Set your connections.** Select the gear at the bottom of the menu to open **Settings**. The settings are one
-list to scroll: **Connections**, **Mapping**, **AI**, **Planning**, **Notifications** and **Background jobs**. The menu
+list to scroll: **Connections**, **Mapping**, **AI**, **Terminals**, **Keyboard shortcuts**, **Planning**, **Notifications** and **Background jobs**. The menu
 down the left side brings a section into view and follows the list as you scroll. Under a line in that menu is what
 isn't a setting, each on a page of its own: **Variables**, **Secrets** and **About** (with updates: Check for updates, and Look for new
 versions; and **Reset…**, to start over). Above the list, the search field finds a setting by a word, and **Changed**, at its end,

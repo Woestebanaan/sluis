@@ -33,7 +33,7 @@ const QWEN = {
 describe("what the agent reads of its settings (PLAN.md M33)", () => {
   it("without a section, says each section with what's wrong in it, and nothing where nothing is", () => {
     const reading = agentSettingsOverviewSchema.parse(agentSettingsReading(facts()));
-    expect(reading.sections.map((one) => one.section)).toEqual(["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs"]);
+    expect(reading.sections.map((one) => one.section)).toEqual(["connections", "mapping", "ai", "terminals", "shortcuts", "planning", "notifications", "jobs"]);
     expect(reading.sections.every((one) => one.wrong.length === 0)).toBe(true);
     expect(reading.sections.find((one) => one.section === "connections")?.settings).toBeGreaterThan(5);
     expect(reading.file).toEqual([]);

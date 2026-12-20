@@ -17,7 +17,7 @@ function NotFound() {
       <BareTitleBar />
       <ProblemNotice title="There's nothing at this address.">
         <Button asChild variant="outline" size="sm">
-          <Link to="/">Open your last view</Link>
+          <Link to="/">Open the start page</Link>
         </Button>
       </ProblemNotice>
     </>

@@ -1590,6 +1590,96 @@
         24
       ]
     },
+    "shortcuts.start": {
+      "title": "Start page",
+      "description": "The keyboard shortcut that opens the start page. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+0",
+      "type": "string",
+      "examples": [
+        "mod+0",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.graph": {
+      "title": "Graph",
+      "description": "The keyboard shortcut that opens the graph. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+1",
+      "type": "string",
+      "examples": [
+        "mod+1",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.board": {
+      "title": "Board",
+      "description": "The keyboard shortcut that opens the board. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+2",
+      "type": "string",
+      "examples": [
+        "mod+2",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.list": {
+      "title": "List",
+      "description": "The keyboard shortcut that opens the list. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+3",
+      "type": "string",
+      "examples": [
+        "mod+3",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.planning": {
+      "title": "Planning",
+      "description": "The keyboard shortcut that opens Planning. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+4",
+      "type": "string",
+      "examples": [
+        "mod+4",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.activity": {
+      "title": "Activity",
+      "description": "The keyboard shortcut that opens Activity. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+5",
+      "type": "string",
+      "examples": [
+        "mod+5",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.terminals": {
+      "title": "Terminals",
+      "description": "The keyboard shortcut that opens Terminals. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+6",
+      "type": "string",
+      "examples": [
+        "mod+6",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.memories": {
+      "title": "Memories",
+      "description": "The keyboard shortcut that opens Memories. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+7",
+      "type": "string",
+      "examples": [
+        "mod+7",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.settings": {
+      "title": "Settings",
+      "description": "The keyboard shortcut that opens Settings. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "default": "mod+,",
+      "type": "string",
+      "examples": [
+        "mod+,",
+        "mod+shift+g"
+      ]
+    },
     "planning.days": {
       "title": "Count the critical path in",
       "description": "How the Planning view's critical path counts the room between two items.",

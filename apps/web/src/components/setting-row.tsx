@@ -138,9 +138,10 @@ const sideBySide = (choices: readonly Choice[]): boolean => choices.every((choic
 
 /**
  * `control`: the setting's own, in place of the one that follows from what it is. `whole`: all
- * of what it does shows, not its first sentence with the rest behind "More".
+ * of what it does shows, not its first sentence with the rest behind "More". `compact`: one line,
+ * the control beside the title, and what it does only read out: for rows whose title says it all.
  */
-export function SettingRow({ id, control, whole = false }: { id: SettingId; control?: SettingControl | undefined; whole?: boolean }) {
+export function SettingRow({ id, control, whole = false, compact = false }: { id: SettingId; control?: SettingControl | undefined; whole?: boolean; compact?: boolean }) {
   const setting = settingOfId(id);
   const state = useSetting(id);
   const change = useChangeSettings();
@@ -151,7 +152,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
   const kind = shape.kind;
   const Control = control ?? DEFAULT_CONTROLS[kind];
   // A short control sits beside its words: a switch, a time, a pick from a list. Everything else under them.
-  const beside = !control && (kind === "switch" || kind === "time" || (shape.kind === "choice" && !sideBySide(shape.choices)));
+  const beside = compact || (!control && (kind === "switch" || kind === "time" || (shape.kind === "choice" && !sideBySide(shape.choices))));
   // A line whose variable has no value isn't used, and is there to change or take out all the same.
   const changed = state.from === "file" || state.names;
   // A text that names a variable is shown and changed as it's written; a control that only shows one of a few shows what's in use.
@@ -194,7 +195,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
     >
       {/* The bar of a changed setting, as VS Code's settings have it. A box of its own, not the row's border: a border follows the row's rounded corners, and WebKit draws it round them. */}
       {changed && <span aria-hidden title="Changed: settings.jsonc has a line for it" className="absolute inset-y-0 left-0 w-2 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:rounded-full before:bg-sky-500" />}
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
+      <div className={cn("flex flex-wrap justify-between gap-x-4 gap-y-1.5", compact ? "items-center" : "items-start")}>
         <div className="flex min-w-48 flex-1 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <Label id={labelId} htmlFor={controlId} className="gap-1 text-sm font-medium">
@@ -206,7 +207,11 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
             {changed && <span className="sr-only">Changed</span>}
             {state.held && <Badge variant="outline">Waits for your yes</Badge>}
           </div>
-          {whole || !rest ? (
+          {compact ? (
+            <p id={describedBy} className="sr-only">
+              {setting.description}
+            </p>
+          ) : whole || !rest ? (
             <p id={describedBy} className={cn("text-muted-foreground", whole ? "text-sm" : "text-xs")}>
               {setting.description}
             </p>

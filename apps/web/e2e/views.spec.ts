@@ -49,8 +49,9 @@ test.beforeEach(({ page }) => {
 });
 
 test.describe("opening views from their URLs", () => {
-  test("/ opens the graph the first time", async ({ page }) => {
+  test("the start page opens the graph", async ({ page }) => {
     await page.goto("/");
+    await page.getByRole("main").getByRole("button", { name: /^Open the graph/ }).click();
     await expect(page).toHaveURL(/\/views\/graph$/);
     await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
   });
@@ -1506,7 +1507,7 @@ test.describe("the command menu", () => {
     await page.goto("/views/list");
     await expect(rows(page).first()).toBeVisible();
     const menu = await openCommandMenu(page);
-    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Memories/, /^Settings/, /^New item/]);
+    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Memories/, /^Settings/, /^Start page/, /^New item/]);
     await expect(menu.locator("[cmdk-group-heading]")).toHaveText(["Go to", "Create"]);
     await expect(menu).toContainText("Type for every other command");
 
@@ -1552,7 +1553,7 @@ test.describe("the command menu", () => {
 
     // Emptied again, it's the short list again.
     await menu.getByRole("combobox").fill("");
-    await expect(menu.getByRole("option")).toHaveCount(8);
+    await expect(menu.getByRole("option")).toHaveCount(9);
 
     await menu.getByRole("combobox").fill("settings secrets");
     await page.keyboard.press("Enter");
@@ -1809,10 +1810,11 @@ test.describe("when things go wrong", () => {
     await expect(rows(page).first()).toBeVisible();
   });
 
-  test("the last view comes back at /", async ({ page }) => {
+  test("a view opened from the start page has the filters I left", async ({ page }) => {
     await page.goto(`/views/list?query=${search({ kinds: ["bug"] })}`);
     await expect(rows(page).first()).toBeVisible();
     await page.goto("/");
+    await page.getByRole("main").getByRole("button", { name: /^Open the list/ }).click();
     await expect(page).toHaveURL(/\/views\/list\?.*kinds/);
   });
 });

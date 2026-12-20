@@ -4,6 +4,7 @@
  * that's still there shows again, and so does one whose message changes in the meantime.
  */
 import { connectedTools, expiringTokens, SOURCE_LABELS, type ExpiringToken } from "@planner/core";
+import { useLocation } from "@tanstack/react-router";
 import { AlertTriangle, X } from "lucide-react";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,13 +29,15 @@ export function StatusBanners() {
   const { data: settings } = useSettings();
   // Messages closed since the page loaded. Keyed by the words, so a changed message shows again.
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  // The start page says how to connect by itself.
+  const onStart = useLocation().pathname === "/";
   if (!meta) return null;
 
   // A new installation: nothing to show until a tool is connected, which is done on the settings page (PLAN.md milestone 24).
   const connected = connectedTools(valuesOf(settings));
   const nothingConnected = settings !== undefined && !settings.sampleData && !connected.jira && !connected.azureDevOps && !connected.github;
   const banners: Banner[] = [
-    ...(nothingConnected ? [{ message: "Nothing is connected yet, so there's no work to show. Connect Jira, Azure DevOps or GitHub in Settings, at the bottom of the menu.", destructive: false }] : []),
+    ...(nothingConnected && !onStart ? [{ message: "Nothing is connected yet, so there's no work to show. Connect Jira, Azure DevOps or GitHub in Settings, at the bottom of the menu.", destructive: false }] : []),
     ...expiringTokens(meta.tokenExpiry, new Date()).map((token) => ({ message: tokenMessage(token), destructive: token.daysLeft <= 0 })),
     ...meta.projects
       .filter((project) => project.lastError)

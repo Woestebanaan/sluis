@@ -1164,7 +1164,7 @@ process serves the build (`apps/desktop/src/web.ts`); `pnpm dev` serves it throu
 
 | Route | Content |
 |---|---|
-| `/` | Redirects to the last view, or `/views/graph` |
+| `/` | The start page, which the app starts on: what to do next, below ("The start page and the pages' shortcuts"). Until 2026-12-20 it redirected to the last view |
 | `/views/$type` | Graph, board, list or plan (the Planning chart, M20). Search params = `ViewSpec`, validated with the zod schema. The filter bar's filters are remembered in the browser: the first view opened without any since the page loaded gets the last ones (not the words searched for, the agent's neighborhood or the exceptions), as do the menu and the command menu from a page that isn't a view; cleared, they stay off. Each view's own tools (the board's Lanes and Options, the list's Group by, Columns and sorting, the chart's zoom and switches) are remembered per view (2026-12-19): the menu, the command menu and the first view opened without filters use them, an address that names some counts as my choice, and one that names none, such as a view the agent shows, leaves them |
 | `/activity` | Every item's activity in one list, newest first and grouped by day, each entry opening its item's details. Drafts that wait for me come first, each with Apply and Discard. A search over it keeps what happened to the items whose id or title it names (the api searches, so older pages too); an item's own activity in its details has none |
 | `/terminals` | The terminals I started (M31), while terminals are on: the list by running and ended, the selected one's screen with its bar and the lines on how it started or ended, its files beside it. `?terminal=` selects one; `?new`, `?for=<item>` and `?proposal=<id>` open New terminal, empty, on an item, or filled in from what the chat agent proposed. Off, it says where to switch them on |
@@ -1616,13 +1616,42 @@ type a choice too; nothing is outlined there, since all of it is drafted.
 
 The search field in the middle of the top bar opens it, and so do Ctrl/⌘+K anywhere and `/`
 outside a text field (`components/command-menu.tsx`, shadcn's Command on cmdk in a
-Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Activity, Memories, keeping the
-filters and the selected item like the menu on the left) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
+Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Planning, Activity, Memories, keeping the
+filters and the selected item like the menu on the left, then Settings and the start page, each with its shortcut) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
 (SHOP-14, #1207); the commands whose names match; **Filter the <view> by "…"** (from a page that isn't a view, the list opens), shown in the filter bar as a chip
 that takes it off again; **Ask the agent "…"**, which expands the agent's sidebar and sends it
 once the agent is free (`lib/ask-agent.tsx`); and up to 8 items from every tool whose title,
 description or id match, from the views' own search, each opening in the details. While
 terminals are on (M31), Go to has Terminals and Create has New terminal.
+
+### The start page and the pages' shortcuts
+
+Asked on 2026-12-20, with a picture of VS Code's empty window: "a background page that is visible
+when you start and when no page is selected in the menu", which "should change based on if sluis
+is connected". `/` (`components/start-page.tsx`) shows the line of the app's icon, faint, in the
+text's colour, and under it a few rows, each with an icon, what it does, and its keys or a word or
+two:
+
+- **Nothing connected:** Connect Azure DevOps, GitHub and Jira, each with what it takes, opening its
+  part of Settings. The banner "Nothing is connected yet" isn't shown there, as the page says it.
+- **Connected, and no read token saved:** that tool's token to save.
+- **Connected:** Open the graph, the board, the list and Planning, with the filters I left; Search or
+  run a command; Switch on a board, while none is and no GitHub Project is connected; and Ask the
+  agent, or Set up the agent while AI is off. Until the first read is done it says it's under way.
+
+Clicking the page that's open in the menu on the left leaves it for the start page.
+
+**Shortcuts** ("add shortcuts for every page", "make them configurable in the settingspage
+(settings.jsonc)"): ⌘1 to ⌘7 for Graph, Board, List, Planning, Activity, Terminals and Memories, ⌘0
+for the start page and ⌘, for Settings; Ctrl on Windows and Linux. Each is a setting,
+`shortcuts.<page>`, written `mod+1`, where `mod` is ⌘ on a Mac and Ctrl elsewhere, or empty for
+none. Settings' section Keyboard shortcuts has a line for each: a click on its keys waits for
+others. Keys the app or its window has (⌘K, ⌘C, ⌘Q) and ones that would go off while typing are
+refused with why (`packages/core/src/shortcuts.ts`); two pages with the same keys say so, and the
+first in the list opens. The command menu listens for them and runs its own command for the page, so
+filters and the selected item are kept the same way; not while a dialog is open. In a terminal on
+Windows and Linux, Ctrl's keys are the terminal's. The menu's tooltips, the command menu and the
+start page show them.
 
 ### Discussion
 

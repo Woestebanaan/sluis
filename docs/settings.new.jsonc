@@ -403,6 +403,53 @@
   // cluster removes it, also while sluis isn't running, and its files and secrets go with it.
   // "terminals.removeAfterHours": 24,
 
+  // ── Keyboard shortcuts ─────────────────────────────────────────────────────────────────────
+
+  // Start page
+  // The keyboard shortcut that opens the start page. Written as mod+1, where mod is ⌘ on a Mac
+  // and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.start": "mod+0",
+
+  // Graph
+  // The keyboard shortcut that opens the graph. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.graph": "mod+1",
+
+  // Board
+  // The keyboard shortcut that opens the board. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.board": "mod+2",
+
+  // List
+  // The keyboard shortcut that opens the list. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.list": "mod+3",
+
+  // Planning
+  // The keyboard shortcut that opens Planning. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.planning": "mod+4",
+
+  // Activity
+  // The keyboard shortcut that opens Activity. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.activity": "mod+5",
+
+  // Terminals
+  // The keyboard shortcut that opens Terminals. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.terminals": "mod+6",
+
+  // Memories
+  // The keyboard shortcut that opens Memories. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.memories": "mod+7",
+
+  // Settings
+  // The keyboard shortcut that opens Settings. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // "shortcuts.settings": "mod+,",
+
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 
   // Count the critical path in

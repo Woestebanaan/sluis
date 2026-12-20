@@ -46,6 +46,7 @@ describe("a new settings.jsonc", () => {
       "Terminals › Clusters",
       "Terminals › Pods",
       "Terminals",
+      "Keyboard shortcuts",
       "Planning",
       "Notifications",
       "Background jobs › Sync changes",

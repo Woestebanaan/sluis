@@ -46,6 +46,7 @@
  *   the command menu, which has a command for a section and none for a part of one.
  * - Terminals (PLAN.md M31): the switch for terminals as a whole, the clusters, the kinds of
  *   terminal and how long an ended one stays (terminals/terminal-settings.tsx).
+ * - Keyboard shortcuts: the keys that open each page (shortcut-settings.tsx).
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
@@ -64,7 +65,7 @@
 import { connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, X, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -75,6 +76,7 @@ import { NotificationSettings } from "@/components/notification-settings";
 import { ResetDone, ResetRow } from "@/components/reset-settings";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
+import { ShortcutSettings } from "@/components/shortcut-settings";
 import { TerminalSettings } from "@/components/terminals/terminal-settings";
 import { MarkedSetting } from "@/components/setting-row";
 import { UpdateModeRow, VersionWithUpdates } from "@/components/update-settings";
@@ -151,6 +153,14 @@ const SECTIONS: Record<SettingsSection, Section> = {
     description: "A terminal is a shell in a short-lived container on a Kubernetes cluster, started for a task. It gets only what you add.",
     words: "terminal terminals container cluster kubernetes minikube namespace shell claude code qwen harness",
     content: () => <TerminalSettings />,
+  },
+  shortcuts: {
+    label: SETTING_SECTION_LABELS.shortcuts,
+    icon: Keyboard,
+    title: "Keyboard shortcuts",
+    description: "The keys that open each page. Select one to press other keys for it.",
+    words: "shortcut shortcuts hotkey hotkeys keybinding keybindings key keys keyboard",
+    content: () => <ShortcutSettings />,
   },
   planning: {
     label: SETTING_SECTION_LABELS.planning,

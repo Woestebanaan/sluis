@@ -252,10 +252,14 @@ export function AgentSidebar() {
   // So does a conversation about a memory, asked for at a field or on the Memories page.
   // And a question of a field's agent, whose button was pressed in the details.
   // Or an earlier conversation, the one a proposal is from.
-  const { question, talk, talkTaken, fieldQuestion, fieldQuestionTaken, earlier, earlierTaken } = useAskAgent();
+  const { question, talk, talkTaken, fieldQuestion, fieldQuestionTaken, earlier, earlierTaken, shown } = useAskAgent();
   useEffect(() => {
     if (question || talk || fieldQuestion || earlier) setOpen(true);
   }, [question, talk, fieldQuestion, earlier, setOpen]);
+  // Or the sidebar alone, from the start page.
+  useEffect(() => {
+    if (shown > 0) setOpen(true);
+  }, [shown, setOpen]);
   // It starts once the last conversation has loaded and the agent is free, as /clear does: an answer
   // that's still coming would be lost with the conversation it's in.
   const free = conversation !== null && !busy;

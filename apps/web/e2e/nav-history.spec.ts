@@ -5,6 +5,8 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 
+/** The start page, which a page that isn't there links to. */
+const START = /:14173\/$/;
 const history = (page: Page) => page.getByRole("group", { name: "Page history" });
 const back = (page: Page) => history(page).getByRole("button", { name: "Go back" });
 const forward = (page: Page) => history(page).getByRole("button", { name: "Go forward" });
@@ -63,8 +65,10 @@ test("the mark follows a push from the page without the bar, so forward sits dis
   const nothing = page.getByText("There's nothing at this address.");
   await expect(nothing).toBeVisible();
 
-  // Into the app, on to Board, and back to the page without the bar: the trail lies behind, Graph forward.
-  await page.getByRole("link", { name: "Open your last view" }).click();
+  // Into the app at the start page, on to Graph and Board, and back to the page without the bar: the trail lies behind, the rest forward.
+  await page.getByRole("link", { name: "Open the start page" }).click();
+  await expect(page).toHaveURL(START);
+  await view(page, "Graph").click();
   await expect(page).toHaveURL(/\/views\/graph/);
   await view(page, "Board").click();
   await expect(page).toHaveURL(/\/views\/board/);
@@ -72,12 +76,14 @@ test("the mark follows a push from the page without the bar, so forward sits dis
   await expect(page).toHaveURL(/\/views\/graph/);
   await expect(forward(page)).toBeEnabled();
   await back(page).click();
+  await expect(page).toHaveURL(START);
+  await back(page).click();
   await expect(nothing).toBeVisible();
 
-  // Out again: the push drops the forward entries, Graph and Board both, so nothing lies forward
+  // Out again: the push drops the forward entries, all of them, so nothing lies forward
   // when the bar comes back — however high the mark sat while the bar was away.
-  await page.getByRole("link", { name: "Open your last view" }).click();
-  await expect(page).toHaveURL(/\/views\/graph/);
+  await page.getByRole("link", { name: "Open the start page" }).click();
+  await expect(page).toHaveURL(START);
   await expect(forward(page)).toBeDisabled();
 });
 

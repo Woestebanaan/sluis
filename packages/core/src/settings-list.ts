@@ -32,6 +32,7 @@ import { NOTIFICATION_KIND_LABELS } from "./notifications";
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, githubConnectionSchema, jiraConnectionSchema } from "./settings";
+import { DEFAULT_SHORTCUTS, SHORTCUT_PAGE_LABELS, shortcutSchema, type ShortcutPage } from "./shortcuts";
 import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
 import { skillsOnSchema } from "./skills";
 import { DEFAULT_KUBECONFIG, DEFAULT_MEMORY_GB, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kindsOfToday, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
@@ -41,7 +42,7 @@ import { DEFAULT_KUBECONFIG, DEFAULT_MEMORY_GB, DEFAULT_REMOVE_AFTER_HOURS, enab
  * part. Variables, Secrets and About hold none. Skills and MCP servers were sections until
  * 2026-12-18 and are parts of AI since.
  */
-export const SETTING_SECTIONS = ["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs"] as const;
+export const SETTING_SECTIONS = ["connections", "mapping", "ai", "terminals", "shortcuts", "planning", "notifications", "jobs"] as const;
 export type SettingSection = (typeof SETTING_SECTIONS)[number];
 
 /** What each section is called: on the page, and over its settings in a new settings.jsonc (settings-new-file.ts). */
@@ -50,6 +51,7 @@ export const SETTING_SECTION_LABELS = {
   mapping: "Mapping",
   ai: "AI",
   terminals: "Terminals",
+  shortcuts: "Keyboard shortcuts",
   planning: "Planning",
   notifications: "Notifications",
   jobs: "Background jobs",
@@ -57,14 +59,15 @@ export const SETTING_SECTION_LABELS = {
 
 /**
  * Each section's parts, in the page's order, each by its key, which is the second part of the
- * ids in it, with its title on the page: a heading there, and in a new settings.jsonc. Planning
- * and Notifications have none. The tools' parts are their settings' own names for them.
+ * ids in it, with its title on the page: a heading there, and in a new settings.jsonc. Keyboard
+ * shortcuts, Planning and Notifications have none. The tools' parts are their settings' own names for them.
  */
 export const SETTING_PARTS = {
   connections: { azureDevOps: "Azure DevOps", github: "GitHub", jira: "Jira" },
   mapping: { azureDevOps: "Azure DevOps", github: "GitHub", jira: "Jira" },
   ai: { chat: "Chat model", memories: "Memories", skills: "Skills", mcp: "MCP servers", duplicates: "Duplicate detection" },
   terminals: { clusters: "Clusters", pods: "Pods" },
+  shortcuts: {},
   planning: {},
   notifications: {},
   jobs: { syncChanges: "Sync changes", fullSync: "Nightly full sync", dailyCheck: "Daily check" },
@@ -158,6 +161,15 @@ const chatModel = aiSettingsSchema.shape.chat.unwrap().shape;
 const embeddingsModel = aiSettingsSchema.shape.embeddings.unwrap().shape;
 const personId = z.string().trim().min(1, { error: "Give the person's id as sluis reads it from the tool, or leave this out to go by the read token." });
 const schedules = jobSchedulesSchema.shape;
+
+/** A page's shortcut (shortcuts.ts): its keys, or an empty text for none. */
+const pageShortcut = (page: ShortcutPage) =>
+  setting({
+    title: SHORTCUT_PAGE_LABELS[page],
+    description: `The keyboard shortcut that opens ${["start", "graph", "board", "list"].includes(page) ? `the ${SHORTCUT_PAGE_LABELS[page].toLowerCase()}` : SHORTCUT_PAGE_LABELS[page]}. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.`,
+    schema: shortcutSchema.default(DEFAULT_SHORTCUTS[page]),
+    examples: [DEFAULT_SHORTCUTS[page], "mod+shift+g"],
+  });
 
 export const SETTINGS = {
   // -------------------------------------------------------------------------
@@ -623,6 +635,19 @@ export const SETTINGS = {
     schema: removeAfterHoursSchema.default(DEFAULT_REMOVE_AFTER_HOURS),
     examples: [24],
   }),
+
+  // -------------------------------------------------------------------------
+  // Keyboard shortcuts: the keys that open each page, in the menu's order.
+  // -------------------------------------------------------------------------
+  "shortcuts.start": pageShortcut("start"),
+  "shortcuts.graph": pageShortcut("graph"),
+  "shortcuts.board": pageShortcut("board"),
+  "shortcuts.list": pageShortcut("list"),
+  "shortcuts.planning": pageShortcut("planning"),
+  "shortcuts.activity": pageShortcut("activity"),
+  "shortcuts.terminals": pageShortcut("terminals"),
+  "shortcuts.memories": pageShortcut("memories"),
+  "shortcuts.settings": pageShortcut("settings"),
 
   // -------------------------------------------------------------------------
   // Planning

@@ -23,14 +23,17 @@
  *   settings-search.ts), each saying where it is (AI › MCP servers) and opening its row there.
  *   Last, so they never stand before the items.
  *
+ * It also listens for the pages' shortcuts (core's shortcuts.ts; Settings, Keyboard shortcuts),
+ * each of which runs its page's command here, and shows them beside those commands.
+ *
  * What matches comes from lib/command-search.ts.
  * Built from shadcn's Command (cmdk) in a Dialog, the same parts as its CommandDialog, which
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { searchSettings, settingPlaceWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { isPressed, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, List, Loader2, Network, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, House, List, Loader2, Network, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { useCanGoForward } from "@/components/nav-history";
@@ -54,12 +57,22 @@ import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
+import { pageOfView, usePageShortcuts } from "@/lib/page-shortcuts";
 import { partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
 
 const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 
 /** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
 const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Memories", "Updates", "Help"] as const;
+
+/** Opens the command menu, as its field in the top bar does: the start page's row. */
+const openers = new Set<() => void>();
+export const openCommandMenu = (): void => {
+  for (const open of openers) open();
+};
+
+/** A dialog that's open, the command menu's own aside: a shortcut doesn't change the page behind it. */
+const DIALOG = '[data-slot="dialog-content"], [data-slot="alert-dialog-content"]';
 
 /** How many settings the words find at most. The Settings page's own search shows them all. */
 const SETTING_RESULTS = 5;
@@ -125,6 +138,15 @@ export function CommandMenu() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(() => {
+    const opener = () => {
+      openedByFind.current = false;
+      setOpen(true);
+    };
+    openers.add(opener);
+    return () => void openers.delete(opener);
+  }, []);
+
   const close = () => {
     setOpen(false);
     setText("");
@@ -144,18 +166,19 @@ export function CommandMenu() {
         icon: VIEW_ICONS[type],
         keywords: ["view", "open", type === "graph" ? "tree" : type === "board" ? "kanban" : "table"],
         // Filters and the selected item carry over, as in the menu on the left.
+        page: pageOfView(type),
         run: () => void navigate({ to: "/views/$type", params: { type }, search: { ...rememberedTools(type), ...(Object.keys(query).length > 0 ? { query } : {}), ...focus } }),
       }),
     ),
-    { id: "activity", label: "Activity", group: "Go to", icon: History, keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
+    { id: "activity", label: "Activity", group: "Go to", icon: History, page: "activity", keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
     // Terminals (PLAN.md M31), only while they're switched on. New terminal opens the page's own dialog: Start is my click there.
     ...(terminalsOn
       ? ([
-          { id: "terminals", label: "Terminals", group: "Go to", icon: SquareTerminal, keywords: ["shell", "container", "kubernetes", "cluster"], run: () => void navigate({ to: "/terminals", search: focus }) },
+          { id: "terminals", label: "Terminals", group: "Go to", icon: SquareTerminal, page: "terminals", keywords: ["shell", "container", "kubernetes", "cluster"], run: () => void navigate({ to: "/terminals", search: focus }) },
           { id: "new-terminal", label: "New terminal", group: "Create", icon: SquareTerminal, keywords: ["shell", "container", "start", "open"], run: () => void navigate({ to: "/terminals", search: { ...focus, new: true } }) },
         ] satisfies MenuCommand[])
       : []),
-    { id: "memories", label: "Memories", group: "Go to", icon: NotebookPen, keywords: ["memory", "field agent", "remember", "keep in mind", "task"], run: () => void navigate({ to: "/memories", search: focus }) },
+    { id: "memories", label: "Memories", group: "Go to", icon: NotebookPen, page: "memories", keywords: ["memory", "field agent", "remember", "keep in mind", "task"], run: () => void navigate({ to: "/memories", search: focus }) },
     {
       id: "new-item",
       label: "New item",
@@ -170,10 +193,12 @@ export function CommandMenu() {
       label: "Settings",
       group: "Go to",
       icon: Settings,
+      page: "settings",
       keywords: ["version", "about", "preferences", "connections", "tokens", "models", "reset"],
       // Without the selected item, as from the menu: its details close.
       run: () => void navigate({ to: "/settings" }),
     },
+    { id: "start", label: "Start page", group: "Go to", icon: House, page: "start", keywords: ["home", "welcome", "get started", "connect", "begin"], run: () => void navigate({ to: "/" }) },
     // What the top bar's own buttons do: its Sync, and its two arrows.
     { id: "sync", label: "Sync now", group: "Run", icon: RefreshCw, keywords: ["refresh", "reload", "fetch"], run: startSync, ...(syncing ? { disabled: "Syncing now" } : {}) },
     { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
@@ -270,6 +295,30 @@ export function CommandMenu() {
         ]
       : []),
   ];
+  // A page's shortcut runs its command, from anywhere: also from this menu, which it closes, and from a field, where its
+  // keys say nothing, unless they're Alt's, which write characters. What's read when a key is pressed is this render's.
+  const shortcuts = usePageShortcuts();
+  const commandOfKeys = (event: KeyboardEvent): MenuCommand | undefined => {
+    const page = SHORTCUT_PAGES.find((one) => {
+      const shortcut = shortcuts[one];
+      return shortcut && isPressed(shortcut, event, isMac()) && !(isTyping(event.target) && !shortcut.modifiers.some((modifier) => modifier === "mod" || modifier === "ctrl"));
+    });
+    return page && allCommands.find((command) => command.page === page);
+  };
+  const pressed = useRef<(event: KeyboardEvent) => void>(() => {});
+  pressed.current = (event) => {
+    if (event.defaultPrevented || event.isComposing || event.repeat || (!open && document.querySelector(DIALOG))) return;
+    const command = commandOfKeys(event);
+    if (!command) return;
+    event.preventDefault();
+    run(command.run)();
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => pressed.current(event);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const shortcutOf = ({ page }: MenuCommand) => (page ? shortcuts[page] : undefined);
   const search = useCommandSearch(text, allCommands);
   const { commands, words, typedId } = search;
   const viewType = current ?? "list";
@@ -332,14 +381,26 @@ export function CommandMenu() {
                 if (inGroup.length === 0) return null;
                 return (
                   <CommandGroup key={group} heading={group}>
-                    {inGroup.map((command) => (
-                      <CommandItem key={command.id} value={command.id} disabled={!!command.disabled} onSelect={run(command.run)}>
-                        <command.icon />
-                        {command.label}
-                        {command.disabled && <CommandShortcut className="tracking-normal">{command.disabled}</CommandShortcut>}
-                        {command.id === `view-${current}` || (command.id === "activity" && onActivity) ? <CommandShortcut className="tracking-normal">Open now</CommandShortcut> : null}
-                      </CommandItem>
-                    ))}
+                    {inGroup.map((command) => {
+                      const shortcut = shortcutOf(command);
+                      return (
+                        <CommandItem key={command.id} value={command.id} disabled={!!command.disabled} onSelect={run(command.run)} aria-keyshortcuts={shortcut && shortcutAria(shortcut, isMac())}>
+                          <command.icon />
+                          {command.label}
+                          {command.disabled && <CommandShortcut className="tracking-normal">{command.disabled}</CommandShortcut>}
+                          {command.id === `view-${current}` || (command.id === "activity" && onActivity) ? (
+                            <CommandShortcut className="tracking-normal">Open now</CommandShortcut>
+                          ) : (
+                            // To the eye only: a screen reader has them from aria-keyshortcuts, not as part of the command's name.
+                            shortcut && (
+                              <CommandShortcut aria-hidden className="tracking-normal">
+                                {shortcutWords(shortcut, isMac())}
+                              </CommandShortcut>
+                            )
+                          )}
+                        </CommandItem>
+                      );
+                    })}
                   </CommandGroup>
                 );
               })}

@@ -999,13 +999,13 @@ test.describe("the Settings page's sections", () => {
   test("are listed beside the page: the settings' sections, which are one list to scroll, and under a line what isn't a setting, each on its own", async ({ page }) => {
     await page.goto("/settings");
     // Secrets carries a mark while a secret wants looking at (secrets.spec.ts).
-    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs", "Variables", /^Secrets/, "About"]);
+    await expect(sections(page).locator("> ul > li > a")).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Keyboard shortcuts", "Planning", "Notifications", "Background jobs", "Variables", /^Secrets/, "About"]);
     await expect(sections(page).getByRole("link", { name: "Connections" })).toHaveAttribute("aria-current", "page");
     await expect(connections(page)).toBeVisible();
     // Every section of the settings is on the page at once, and nothing of what isn't a setting.
     const title = (name: string) => page.getByRole("main").getByRole("heading", { name, exact: true, level: 2 });
     // Skills and MCP servers are parts of AI, each under a heading of its own there.
-    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Planning", "Notifications", "Background jobs"]);
+    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Connections", "Mapping", "AI", "Terminals", "Keyboard shortcuts", "Planning", "Notifications", "Background jobs"]);
     await expect(ai(page).getByRole("heading", { level: 3 })).toHaveText(["Chat model", "Memories", "Skills", "MCP servers", "Duplicate detection"]);
 
     // A section picked in the menu comes to the top of the list, and is in the address.
@@ -1013,6 +1013,7 @@ test.describe("the Settings page's sections", () => {
       ["Mapping", /\/settings\?section=mapping$/],
       ["AI", /\/settings\?section=ai$/],
       ["Terminals", /\/settings\?section=terminals$/],
+      ["Keyboard shortcuts", /\/settings\?section=shortcuts$/],
       ["Planning", /\/settings\?section=planning$/],
       ["Notifications", /\/settings\?section=notifications$/],
       ["Background jobs", /\/settings\?section=jobs$/],
@@ -1023,7 +1024,7 @@ test.describe("the Settings page's sections", () => {
       await expect(sections(page).getByRole("link", { name: link })).toHaveAttribute("aria-current", "page");
       await expect(sections(page).locator('[aria-current="page"]')).toHaveCount(1);
       await expect(title(link)).toBeInViewport();
-      await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(7);
+      await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(8);
     }
 
     // What isn't a setting shows on its own, in place of the list.
@@ -1041,7 +1042,7 @@ test.describe("the Settings page's sections", () => {
     // And back to the list, at the section picked.
     await sections(page).getByRole("link", { name: "Planning" }).click();
     await expect(title("Planning")).toBeInViewport();
-    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(7);
+    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveCount(8);
   });
 
   test("the search and Changed stay at the top while the list scrolls, and what's found shows from its start", async ({ page }) => {

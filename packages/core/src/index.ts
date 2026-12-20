@@ -59,6 +59,7 @@ export * from "./terminal-proposal";
 export * from "./terminals";
 export * from "./kind-addresses";
 export * from "./terminal-reads";
+export * from "./shortcuts";
 export * from "./settings-list";
 export * from "./settings-new-file";
 export * from "./settings-layers";

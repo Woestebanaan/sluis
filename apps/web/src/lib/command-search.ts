@@ -5,12 +5,12 @@
  * - the commands whose names or keywords have every word typed. With nothing typed, only where
  *   to go and what to make (`FRESH_GROUPS`): every other command is a few letters away;
  * - with words typed, filtering by them and asking the agent them (each menu shows these);
- * - items whose title, description or id match, from both tools.
+ * - items whose title, description or id match, from every tool.
  *
  * The items come from the api's search, which also matches descriptions, so only the
  * commands are filtered here.
  */
-import type { ViewItem } from "@planner/core";
+import type { ShortcutPage, ViewItem } from "@planner/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import { api } from "./api";
@@ -30,6 +30,8 @@ export interface MenuCommand {
   run: () => void;
   /** Why it can't run now, shown beside it. */
   disabled?: string;
+  /** The page it opens, whose shortcut starts it too (Settings, Keyboard shortcuts). */
+  page?: ShortcutPage;
   /** Beside it, such as "Open now". */
   note?: string;
 }

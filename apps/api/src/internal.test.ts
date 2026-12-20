@@ -651,7 +651,7 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
   it("refuses a section the settings page hasn't, in words", async () => {
     const response = await call("GET", "/internal/settings?section=everything");
     expect(response.status).toBe(400);
-    expect(((await response.json()) as { error: string }).error).toBe("There's no section everything on the settings page. Ask for one of: connections, mapping, ai, terminals, planning, notifications, jobs, or for none to see them all.");
+    expect(((await response.json()) as { error: string }).error).toBe("There's no section everything on the settings page. Ask for one of: connections, mapping, ai, terminals, shortcuts, planning, notifications, jobs, or for none to see them all.");
   });
 
   it("is the agent's alone", async () => {
