@@ -22,6 +22,7 @@
     "db:generate": "pnpm --filter @planner/db db:generate",
     "sync:check": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop sync:check",
     "sync:verify": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop verify",
+    "db:renumbered": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop db:renumbered",
     "fixtures:record": "node --env-file-if-exists=.env scripts/dev.mjs run @planner/desktop fixtures:record",
     "eval:agent": "pnpm --filter @planner/evals eval",
     "eval:memories": "pnpm --filter @planner/evals memories",

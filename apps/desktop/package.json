@@ -11,6 +11,7 @@
     "seed:scale": "tsx src/cli/seed-scale.ts",
     "verify": "tsx src/cli/verify.ts",
     "sync:check": "tsx src/cli/check.ts",
+    "db:renumbered": "tsx src/cli/renumbered-migrations.ts",
     "fixtures:record": "tsx src/cli/record-fixtures.ts",
     "measure:looks": "tsx src/cli/first-looks.ts",
     "measure:waits": "tsx src/cli/waits.ts",
