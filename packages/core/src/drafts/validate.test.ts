@@ -161,7 +161,7 @@ describe("checkDrafts", () => {
     ).toEqual([
       "Lucas Jansen hasn't been seen in Jira, so Jira can't assign them.",
       "The sprint Sprint 12 is in Azure DevOps, not Jira.",
-      "A parent has to be in the same tool. Link the items instead: Jira can't hold a parent from the other tool.",
+      "A parent has to be in the same tool. Link the items instead: Jira can't hold a parent from another tool.",
       "An item can't be its own parent.",
       "There's no person nobody@example.com. People are named by their id, usually an email address.",
     ]);

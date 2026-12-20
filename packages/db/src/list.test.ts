@@ -277,7 +277,7 @@ describe("the list a page at a time, on the sample data", () => {
     const bugs = { query: { kinds: ["bug" as const] } };
     const story = items.find((item) => item.kind === "story")!;
     expect(await revealInList(db, { ...bugs, itemId: story.id })).toEqual({ found: false, reason: expect.stringContaining("The filters leave it out") });
-    expect(await revealInList(db, { itemId: "jira:NOPE-1" })).toEqual({ found: false, reason: expect.stringContaining("isn't in Jira or Azure DevOps any more") });
+    expect(await revealInList(db, { itemId: "jira:NOPE-1" })).toEqual({ found: false, reason: expect.stringContaining("isn't in Jira, Azure DevOps or GitHub any more") });
 
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
     await db.insert(drafts).values([

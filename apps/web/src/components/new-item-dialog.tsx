@@ -396,7 +396,7 @@ export function NewItemDialog({
         continue;
       }
       if (file.size === 0) {
-        setProblem(`${file.name} is empty, and neither tool takes an empty file.`);
+        setProblem(`${file.name} is empty, and an empty file can't be attached.`);
         continue;
       }
       if (room <= 0) {

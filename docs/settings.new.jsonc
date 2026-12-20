@@ -2,9 +2,9 @@
 //
 // Every setting is listed here, with what it does and its default. A line that starts with
 // "//" is a comment: that setting isn't set here, and sluis uses its default, or what it
-// found in Jira or Azure DevOps. To set one, take the "//" off its line and change its value,
-// or change it in sluis, under Settings, which does the same here. Reset setting there puts
-// the "//" back. sluis follows this file while it runs.
+// found in Jira, Azure DevOps or GitHub. To set one, take the "//" off its line and change its
+// value, or change it in sluis, under Settings, which does the same here. Reset setting there
+// puts the "//" back. sluis follows this file while it runs.
 //
 // No token or key belongs in this file. A setting names a secret, as "${secret:name}", and
 // the secret itself is saved in sluis, under Secrets.
@@ -442,7 +442,7 @@
   // ── Background jobs › Sync changes ─────────────────────────────────────────────────────────
 
   // Sync changes
-  // Reads what changed in Jira and Azure DevOps since the last read, every few minutes.
+  // Reads what changed in Jira, Azure DevOps and GitHub since the last read, every few minutes.
   // "jobs.syncChanges.enabled": true,
 
   // Sync changes every

@@ -9,7 +9,7 @@
  * About opens afresh and says what was reset.
  *
  * Only the desktop app offers it: Playwright's api has no reset route, so the row isn't there.
- * Nothing in Jira or Azure DevOps changes.
+ * Nothing in Jira, Azure DevOps or GitHub changes.
  *
  * A reset that takes the terminals' list (a factory reset, or Terminals picked) says which are
  * still on their clusters, and removes them first when I say so (PLAN.md M31, "At a reset"):
@@ -54,7 +54,7 @@ const labelsOf = (asked: Asked): string[] =>
 
 /** What the page that opens after the reset says, and where to go next. */
 function doneText(asked: Asked): string {
-  if (asked.kind === "factory") return "sluis is as on its first start. Connect Jira or Azure DevOps under Connections to begin.";
+  if (asked.kind === "factory") return "sluis is as on its first start. Connect Jira, Azure DevOps or GitHub under Connections to begin.";
   const next = [
     ...(asked.parts.includes("settings") ? ["Connect your tools again under Connections."] : []),
     ...(asked.parts.includes("variables") && !asked.parts.includes("settings") ? ["Add the variables your settings name again under Variables."] : []),
@@ -195,7 +195,7 @@ function ResetDialog({ onClose }: { onClose: () => void }) {
       >
         <DialogHeader>
           <DialogTitle>Reset sluis</DialogTitle>
-          <DialogDescription>What you switch on goes, and sluis starts again without it. Nothing of it comes back. Nothing changes in Jira or Azure DevOps.</DialogDescription>
+          <DialogDescription>What you switch on goes, and sluis starts again without it. Nothing of it comes back. Nothing changes in Jira, Azure DevOps or GitHub.</DialogDescription>
         </DialogHeader>
         {/* The switches scroll; what's asked stays in sight under them. */}
         <div className="-mx-6 flex min-h-24 flex-col gap-4 overflow-y-auto border-y px-6 py-4">

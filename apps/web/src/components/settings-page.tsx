@@ -34,7 +34,7 @@
  * that decide where a token is sent, what a change of mine writes, or what the agent may save without asking, which aren't used until I
  * say so here; and what's wrong in the file, each with its line.
  *
- * - Connections: Jira and Azure DevOps with their projects, and which secrets hold their tokens
+ * - Connections: Jira, Azure DevOps and GitHub with their projects, and which secrets hold their tokens
  *   (connection-settings.tsx).
  * - Mapping: which of each tool's fields mean what, and which boards are read
  *   (mapping-settings.tsx). The worker finds most of it; this is where it's changed.
@@ -170,7 +170,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.jobs,
     icon: Timer,
     title: "Background jobs",
-    description: "What sluis does on its own, and when. A job only reads from Jira and Azure DevOps.",
+    description: "What sluis does on its own, and when. A job only reads from Jira, Azure DevOps and GitHub.",
     content: () => <JobSettings />,
   },
   variables: {

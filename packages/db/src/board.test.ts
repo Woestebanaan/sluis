@@ -125,7 +125,7 @@ describe("the board a cell at a time, on the sample data", () => {
     const epic = (await runQuery(db, { kinds: ["epic"], sources: ["jira"], limit: 1 })).items[0]!;
     expect(await revealOnBoard(db, { boards: boardIds, itemId: epic.id })).toEqual({ found: false, reason: expect.stringContaining("Stack under parents brings in items on no board.") });
     expect(await revealOnBoard(db, { boards: boardIds, stacks: true, itemId: epic.id })).toMatchObject({ found: true, index: expect.any(Number) });
-    expect(await revealOnBoard(db, { boards: boardIds, itemId: "jira:SHOP-999" })).toEqual({ found: false, reason: expect.stringMatching(/^It isn't in Jira or Azure DevOps any more/) });
+    expect(await revealOnBoard(db, { boards: boardIds, itemId: "jira:SHOP-999" })).toEqual({ found: false, reason: expect.stringMatching(/^It isn't in Jira, Azure DevOps or GitHub any more/) });
   });
 
   it("finds a card a draft waits on first in its cell", async () => {

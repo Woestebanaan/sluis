@@ -23,27 +23,28 @@ measured is in `docs/notes/`. Where a feature lives in the code is in `docs/code
 
 ## 1. What we're building
 
-A personal planning layer over Jira Cloud and Azure DevOps Services:
+A personal planning layer over Jira Cloud, Azure DevOps Services and GitHub Projects (GitHub is
+read only so far: M34):
 
-- **One model for both tools.** Work items (epics, features, stories, tasks, bugs) and the links
+- **One model for every tool.** Work items (epics, features, stories, tasks, bugs) and the links
   between them, synced into Postgres.
 - **Three views.** A graph of how items relate, a list (table), and a Kanban board. Every view is
   a URL.
-- **Duplicates.** Items that describe the same work are found when I scan an item, between the two tools, within one
+- **Duplicates.** Items that describe the same work are found when I scan an item, between the tools, within one
   tool and within one project (word matching, embeddings, then an AI judge), and shown as suggestions
   I confirm or reject.
 - **An AI agent in a chat panel.** It answers questions, opens views, and drafts changes and new
   work items. I review the drafts, change them where their item shows, and apply or discard them
   myself.
 - **Editing.** I can edit, create, move, link and delete items directly in the app. Changes reach
-  Jira or Azure DevOps only when I click.
+  Jira or Azure DevOps only when I click. GitHub's items can't be changed from the app yet (M34).
 
-Not in scope for now: other users, real-time collaboration, other tools (GitHub Issues, Linear),
+Not in scope for now: other users, real-time collaboration, other tools (such as Linear),
 Jira Server/Data Center, writing anything without a human click.
 
 ## 2. Principles
 
-1. Jira and Azure DevOps stay the source of truth.
+1. Jira, Azure DevOps and GitHub stay the source of truth.
 2. Only I change them, through an explicit action in the app's own window. Nothing writes in the background.
 3. Agents draft and never change an item: the chat agent, a field's agent, the duplicate judge and
    any agent added later make at most a draft (decided 2026-12-12). Drafts live locally until I
@@ -79,7 +80,7 @@ window (the Tauri shell) ──key made at each start──▶ api :8780 (public
                                             jobs (pg-boss) ──▶ chat model, embeddings model
                                                       │
                                                       ▼
-                                       Jira, Azure DevOps (read token)
+                                       Jira, Azure DevOps, GitHub (read token)
    api :8780 apply routes ──▶ Jira, Azure DevOps (write token, only on my click)
    api :8780 terminals' routes ──▶ a Kubernetes cluster I switched on (kubectl's own sign-in,
                                    a start only on my click; it watches what I started)
@@ -97,7 +98,7 @@ window (the Tauri shell) ──key made at each start──▶ api :8780 (public
 | the window | the shell (`apps/desktop/shell`), a process of its own | `127.0.0.1:8780`, with the key | the run's key, which it makes; no token |
 | api, public port | the backend's process (`apps/desktop`) | the database, Jira, Azure DevOps, the agent | both settings keys, handed to the settings and apply routes alone |
 | api, internal port | the backend's process | the database: read and draft | the first settings key (the models' settings), the agent's token |
-| jobs (the worker's) | the backend's process | the database, Jira and Azure DevOps (reading), the chat and embeddings models | the first settings key, not the write tokens' |
+| jobs (the worker's) | the backend's process | the database, Jira, Azure DevOps and GitHub (reading), the chat and embeddings models | the first settings key, not the write tokens' |
 | agent | a second process (`apps/desktop/src/agent-process.ts`) | the internal port, the chat model | the agent's token, made at each start |
 | terminals (the api's `terminals` part, M31) | the backend's process | kubectl's files, the clusters I switched on, through `packages/clusters` alone | nothing of its own: kubectl's sign-in is read for each call, and a start's secrets only while it's handed to the cluster |
 | chat model, embeddings model | any server with OpenAI's API that I name under Settings, AI | | |
@@ -118,7 +119,7 @@ gets only the chat model from the internal port. The agent runs as the same user
 keeps it from the keys' files is its code, which `.dependency-cruiser.cjs` and the tests hold
 (`docs/notes/desktop.md`, "The agent as a second process"). Section 16 has the rest of the app.
 
-Terminals (M31, hard rule 9) are the one part that reaches beyond this machine and the two tools:
+Terminals (M31, hard rule 9) are the one part that reaches beyond this machine and the tools:
 a shell in a short-lived container on a Kubernetes cluster I switched on in Settings. Only the
 api's `terminals` folder imports `packages/clusters`, the code that talks to a cluster, and only
 on the public port: it starts, stops, removes and copies on my click, and by itself only watches
@@ -1619,7 +1620,7 @@ Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Activity, Me
 filters and the selected item like the menu on the left) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
 (SHOP-14, #1207); the commands whose names match; **Filter the <view> by "…"** (from a page that isn't a view, the list opens), shown in the filter bar as a chip
 that takes it off again; **Ask the agent "…"**, which expands the agent's sidebar and sends it
-once the agent is free (`lib/ask-agent.tsx`); and up to 8 items from both tools whose title,
+once the agent is free (`lib/ask-agent.tsx`); and up to 8 items from every tool whose title,
 description or id match, from the views' own search, each opening in the details. While
 terminals are on (M31), Go to has Terminals and Create has New terminal.
 
@@ -1713,8 +1714,8 @@ details carry those drafts (`readItemDetail`), outlined or struck through with K
 or removing one is a draft of its own, outlined or struck through, and Keep discards it. A linked
 item shows as a child does, with its state the way its tool shows it, and "Cross-tool, kept in
 this app" and the link's comment under its title. Add a link picks the other item by searching,
-as a parent or a child is picked, in both tools, without the item itself and the items it already
-has that link with; one in the other tool says it's in that tool, and once picked the form says
+as a parent or a child is picked, in every tool, without the item itself and the items it already
+has that link with; one in another tool says which tool it's in, and once picked the form says
 the link is kept in this app. The
 assignee choices start with me, by my name, and Unassigned; so does the Assignee filter, where
 Unassigned is `UNASSIGNED` in a query's `assigneeIds`. Nothing reaches the tool until Apply in the
@@ -1759,7 +1760,7 @@ have no agents ("Field agents", under AI).
   included.
 
 The button itself never drafts. A text lands in the field for me to keep, change or drop, and a
-value becomes a draft at Use; nothing reaches Jira or Azure DevOps before Apply.
+value becomes a draft at Use; nothing reaches the item's tool before Apply.
 
 **At many items, from the sidebar**: asked to ("run the title agent for each item in this
 list"), the chat agent runs one field's agent at each item in turn, as its button would, and

@@ -1,8 +1,8 @@
 # Work Planner
 
-A personal tool that shows Jira and Azure DevOps work items together as a graph, a list, a
-board and a planning chart, finds duplicates between the two tools and within one, and lets an AI agent draft changes that
-you review and apply. `PLAN.md` has the full plan, and `CLAUDE.md` has the rules it's built under.
+A personal tool that shows Jira, Azure DevOps and GitHub work items together as a graph, a list, a
+board and a planning chart, finds duplicates between the tools and within one, and lets an AI agent draft changes that
+you review and apply. GitHub's items can only be read for now (step 21). `PLAN.md` has the full plan, and `CLAUDE.md` has the rules it's built under.
 
 ## Where it stands
 
@@ -44,10 +44,10 @@ app, and give it the tokens it needs to make changes (step 11). Step 15 builds t
 **Your tools' addresses, projects, tokens and the AI models are entered on the app's Settings page**, not in
 `.env`. The app stores them in its database and seals each token with a key it makes in its data folder (step 5).
 That means the app has to run before it can be connected. You create the tokens in
-Jira and Azure DevOps (steps 3 and 4), then paste them into Settings (step 5). **Tokens never go in chat, a
+Jira, Azure DevOps and GitHub (steps 3, 4 and 21), then paste them into Settings (step 5). **Tokens never go in chat, a
 commit or a log.** `.env` is ignored by git.
 
-Each tool gets two tokens. The **read** token is used by the background sync, which only reads. The
+Each tool gets two tokens, except GitHub, which has only the first for now. The **read** token is used by the background sync, which only reads. The
 **write** token is sealed with a second key, which the background jobs aren't given, and is used only when you
 save an edit, drag a card, create or delete an item, or click Apply in the app's window. Nothing writes in the background or on the agent's behalf (`CLAUDE.md`, hard
 rules 1 to 3). You can run everything except editing with only the read tokens.
@@ -222,13 +222,14 @@ A text that isn't secret can have a name too. **Variables** lists what sluis kno
 Any setting can name one, as `${variable:machine.clusterAddress}`; **Copy** beside it copies that text. The setting
 follows when the variable changes. Yours are kept in `variables.jsonc`, beside `settings.jsonc`.
 
-**Connections**, which is first, has one part per tool. Using only one of the two tools? Leave the other one's
-part as it is.
+**Connections**, which is first, has one part per tool. Not using all of the tools? Leave the others'
+parts as they are.
 
 - **Azure DevOps:** the organization and the projects.
+- **GitHub:** the Projects, each by its owner and number or its address (step 21).
 - **Jira:** the address, the account's email and the projects.
 - **The tokens** aren't settings: sluis keeps them in **Secrets**, each under a name (`jira.read`, `jira.write`,
-  `azure-devops.read` and `azure-devops.write` to start with). A connection's read token and write token rows are a
+  `azure-devops.read`, `azure-devops.write` and `github.read` to start with). A connection's read token and write token rows are a
   frame marked **Kept in Secrets**, which shows the secret's name and whether a token is saved under it. Select
   **Add the token** in the read token's frame, paste the token, pick the day it runs out (the day you picked when you
   created it) and select **Save in Secrets**. The app warns two weeks before that day. Leave the write tokens for
@@ -239,7 +240,7 @@ part as it is.
 A part's badge says Not connected, No read token, Read-only or Connected. **Remove connection** asks first, puts
 the tool's settings and its mapping back as they were at the start, and leaves its tokens saved under Secrets.
 
-Setting a connection starts the tool's first read by itself, and changes nothing in Jira or Azure DevOps. Nothing
+Setting a connection starts the tool's first read by itself, and changes nothing in Jira, Azure DevOps or GitHub. Nothing
 needs a restart: the background jobs use the connection from their next run.
 
 You can also change `settings.jsonc` in an editor while sluis runs: it follows the file, and `settings.schema.json`
@@ -264,10 +265,11 @@ There is one block per connected tool:
   names of your own, and the boards.
 - **Azure DevOps:** the Story points field (several when your projects use different processes), what Resolved
   counts as, the date fields with their time zone, the work item types that count as another kind, and the boards.
-- **Boards to read** starts with every board switched off. Switch on the ones you want in the board view. Items are
-  synced from the whole project either way.
+- **GitHub:** the issue types and labels that count as a kind, and what a Status means (step 21).
+- **Boards to read**, for Jira and Azure DevOps, starts with every board switched off. Switch on the ones you want in
+  the board view. Items are synced from the whole project either way. A GitHub Project's board is read with the Project.
 
-A change here changes nothing in Jira or Azure DevOps. It starts a full sync, because every item is read differently
+A change here changes nothing in Jira, Azure DevOps or GitHub. It starts a full sync, because every item is read differently
 with another mapping. What the worker found counts until you choose something else, and **Reset** on a row goes back
 to it. **Look again** has the worker look in the tool once more, for a board or field made since.
 If the block says sluis couldn't settle the fields by itself (a site with no field named like story points, or a
@@ -405,7 +407,8 @@ the desktop app's window on a Mac and Linux, runs `e2e/webkit.spec.ts`.
 
 ### 11. Let the app make changes: write tokens
 
-Editing, dragging cards, creating, linking and deleting items need a second token per tool, one that can write. Only
+Editing, dragging cards, creating, linking and deleting items need a second token per tool, one that can write.
+That's Jira and Azure DevOps: GitHub's items can't be changed from the app yet (step 21). Only
 the app's window can have it used, and only when you click: Save, a drop on the board, Create, Delete, or Apply. The
 background jobs keep the read-only token, and the agent (milestone 6) never gets either.
 
@@ -489,7 +492,7 @@ has a **Revert** button.
 
 Agents draft and never change an item: the chat agent, a field's agent and the duplicate judge make a draft at
 most. The agent reaches the api only through the api's internal port (8781), with a token
-sluis makes at each start, which reads and drafts and can't apply anything; it holds no Jira or Azure DevOps token.
+sluis makes at each start, which reads and drafts and can't apply anything; it holds no Jira, Azure DevOps or GitHub token.
 Its drafts wait for you in each item's details, where you apply or discard them.
 
 1. Reach a chat model: any server with OpenAI's API that this machine can reach, such as llama.cpp's
@@ -519,7 +522,7 @@ Its drafts wait for you in each item's details, where you apply or discard them.
      what it should do differently.
    - The field now has two buttons: the agent's, and a speech balloon. Select the agent's button. Under the field
      you get a value with its reason, and **Use** and **Not this**. **Use** is the same as choosing the value
-     yourself: it becomes a draft, and nothing reaches Jira or Azure DevOps before you select **Apply**.
+     yourself: it becomes a draft, and nothing reaches the item's tool before you select **Apply**.
    - When it's wrong, select **For next time** and type what should be different ("an outage that stops customers
      from paying is Critical"). That's added to what the field's agent keeps in mind, and it offers to try again.
    - When it has nothing to go on, it asks. The question opens as a conversation of its own in the agent's sidebar:
@@ -590,7 +593,7 @@ Its drafts wait for you in each item's details, where you apply or discard them.
      description: How a report on bugs is made. Use it when asked how the bugs stand.
      ---
 
-     1. Count the bugs that aren't done, in both tools.
+     1. Count the bugs that aren't done, in every tool.
      2. Name each one with who has it, and last the ones nobody has.
      ```
 
@@ -695,7 +698,7 @@ in the shell for `pnpm desktop`. sluis then sends its traces and metrics there, 
 This is what the desktop app runs (milestones 25 and 26), without its window: one process holds the api, the
 background jobs and the pages, on a database in a folder; the agent runs beside it. It only listens on this machine (127.0.0.1) and answers only the address it
 prints. **It changes Jira or Azure DevOps only once you give it a write token** on its settings page; with a read
-token alone it reads. What was measured, and what's still open, is in `docs/notes/desktop.md`.
+token alone it reads, and GitHub it only reads for now. What was measured, and what's still open, is in `docs/notes/desktop.md`.
 
 1. **On sample data first**, in a folder you can throw away:
 
@@ -1102,7 +1105,7 @@ opens New terminal filled in, and **Don't start**. It starts nothing itself.
 
 An MCP server you add gives the chat and the fields' agents its tools beside their own (PLAN.md M32, `CLAUDE.md`
 hard rules 3 and 8). It isn't sluis: a tool you switch on does what its server does, at once, when an agent calls
-it, with no draft and without asking you. With a browser signed in to Jira or Azure DevOps, that includes
+it, with no draft and without asking you. With a browser signed in to Jira, Azure DevOps or GitHub, that includes
 changing them. sluis adds no server and switches on no tool by itself. A terminal gets them too, at your tick
 (step 6 below).
 
@@ -1236,6 +1239,7 @@ first column.
 | There's no agent: no sidebar, no Ask the agent | AI is off, which it is until a chat model is set, its address and its name: Settings, AI (step 12) |
 | The agent says "AI is off" | The chat model was taken out on the Settings page meanwhile. Set it again there, in AI (step 12) |
 | Saving says the app can't change items in Jira or Azure DevOps | That tool's write token isn't set. See step 11 |
+| Saving says the app can't change GitHub items yet | That isn't built yet: GitHub's items are only read. Change the issue on GitHub (step 21) |
 | `Jira rejected the write token` | It expired or was copied wrong, or it's a classic token. With the `api.atlassian.com` address, both Jira tokens have to be scoped |
 | `the write token is missing a scope` | Usually `write:issue:jira-software`, when reordering a card. Create a new token with the scopes in step 11a |
 | `Jira's workflow has no transition from X to Y` | The workflow doesn't allow that move in one step. Move it in Jira through a status in between, or change the workflow |

@@ -292,7 +292,7 @@ export function opProblem(op: DraftOp): string | null {
   const own = targetItemId(op);
   const system = op.kind === "create" ? op.target.system : own ? systemOfItemId(own) : undefined;
   if (system && parentId && systemOfItemId(parentId) !== system) {
-    return `A parent has to be in the same tool. Link the items instead: ${SOURCE_LABELS[system]} can't hold a parent from the other tool.`;
+    return `A parent has to be in the same tool. Link the items instead: ${SOURCE_LABELS[system]} can't hold a parent from another tool.`;
   }
   if (op.kind === "rank") {
     for (const other of [op.beforeId, op.afterId]) {
@@ -305,7 +305,7 @@ export function opProblem(op: DraftOp): string | null {
     const from = systemOfItemId(op.relation.from);
     const to = systemOfItemId(op.relation.to);
     if (from && to && from !== to) {
-      return "Jira and Azure DevOps can't link to each other's items. Link them in this app, or add a web link to the other item.";
+      return `${SOURCE_LABELS[from]} and ${SOURCE_LABELS[to]} can't link to each other's items. Link them in this app, or add a web link to the other item.`;
     }
   }
   return null;

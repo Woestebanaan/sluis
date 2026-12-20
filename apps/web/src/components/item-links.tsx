@@ -3,14 +3,14 @@
  * removing one each make a draft of their own, which Apply in the header sends to the tool with
  * the item's other drafts. A link a draft adds has the dashed outline drafts have, one a draft
  * removes is struck through, and Keep beside either discards that draft, so the tool keeps what
- * it has. A link to an item in the other tool is kept in this app (neither tool can link to the
+ * it has. A link to an item in another tool is kept in this app (neither tool can link to the
  * other's items), and is drafted the same way. A link this app keeps between two items of one
  * tool, as "Same work" made them before it drafted the tool's own link, says so, and a button
  * beside it drafts it into the tool; once applied, the copy here goes.
  *
  * A linked item shows as a child does in Parent and children: its state the way its tool shows it,
  * and under the title whether the link is kept in this app and its comment. Add a link picks the
- * other item by searching both tools, the way a parent or a child is picked (parent-search.tsx),
+ * other item by searching every tool, the way a parent or a child is picked (parent-search.tsx),
  * without the item itself and the items it already has that link with.
  */
 import {
@@ -371,13 +371,13 @@ function LinkForm({ drafts, links, onDone }: { drafts: ItemDrafts; links: LinksS
             }}
             trigger={
               <Button id={`${formId}-item`} type="button" variant="outline" role="combobox" className={PICKER_BUTTON} autoFocus>
-                <PickedItem item={target} placeholder="Find an item in Jira or Azure DevOps" />
+                <PickedItem item={target} placeholder="Find an item in Jira, Azure DevOps or GitHub" />
               </Button>
             }
           />
           {crossTool && (
             <p className="text-xs text-muted-foreground">
-              {shownId(target)} is in {SOURCE_LABELS[target.source.system]}, so the link is kept in this app: Jira and Azure DevOps can't link to each other's items.
+              {shownId(target)} is in {SOURCE_LABELS[target.source.system]}, so the link is kept in this app: {SOURCE_LABELS[system]} and {SOURCE_LABELS[target.source.system]} can't link to each other's items.
             </p>
           )}
         </div>

@@ -118,7 +118,7 @@ export function ActivityPage() {
         <header className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">Activity</h1>
           <p className="text-sm text-muted-foreground">
-            What happened to your work items, newest first: changes made here, changes the sync found in Jira and Azure DevOps, and drafts.
+            What happened to your work items, newest first: changes made here, changes the sync found in Jira, Azure DevOps and GitHub, and drafts.
           </p>
         </header>
         <SearchBox value={typed} onChange={setTyped} busy={searching} />

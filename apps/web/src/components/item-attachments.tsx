@@ -120,7 +120,7 @@ export function Attachments({ detail, drafts, draftItem }: { detail: ItemDetail;
         continue;
       }
       if (file.size === 0) {
-        notice(`${file.name} is empty, and neither tool takes an empty file.`, "warning");
+        notice(`${file.name} is empty, and an empty file can't be attached.`, "warning");
         continue;
       }
       if (draftItem && room <= 0) {

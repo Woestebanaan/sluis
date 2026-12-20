@@ -677,7 +677,7 @@ export const SETTINGS = {
   "jobs.syncChanges.enabled": setting({
     was: ["sync.changes.enabled"],
     title: "Sync changes",
-    description: "Reads what changed in Jira and Azure DevOps since the last read, every few minutes.",
+    description: "Reads what changed in Jira, Azure DevOps and GitHub since the last read, every few minutes.",
     schema: schedules.poll.shape.on.default(DEFAULT_JOB_SCHEDULES.poll.on),
     follows: "schedules",
   }),

@@ -563,7 +563,7 @@ export async function revealInList(db: Db, input: ListRevealRequest): Promise<Li
   if (!row) {
     if (isTempId(itemId)) return missing(view.plan.includeDrafts ? "It's a drafted item the filters leave out." : "It's a drafted item, and drafts are hidden: show them in the Filter menu.");
     const [stored] = await db.select({ status: w.status }).from(w).where(eq(w.id, itemId));
-    return missing(!stored || stored.status === "removed" ? "It isn't in Jira or Azure DevOps any more, as of the last sync." : filtered);
+    return missing(!stored || stored.status === "removed" ? "It isn't in Jira, Azure DevOps or GitHub any more, as of the last sync." : filtered);
   }
   const at = group ?? (view.groupBy ? groupKeyOf(row.group) : ALL);
   const values = view.keys.map((_, index) => String((row as Record<string, unknown>)[`s${index}`]));

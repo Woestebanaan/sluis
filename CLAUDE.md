@@ -1,7 +1,7 @@
 # Work Planner
 
-A personal tool that shows Jira and Azure DevOps work items together as a graph, a list and a
-board, finds duplicates between the two tools and within one, and lets an AI agent draft changes
+A personal tool that shows Jira, Azure DevOps and GitHub work items together as a graph, a list and a
+board, finds duplicates between the tools and within one, and lets an AI agent draft changes
 that I review and apply. It's a desktop app, and only that (decided 2026-12-08), for macOS, Linux
 and Windows: the backend runs in one process on a database in a folder, inside a Tauri shell
 (`PLAN.md` M25 on). The Kubernetes cluster it ran in before is retired (`PLAN.md` M27): its chart,

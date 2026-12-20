@@ -5,16 +5,16 @@ file. Add a row here when you add a note.
 
 | Note | What it answers |
 |---|---|
-| **Jira and Azure DevOps** | |
+| **Jira, Azure DevOps and GitHub** | |
 | `jira-read-api.md` | What the sync reads from Jira Cloud: tokens and scopes, search, links, boards, rate limits |
 | `jira-write-api.md` | How the Jira writer makes each change, and the scope each call needs |
 | `jira-links.md` | Which way a Jira link points: the docs' reading of the write fields is backwards |
 | `ado-read-api.md` | What the sync reads from Azure DevOps: tokens, finding changed items, types and states, links, boards |
 | `ado-write-api.md` | How the Azure DevOps writer makes each change, and what the token needs |
 | `ado-reorder.md` | Reordering cards on an Azure Boards backlog |
-| `comments.md` | Reading and posting comments in both tools |
-| `attachments.md` | Reading and uploading files in both tools |
-| `dates.md` | How both tools keep planning dates, the time zone trap in Azure DevOps, and which dates the production project uses |
+| `comments.md` | Reading and posting comments in Jira and Azure DevOps |
+| `attachments.md` | Reading and uploading files in Jira and Azure DevOps |
+| `dates.md` | How Jira and Azure DevOps keep planning dates, the time zone trap in Azure DevOps, and which dates the production project uses |
 | `who-am-i.md` | How the sync finds whose read token it is in each tool, for "This is me": Jira's current user, and a work item query with `@Me` in Azure DevOps, whose read token may call nothing that names its owner |
 | `tool-styles.md` | How each tool draws its own cards, which ours copy |
 | `tool-fields.md` | A tool's own fields for M35's catalog: which calls list a project's fields with their types and options, what they need and cost, and what a real site still has to confirm |

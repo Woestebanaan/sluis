@@ -12,7 +12,7 @@ export interface JobWords {
 
 export const JOB_WORDS: Record<JobKey, JobWords> = {
   // The three on a clock are parts of Background jobs, called as settings.jsonc's headings call them.
-  poll: { name: SETTING_PARTS.jobs.syncChanges, does: "Reads what changed in Jira and Azure DevOps since the last read." },
+  poll: { name: SETTING_PARTS.jobs.syncChanges, does: "Reads what changed in Jira, Azure DevOps and GitHub since the last read." },
   full: {
     name: SETTING_PARTS.jobs.fullSync,
     does: "Reads everything again: marks what's gone from the tools as removed, forgets work that finished long ago, and refreshes boards, sprints, people and types.",

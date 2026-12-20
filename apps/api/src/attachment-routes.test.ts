@@ -79,7 +79,7 @@ describe("adding a file", () => {
 
     const empty = await upload("empty.txt", "", "text/plain");
     expect(empty.status).toBe(400);
-    expect(await empty.json()).toEqual({ error: '"empty.txt" is empty. Neither tool takes an empty file.' });
+    expect(await empty.json()).toEqual({ error: '"empty.txt" is empty. An empty file can\'t be attached.' });
 
     const large = await upload("huge.bin", new Uint8Array(ATTACHMENT_SIZE_LIMIT + 1), "application/octet-stream");
     expect(large.status).toBe(413);

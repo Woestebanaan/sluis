@@ -1095,7 +1095,7 @@ function NoBoards({ unplaced }: { unplaced: number }) {
             <Link to="/settings" search={{ section: "mapping" }} className="underline underline-offset-2">
               Settings, under Mapping
             </Link>{" "}
-            lists the boards there are in Jira and Azure DevOps.
+            lists the boards there are in Jira and Azure DevOps. A GitHub Project's board is read with the Project.
           </p>
         </>
       )}

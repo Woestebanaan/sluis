@@ -18,7 +18,7 @@
  *   (components/bug-report.tsx);
  * - filtering the view that's open by the words (what the search field used to do), and
  *   asking the agent them, while AI is on;
- * - items whose title, description or id match, from both tools, which open in the details;
+ * - items whose title, description or id match, from every tool, which open in the details;
  * - the settings whose title, id (also one it had before) or description have the words (core's
  *   settings-search.ts), each saying where it is (AI › MCP servers) and opening its row there.
  *   Last, so they never stand before the items.
@@ -307,7 +307,7 @@ export function CommandMenu() {
         <DialogContent className="top-[20%] translate-y-0 overflow-hidden p-0 sm:max-w-xl" showCloseButton={false}>
           <DialogHeader className="sr-only">
             <DialogTitle>Search or run a command</DialogTitle>
-            <DialogDescription>Find work items in both tools, open a view{ai ? ", create an item or ask the agent" : " or create an item"}.</DialogDescription>
+            <DialogDescription>Find work items in your tools, open a view{ai ? ", create an item or ask the agent" : " or create an item"}.</DialogDescription>
           </DialogHeader>
           <Command
             shouldFilter={false}

@@ -913,7 +913,7 @@ export async function revealOnBoard(db: Db, input: BoardRevealRequest): Promise<
   if (!row) {
     if (isTempId(itemId)) return missing("It's a draft item that isn't on this board.");
     const [stored] = await db.select({ status: w.status }).from(w).where(eq(w.id, itemId));
-    return missing(!stored || stored.status === "removed" ? "It isn't in Jira or Azure DevOps any more, as of the last sync." : filtered);
+    return missing(!stored || stored.status === "removed" ? "It isn't in Jira, Azure DevOps or GitHub any more, as of the last sync." : filtered);
   }
   const placement = placementOf(row, view.stacks);
   if (!placement) return missing(onNoBoard);

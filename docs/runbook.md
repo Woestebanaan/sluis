@@ -37,11 +37,11 @@ log's last lines; the whole of it is in `backend.log`, which starts again at eac
 
 Your tools' tokens and the models' keys live in the database, sealed with the keys in the data
 folder, each under a name (`jira.read`, `jira.write`, `azure-devops.read`, `azure-devops.write`,
-`chat.key`, `embeddings.key`, or one of your own that a setting names). You change them on the
+`github.read`, `chat.key`, `embeddings.key`, or one of your own that a setting names). You change them on the
 Settings page. Nothing restarts.
 
 1. Make the new token the way the README describes (Jira: step 3 or 11; Azure DevOps: step 4 or
-   11). Keep the old one until step 4.
+   11; GitHub: step 21). Keep the old one until step 4.
 2. Open **Settings** (the gear at the bottom of the menu), then **Secrets**. Select **Replace**
    beside the token's name, paste the new one, set the day it runs out, and save. A saved token
    is never shown again, so the field is empty: typing in it replaces the old one.
@@ -52,7 +52,7 @@ Settings page. Nothing restarts.
    - the chat model's key: the chat answers a question;
    - the embeddings model's key: **AI** shows no failure under **Embeddings model**, and **Background jobs** shows the embeddings job without one
      after the next sync.
-4. Revoke the old token in Jira or Azure DevOps.
+4. Revoke the old token in Jira, Azure DevOps or GitHub.
 
 The agent's token on the internal port needs nothing: the backend makes a new one at each start.
 
@@ -310,7 +310,7 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
 ## Check that the agent is shut in
 
 The agent drafts and never changes a work item. What it wants to keep, a memory or a skill, waits for
-your Save unless you switched asking off. It holds no Jira or Azure DevOps token and no key, and reaches
+your Save unless you switched asking off. It holds no Jira, Azure DevOps or GitHub token and no key, and reaches
 the api only through the internal port, which reads and drafts.
 
 1. **What it may do is read and draft.** `apps/api/src/internal.test.ts` lists the internal port's

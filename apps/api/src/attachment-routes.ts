@@ -63,7 +63,7 @@ export function registerAttachmentRoutes(app: Hono, deps: AttachmentRouteDeps): 
     const file = body.file;
     if (!(file instanceof File)) return c.json({ error: 'There\'s no file in that upload. Send it in the field "file".' }, 400);
     if (file.size > ATTACHMENT_SIZE_LIMIT) return c.json({ error: TOO_LARGE }, 413);
-    if (file.size === 0) return c.json({ error: `"${file.name}" is empty. Neither tool takes an empty file.` }, 400);
+    if (file.size === 0) return c.json({ error: `"${file.name}" is empty. An empty file can't be attached.` }, 400);
     const name = nameOf(file.name);
     if (!name) return c.json({ error: "That file has no name. Give it one, then add it again." }, 400);
 

@@ -242,7 +242,7 @@ export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; 
   };
   const nothingSuggested = scanning
     ? unjudged.length === 0 && "Looking for similar items…"
-    : unjudged.length === 0 && (candidates.length > 0 || scan?.state === "done" ? "Nothing in either tool looks like the same work." : "Not scanned yet. Scan for duplicates compares it with every open item.");
+    : unjudged.length === 0 && (candidates.length > 0 || scan?.state === "done" ? "Nothing in your tools looks like the same work." : "Not scanned yet. Scan for duplicates compares it with every open item.");
   // Under the links, as they're links I may still make. A draft item isn't looked for until it's in the tool, nor a gone one.
   const duplicates = detecting && (
     <Section title="Possible duplicates" count={suggested.length}>
