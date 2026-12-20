@@ -6969,7 +6969,9 @@ to confirm):
 6. **Attachments** are refused for GitHub items, with why: the API has no upload. An image
    pasted into a description is refused the same way.
 7. **A personal account's project** works with a classic token, and Settings says plainly that
-   this read token can also write to its private repositories. An organization's project takes
+   this read token can also write to its private repositories (built 2026-12-20: "How to get it" at
+   the token, `token-help.tsx`). GitHub's pages say a fine-grained token can't read such a Project
+   at all (docs/notes/github-api.md). An organization's project takes
    fine-grained tokens, one to read and one to write, as the other tools have.
 8. *(new)* **Where a new issue goes.** An issue belongs to a repository and a project doesn't,
    and a create draft names only a project and a type (`draftTargetSchema`). Proposed: the New

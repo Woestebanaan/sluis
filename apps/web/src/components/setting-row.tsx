@@ -32,6 +32,7 @@ import { cn } from "cn";
 import { Braces, Copy, FileJson, RotateCcw, Settings } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { SecretSlot } from "@/components/secret-slot";
+import type { TokenHelp } from "@/components/token-help";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -140,8 +141,9 @@ const sideBySide = (choices: readonly Choice[]): boolean => choices.every((choic
  * `control`: the setting's own, in place of the one that follows from what it is. `whole`: all
  * of what it does shows, not its first sentence with the rest behind "More". `compact`: one line,
  * the control beside the title, and what it does only read out: for rows whose title says it all.
+ * `help`: for a tool's token, what it is and how to get it, in place of what the setting does.
  */
-export function SettingRow({ id, control, whole = false, compact = false }: { id: SettingId; control?: SettingControl | undefined; whole?: boolean; compact?: boolean }) {
+export function SettingRow({ id, control, whole = false, compact = false, help }: { id: SettingId; control?: SettingControl | undefined; whole?: boolean; compact?: boolean; help?: TokenHelp | undefined }) {
   const setting = settingOfId(id);
   const state = useSetting(id);
   const change = useChangeSettings();
@@ -211,6 +213,22 @@ export function SettingRow({ id, control, whole = false, compact = false }: { id
             <p id={describedBy} className="sr-only">
               {setting.description}
             </p>
+          ) : help ? (
+            <div className="text-xs text-muted-foreground">
+              <p id={describedBy} className="inline">
+                {help.what}
+              </p>{" "}
+              <button
+                type="button"
+                aria-expanded={more}
+                aria-label={`${more ? "Hide the steps" : "How to get it"}: ${setting.title}`}
+                className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                onClick={() => setMore(!more)}
+              >
+                {more ? "Hide the steps" : "How to get it"}
+              </button>
+              {more && <help.Steps />}
+            </div>
           ) : whole || !rest ? (
             <p id={describedBy} className={cn("text-muted-foreground", whole ? "text-sm" : "text-xs")}>
               {setting.description}

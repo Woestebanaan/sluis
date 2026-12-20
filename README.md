@@ -86,8 +86,8 @@ don't sit next to your real items: stop `pnpm dev` and remove `.sluis-dev`, or u
 
 ### 3. Set up Jira
 
-You create the token here, in Jira. You enter everything in step 5, on the app's Settings page. Have these four
-values ready:
+You create the token here, in Jira. You enter everything in step 5, on the app's Settings page, where **How to get
+it** at a token's row has these steps in short. Have these four values ready:
 
 | Field on the Settings page | What it is |
 |---|---|
@@ -1187,10 +1187,14 @@ says it can't be sent yet. This is on the branch `github`, and not in a release.
    out, and tick:
    - **read:project**, which reads the Project;
    - **repo**, when a repository in the Project is private (a public one needs nothing more);
-   - **read:org**, when the Project is an organization's.
+   - **read:org**, when the Project is an organization's: without it GitHub won't list the organization's issue types.
 
-   Copy the token: GitHub shows it once. What was tried is a token with `repo`, `read:org` and `project`;
-   a fine-grained token hasn't been tried, so use a classic one for now.
+   Copy the token: GitHub shows it once. If the organization uses SAML single sign-on, authorize the token for it
+   there. These steps are in the app too, with a link: **How to get it**, at the token's row. What was tried is a
+   token with `repo`, `read:org` and `project`. A fine-grained token can't read a Project of a personal account
+   ([GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)),
+   and hasn't been tried on an organization's, so use a classic one for now. An organization can refuse classic
+   tokens, and then GitHub answers 403.
 2. **Name the Project.** In sluis: **Settings**, **Connections**, **GitHub**. Under **GitHub Projects**, paste
    the Project's address from your browser, or type its owner and number, such as `acme/1`. Several go in
    with commas between them. The address is kept as the owner and number.

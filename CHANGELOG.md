@@ -15,6 +15,8 @@ shown beside it.
   with, and its issues show in the list, the graph and the board, with the Project's Status as their column.
   An issue labelled `bug` is a bug; **Mapping** has what else a label, an issue type or a Status means.
   For now its issues are read only: a change you make stays a draft, and Apply says so.
+- **How to get a token, where you need one.** Under **Settings**, **Connections**, each token of GitHub, Jira and Azure
+  DevOps has **How to get it**: the tool's page to open, what to tick there, and what else it needs.
 - **A start page.** sluis opens on it, and it shows whenever no page is open: how to connect a tool while none is, and
   where to go next once one is. Click the open page's icon in the menu to go back to it.
 - **Every page has a keyboard shortcut:** ⌘1 to ⌘7 in the menu's order, ⌘0 for the start page and ⌘, for Settings (Ctrl on

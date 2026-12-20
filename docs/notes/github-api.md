@@ -156,9 +156,7 @@ What the pages don't have:
   (below).
 - **"Changed since"** for a project's items, or a word on whether `updated_at` moves when only a
   field's value changes. Both have an answer below: the list's `q` takes `updated:>=<day>`.
-- **Which tokens each call takes.** The box that says so wasn't in the pages as they were read
-  here, so whether a fine-grained token reads a personal account's project over REST is still
-  open (the plan's choice 7).
+- **Which tokens each call takes.** Read on 2026-12-20, below ("Which token reads a Project").
 
 The reference lists `parent_issue_url` on an issue. The list has no such key, on 2026-12-13
 and again on 2026-12-19.
@@ -301,6 +299,27 @@ On 2026-12-19, with the reader wired to the settings (PLAN.md M34, Reading):
   and the issues in the list, the board and the graph. It found one fault, fixed with a test:
   a draft for a GitHub issue was refused as "There's no item", because the drafts' check knew
   only Jira's and Azure DevOps's ids by how they start.
+
+## Which token reads a Project
+
+Read in GitHub's pages on 2026-12-20, not tried:
+
+- **A fine-grained token can't read a personal account's Project**: "Using fine-grained personal
+  access token to access Projects owned by a user account" is among the gaps in
+  [Managing your personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+  For an organization's, every `/orgs/{org}/projectsV2/…` call the reader makes is listed under the
+  organization permission Projects, read
+  ([permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens)).
+- **A classic token needs `read:project`**, "read only access to user and organization projects"
+  ([scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)).
+  `GET /orgs/{org}/issue-types`, which the reader asks too, needs `read:org`
+  ([issue types](https://docs.github.com/en/rest/orgs/issue-types)). Private repositories need
+  `repo`, which can write as well; there's no smaller scope.
+- An organization can refuse classic tokens (403), and one with SAML single sign-on wants the token
+  authorized for it.
+- The settings page links to `github.com/settings/tokens/new` with `description` and `scopes` in the
+  address. GitHub documents such an address for fine-grained tokens only, so the steps name the boxes
+  to tick as well.
 
 ## Limits and scopes
 

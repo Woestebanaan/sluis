@@ -118,6 +118,31 @@ test.describe("the connections on the Settings page", () => {
     await expect(row(page, "connections.azureDevOps.writeToken")).toContainText("Not saved");
     await expect(row(page, "connections.azureDevOps.writeToken")).toContainText("Nothing is saved under azure-devops.write yet, so there's none to use.");
 
+    // How to get each token is at its row, in place of what its line in the file means.
+    await expect(connections(page)).not.toContainText("The secret that holds");
+    await expect(connections(page).getByRole("button", { name: /^How to get it: / })).toHaveCount(5);
+    const steps = (id: string) => row(page, id).getByRole("list");
+    const show = async (id: string, title: string) => {
+      await expect(steps(id)).toHaveCount(0);
+      await row(page, id).getByRole("button", { name: `How to get it: ${title}`, exact: true }).click();
+    };
+    await show("connections.github.readToken", "GitHub: read token");
+    await expect(steps("connections.github.readToken")).toContainText("Tick read:project.");
+    await expect(steps("connections.github.readToken").getByRole("link")).toHaveAttribute("href", /^https:\/\/github\.com\/settings\/tokens\/new\?/);
+    await show("connections.jira.readToken", "Jira: read token");
+    await expect(steps("connections.jira.readToken").locator("code").filter({ hasText: /^read:/ })).toHaveCount(7);
+    // Its address is the site's own, and a token with scopes needs the gateway's: where the cloud id is, on that site.
+    await expect(steps("connections.jira.readToken").getByRole("link", { name: "example.atlassian.net/_edge/tenant_info" })).toHaveAttribute("href", "https://example.atlassian.net/_edge/tenant_info");
+    await show("connections.jira.writeToken", "Jira: write token");
+    await expect(steps("connections.jira.writeToken")).toContainText("write:jira-work");
+    await show("connections.azureDevOps.readToken", "Azure DevOps: read token");
+    await expect(steps("connections.azureDevOps.readToken")).toContainText("Project and Team: Read");
+    await expect(steps("connections.azureDevOps.readToken").getByRole("link")).toHaveAttribute("href", "https://dev.azure.com/example/_usersSettings/tokens");
+    await show("connections.azureDevOps.writeToken", "Azure DevOps: write token");
+    await expect(steps("connections.azureDevOps.writeToken")).toContainText("Work Items: Read & write");
+    await row(page, "connections.azureDevOps.writeToken").getByRole("button", { name: "Hide the steps: Azure DevOps: write token", exact: true }).click();
+    await expect(steps("connections.azureDevOps.writeToken")).toHaveCount(0);
+
     // What the e2e api saved as tokens is nowhere in the page, nor in what it was sent.
     const sent = await (await page.request.get("/api/settings")).text();
     expect(sent).not.toContain("not-a-token");
