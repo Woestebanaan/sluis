@@ -279,8 +279,9 @@ pnpm sync:check
 
 It reads the connections, the read tokens and the mapping you saved in step 5 from `pnpm dev`'s data folder, so
 stop `pnpm dev` first. This tries every read the sync depends on, says what works and what to do about
-what doesn't, and prints the story point, sprint and rank field ids, the boards and the teams it finds, which are
-the same ones **Settings**, **Mapping** offers:
+what doesn't, and prints what each tool offers for the mapping, which is what **Settings**, **Mapping** offers too:
+Jira's story point, sprint, rank and start date fields and its boards, Azure DevOps's story points field and each
+team's boards, and a GitHub Project's Status options and issue types:
 
 ```
 Jira:
@@ -302,13 +303,18 @@ For the mapping, on Settings, under Mapping. The worker fills these in by itself
   Azure DevOps:
     Story points field: Microsoft.VSTS.Scheduling.StoryPoints
     Boards, by project, team and backlog:
+      "Phoenix", "Phoenix Team", "Epics"
+      "Phoenix", "Phoenix Team", "Features"
       "Phoenix", "Phoenix Team", "Stories"
-      ...
 
 Everything could be read. Next: start sluis, and run the full sync from Settings, Background jobs.
 ```
 
-That's what it prints on the sample data (`CONNECTORS_MODE=fixtures`); on your tools the names and numbers are yours.
+That's what it prints on the sample data (`CONNECTORS_MODE=fixtures`), after a first line that says it checks the
+recorded answers and not your tools; on your tools the names and numbers are yours. The sample data has no GitHub
+Project. With one connected there's a part for GitHub as well: who the token is, then each Project with its fields,
+its Status options, its issue types and how many issues it holds, and under the mapping a line `Status options:`
+and a line `Issue types:`.
 
 Fix what a line says on the Settings page and run it again until every line says `ok`. It only reads: the tools,
 and the settings from the data folder.

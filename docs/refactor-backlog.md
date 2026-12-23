@@ -68,9 +68,6 @@ entry when it's done.
 
 ## Simpler
 
-- **`usePageQueue` (`apps/web/src/lib/page-queue.ts`) keeps an old oddity**: pages asked for
-  before the first look has loaded stay marked as under way and are never asked for again.
-  True of the board and the list before they shared it.
 - **Leave alone**: `sendWrite` is nearly the same in both writers, but sharing it would put write
   code in a third file, against hard rule 2.
 
