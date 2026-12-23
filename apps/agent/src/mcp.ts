@@ -11,8 +11,9 @@
 import { showViewInputSchema } from "@planner/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { inSpan, trace, type Tracer } from "@planner/telemetry";
+import { inSpan } from "@planner/telemetry";
 import { z } from "zod";
+import { agentTracer } from "./tracing";
 
 interface ServerToolLike {
   name: string;
@@ -22,7 +23,6 @@ interface ServerToolLike {
 }
 
 export interface McpDeps {
-  tracer?: Tracer;
   /** The server tools, fresh per request: each MCP call drafts into its own batch, which says where it came from. */
   tools: (request: Request) => readonly ServerToolLike[];
   /** The view's link, or what's wrong with its filters in words. */
@@ -46,7 +46,7 @@ export function createMcpHandler(deps: McpDeps): (request: Request) => Promise<R
         tool.name,
         { description: tool.description, inputSchema: tool.inputSchema as z.ZodObject },
         // A span per MCP tool call, like the chat's.
-        async (input: unknown) => text(await inSpan(deps.tracer ?? trace.getTracer("planner-agent"), `tool ${tool.name}`, { "gen_ai.tool.name": tool.name, "mcp": true }, async () => execute(input as never))),
+        async (input: unknown) => text(await inSpan(agentTracer(), `tool ${tool.name}`, { "gen_ai.tool.name": tool.name, "mcp": true }, async () => execute(input as never))),
       );
     }
     if (reaches(deps.showViewDefinition.name))

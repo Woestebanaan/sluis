@@ -2,7 +2,7 @@
  * variables.jsonc in the data folder (PLAN.md M38): my own variables, a name and a text each,
  * which a setting names as `${variable:name}` (core's variables.ts). The settings' store opens
  * this one and fills the variables in; nothing else reads the file. It's followed, and written,
- * as settings.jsonc is (store.ts): an editor's change counts once it's saved, a file with a
+ * as settings.jsonc is (followed-file.ts): an editor's change counts once it's saved, a file with a
  * mistake in it changes nothing and is never written over, and every other line stays as I
  * wrote it.
  *
@@ -10,16 +10,13 @@
  * isn't used, and said. Like settings.jsonc it's only for the app's own window to change, so
  * nothing of the agent's and no job may import this package (.dependency-cruiser.cjs).
  */
-import { unwatchFile, watch, watchFile, type FSWatcher } from "node:fs";
-import { readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { NEW_VARIABLES_FILE, readVariables, sameValue, variableNameProblem, VARIABLES_FILE, VARIABLES_SCHEMA_FILE, variablesJsonSchema, variableValueProblem, type Variables, type VariablesProblem } from "@planner/core";
 import { changeSettingsText, readSettingsText, type FileWords } from "./file";
+import { follow, isMissing, keepSchema, turns, withoutMark, words, writeWhole } from "./followed-file";
 
 const WORDS: FileWords = { file: VARIABLES_FILE, line: "variable", key: "name" };
-/** How long after the file changed it's read, and how often it's looked at besides (as store.ts). */
-const SETTLE_MS = 100;
-const LOOK_MS = 2_000;
 
 interface VariablesState {
   variables: Variables;
@@ -53,10 +50,6 @@ export interface VariablesStore {
   reload(): Promise<void>;
   close(): void;
 }
-
-const withoutMark = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
-const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** `changed` is told after every change of the state. */
 export async function openVariablesStore(options: { folder: string; watch: boolean; warn: (message: string) => void; changed: () => void }): Promise<VariablesStore> {
@@ -109,27 +102,12 @@ export async function openVariablesStore(options: { folder: string; watch: boole
     });
   };
 
-  const write = async (next: string): Promise<void> => {
-    // A file that's a link to another place stays one: what it points at is replaced.
-    const target = await realpath(file).catch(() => file);
-    const mode = await stat(target).then((stats) => stats.mode & 0o777, () => 0o600);
-    const beside = `${target}.${process.pid}.writing`;
-    try {
-      await writeFile(beside, next, { mode });
-      await rename(beside, target);
-    } catch (error) {
-      await rm(beside, { force: true });
+  const write = (next: string): Promise<void> =>
+    writeWhole(file, next).catch((error: unknown) => {
       throw new VariablesFileError(`variables.jsonc couldn't be written: ${words(error)} Nothing was saved.`);
-    }
-  };
+    });
 
-  /** One thing at a time, as store.ts. */
-  let last: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const mine = last.then(work, work);
-    last = mine.catch(() => undefined);
-    return mine;
-  };
+  const inTurn = turns();
 
   const checked = ({ set = {}, remove = [] }: VariablesChange): Variables => {
     if (unreadable !== undefined) throw new VariablesFileError(`${unreadable} sluis doesn't write in a file it can't read, so nothing was saved: fix it in the file first, or take the file away.`);
@@ -143,24 +121,17 @@ export async function openVariablesStore(options: { folder: string; watch: boole
     return next;
   };
 
-  const schema = `${JSON.stringify(variablesJsonSchema(), null, 2)}\n`;
-  const schemaFile = path.join(folder, VARIABLES_SCHEMA_FILE);
-  if ((await readFile(schemaFile, "utf8").catch(() => undefined)) !== schema) await writeFile(schemaFile, schema, { mode: 0o600 });
+  await keepSchema(path.join(folder, VARIABLES_SCHEMA_FILE), variablesJsonSchema());
   await read();
 
-  let watcher: FSWatcher | undefined;
-  let settling: NodeJS.Timeout | undefined;
-  const readSoon = (): void => {
-    clearTimeout(settling);
-    settling = setTimeout(() => void inTurn(read).catch((error: unknown) => warn(`variables.jsonc changed, and reading it failed: ${words(error)}`)), SETTLE_MS);
-  };
-  if (options.watch) {
-    watcher = watch(folder, { persistent: false }, (_event, name) => {
-      if (name === null || name === VARIABLES_FILE) readSoon();
-    });
-    watcher.on("error", (error) => warn(`sluis is no longer told when variables.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did.`));
-    watchFile(file, { interval: LOOK_MS, persistent: false }, readSoon);
-  }
+  const unfollow = options.watch
+    ? follow(
+        folder,
+        VARIABLES_FILE,
+        () => void inTurn(read).catch((error: unknown) => warn(`variables.jsonc changed, and reading it failed: ${words(error)}`)),
+        (error) => warn(`sluis is no longer told when variables.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did.`),
+      )
+    : undefined;
 
   return {
     file,
@@ -196,10 +167,6 @@ export async function openVariablesStore(options: { folder: string; watch: boole
         await read();
       }),
     reload: () => inTurn(read),
-    close: () => {
-      clearTimeout(settling);
-      watcher?.close();
-      unwatchFile(file, readSoon);
-    },
+    close: () => unfollow?.(),
   };
 }

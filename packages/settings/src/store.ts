@@ -6,7 +6,8 @@
  * there is refused, in the file and in a change, without being repeated.
  *
  * - It reads the file when it opens and whenever the file changes, mine or an editor's (a watch
- *   on the folder, and a look at the file every two seconds for what a watch misses), and works
+ *   on the folder, and a look at the file every two seconds for what a watch misses:
+ *   followed-file.ts, which variables.jsonc's store uses too), and works
  *   out each setting's value from the layers (core's settings-layers.ts). Whoever built
  *   something from the settings hears which ones changed, and what has to follow.
  * - A file with a mistake in it changes nothing: what was read before stays in use, the page is
@@ -39,8 +40,7 @@
  *   settings-new-file.ts). Setting one takes the "//" off its line and a reset puts it back
  *   (file.ts). A file that's there already is never filled in.
  */
-import { unwatchFile, watch, watchFile, type FSWatcher } from "node:fs";
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   changedSettings,
@@ -73,6 +73,7 @@ import {
   type VariablesProblem,
 } from "@planner/core";
 import { changeSettingsText, readSettingsText, renameSettingLines, type FilledIn } from "./file";
+import { follow, isMissing, keepSchema, turns, withoutMark, words, writeWhole } from "./followed-file";
 import { readMachine, type ReadMachine } from "./machine";
 import { openVariablesStore, VariablesFileError, type VariablesChange } from "./variables-store";
 
@@ -108,10 +109,6 @@ export async function putSettingsFileAside(folder: string): Promise<boolean> {
 /** Such a file, for the one that changes its lines: its mark, and a setting's line while it waits, which taking the line out puts back. */
 const FILLED_IN: FilledIn = { mark: FILLED_IN_MARK, waiting: (id) => waitingLines(SETTINGS, id) };
 
-/** How long after the file changed it's read: an editor's save is often several writes. */
-const SETTLE_MS = 100;
-/** How often the file is looked at besides, for a change the watch didn't tell of. */
-const LOOK_MS = 2_000;
 /** How often the machine is looked at for sluis's own variables: its address changes with the network it's on. */
 const MACHINE_LOOK_MS = 10_000;
 
@@ -248,10 +245,6 @@ const yesOfToday = (kept: Readonly<Record<string, unknown>>): Readonly<Record<st
   for (const [earlier, now] of Object.entries(EARLIER_SETTING_IDS)) if (Object.hasOwn(kept, earlier) && !Object.hasOwn(yes, now)) yes[now] = kept[earlier];
   return yes;
 };
-/** Without the byte order mark some editors put at a file's start, which isn't JSON. */
-const withoutMark = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
-const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export async function openSettingsStore(options: SettingsStoreOptions): Promise<SettingsStore> {
   const file = path.join(options.folder, SETTINGS_FILE);
@@ -383,13 +376,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     settle();
   };
 
-  /** One thing at a time: a reading never runs through a write, nor one write through another. */
-  let last: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const mine = last.then(work, work);
-    last = mine.catch(() => undefined);
-    return mine;
-  };
+  const inTurn = turns();
 
   /** Keeps what I said yes to. One that can't be kept still counts while this sluis runs, and is asked again at the next start. */
   const keep = async (): Promise<void> => {
@@ -397,19 +384,10 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     await options.confirmed?.write(confirmed).catch((error: unknown) => warn(`Couldn't keep which settings you said yes to (${words(error)}), so sluis asks about them again when it starts next.`));
   };
 
-  const write = async (next: string): Promise<void> => {
-    // A file that's a link to another place stays one: what it points at is replaced.
-    const target = await realpath(file).catch(() => file);
-    const mode = await stat(target).then((stats) => stats.mode & 0o777, () => 0o600);
-    const beside = `${target}.${process.pid}.writing`;
-    try {
-      await writeFile(beside, next, { mode });
-      await rename(beside, target);
-    } catch (error) {
-      await rm(beside, { force: true });
+  const write = (next: string): Promise<void> =>
+    writeWhole(file, next).catch((error: unknown) => {
       throw new SettingsFileError([`settings.jsonc couldn't be written: ${words(error)} Nothing was saved.`]);
-    }
-  };
+    });
 
   const change = async ({ set = {}, reset = [] }: SettingsChanges): Promise<SettingsState> => {
     await read();
@@ -554,9 +532,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   const there = (one: string): Promise<boolean> => stat(one).then(() => true, () => false);
   // With both there, the new one counts and the old one is left as it is.
   if (!(await there(file)) && (await there(earlier))) await rename(earlier, file);
-  const schema = `${JSON.stringify(settingsJsonSchema(SETTINGS), null, 2)}\n`;
-  const schemaFile = path.join(options.folder, SETTINGS_SCHEMA_FILE);
-  if ((await readFile(schemaFile, "utf8").catch(() => undefined)) !== schema) await writeFile(schemaFile, schema, { mode: 0o600 });
+  await keepSchema(path.join(options.folder, SETTINGS_SCHEMA_FILE), settingsJsonSchema(SETTINGS));
   await read();
   // As the cluster that's switched on sees this machine, from the first moment.
   await lookAtMachine();
@@ -565,23 +541,15 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   // The count is of changes while it's open: what the file held at the start is no change.
   current = { ...current, revision: 0 };
 
-  let watcher: FSWatcher | undefined;
-  let settling: NodeJS.Timeout | undefined;
-  const readSoon = (): void => {
-    clearTimeout(settling);
-    settling = setTimeout(() => void inTurn(read).catch((error: unknown) => warn(`settings.jsonc changed, and reading it failed: ${words(error)}`)), SETTLE_MS);
-  };
-  if (options.watch ?? true) {
-    // The folder, not the file: an editor that saves through a new file and a rename leaves a watch on the old one behind.
-    // Neither watch keeps the process going by itself.
-    watcher = watch(options.folder, { persistent: false }, (_event, name) => {
-      if (name === null || name === SETTINGS_FILE) readSoon();
-    });
-    watcher.on("error", (error) => warn(`sluis is no longer told when settings.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did. One made in Settings still counts at once.`));
-    // And a slower look at the file itself: a watch misses what happens while it starts, some file
-    // systems tell it nothing, and a file that's a link changes somewhere else.
-    watchFile(file, { interval: LOOK_MS, persistent: false }, readSoon);
-  }
+  const unfollow =
+    (options.watch ?? true)
+      ? follow(
+          options.folder,
+          SETTINGS_FILE,
+          () => void inTurn(read).catch((error: unknown) => warn(`settings.jsonc changed, and reading it failed: ${words(error)}`)),
+          (error) => warn(`sluis is no longer told when settings.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did. One made in Settings still counts at once.`),
+        )
+      : undefined;
   const looking =
     (options.watch ?? true) ? setInterval(() => void lookAtMachine().catch((error: unknown) => warn(`Couldn't look at this machine's address: ${words(error)}`)), MACHINE_LOOK_MS).unref() : undefined;
 
@@ -631,11 +599,9 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       }),
     close: () => {
       closed = true;
-      clearTimeout(settling);
       clearInterval(looking);
       mineStore.close();
-      watcher?.close();
-      unwatchFile(file, readSoon);
+      unfollow?.();
       listeners.clear();
     },
   };

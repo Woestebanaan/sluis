@@ -27,7 +27,6 @@
  */
 import { randomUUID } from "node:crypto";
 import { chat, maxIterations, type AnyTextAdapter, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
-import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import {
   FIELD_AGENTS,
   alreadyHas,
@@ -45,15 +44,13 @@ import {
   type ModelFieldAnswer,
   type SuggestedField,
 } from "@planner/core";
-import type { Meter, Tracer } from "@planner/telemetry";
 import { fieldAgentTools, mcpServerTools, type InternalApi } from "@planner/tools";
 import { compactingResults } from "./compaction";
 import type { ContextSource } from "./context";
 import { answerOnLastStep, roomOf } from "./last-step";
-import { chatModelOptions, keepServerToolSchemas } from "./model";
+import { API_AWAY, chatModelOptions, keepServerToolSchemas } from "./model";
 import { SERVER_TOOLS } from "./prompt";
-import { refusedInputInWords } from "./refused-input";
-import { toolCallTracing, type ToolCallRecord } from "./tracing";
+import { toolCallMiddleware, type ToolCallRecord } from "./tracing";
 
 /**
  * When a press gives up, for each model call it may make. A model that has to load first takes
@@ -84,9 +81,6 @@ export interface FieldPressOptions {
   /** The day it is, as 2026-11-24, for a field that takes a day. */
   today: string;
   timeoutMs?: number;
-  /** A span for each model call and each read, without what was sent or answered (captureContent is off). */
-  tracer?: Tracer;
-  meter?: Meter;
   onToolCall?: (call: ToolCallRecord) => void;
   /** What an earlier press at this item asked and the person answered under the field. */
   asked?: FieldAsked;
@@ -147,12 +141,10 @@ export async function pressField(
     ...(options.compaction === false ? [] : [compactingResults(options.context)]),
     // The reading ends where the context leaves no room for another round. A ceiling past its calls: maxIterations ends it there, and the answer in its form reads all it found.
     answerOnLastStep({ calls: reading + 1, room, serverTools: onServers }),
-    refusedInputInWords(),
-    toolCallTracing((call) => {
+    ...toolCallMiddleware((call) => {
       reads.push(call.tool);
       options.onToolCall?.(call);
     }),
-    ...(options.tracer ? [otelMiddleware({ tracer: options.tracer, ...(options.meter ? { meter: options.meter } : {}), captureContent: false })] : []),
   ];
 
   const external = mcpServerTools(api, onServers, { holder: threadId, by: "field", field, ...("itemId" in item ? { itemId: item.itemId } : {}) }, { resultChars: room.resultChars });
@@ -191,7 +183,7 @@ export async function pressField(
     if (answer.value === null) return { problem: 'You answered "value" without a value. Give the value, or answer "question" or "nothing".', form: true };
     if (!why && !again) return { problem: "You gave a value without a reason. Give the same value again, and in reason what in the item or in what you read points to it.", form: true };
     const checked = await api.checkFieldValue(field, item, answer.value);
-    if (!("value" in checked)) throw new FieldPressError(checked.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : checked.error, checked.status === undefined ? 503 : 409);
+    if (!("value" in checked)) throw new FieldPressError(checked.status === undefined ? API_AWAY : checked.error, checked.status === undefined ? 503 : 409);
     if (!checked.value.ok) return { problem: checked.value.problem };
     const reason = shortReason(answer.reason ?? "");
     if (checked.value.same) return { answer: { kind: "nothing", why: alreadyHas(label, checked.value.shown, reason) } };

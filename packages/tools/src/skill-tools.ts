@@ -15,8 +15,7 @@ import { pieceOf, SKILL_FILE, SKILL_LIMITS, type NamedSkill, type SkillProposalR
 import { toolDefinition } from "@tanstack/ai";
 import { z } from "zod";
 import type { InternalApi } from "./internal-api";
-
-const problemSchema = z.object({ error: z.string() });
+import { problemSchema } from "./tool-parts";
 
 export const LOAD_SKILL = "load_skill";
 

@@ -9,14 +9,11 @@
  * proposed so far, which is named to the next so it isn't made twice.
  */
 import { LOOK_BACK_CALLS, lookBackChars, lookBackMessage, lookBackPrompt, type LookBackResult } from "@planner/core";
-import type { Meter, Tracer } from "@planner/telemetry";
 import { lookBackTools, type InternalApi } from "@planner/tools";
 import { chat, maxIterations, RUN_CANCEL_REASON } from "@tanstack/ai";
-import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { roomOf } from "./last-step";
-import { chatModelOptions, type ChatModelInUse } from "./model";
-import { refusedInputInWords } from "./refused-input";
-import { toolCallTracing, type ToolCallRecord } from "./tracing";
+import { API_AWAY, chatModelOptions, type ChatModelInUse } from "./model";
+import { toolCallMiddleware, type ToolCallRecord } from "./tracing";
 
 /** A look back gives up after this: less than the five minutes a request through the app's own port may take. */
 const GIVES_UP_MS = 4 * 60_000;
@@ -35,8 +32,6 @@ export interface LookBackOptions {
   /** My Stop. */
   signal?: AbortSignal;
   timeoutMs?: number;
-  tracer?: Tracer;
-  meter?: Meter;
   onToolCall?: (call: ToolCallRecord) => void;
 }
 
@@ -45,7 +40,7 @@ export async function lookBack(api: InternalApi, model: ChatModelInUse, options:
   const { threadId } = options;
   const room = roomOf(model.context);
   const [read, memories, skills] = await Promise.all([api.lookBack(threadId, lookBackChars(await room.context())), api.memories(), api.skills()]);
-  if (!("value" in read)) throw new LookBackError(read.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : read.error, read.status === 404 ? 404 : 503);
+  if (!("value" in read)) throw new LookBackError(read.status === undefined ? API_AWAY : read.error, read.status === 404 ? 404 : 503);
   const conversation = read.value;
   if (conversation.said === "") return { proposals: [] };
 
@@ -71,11 +66,7 @@ export async function lookBack(api: InternalApi, model: ChatModelInUse, options:
       tools,
       agentLoopStrategy: maxIterations(LOOK_BACK_CALLS),
       modelOptions: chatModelOptions(model.reasoningEffort),
-      middleware: [
-        refusedInputInWords(),
-        toolCallTracing(options.onToolCall ?? (() => {})),
-        ...(options.tracer ? [otelMiddleware({ tracer: options.tracer, ...(options.meter ? { meter: options.meter } : {}), captureContent: false })] : []),
-      ],
+      middleware: toolCallMiddleware(options.onToolCall ?? (() => {})),
       abortController,
     });
     for await (const chunk of stream) if (chunk.type === "RUN_ERROR") failure = String((chunk as { message?: unknown }).message ?? "the run failed");

@@ -26,9 +26,8 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, mcpServerTools, serverTools, showViewDef, skillsGiven, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, sluisToolsOn, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills } from "@planner/core";
-import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
-import { log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
+import { agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, sluisToolsOn, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills, type FieldAsked } from "@planner/core";
+import { log, traceRequests } from "@planner/telemetry";
 import { Hono } from "hono";
 import type { z } from "zod";
 import { requireAppToken } from "./auth";
@@ -37,18 +36,17 @@ import { fieldAgentRunner } from "./field-runs";
 import type { AgentEnv } from "./env";
 import { clearedLine, compactingResults, withoutCompactionEvents } from "./compaction";
 import { answerOnLastStep, roomOf } from "./last-step";
-import { refusedInputInWords } from "./refused-input";
 import { createMcpHandler } from "./mcp";
 import { withEarlierResultsShortened } from "./earlier-results";
 import { lookBack, LookBackError } from "./look-back";
-import { AI_OFF, chatModelOptions, keepServerToolSchemas, type ChatModelInUse, type ModelSource } from "./model";
+import { AI_OFF, API_AWAY, chatModelOptions, keepServerToolSchemas, type ChatModelInUse, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
 import { fieldQuestionOf, namedSkillsOf, withQuestionNotes } from "./notes";
-import { improveDescription, suggestTitle, writeDescription, WritingError } from "./writing";
+import { improveDescription, suggestTitle, writeDescription, WritingError, type WritingOptions } from "./writing";
 
 /** The agents whose button writes text, each with its own route here. */
 type WritingAgent = "title" | "description" | "newTitle" | "newDescription";
-import { logToolCall, toolCallTracing, type ToolCallRecord } from "./tracing";
+import { agentMeter, agentTracer, logToolCall, toolCallMiddleware, type ToolCallRecord } from "./tracing";
 import { turnOf } from "./turn";
 import { keepRunning, RunningTurns } from "./turns";
 
@@ -65,9 +63,6 @@ const META_TTL_MS = 5 * 60_000;
 
 export interface AgentDeps {
   env: Pick<AgentEnv, "api" | "appUrl">;
-  /** Traces requests, model calls and every tool call when OpenTelemetry is on, and measures them. */
-  tracer?: Tracer;
-  meter?: Meter;
   api: InternalApi;
   /** The chat model that answers: the one the settings page names (settingsModel in model.ts). */
   model: ModelSource;
@@ -97,9 +92,12 @@ export function createAgentApp(deps: AgentDeps): Hono {
   };
 
   const turns = deps.turns ?? new RunningTurns();
-  const tracing = { ...(deps.tracer ? { tracer: deps.tracer } : {}), ...(deps.meter ? { meter: deps.meter } : {}) };
+  const onToolCall = deps.onToolCall ?? logToolCall;
+  /** The day in UTC: around midnight it can be a day off from the person's own. */
+  const today = () => new Date(now()).toISOString().slice(0, 10);
   const app = new Hono();
-  if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
+  // A span and a measurement for each request, when OpenTelemetry is on (tracing.ts).
+  app.use("*", traceRequests(agentTracer(), agentMeter()));
   app.use("*", requireAppToken(deps.env.api.token));
 
   app.post("/agent/chat", async (c) => {
@@ -111,30 +109,26 @@ export function createAgentApp(deps: AgentDeps): Hono {
       throw thrown;
     }
     let asked: [AgentMeta, Awaited<ReturnType<InternalApi["terminalKinds"]>>, Awaited<ReturnType<InternalApi["memories"]>>, Awaited<ReturnType<InternalApi["mcpTools"]>>, AgentSkills];
+    let model: Awaited<ReturnType<ModelSource>>;
     try {
       // The kinds of terminal, asked at each turn as the model is, so a switch reaches the next question: only while terminals are on is there a tool that proposes one (PLAN.md M31).
       // The memories too, read at each turn: what the agent knows and the fields' rules, so a sentence I saved counts at the next question (PLAN.md M30).
       // And the MCP servers' tools that are on, each as I saw it (M32): none when the api can't say.
       // And the skills that are on (M29): none, and no tool for them, when the api can't say.
       asked = await Promise.all([meta(), deps.api.terminalKinds(), deps.api.memories(), deps.api.mcpTools(), deps.api.skills()]);
-    } catch {
-      return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
-    }
-    let model: Awaited<ReturnType<ModelSource>>;
-    try {
       model = await deps.model();
     } catch {
-      return c.json({ error: "The agent can't reach the planner's api right now. Try again in a minute." }, 503);
+      return c.json({ error: API_AWAY }, 503);
     }
     if (!model) return c.json({ error: AI_OFF }, 409);
     const [known, kinds, memories, onServers, skills] = asked;
     // The model's context, as its server says it (kept a while): how much of an earlier question's result goes back, and how many skills the model is told of.
     const contextTokens = (await model.context?.()) ?? CONTEXT_WHEN_UNSAID;
-    // The day in UTC: around midnight it can be a day off from the person's own. Without the memories when the api couldn't say: the turn goes on.
-    const prompt = systemPrompt(known, new Date(now()).toISOString().slice(0, 10), kinds, "error" in memories ? null : memories, onServers.length > 0, skillsPrompt(skills, contextTokens));
+    // Without the memories when the api couldn't say: the turn goes on.
+    const prompt = systemPrompt(known, today(), kinds, "error" in memories ? null : memories, onServers.length > 0, skillsPrompt(skills, contextTokens));
     const turn = turnOf(params.threadId, params.messages);
     // run_field_agent presses a field's agent here, on this turn's model, and drafts what it gives (field-runs.ts).
-    const fieldAgents = fieldAgentRunner({ api: deps.api, adapter: model.adapter, context: model.context, compaction: model.compaction, today: () => new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...tracing });
+    const fieldAgents = fieldAgentRunner({ api: deps.api, adapter: model.adapter, context: model.context, compaction: model.compaction, today, onToolCall });
     // A conversation a field's agent started with a question (PLAN.md M30): it has one part of the
     // prompt and one tool more, suggest_field. Every other conversation sends what it sent.
     const fieldQuestion = fieldQuestionOf(params.messages) !== null;
@@ -161,7 +155,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
       agentLoopStrategy: maxIterations(MAX_ITERATIONS),
       modelOptions: chatModelOptions(model.reasoningEffort),
       // Older tool results are cleared from what the model is sent as the conversation nears the model's context, unless the setting says not to, and first, so the last step counts what's left. The last model call answers without tools: the one the model's context leaves no more room after, or the last of MAX_ITERATIONS. A refused call names the field at fault. Spans for the chat, each model call and each tool call: never the prompt or the answer (captureContent is off).
-      middleware: [...(model.compaction === false ? [] : [compactingResults(model.context, (info) => log.info(clearedLine(info, contextTokens)))]), answerOnLastStep({ calls: MAX_ITERATIONS, room, serverTools: onServers }), refusedInputInWords(), toolCallTracing(deps.onToolCall ?? logToolCall), ...(deps.tracer ? [otelMiddleware({ tracer: deps.tracer, ...(deps.meter ? { meter: deps.meter } : {}), captureContent: false })] : [])],
+      middleware: [...(model.compaction === false ? [] : [compactingResults(model.context, (info) => log.info(clearedLine(info, contextTokens)))]), answerOnLastStep({ calls: MAX_ITERATIONS, room, serverTools: onServers }), ...toolCallMiddleware(onToolCall)],
       abortController,
     });
     // Compaction's own events stay here: they carry messages the window has already.
@@ -190,14 +184,20 @@ export function createAgentApp(deps: AgentDeps): Hono {
     return c.json({ stopped: turns.stop(threadId.data) });
   });
 
-  /** A writing route: its input checked, the model's text back, or what went wrong in words. */
-  const writingRoute = <I>(path: string, schema: z.ZodType<I>, run: (input: I) => Promise<Record<string, string>>) =>
+  /**
+   * A writing route, for the agent whose button it is: its input checked, the model's text back
+   * from `write`, or what went wrong in words. The model is asked for first, then the agent's memory.
+   */
+  const writingRoute = <I extends { asked?: FieldAsked | undefined }>(path: string, agent: WritingAgent, schema: z.ZodType<I>, write: (model: AnyTextAdapter, prompt: string, input: I, options: WritingOptions) => Promise<Record<string, string>>) =>
     app.post(path, async (c) => {
       const body: unknown = await c.req.json().catch(() => undefined);
       const parsed = schema.safeParse(body);
       if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? "Send the description as { description }." }, 400);
       try {
-        return c.json(await run(parsed.data));
+        const model = (await routeModel()).adapter;
+        const { prompt, mayAsk } = await writingPrompt(agent);
+        const { asked } = parsed.data;
+        return c.json(await write(model, prompt, parsed.data, { mayAsk, ...(asked?.length ? { asked } : {}) }));
       } catch (error) {
         if (error instanceof NoChatModelError) return c.json({ error: error.message }, error.status);
         if (!(error instanceof WritingError)) throw error;
@@ -208,13 +208,11 @@ export function createAgentApp(deps: AgentDeps): Hono {
   /** The chat model for a route other than the chat, or why there's none, as that route's answer. */
   const routeModel = async (): Promise<ChatModelInUse> => {
     const model = await deps.model().catch(() => {
-      throw new NoChatModelError("The agent can't reach the planner's api right now. Try again in a minute.", 503);
+      throw new NoChatModelError(API_AWAY, 503);
     });
     if (!model) throw new NoChatModelError(AI_OFF, 409);
     return model;
   };
-  /** The model for a writing route. */
-  const writingModel = async (): Promise<AnyTextAdapter> => (await routeModel()).adapter;
   /**
    * What a field's button says to the model first: its memory's task, and after it what the
    * memory keeps in mind (PLAN.md M30). Read from the api each time, so a change counts at the
@@ -223,7 +221,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
    */
   const writingPrompt = async (field: WritingAgent): Promise<{ prompt: string; mayAsk: boolean }> => {
     const agent = await deps.api.fieldAgent(field).catch(() => {
-      throw new NoChatModelError("The agent can't reach the planner's api right now. Try again in a minute.", 503);
+      throw new NoChatModelError(API_AWAY, 503);
     });
     if (!agent.agentsOn) throw new NoChatModelError(FIELD_AGENTS_OFF, 409);
     const memory = pressedMemory(agent);
@@ -232,28 +230,12 @@ export function createAgentApp(deps: AgentDeps): Hono {
     // What it keeps in mind is the rules of the memories it follows, then its own.
     return { prompt: fieldMemoryPrompt(memory), mayAsk: memory.mayAsk };
   };
-  writingRoute("/agent/chat/title", titleSuggestionRequestSchema, async ({ description, asked }) => {
-    const model = await writingModel();
-    const { prompt, mayAsk } = await writingPrompt("title");
-    return suggestTitle(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
-  });
-  writingRoute("/agent/chat/description", descriptionImprovementRequestSchema, async ({ description, asked }) => {
-    const model = await writingModel();
-    const { prompt, mayAsk } = await writingPrompt("description");
-    return improveDescription(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
-  });
+  writingRoute("/agent/chat/title", "title", titleSuggestionRequestSchema, (model, prompt, { description }, options) => suggestTitle(model, prompt, description, options));
+  writingRoute("/agent/chat/description", "description", descriptionImprovementRequestSchema, (model, prompt, { description }, options) => improveDescription(model, prompt, description, options));
   // The New item dialog's own two (PLAN.md M30, "New item's agents"): a title from the description, as the item's
   // Title does but by its own memory, and a first description from the title and what I noted.
-  writingRoute("/agent/chat/new-title", titleSuggestionRequestSchema, async ({ description, asked }) => {
-    const model = await writingModel();
-    const { prompt, mayAsk } = await writingPrompt("newTitle");
-    return suggestTitle(model, prompt, description, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
-  });
-  writingRoute("/agent/chat/new-description", newDescriptionRequestSchema, async ({ title, notes, asked }) => {
-    const model = await writingModel();
-    const { prompt, mayAsk } = await writingPrompt("newDescription");
-    return writeDescription(model, prompt, { title, notes }, { ...tracing, mayAsk, ...(asked?.length ? { asked } : {}) });
-  });
+  writingRoute("/agent/chat/new-title", "newTitle", titleSuggestionRequestSchema, (model, prompt, { description }, options) => suggestTitle(model, prompt, description, options));
+  writingRoute("/agent/chat/new-description", "newDescription", newDescriptionRequestSchema, (model, prompt, { title, notes }, options) => writeDescription(model, prompt, { title, notes }, options));
 
   // The agent's button at a field I choose or set (PLAN.md M30, field.ts): it reads, and answers
   // with a value the api checked, a question, or nothing to suggest. It drafts nothing.
@@ -267,13 +249,12 @@ export function createAgentApp(deps: AgentDeps): Hono {
     try {
       const model = await routeModel();
       const press = await deps.api.fieldPress(field, item);
-      if (!("value" in press)) throw new FieldPressError(press.status === undefined ? "The agent can't reach the planner's api right now. Try again in a minute." : press.error, press.status === undefined ? 503 : 409);
+      if (!("value" in press)) throw new FieldPressError(press.status === undefined ? API_AWAY : press.error, press.status === undefined ? 503 : 409);
       const { agent } = press.value;
       if (!agent.agentsOn) throw new FieldPressError(FIELD_AGENTS_OFF, 409);
       if (!agent.memory) throw new FieldPressError(`${label} has no agent yet. Give it one with the + at the field, or under Memories, in the menu on the left.`, 409);
       if (!agent.memory.on) throw new FieldPressError(fieldAgentOff(label), 409);
-      // The day in UTC, as the chat's prompt has it.
-      return c.json(await pressField(model.adapter, deps.api, field, item, press.value, pressedMemory(agent) ?? agent.memory, { today: new Date(now()).toISOString().slice(0, 10), onToolCall: deps.onToolCall ?? logToolCall, ...(asked?.length ? { asked } : {}), ...(model.context ? { context: model.context } : {}), ...(model.compaction === false ? { compaction: false } : {}), ...tracing }));
+      return c.json(await pressField(model.adapter, deps.api, field, item, press.value, pressedMemory(agent) ?? agent.memory, { today: today(), onToolCall, ...(asked?.length ? { asked } : {}), ...(model.context ? { context: model.context } : {}), ...(model.compaction === false ? { compaction: false } : {}) }));
     } catch (error) {
       if (!(error instanceof NoChatModelError) && !(error instanceof FieldPressError)) throw error;
       if (error instanceof FieldPressError && error.status !== 409) log.warn(`/agent/field failed for ${field}: ${error.message}`);
@@ -291,7 +272,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
     const tracked = turns.start(threadId.data, abortController);
     try {
       const model = await routeModel();
-      return c.json(await lookBack(deps.api, model, { threadId: threadId.data, signal: abortController.signal, onToolCall: deps.onToolCall ?? logToolCall, ...tracing }));
+      return c.json(await lookBack(deps.api, model, { threadId: threadId.data, signal: abortController.signal, onToolCall }));
     } catch (error) {
       if (!(error instanceof NoChatModelError) && !(error instanceof LookBackError)) throw error;
       if (error instanceof LookBackError && error.status !== 404) log.warn(`/agent/learn failed: ${error.message}`);
@@ -302,7 +283,6 @@ export function createAgentApp(deps: AgentDeps): Hono {
   });
 
   const mcp = createMcpHandler({
-    ...(deps.tracer ? { tracer: deps.tracer } : {}),
     // A terminal's program says which terminal it is, through sluis: its drafts say so (PLAN.md M31).
     tools: (request) => serverTools(deps.api, { batchId: `bat_mcp_${now().toString(36)}`, summary: mcpDraftsSummary(request.headers.get(MCP_TERMINAL_HEADER)) }),
     // And which tools it may reach: those I didn't switch off in Settings, asked at each message, and for a terminal's only those ticked for it, which sluis's relay names.

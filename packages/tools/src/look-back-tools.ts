@@ -12,7 +12,7 @@
 import { LOOK_BACK_PROPOSALS, type LookBackProposal } from "@planner/core";
 import type { InternalApi } from "./internal-api";
 import { loadSkillTool, proposeSkillTool } from "./skill-tools";
-import { rememberTool } from "./tools";
+import { rememberTool } from "./memory-tools";
 
 /** What `remember` does in a look back. */
 const SENTENCES = ["show", "add", "change", "remove"];

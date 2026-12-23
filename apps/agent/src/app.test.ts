@@ -27,6 +27,7 @@ import {
 } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { INVALID_SPAN_CONTEXT, trace, type Span, type Tracer } from "@opentelemetry/api";
 import { startFakeLlm, toolResults, type FakeLlm, type FakeMessage, type FakeScript } from "../test/fake-llm";
 import { createAgentApp as createApp, MAX_ITERATIONS, type AgentDeps } from "./app";
 import { CLEARED_RESULT } from "./compaction";
@@ -1684,5 +1685,26 @@ describe("turnOf", () => {
     expect(continued.batchId).toBe(first.batchId);
     expect(next.batchId).not.toBe(first.batchId);
     expect(next.summary).toBe("And another");
+  });
+});
+
+describe("what the agent records (tracing.ts)", () => {
+  it("makes a span for a request and for its model call with the tracer OpenTelemetry has for this process, without being handed one", async () => {
+    const names: string[] = [];
+    const span = () => trace.wrapSpanContext(INVALID_SPAN_CONTEXT);
+    const tracer = {
+      startSpan: (name: string) => (names.push(name), span()),
+      startActiveSpan: (name: string, ...rest: unknown[]) => (names.push(name), (rest.at(-1) as (span: Span) => unknown)(span())),
+    } as Tracer;
+    // As startTelemetry does in index.ts, with a tracer that only notes what it's asked for.
+    trace.setGlobalTracerProvider({ getTracer: () => tracer });
+    try {
+      const response = await app(fakeApi().api).request("/agent/chat/title", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ description: "Let customers pay with a card they saved before." }) });
+      expect(response.status).toBe(200);
+      // The request, the writing call, and the one time it asks the model.
+      expect(names).toEqual(["POST /agent/chat/title", "chat qwen3.8-27b", "chat qwen3.8-27b #0"]);
+    } finally {
+      trace.disable();
+    }
   });
 });

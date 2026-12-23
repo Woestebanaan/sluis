@@ -44,19 +44,17 @@
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS, effortSchema, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
-import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, saveSyncState, seedSampleData, settingsProposals, terminalProposals } from "@planner/db";
+import { effortSchema, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSyncState, settingsProposals, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { openSkillsStore } from "@planner/skills";
-import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, loadSkillTool, mcpServerTools, proposeSettingsTool, proposeSkillTool, proposeTerminalTool, readSettingsTool, readTerminalTool, rememberTool, runFieldAgentTool, serverTools, showSettingDef, showViewDef, skillsGiven, suggestFieldTool } from "@planner/tools";
+import { loadSkillTool, mcpServerTools, proposeSettingsTool, proposeSkillTool, proposeTerminalTool, readSettingsTool, readTerminalTool, rememberTool, runFieldAgentTool, serverTools, showSettingDef, showViewDef, skillsGiven, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
 import { z } from "zod";
-import { createInternalApp } from "../../apps/api/src/internal";
 import { MAX_ITERATIONS } from "../../apps/agent/src/app";
 import { askContext, contextSource } from "../../apps/agent/src/context";
 import { compactingResults } from "../../apps/agent/src/compaction";
@@ -64,9 +62,10 @@ import { withEarlierResultsShortened } from "../../apps/agent/src/earlier-result
 import { answerOnLastStep, roomOf, type Room } from "../../apps/agent/src/last-step";
 import { refusedInputInWords } from "../../apps/agent/src/refused-input";
 import { fieldAgentRunner } from "../../apps/agent/src/field-runs";
-import { chatModelOptions, keepServerToolSchemas, llamaAdapter } from "../../apps/agent/src/model";
+import { chatModelOptions, keepServerToolSchemas } from "../../apps/agent/src/model";
 import { systemPrompt } from "../../apps/agent/src/prompt";
 import { browserTools, scriptedBrowser } from "./browser";
+import { apiOn, chatModel, fromHere, onlyThese, sampleData } from "./setup";
 import { callMade, evalCaseSchema, isServerTool, scoreCase, skillsLoaded, type EvalCase, type Outcome, type Score, type ToolCallMade } from "./score";
 
 const { values } = parseArgs({
@@ -86,21 +85,14 @@ const { values } = parseArgs({
   },
 });
 
-const baseUrl = process.env.LLM_BASE_URL;
-const model = process.env.LLM_MODEL;
-if (!baseUrl || !model) {
-  console.error("Set LLM_BASE_URL and LLM_MODEL to the chat model, for example LLM_BASE_URL=http://127.0.0.1:8080/v1 for a llama-server on this machine, and LLM_API_KEY to its key if it asks for one.");
-  process.exit(1);
-}
+const { baseUrl, model, apiKey, adapter } = chatModel();
 const effort = effortSchema.parse(values.effort ?? process.env.LLM_REASONING_EFFORT ?? "low");
 /** The most model calls a question gets: the chat's own most, or another to measure. */
 const steps = values.steps ? z.coerce.number().int().min(1).max(40).parse(values.steps) : MAX_ITERATIONS;
 /** The model's context: what its server says, as the app asks it, or the one given to measure a smaller one. */
 const givenContext = values.context ? z.coerce.number().int().min(4_096).max(1_048_576).parse(values.context) : undefined;
-const context = givenContext ? () => Promise.resolve(givenContext) : contextSource(() => askContext({ baseUrl, model, apiKey: process.env.LLM_API_KEY || undefined }));
-const only = values.only ? new Set(values.only.split(",")) : undefined;
-// pnpm runs this in evals/agent; a path is meant from where the command was typed.
-const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
+const context = givenContext ? () => Promise.resolve(givenContext) : contextSource(() => askContext({ baseUrl, model, apiKey }));
+const only = onlyThese(values.only);
 const cases = z
   .array(evalCaseSchema)
   .parse(parse(readFileSync(fromHere(values.cases), "utf8")))
@@ -112,19 +104,8 @@ const cases = z
   .map((c) => (values.browser && !c.given?.browser ? { ...c, expect: { ...c.expect, noServerCalls: true } } : c));
 
 // The sample data, with the sprints the end-to-end tests also use.
-const { db, close } = await createTestDb();
-await seedSampleData(db);
-await saveSprintsAndTypes(db, {
-  types: [],
-  sprints: [
-    { id: "jira:37", source: "jira", name: "Sprint 37", state: "active" },
-    { id: "jira:38", source: "jira", name: "Sprint 38", state: "future" },
-    { id: "ado:Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", state: "active" },
-    { id: "ado:Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
-  ],
-});
+const { db, close } = await sampleData();
 
-const TOKEN = "eval-agent-token-not-a-secret";
 // The sample data is small, and some questions are about duplicates.
 /** The settings' file: the person asking, for "me" and "mine", is Sanne, as in the end-to-end tests, and duplicate detection is on. */
 const FILE = { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com", "ai.duplicates.enabled": true };
@@ -156,12 +137,8 @@ if (browserOn.length === 0) {
 }
 // The memories of a run, in memory: no file is made.
 const memories = memoriesInMemory();
-const internal = createInternalApp({
-  db,
-  token: TOKEN,
+const api = apiOn(db, {
   values: () => ({ ...caseValues, "ai.skills.enabled": !values["no-skills"], "ai.skills.on": skillsOn }),
-  // Every value as the case's file gives it, and nothing wrong in it (M33).
-  settingsState: () => ({ from: {}, held: {}, problems: [], withoutFile: DEFAULT_SETTINGS }),
   // A screen is read as if the person allowed it at once: framed as the api frames one (apps/api/src/terminals/reads.ts).
   terminalReads: {
     ask: async (request) => {
@@ -174,7 +151,6 @@ const internal = createInternalApp({
   },
   memories,
   skills,
-  log: () => {},
   // As apps/api/src/mcp-servers gives them: the tools that are on, and a call's answer cut and framed.
   mcp: {
     agentTools: () => Promise.resolve(browser ? browserOn : []),
@@ -185,14 +161,8 @@ const internal = createInternalApp({
     release: () => {},
   },
 });
-const api = createInternalApi({
-  baseUrl: "http://internal",
-  token: TOKEN,
-  fetch: (input, init) => Promise.resolve(internal.request(String(input).replace("http://internal", ""), { ...init, headers: { ...(init?.headers as Record<string, string>), [AGENT_TOKEN_HEADER]: TOKEN } })),
-});
 const meta = await api.meta();
 const names = await agentNames(db, myIdsOf(settings));
-const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined });
 
 let ids = 0;
 const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eval${(ids += 1)}` };

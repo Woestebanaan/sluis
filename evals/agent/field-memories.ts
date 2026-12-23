@@ -23,13 +23,12 @@
  * database is opened: the model is the only thing reached.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { changeFieldMemory, fieldAgentOf, fieldAskedSchema, fieldMemoryPrompt } from "@planner/core";
 import { parse } from "yaml";
 import { z } from "zod";
-import { llamaAdapter } from "../../apps/agent/src/model";
 import { improveDescription, suggestTitle } from "../../apps/agent/src/writing";
+import { chatModel, fromHere, onlyThese } from "./setup";
 import { descriptionKept, expectSchema, followed, titleKept, type Checked, type Expect, type Language } from "./writing-checks";
 
 const fieldSchema = z.enum(["title", "description"]);
@@ -73,23 +72,14 @@ const { values } = parseArgs({
   },
 });
 
-const baseUrl = process.env.LLM_BASE_URL;
-const model = process.env.LLM_MODEL;
-if (!baseUrl || !model) {
-  console.error("Set LLM_BASE_URL and LLM_MODEL to the chat model, for example LLM_BASE_URL=http://127.0.0.1:8080/v1 for a llama-server on this machine, and LLM_API_KEY to its key if it asks for one.");
-  process.exit(1);
-}
+const { model, adapter } = chatModel();
 const runs = z.coerce.number().int().min(1).max(20).parse(values.runs);
 const fields = values.field ? [fieldSchema.parse(values.field)] : fieldSchema.options;
-const only = values.only ? new Set(values.only.split(",")) : undefined;
-// pnpm runs this in evals/agent; a path is meant from where the command was typed.
-const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
+const only = onlyThese(values.only);
 const cases = casesSchema.parse(parse(readFileSync(fromHere(values.cases), "utf8")));
 const inputs = new Map(cases.inputs.map((input) => [input.id, input]));
 const memories = cases.memories.filter((memory) => fields.includes(memory.field) && (!only || only.has(memory.id)));
 for (const memory of memories) for (const one of memory.cases) for (const id of one.inputs) if (!inputs.has(id)) throw new Error(`Memory ${memory.id} names an input that isn't there: ${id}.`);
-
-const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined });
 
 /** What the field's button says to the model with these entries kept in mind: none is the prompt it had before M30. `mayAsk`: with May ask first switched on. */
 function promptOf(field: Field, entries: readonly string[], mayAsk = false): string {

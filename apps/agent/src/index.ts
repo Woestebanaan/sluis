@@ -10,6 +10,7 @@ import { createInternalApi } from "@planner/tools";
 import { createAgentApp } from "./app";
 import { loadAgentEnv } from "./env";
 import { settingsModel } from "./model";
+import { AGENT_SERVICE } from "./tracing";
 
 function fail(error: unknown): never {
   log.error(error instanceof Error ? error.message : String(error));
@@ -17,10 +18,10 @@ function fail(error: unknown): never {
 }
 
 try {
-  const telemetry = startTelemetry("planner-agent", process.env);
+  const telemetry = startTelemetry(AGENT_SERVICE, process.env);
   const env = loadAgentEnv(process.env);
   const api = createInternalApi({ baseUrl: env.api.url, token: env.api.token });
-  const app = createAgentApp({ env, api, model: settingsModel(() => api.model()), tracer: telemetry.tracer, meter: telemetry.meter });
+  const app = createAgentApp({ env, api, model: settingsModel(() => api.model()) });
 
   // On this machine only: nothing but the app that started the agent is to reach it.
   const server = serve({ fetch: app.fetch, port: env.port, hostname: "127.0.0.1" }, ({ port }) => {

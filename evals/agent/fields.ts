@@ -23,22 +23,18 @@
  * Nothing reaches Jira or Azure DevOps: there are no writers here, and a press drafts nothing.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, CONTEXT_WHEN_UNSAID, FIELD_AGENTS, fieldAgentCalls, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
-import { editItemFields, saveSprintsAndTypes, seedSampleData } from "@planner/db";
+import { CONTEXT_WHEN_UNSAID, FIELD_AGENTS, fieldAgentCalls, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
+import { editItemFields } from "@planner/db";
 import { memoriesInMemory, saveFieldMemory } from "@planner/memories";
-import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi } from "@planner/tools";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
 import { z } from "zod";
-import { createInternalApp } from "../../apps/api/src/internal";
 import { askContext, contextSource } from "../../apps/agent/src/context";
 import { FieldPressError, pressField } from "../../apps/agent/src/field";
-import { llamaAdapter } from "../../apps/agent/src/model";
 import { browserTools, scriptedBrowser } from "./browser";
 import { checkPress, fieldCaseSchema, type FieldCase } from "./field-checks";
+import { apiOn, chatModel, fromHere, onlyThese, sampleData } from "./setup";
 
 const { values } = parseArgs({
   // pnpm passes its "--" on.
@@ -56,44 +52,25 @@ const { values } = parseArgs({
   },
 });
 
-const baseUrl = process.env.LLM_BASE_URL;
-const model = process.env.LLM_MODEL;
-if (!values.show && (!baseUrl || !model)) {
-  console.error("Set LLM_BASE_URL and LLM_MODEL to the chat model, for example LLM_BASE_URL=http://127.0.0.1:8080/v1 for a llama-server on this machine, and LLM_API_KEY to its key if it asks for one.");
-  process.exit(1);
-}
+// --show calls no model, so it needs none.
+const llm = chatModel(!values.show);
+const model = llm?.model;
 const runs = z.coerce.number().int().min(1).max(20).parse(values.runs);
-const only = values.only ? new Set(values.only.split(",")) : undefined;
-// pnpm runs this in evals/agent; a path is meant from where the command was typed.
-const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
+const only = onlyThese(values.only);
 const cases = z.array(fieldCaseSchema).parse(parse(readFileSync(fromHere(values.cases), "utf8"))).filter((one) => !only || only.has(one.id));
 
 // The sample data, with the sprints the chat's evals and the end-to-end tests also use.
-const { db, close } = await createTestDb();
-await seedSampleData(db);
-await saveSprintsAndTypes(db, {
-  types: [],
-  sprints: [
-    { id: "jira:37", source: "jira", name: "Sprint 37", state: "active" },
-    { id: "jira:38", source: "jira", name: "Sprint 38", state: "future" },
-    { id: "ado:Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", state: "active" },
-    { id: "ado:Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
-  ],
-});
+const { db, close } = await sampleData();
 
-const TOKEN = "eval-agent-token-not-a-secret";
 let calls: number | undefined;
 const settings = () => resolveSettings(SETTINGS, { file: { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com", ...(calls ? { "ai.memories.fieldAgentCalls": calls } : {}) } }).values;
 // The memories of a run, in memory: no file is made.
 const memories = memoriesInMemory();
 /** The browser of the case being pressed, while it's on: a new one for each press, on no page. */
 let browser: ReturnType<typeof scriptedBrowser> | null = null;
-const internal = createInternalApp({
-  db,
-  token: TOKEN,
+const api = apiOn(db, {
   values: settings,
   memories,
-  log: () => {},
   // As apps/api/src/mcp-servers gives them: the tools that are on, and a call's answer cut and framed.
   mcp: {
     agentTools: () => Promise.resolve(browser ? browserTools : []),
@@ -104,16 +81,11 @@ const internal = createInternalApp({
     release: () => {},
   },
 });
-const api = createInternalApi({
-  baseUrl: "http://internal",
-  token: TOKEN,
-  fetch: (input, init) => Promise.resolve(internal.request(String(input).replace("http://internal", ""), { ...init, headers: { ...(init?.headers as Record<string, string>), [AGENT_TOKEN_HEADER]: TOKEN } })),
-});
-const adapter = baseUrl && model ? llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined }) : undefined;
+const adapter = llm?.adapter;
 const today = z.iso.date().parse(values.today);
 const callsForAll = values.calls ? z.coerce.number().int().parse(values.calls) : undefined;
 const givenContext = values.context ? z.coerce.number().int().min(4_096).max(1_048_576).parse(values.context) : undefined;
-const context = givenContext || !baseUrl || !model ? () => Promise.resolve(givenContext ?? CONTEXT_WHEN_UNSAID) : contextSource(() => askContext({ baseUrl, model, apiKey: process.env.LLM_API_KEY || undefined }));
+const context = givenContext || !llm ? () => Promise.resolve(givenContext ?? CONTEXT_WHEN_UNSAID) : contextSource(() => askContext(llm));
 
 let ids = 0;
 const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eval${(ids += 1)}` };
