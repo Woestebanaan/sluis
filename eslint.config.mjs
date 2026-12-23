@@ -43,7 +43,7 @@ const noAmbientInput = {
 
 export default defineConfig([
   // components/ui is as the shadcn CLI installed it, and routeTree.gen.ts is generated.
-  globalIgnores(["reference/**", "**/dist/**", "**/node_modules/**", "apps/desktop/shell/src-tauri/target/**", "apps/web/src/components/ui/**", "apps/web/src/routeTree.gen.ts", "**/test-results/**", "**/playwright-report/**"]),
+  globalIgnores(["**/dist/**", "**/node_modules/**", "apps/desktop/shell/src-tauri/target/**", "apps/web/src/components/ui/**", "apps/web/src/routeTree.gen.ts", "**/test-results/**", "**/playwright-report/**"]),
   js.configs.recommended,
   tseslint.configs.recommended,
   {

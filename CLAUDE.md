@@ -154,8 +154,7 @@ Before you say a task is done, run `pnpm typecheck && pnpm lint && pnpm test`.
 
 `docs/code-map.md` says which package and file holds what, and `.dependency-cruiser.cjs` who may
 import whom. Not said there: `packages/core` is pure TypeScript, with no I/O, no clock and no
-env; `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls no tool; and
-`reference/` is the earlier prototype (unified-board), to port from and never import.
+env; and `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls no tool.
 
 ## Conventions
 

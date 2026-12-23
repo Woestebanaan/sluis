@@ -9,8 +9,7 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs"],
-      "ignore": ["reference/**"]
+      "entry": ["scripts/*.mjs"]
     },
     "apps/web": {
       "entry": ["scripts/render-icons.mjs"]

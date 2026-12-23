@@ -1,8 +1,8 @@
 /**
- * The ported board mapping must give the prototype's exact results, and the sample's possible
+ * The board mapping must give the earlier prototype's exact results, and the sample's possible
  * duplicates are the ones its matcher found. prototype-baseline.json was captured by running
- * the unmodified code in reference/unified-board on its own sample data; what's left of it is
- * what these tests read.
+ * the prototype (unified-board, in the repository until 2026-12-23) on its own sample data;
+ * what's left of it is what these tests read.
  */
 import { describe, expect, it } from "vitest";
 import baseline from "./__fixtures__/prototype-baseline.json";
