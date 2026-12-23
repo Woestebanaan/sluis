@@ -2,20 +2,7 @@
  * The menu on the left: Activity, with how many drafts wait for me, and the count following a
  * change.
  */
-import { expect, test } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import { API, expect, test } from "./support";
 
 test("Activity says how many drafts wait for me, and follows a draft made elsewhere", async ({ page, request }) => {
   // Open drafts, and failed ones that want a Try again or a Discard, as on the activity page.

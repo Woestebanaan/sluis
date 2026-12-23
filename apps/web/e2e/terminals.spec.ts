@@ -16,25 +16,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, expect, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 /** packages/mcp-servers' scripted server, and a key for it that's made up. */
 const SCRIPTED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/mcp-servers/test/scripted-server.mjs");
 const SCRIPTED_KEY = "made-up-scripted-key";
 const ADDRESS = "https://pretend.example.com:6443";
 const SHELL = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
 
 /** Terminals on, on the pretend cluster that's made ready, with the kinds given. */
 async function switchOn(request: APIRequestContext, kinds: unknown[] = [SHELL]) {

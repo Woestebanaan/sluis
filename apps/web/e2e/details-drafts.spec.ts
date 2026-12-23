@@ -4,32 +4,17 @@
  * draft, a field a draft changes shows what the tool has on hover and with the toggle, and
  * Apply in the header applies them. Nothing reaches the tool until Apply.
  */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, details, expect, field, openItem, test, toast } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const AGENT_PORT = "http://127.0.0.1:18081";
 /** The e2e api's agent token. Not a secret: it only opens that in-memory api's agent port. */
 const AGENT_TOKEN = "e2e-agent-token-not-a-secret";
 
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
-const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
 /** Apply and its menu, at the left of the header's buttons while drafts wait. */
 /** The header's Apply, Discard and Delete, in one group. */
 const actions = (page: Page) => details(page).getByRole("group", { name: "Actions" });
 const apply = (page: Page) => actions(page).getByRole("button", { name: /^Apply / });
-const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
 /** Drafted or the tool's values, beside the state in the header. */
 const values = (page: Page, name: string) => details(page).getByRole("radiogroup", { name: "Values shown" }).getByRole("radio", { name, exact: true });
 const titleOf = (page: Page) => details(page).getByRole("heading", { level: 2 });

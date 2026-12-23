@@ -3,23 +3,9 @@
  * attached at once to an item in its tool, one the tool refuses waiting to try again, and a draft
  * item's files kept here until Apply creates the item. Each test starts from the sample data.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { API, details, expect, test, toast } from "./support";
 
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
 const files = (page: Page) => details(page).getByRole("list", { name: "Attachments" }).getByRole("listitem");
 const png = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]) });
 

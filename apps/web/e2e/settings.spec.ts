@@ -15,20 +15,8 @@
  */
 import { readFileSync } from "node:fs";
 import { SETTING_PARTS, settingPart, settingSection, type SettingSection } from "@planner/core";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { API, commandMenu, expect, settingRow as row, test, toast } from "./support";
 
 const connections = (page: Page) => page.getByRole("region", { name: "Connections", exact: true });
 const tool = (page: Page, name: "Jira" | "Azure DevOps" | "GitHub") => connections(page).getByRole("region", { name, exact: true });
@@ -36,8 +24,7 @@ const ai = (page: Page) => page.getByRole("region", { name: "AI", exact: true })
 const mapping = (page: Page, name: "Jira" | "Azure DevOps" | "GitHub") => page.getByRole("region", { name: `${name} mapping`, exact: true });
 /** The list of sections beside the page. */
 const sections = (page: Page) => page.getByRole("navigation", { name: "Settings" });
-/** A setting's row, by its id, and the control its title labels. */
-const row = (page: Page, id: string) => page.getByRole("main").locator(`[data-setting="${id}"]`);
+/** The control a setting's title labels. */
 const control = (page: Page, title: string) => page.getByRole("main").getByLabel(title, { exact: true }).and(page.locator("input, button"));
 const saved = (page: Page, id: string) => row(page, id).getByRole("status");
 /** A row's gear, which opens its menu: Reset setting is in it, with what resetting does as its title. */
@@ -53,13 +40,11 @@ async function reset(page: Page, title: string) {
 }
 /** A secret in Secrets' table. */
 /** The command menu, from the top bar's search field: where Open settings.jsonc is started. */
-const commandMenu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
 async function openCommandMenu(page: Page) {
   await page.getByRole("button", { name: "Search or run a command" }).click();
   await expect(commandMenu(page)).toBeVisible();
   return commandMenu(page);
 }
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
 const secretRow = (page: Page, name: string) => page.getByRole("region", { name: "Secrets", exact: true }).getByRole("rowgroup", { name, exact: true });
 
 /** settings.jsonc as it is on disk, and written the way an editor outside the app would. */

@@ -3,9 +3,9 @@
  * nothing connected, without a token and once connected; the keys that open each page; and
  * changing them in Settings.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { API, expect, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 /** A Mac's, so ⌘ is what the shortcuts read. */
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 const main = (page: Page) => page.getByRole("main");
@@ -23,16 +23,6 @@ async function connectedTo(page: Page, lines: Record<string, unknown>): Promise<
   });
 }
 const lineOf = async (page: Page, id: string) => ((await (await page.request.get(`${API}/__test/settings-file`)).json()) as { lines: Record<string, unknown> }).lines[id];
-
-test.beforeEach(async ({ page }) => {
-  expect((await page.request.post(`${API}/__test/reset`)).ok()).toBe(true);
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-});
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
 
 test.describe("the start page", () => {
   test("with nothing connected has each tool to connect, in place of the banner", async ({ page }) => {

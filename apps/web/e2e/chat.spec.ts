@@ -5,25 +5,11 @@
  * conversation's own: kept and shared between windows, /clear, the queue behind an answer
  * that's still coming, and a sent message changed to start again from it.
  */
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { API, details, expect, test, toast } from "./support";
 
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 /** A sidebar eases to its new width when it collapses or expands: wait for that before measuring it. */
 const settled = (sidebar: Locator) => sidebar.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
 
 async function ask(page: Page, question: string) {
   const panel = page.getByRole("complementary", { name: "Agent" });

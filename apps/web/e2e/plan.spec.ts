@@ -1,10 +1,8 @@
 /** The Planning view (PLAN.md M20): a Gantt chart of the sample data, as on 10 February 2026. */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, details, expect, field, test, toast } from "./support";
 
 const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 const chart = (page: Page) => page.getByRole("grid", { name: "Planning" });
 const bar = (page: Page, id: string) => page.locator(`[data-bar="${id}"]`);
 const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
@@ -25,8 +23,6 @@ async function turn(page: Page, name: string) {
 
 test.use({ viewport: { width: 1600, height: 900 } });
 
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
-const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
 const apply = (page: Page) => details(page).getByRole("group", { name: "Actions" }).getByRole("button", { name: /^Apply / });
 const inTool = async (request: APIRequestContext, id: string) =>
   ((await (await request.get(`${API}/api/items/${encodeURIComponent(id)}`)).json()) as { item: { startDate?: string; endDate?: string } }).item;
@@ -51,15 +47,7 @@ async function setDate(page: Page, label: string, day: string) {
   await expect(calendar).toBeHidden();
 }
 
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   // The sample's dates are around February 2026, and the chart opens on today.
   await page.clock.setFixedTime(new Date("2026-02-10T09:00:00"));
 });

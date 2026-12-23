@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { commandMenu, details, expect, openItem, test } from "./support";
 
 const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
 
@@ -6,12 +7,8 @@ const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
 const shown = (page: Page) => page.getByText(/^[\d,]+ shown$/);
 /** The sample data opens two levels deep: everything but the four items under #140, with done items shown. */
 const OPEN_AT_START = 20;
-/** The selected item, in the sidebar beside every page. It says whether it's collapsed (`data-state`), and it's hidden while nothing is selected. */
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 /** A sidebar eases to its new width when it collapses or expands: wait for that before measuring it. */
 const settled = (sidebar: Locator) => sidebar.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
-/** Opens an item's details, beside the list. */
-const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
 const detailsTab = (page: Page, name: string) => details(page).getByRole("tab", { name, exact: true });
 const cards = (page: Page) => page.locator("[data-card]");
 /** Opens a stack on the board: the cards under one parent in one column. */
@@ -40,13 +37,6 @@ async function draftsTo(page: Page, mode: "Show" | "Only" | "Hide") {
 }
 /** The chip that says drafts are hidden. */
 const draftsHidden = (page: Page) => filters(page).getByRole("button", { name: "Drafts are hidden: show them again" });
-
-/** Fails the test on any error the page logs, apart from what a test expects. */
-test.beforeEach(({ page }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-});
 
 test.describe("opening views from their URLs", () => {
   test("the start page opens the graph", async ({ page }) => {
@@ -1425,7 +1415,6 @@ test.describe("back and forward", () => {
 });
 
 /** The command menu, from the search field in the top bar. */
-const commandMenu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
 async function openCommandMenu(page: Page) {
   await page.getByRole("button", { name: "Search or run a command" }).click();
   await expect(commandMenu(page)).toBeVisible();
@@ -1561,8 +1550,7 @@ test.describe("the command menu", () => {
     await expect(page.getByRole("region", { name: "Secrets", exact: true })).toBeVisible();
   });
 
-  test("Sync now and Go back do what the top bar's own buttons do", async ({ page, request }) => {
-    expect((await request.post("http://127.0.0.1:18080/__test/reset")).ok()).toBe(true);
+  test("Sync now and Go back do what the top bar's own buttons do", async ({ page }) => {
     await page.goto("/views/list");
     await expect(page.getByText("Synced 3 min ago")).toBeVisible();
     // Nowhere to go back to yet: it says so, and can't be picked.
@@ -1618,9 +1606,8 @@ test.describe("the command menu", () => {
 });
 
 test.describe("the top bar", () => {
-  test("Sync now queues a sync, and the last sync time moves when it's done", async ({ page, request }) => {
-    // The sample data's last sync is 3 minutes before it was loaded: load it now, not minutes ago in another file.
-    expect((await request.post("http://127.0.0.1:18080/__test/reset")).ok()).toBe(true);
+  test("Sync now queues a sync, and the last sync time moves when it's done", async ({ page }) => {
+    // The sample data's last sync is 3 minutes before it was loaded, which is at each test's start (support.ts).
     await page.goto("/views/list");
     await expect(page.getByText("Synced 3 min ago")).toBeVisible();
     await page.getByRole("button", { name: "Sync now" }).click();

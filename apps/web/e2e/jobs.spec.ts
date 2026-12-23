@@ -5,24 +5,11 @@
  * found a change in the tool and who made it, and the activity page's search. The e2e api fakes the
  * job queue the way the worker records runs (apps/api/src/e2e-server.ts).
  */
-import { expect, test, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { Page } from "@playwright/test";
+import { API, details, expect, test } from "./support";
 
 const jobsCard = (page: Page) => page.getByRole("region", { name: "Background jobs" });
 const job = (page: Page, key: string) => jobsCard(page).locator(`[data-job="${key}"]`);
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 
 test.describe("the background jobs on the Settings page", () => {
   test("lists every job with its icon, what it does, when it runs and how its last run went", async ({ page }) => {

@@ -7,7 +7,8 @@
  * answered here.
  */
 import { readFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support";
 
 const { version } = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -64,12 +65,6 @@ const openMenu = async (page: Page, words: string) => {
   await page.getByRole("button", { name: "Search or run a command" }).click();
   await menu(page).getByRole("combobox").fill(words);
 };
-
-test.beforeEach(({ page }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-});
 
 test.describe("in a browser, which has no shell", () => {
   test("nothing about updates shows, and What's new is still in the menu", async ({ page }) => {

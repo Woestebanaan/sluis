@@ -6,20 +6,8 @@
  * take itself for the app's window. What the shell does is its own tests' (notifications.rs),
  * and the notify job's and the route the shell waits on are apps/worker's and apps/desktop's.
  */
-import { expect, test, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { Page } from "@playwright/test";
+import { API, expect, test } from "./support";
 
 /** As in the app's own window: the shell's invoke is there, and says only what updates need. */
 async function asTheAppsWindow(page: Page) {

@@ -7,24 +7,13 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { API, expect, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/mcp-servers/test/scripted-server.mjs");
 /** Made up: opens nothing, and never shows on the page or in the file. */
 const KEY = "made-up-scripted-key";
 const CONFIG = JSON.stringify({ mcpServers: { scripted: { command: process.execPath, args: [SCRIPT], env: { SCRIPT_KEY: KEY } } } }, null, 2);
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
 
 const section = (page: Page) => page.getByRole("main").locator('[data-setting="ai.mcp.servers"]');
 const server = (page: Page, name: string) => section(page).getByRole("rowgroup", { name, exact: true });

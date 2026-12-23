@@ -33,21 +33,10 @@
  * AI, Memories, and in the command menu, hands it to the editor (which the e2e api only notes).
  */
 import { FIELD_AGENTS } from "@planner/core";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { API, commandMenu, details, expect, field, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const KNOWN = "General knowledge";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
 
 const memories = (page: Page) => page.getByRole("region", { name: "Memories", exact: true });
 /** The page's own menu: a button for each memory. Its name also says how many of the agent's changes wait there. */
@@ -72,7 +61,6 @@ async function pick(page: Page, label: string) {
   return agentSide(page, label);
 }
 /** New item is in the command menu, from the search field in the top bar. */
-const commandMenu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
 const openCommandMenu = async (page: Page) => {
   await page.getByRole("button", { name: "Search or run a command" }).click();
   await expect(commandMenu(page)).toBeVisible();
@@ -82,9 +70,6 @@ const openNewItem = async (page: Page) => {
   await (await openCommandMenu(page)).getByRole("option", { name: "New item" }).click();
   return page.getByRole("dialog", { name: "New item" });
 };
-/** The details beside the list, and one of their fields by the name a draft sets it with. */
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
-const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
 type Kept = { text: string; by: string; at: string | null }[];
 const memoryOf = async (request: APIRequestContext, field: string) =>
   ((await (await request.get(`${API}/api/memories/${field}`)).json()) as { memory: { task: string; ownTask: boolean; on: boolean; entries: Kept; asCame: boolean } }).memory;

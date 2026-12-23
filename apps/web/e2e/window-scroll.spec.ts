@@ -5,7 +5,8 @@
  * small window the views shrink, and what doesn't fit scrolls in the page beside the menu
  * (routes/_site/views.$type.tsx), so the graph's zoom buttons are still within reach.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support";
 
 const PAGES = ["/views/graph?focus=jira:SHOP-14", "/views/list?focus=jira:SHOP-14", "/views/board?focus=jira:SHOP-14", "/views/plan?focus=jira:SHOP-14", "/activity", "/settings"];
 

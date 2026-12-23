@@ -9,7 +9,8 @@
  * looked for, pixel by pixel, in what reaches the clipboard. GitHub isn't asked: its address
  * answers with a stand-in page here.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support";
 
 declare global {
   interface Window {

@@ -16,25 +16,10 @@
  * writes with my answer in that word's place; and in a question's conversation the chat agent
  * hands the field what I answered, as I said it.
  */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, details, expect, field, openItem, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 const agentPanel = (page: Page) => page.getByRole("complementary", { name: "Agent" });
-const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
-const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
 const answer = (page: Page, name: string) => details(page).locator(`[data-field-suggestion="${name}"]`);
 const pressAt = async (page: Page, name: string, label: string) => {
   await field(page, name).hover();

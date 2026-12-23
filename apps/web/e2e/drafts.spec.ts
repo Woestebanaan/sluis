@@ -3,23 +3,11 @@
  * view (unless the Filter menu's Drafts is at Hide; at Only, nothing else), and apply or discard one where it
  * waits: in its item's activity or on the activity page, or for a new item, in the draft item's details.
  */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, details, expect, openItem, test, toast } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
 
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
 /** Picks what the view does with drafts: the Drafts row, last in the filter bar's Filter menu. */
 async function draftsTo(page: Page, mode: "Show" | "Only" | "Hide") {
   await page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Filter", exact: true }).click();
@@ -28,10 +16,6 @@ async function draftsTo(page: Page, mode: "Show" | "Only" | "Hide") {
 }
 /** The filter bar's chip that says drafts are hidden. */
 const draftsHidden = (page: Page) => page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Drafts are hidden: show them again" });
-/** The selected item, in the sidebar beside every page. It says whether it's collapsed (`data-state`), and it's hidden while nothing is selected. */
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
-/** Opens an item's details, beside the list. */
-const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
 /** An item's activity, in its details. */
 const activity = (page: Page) => details(page).getByRole("region", { name: "Activity" });
 

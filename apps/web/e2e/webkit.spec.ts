@@ -4,7 +4,8 @@
  * report's screenshot selected the whole of it there, blue, instead of drawing a box
  * (components/screenshot-editor.tsx); and the window itself mustn't scroll (index.css).
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Report a bug" });
 const selected = (page: Page) => page.evaluate(() => !getSelection()!.isCollapsed);

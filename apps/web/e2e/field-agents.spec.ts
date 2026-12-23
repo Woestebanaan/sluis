@@ -25,20 +25,8 @@
  * dialog's first description is "## What to do", then the title and the notes, each as such a
  * sentence.
  */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, details, expect, field, openItem, test } from "./support";
 
 const memories = (page: Page) => page.getByRole("region", { name: "Memories", exact: true });
 /** A field in the Memories page's own menu, and the memory picked there beside it. */
@@ -52,9 +40,6 @@ const addFieldAgent = async (page: Page, label: string) => {
   await pageMenu(page).getByRole("button", { name: "Add a field agent" }).click();
   await page.getByRole("option", { name: new RegExp(`^${label}`) }).click();
 };
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
-const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
-const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
 /** What a press gave, under its field. */
 const answer = (page: Page, name: string) => details(page).locator(`[data-field-suggestion="${name}"]`);
 /** The agent's button at a field, which shows with the pointer there. */

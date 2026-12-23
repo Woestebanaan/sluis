@@ -3,7 +3,8 @@
  * bar has them: they walk the trail behind, and each sits disabled at its end of the trail. The
  * pages are reached through the menu on the left, as a person would reach them.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support";
 
 /** The start page, which a page that isn't there links to. */
 const START = /:14173\/$/;

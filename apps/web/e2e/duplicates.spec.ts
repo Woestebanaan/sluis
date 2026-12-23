@@ -3,25 +3,10 @@
  * and deciding on each pair. The decision stays in this app; "Same work" on two items of one
  * tool drafts that tool's Duplicate link, which reaches it only once applied.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { API, details, expect, test, toast } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const PAIR = "ado:1231~jira:SHOP-14";
 
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
-/** The selected item, in the sidebar beside every page. */
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 
 test("an item's details show the judge's verdict and reason, and 'Same work' links the pair here", async ({ page, request }) => {
   await request.post(`${API}/__test/verdict`, { data: { pairId: PAIR, verdict: "duplicate", confidence: 0.93, reason: "Both show the expected delivery date in the cart." } });

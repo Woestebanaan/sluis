@@ -3,22 +3,10 @@
  * reorder cards, create, link, delete, revert, and the conflict dialog. Each test
  * starts from the sample data again, because they all change it.
  */
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { API, details, expect, openItem, test, toast } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  // Leave the sample data as the other tests expect it.
-  await request.post(`${API}/__test/reset`);
-});
 
 /** Someone changes an item in the tool, behind the app's back. */
 async function changeInTool(page: Page, itemId: string, change: { title?: string; state?: string }) {
@@ -41,17 +29,11 @@ async function drag(page: Page, from: Locator, to: Locator, { below = false } = 
 }
 
 const card = (page: Page, id: string) => page.locator(`[data-card="${id}"]`);
-/** A toast with this text. Base UI hides toasts from the accessibility tree until they're focused or hovered, so this finds them by their slot. */
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
 const column = (page: Page, name: string) => page.getByRole("list", { name: `${name}, All cards` });
 /** Opens a stack on the board: the cards under one parent in one column. */
 const openStack = (page: Page, columnName: string, parentId: string) => column(page, columnName).locator(`[data-stack="${parentId}"]`).getByRole("button", { expanded: false }).click();
 /** The count beside a column's name. */
 const columnTotal = (page: Page, name: string) => page.locator("h3", { hasText: new RegExp(`^${name}$`) }).locator("xpath=following-sibling::*[1]");
-/** The selected item, in the sidebar beside every page. */
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
-/** Opens an item's details, beside the list. */
-const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
 const titleOf = (page: Page) => details(page).getByRole("heading", { level: 2 });
 const detailsTab = (page: Page, name: string) => details(page).getByRole("tab", { name, exact: true });
 /** Apply and its menu for the drafts that wait for the selected item, at the left of its header's buttons. */

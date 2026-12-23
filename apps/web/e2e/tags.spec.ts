@@ -3,23 +3,11 @@
  * "tech debt": chips in every view, the tag filter, a chip that filters, and editing an item's
  * tags in the details as a draft that Apply saves.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { API, details, expect, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
 
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 const rows = (page: Page) => page.locator("[data-row]");
 const filters = (page: Page) => page.getByRole("group", { name: "Filters" });
 /** The filter bar's tags to tick: Filter, then Tags. */

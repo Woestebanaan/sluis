@@ -5,19 +5,8 @@
  * it; a proposal elsewhere says which conversation it's from and opens it. The e2e agent's model
  * is scripted: "Next time, …" is worth keeping and nothing else is.
  */
-import { expect, test, type Locator, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./support";
 
 const card = (within: Locator, title: string) => within.getByRole("region", { name: title, exact: true });
 async function messageBox(page: Page) {
