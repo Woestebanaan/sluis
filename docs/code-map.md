@@ -83,7 +83,11 @@ A view is its URL (`packages/core/src/view-url.ts`, `apps/web/src/lib/view-spec.
 `Query` (`packages/core/src/query.ts` fills in defaults, `packages/db/src/query.ts` runs it): the
 flat fields the filter bar's fields edit, `where` for conditions with or and not, and `also`
 for exceptions. Every view's filters become SQL in one place, `filtersOf` in
-`packages/db/src/query.ts`, and are checked in memory for drafted items by `matchesQuery`.
+`packages/db/src/query.ts`, and are checked in memory for drafted items by `matchesQuery`. Every
+view starts from `viewFiltersOf` there, the query compiled with what its filters look up once (the
+graph's `viewOf` in `graph.ts`, `board.ts`, `list.ts` and `runQuery`); `selectItems` is the items
+with their assignee's and sprint's names, and `loadRelations` and `loadRelationsBetween` their links
+(`loadLinks`).
 
 **I change something** (`apps/web/src/lib/changes.tsx` is the one place every change goes
 through). An edit in the details becomes a draft first (`lib/item-drafts.ts`,
@@ -93,7 +97,8 @@ checks for a conflict, calls the tool's writer, records the change and re-syncs 
 else reaches a writer.
 
 **The agent drafts** (`apps/web/src/components/agent-sidebar.tsx`, with `agent-messages.tsx`, `agent-steps.tsx`, `agent-queue.tsx`, `lib/agent-examples.ts`, `lib/agent-commands.ts` (`/clear`), `lib/agent-queue.ts` and `lib/agent-conversations.ts` → `POST /agent/chat` in
-`apps/agent/src/app.ts`). The model calls tools from `packages/tools/src/tools.ts`, which call the
+`apps/agent/src/app.ts`). The model calls tools from `packages/tools/src` (`tools.ts` puts the list together, `agentTools`;
+each kind of tool has its file, such as `item-tools.ts`), which call the
 api's internal port (`packages/tools/src/internal-api.ts` → `apps/api/src/internal.ts` →
 `packages/db/src/agent-reads.ts` and `draft-store.ts`). A draft it proposes waits like any other
 until I apply it. The system prompt is `apps/agent/src/prompt.ts`; what the agent sees and sends
@@ -137,7 +142,7 @@ way an edit of mine goes (`POST /api/items/:id/draft`), and nothing before it dr
 `agent-sidebar.tsx`, the opening message from `lib/field-question.ts`). What I answer goes to
 `POST /agent/chat` with the question in its metadata; `apps/agent/src/notes.ts` writes the note
 in front of it, and the chat route adds `FIELD_QUESTION_PROMPT` and `suggestFieldTool`
-(`packages/tools/src/tools.ts`), which has the value checked on the same internal route as a
+(`packages/tools/src/field-tools.ts`), which has the value checked on the same internal route as a
 press. The tool's answer comes back in the conversation; the sidebar hands it on
 (`handedIn`, `useHandToField`), and the field it's for shows it (`useHandedSuggestion`). The
 title's and the description's agents ask only with May ask first on: their route then answers
@@ -146,7 +151,7 @@ the field in the New item dialog (`WrittenQuestion`).
 
 **A field's agent runs at many items** (M30), when I ask the chat to. The chat route makes a
 `fieldAgentRunner` on the turn's model (`apps/agent/src/field-runs.ts`) and hands it to
-`agentTools`; the model calls `run_field_agent` (`packages/tools/src/tools.ts`), which presses
+`agentTools`; the model calls `run_field_agent` (`packages/tools/src/field-tools.ts`), which presses
 the field's agent at each item in turn: the title's and the description's through
 `POST /internal/field-agents/:field/text` and `writing.ts`, any other through `…/press`,
 `field.ts` and `…/check`, as their buttons do. Each value is drafted through
@@ -203,7 +208,7 @@ window was in front of it (`tell` in `apps/api/src/terminals/life.ts`, M31), to
 | Drafts: overlay on views, words, validation, revert | `packages/core/src/drafts/` (one file each) |
 | Changing an item's type (M19) | `packages/core/src/drafts/type-change.ts` (the state that goes with it, what the tools refuse), each writer's `update`, the Type field in `apps/web/src/components/item-fields.tsx` |
 | Drafts in the database | `packages/db/src/drafts.ts` (the rows: drafts, applied changes, own links, decisions), `draft-store.ts` (listing, checking, editing, reconciling), `apply-reads.ts` (what the apply path reads of the snapshot) |
-| Page cursors and "that page is gone" (400) | `packages/db/src/cursor.ts`; answered through the table in `apps/api/src/errors.ts` |
+| Page cursors and "that page is gone" (400) | `packages/db/src/cursor.ts` (`readCursor`, which every view reads a page's cursor with); answered through the table in `apps/api/src/errors.ts` |
 | What the public port answers when a route throws: a refusal in words by its class, or a 500 | `answerErrors` and its table in `apps/api/src/errors.ts`; the agent's port has its own in `internal.ts`. A route's input: `apps/api/src/input.ts` (`jsonBody`, `fieldOf`, `registerOpenFile`). What the api's tests are handed: `apps/api/src/test-support.ts` |
 | `GET /api/meta` | `packages/db/src/meta.ts`, `apps/api/src/app.ts` |
 | Board columns and lanes across the tools | `packages/core/src/board.ts` |
@@ -218,10 +223,10 @@ window was in front of it (`tell` in `apps/api/src/terminals/life.ts`, M31), to
 | The graph's tree and each tool's hierarchy | `packages/core/src/tree.ts` |
 | Exceptions (M21): items that show whatever the filters say | `Query.also` in `packages/core/src/schemas.ts`, `isException` in `query.ts`; `exceptionsOf` in `packages/db/src/query.ts`, a card's `also` and a level whose children are all exceptions in `graph.ts` (`showsAllUnder`); in the web app `lib/exceptions.ts`, `components/also-showing.tsx` (the filter bar's chip), `work-item-graph/use-exceptions.ts` (adding one from the graph or the Planning view), `loaded-tree.ts` (the "Show 37 that don't match" card) and `use-tree-pages.ts` (reading what's loaded again when they change) |
 | The query line (M22): the filters as text | `packages/core/src/query-text.ts` (`parseQueryText`, `printQueryText`, the errors), `Query.where` in `schemas.ts`, `whereMatches` in `query.ts`, `whereFilter` in `packages/db/src/query.ts`; `apps/web/src/components/query-line.tsx` (the line and the condition's chip), `lib/query-names.ts`; what it takes from JQL and WIQL in `docs/notes/query-language.md` |
-| The agent's queries and counts (M22, M23) | `agentQuerySchema`, `modelQuerySchema` (the query as a model writes it), `queryOfAgent` and the count's shapes in `packages/core/src/agent.ts`; `agentCount` and `agentNames` in `packages/db/src/agent-reads.ts`; `POST /internal/query` and `/internal/count` in `apps/api/src/internal.ts`; `count_work_items` in `packages/tools/src/tools.ts`; the prompt in `apps/agent/src/prompt.ts` |
+| The agent's queries and counts (M22, M23) | `agentQuerySchema`, `modelQuerySchema` (the query as a model writes it), `queryOfAgent` and the count's shapes in `packages/core/src/agent.ts`; `agentCount` and `agentNames` in `packages/db/src/agent-reads.ts`; `POST /internal/query` and `/internal/count` in `apps/api/src/internal.ts`; `count_work_items` in `packages/tools/src/item-tools.ts`; the prompt in `apps/agent/src/prompt.ts` |
 | What the model is sent of each tool, and what it reads when its input is refused | The tools' own JSON Schemas: `toolParameters()` in `packages/tools/src/tools.ts`, put in the request by `withOwnToolSchemas` in `apps/agent/src/model.ts`. "Nothing" as a model writes it (`""`, `None`, `null`): `meansNothing` and `said()` in `packages/core/src/agent.ts`. The refusal in words, with the field: `apps/agent/src/refused-input.ts` (also used by `evals/agent/run.ts`) |
 | Blocked, blocking and late items (`blocked = yes`, `end < a day`) | The conditions in `packages/core/src/schemas.ts` and `query-text.ts`; `blockedFilter`, `blockingFilter`, `factsAmong` and `spanDay` in `packages/db/src/query.ts`; in memory `conditionMatches` in `packages/core/src/query.ts` with `planSpan` and `dayCompares` in `dates.ts`; one item's `blockedBy` and `blocks` in `agentItem` (`packages/db/src/agent-reads.ts`) |
-| What a tool tells the model about its own query | `viewOpened` and `unlabeledFalseNote` in `packages/core/src/agent.ts`; `countView` in `packages/db/src/agent-reads.ts`; `POST /api/count` in `apps/api/src/app.ts`; `show_view`'s answer in `apps/web/src/components/agent-sidebar.tsx` (the chat), `apps/agent/src/app.ts` (MCP) and `evals/agent/run.ts`; the notes on search and count in `packages/tools/src/tools.ts` |
+| What a tool tells the model about its own query | `viewOpened` and `unlabeledFalseNote` in `packages/core/src/agent.ts`; `countView` in `packages/db/src/agent-reads.ts`; `POST /api/count` in `apps/api/src/app.ts`; `show_view`'s answer in `apps/web/src/components/agent-sidebar.tsx` (the chat), `apps/agent/src/app.ts` (MCP) and `evals/agent/run.ts`; the notes on search and count in `packages/tools/src/item-tools.ts` |
 | The graph's dashed lines for links between cards | `POST /api/tree/links` (`readTreeLinks` in `packages/db/src/graph.ts`), `apps/web/src/components/work-item-graph/relation-lines.ts` (which and where), `relation-edge.tsx` (drawing), the toggle in `graph-toolbar.tsx` |
 | The app's icon (the logo), in the top bar, the browser's tab and the title bar on Windows and Linux | `apps/desktop/shell/src-tauri/icons/icon.svg` (the drawing, the one copy), `apps/web/scripts/render-icons.mjs` (writes from it the Mac's `icon.png`, `public/app-icon.svg` as a copy, `public/favicon.svg` and `docs/logo.svg`), `apps/web/src/components/logo.tsx` (shows `app-icon.svg` in the top bar in a browser), `TitleBarMark` in `apps/web/src/components/window-buttons.tsx` (shows it in the title bar) |
 | Report a bug: the top bar's bug, the dialog, its screenshot and GitHub's new-issue form | `apps/web/src/components/bug-report.tsx` (the button with its dot while a report is kept, and the dialog, beside Sync now in `top-bar.tsx`), `lib/bug-report.ts` (the title, the body, the address and the technical details), `lib/screenshot.ts` (the screenshot: the shell's, or the page drawn with modern-screenshot in a browser; the boxes burnt in; the clipboard), `components/screenshot-editor.tsx` and `lib/screenshot-boxes.ts` (Hide and Mark boxes drawn on it, in the report), the shell's `screenshot` command in `apps/desktop/shell/src-tauri/src/screenshot.rs` (the web view's own snapshot, per system), `lib/recent-errors.ts` (the last errors this window met, noted by the query client's caches in `main.tsx`); `e2e/bug-report.spec.ts`, and `e2e/webkit.spec.ts` for a drag in WebKit; what GitHub takes: `docs/notes/bug-reports.md` |
@@ -232,7 +237,7 @@ window was in front of it (`tell` in `apps/api/src/terminals/life.ts`, M31), to
 | Variables, `${variable:name}`, and Settings › Variables (M38) | What a reference is, filling one in, sluis's own names and what they're made from, the checks on mine and the page's list: `packages/core/src/variables.ts`. Where a line is filled in before its check, kept as it's written, and held for my yes: `readLine` and `resolveSettings` in `settings-layers.ts`. `variables.jsonc`: `packages/settings/src/variables-store.ts`, opened by the settings' store (`store.ts`: `variables`, `valuesFor`, `state().written`); this computer's address, name and user: `machine.ts` there. The chat model's context, asked of its server and kept (`sluis.chatContext`): `apps/api/src/chat-context.ts`, and `readModelContext` in `packages/db/src/settings.ts`. The routes, public port only: `apps/api/src/variables-routes.ts`. What refuses to start without a value: `variablesMissing`, in `terminals/life.ts` and `packages/mcp-servers/src/pool.ts`. The section: `apps/web/src/components/variable-settings.tsx`; what each is now, under a setting: `variables-now.tsx`. The Qwen Code kind that names the chat model's: `kindOfTemplate` in core's `terminals.ts` |
 | Secrets by name, and Settings › Secrets (M28) | What a name and a reference (`${secret:name}`) are, what a secret is for (reading or changing), the day it runs out and the page's list: `packages/core/src/secrets.ts`. The six settings that name one: `secret` in `settings-list.ts`; which secret each uses: `secretsUsed` in `settings-layers.ts`. Listing, saving and removing one, sealed with the key its use has, and its day: `listSecrets`, `saveNamedSecret`, `saveSecretDay`, `removeNamedSecret` in `packages/db/src/settings.ts` (`openSecrets` there refuses one saved for the other use). Which tokens run out soon, for the banner and the daily check: `tokenDatesOf` and `tokenExpiryOf` in `packages/core/src/settings-values.ts`. The routes, public port only: `apps/api/src/secrets-routes.ts`. The section, a table with New secret in a dialog: `apps/web/src/components/secret-settings.tsx`; how near a secret's day is and which secrets want looking at, for the table and the mark in the page's menu: `apps/web/src/lib/secret-rows.ts` |
 | Terminals: clusters, the settings and the shapes (M31) | `apps/api/src/terminals`, `packages/clusters/src`, `packages/core/src/terminals.ts`, `apps/web/src/components/terminals`. Part by part in "Terminals: the page and the api" and "Terminals: clusters, the settings and the shapes", below the table |
-| A terminal's screen, read by the agent once for each yes (M33) | The tool's input, the read's and the answer's shapes, blanking out (`blankSecrets`), the lines it gets (`screenForAgent`) and the frame (`framedScreen`): `packages/core/src/terminal-reads.ts`. The tool `read_terminal` (`readTerminalTool`) in `packages/tools/src/tools.ts`, with the client's `askTerminalRead`, `waitTerminalRead` and `cancelTerminalRead` in `internal-api.ts`; its prompt line in `terminalsPart`, `apps/agent/src/prompt.ts`. The agent's port: `POST /internal/terminal-reads` and `…/:id/wait`, `…/:id/cancel` in `apps/api/src/internal.ts`, handed `terminalReads` as functions. The reads, in memory: `apps/api/src/terminals/reads.ts`, made in `apps/desktop/src/desktop.ts` (and `e2e-server.ts`) for both ports; the screen's lines with the secrets blanked out: `readScreen` in `life.ts`, from `lines()` in `screen.ts` and `session.ts`; my answer: `GET /api/terminals/reads`, `POST …/reads/:id/allow` and `…/decline` in `routes.ts`. The page: the card `apps/web/src/components/terminals/terminal-read.tsx`, placed for each `read_terminal` call in `agent-messages.tsx`, with its step in `agent-steps.tsx` and `useTerminalReads` in `lib/queries.ts`. The eval runner reads `given.screen` (`evals/agent/run.ts`) |
+| A terminal's screen, read by the agent once for each yes (M33) | The tool's input, the read's and the answer's shapes, blanking out (`blankSecrets`), the lines it gets (`screenForAgent`) and the frame (`framedScreen`): `packages/core/src/terminal-reads.ts`. The tool `read_terminal` (`readTerminalTool`) in `packages/tools/src/terminal-tools.ts`, with the client's `askTerminalRead`, `waitTerminalRead` and `cancelTerminalRead` in `internal-api.ts`; its prompt line in `terminalsPart`, `apps/agent/src/prompt.ts`. The agent's port: `POST /internal/terminal-reads` and `…/:id/wait`, `…/:id/cancel` in `apps/api/src/internal.ts`, handed `terminalReads` as functions. The reads, in memory: `apps/api/src/terminals/reads.ts`, made in `apps/desktop/src/desktop.ts` (and `e2e-server.ts`) for both ports; the screen's lines with the secrets blanked out: `readScreen` in `life.ts`, from `lines()` in `screen.ts` and `session.ts`; my answer: `GET /api/terminals/reads`, `POST …/reads/:id/allow` and `…/decline` in `routes.ts`. The page: the card `apps/web/src/components/terminals/terminal-read.tsx`, placed for each `read_terminal` call in `agent-messages.tsx`, with its step in `agent-steps.tsx` and `useTerminalReads` in `lib/queries.ts`. The eval runner reads `given.screen` (`evals/agent/run.ts`) |
 | A terminal's memory and processors (M31) | The limit a start sends, and why the cluster ended one: `packages/clusters/src/terminal.ts` (`resourcesOf`, `endedBecause`). The guard in the container, which ends the command that uses the most close to the limit: `packages/clusters/src/memory-guard.ts`, told to the page by `took` in `apps/api/src/terminals/life.ts`. What a cluster gives one terminal: `limits` in `terminal.ts`, `limitScale` in `packages/core/src/terminals.ts`, and the sliders, `apps/web/src/components/terminals/limit-slider.tsx` |
 | What a kind of terminal needs that its network won't let through (M33) | From the settings alone: `packages/core/src/kind-addresses.ts` (`kindAddresses`, `kindAddressChecks`). Said in `apps/web/src/components/terminals/new-terminal-dialog.tsx`, for the network and the cluster chosen, and read by the agent with the settings (`agent-settings.ts` in core). Whether a cluster holds a terminal to its network: `testNetwork` in `packages/clusters/src/terminal.ts` and `apps/api/src/terminals/life.ts`, kept by `packages/db/src/cluster-networks.ts` |
 | External MCP servers (M32) | `packages/mcp-servers`, `apps/api/src/mcp-servers`, `packages/core/src/mcp-servers.ts`, `apps/web/src/components/mcp-servers`. Part by part in "External MCP servers", below the table |
@@ -241,7 +246,7 @@ window was in front of it (`tell` in `apps/api/src/terminals/life.ts`, M31), to
 | A field's agent and its memory (M30, M35) | `packages/core/src/field-agents.ts`, `apps/agent/src/field.ts`, `apps/web/src/components/memories-page.tsx`. Part by part in "A field's agent and its memory", below the table |
 | General knowledge, and `memories.jsonc` (M30) | `packages/memories/src/store.ts`, `packages/core/src/knowledge.ts`. Part by part in "General knowledge, and `memories.jsonc`", below the table |
 | Searching the settings (M28) | The search over the list's titles, ids and descriptions: `searchSettings` in `packages/core/src/settings-search.ts`. The field and its results on the page, and the words a section is found by: `SearchBox`, `SearchResults` and `words` in `apps/web/src/components/settings-page.tsx` |
-| The agent reads sluis's own settings (M33) | What it reads, from plain facts: `agentSettingsReading` in `packages/core/src/agent-settings.ts` (a section's settings with their values, where each is from, restricted or not, a line that waits and what's wrong, and what sluis last found in words; without a section, what's wrong in each), with `settingPlace` for `show_setting`. The route: `GET /internal/settings` in `apps/api/src/internal.ts`, gathered by `apps/api/src/agent-settings.ts` (the settings' state handed in by `apps/desktop/src/desktop.ts` as `settingsStateForAgent`, never the store; `listSyncStates`, `listSecrets`, `readJobRuns`, `readClusterNetworks`, `listTerminals` from `packages/db`). The tools: `read_settings` (`readSettingsTool`) and the client tool `show_setting` in `packages/tools/src/tools.ts`, the chat's only; the prompt's part `SETTINGS_PART` in `apps/agent/src/prompt.ts`; the page's half of `show_setting` and its steps in `apps/web/src/components/agent-sidebar.tsx` and `agent-steps.tsx`; the scripted model's "Check the settings" in `apps/agent/test/fake-llm.ts`. **A change it proposes**: what may be proposed and the check (`agentMayPropose`, `checkSettingsProposal`, `settingsProposalView`) in the same core file; kept in `settings_proposals` by `packages/db/src/settings-proposals.ts` from `POST /internal/settings/proposals`; read, applied (through the same checks as `PATCH /api/settings`) and declined in `apps/api/src/settings-routes.ts`; the tool `propose_settings` in `packages/tools/src/tools.ts`; the card in `apps/web/src/components/settings-proposal.tsx`, placed under the answer by `settingsProposalIdsOf` (`agent-steps.tsx`) in `agent-messages.tsx` |
+| The agent reads sluis's own settings (M33) | What it reads, from plain facts: `agentSettingsReading` in `packages/core/src/agent-settings.ts` (a section's settings with their values, where each is from, restricted or not, a line that waits and what's wrong, and what sluis last found in words; without a section, what's wrong in each), with `settingPlace` for `show_setting`. The route: `GET /internal/settings` in `apps/api/src/internal.ts`, gathered by `apps/api/src/agent-settings.ts` (the settings' state handed in by `apps/desktop/src/desktop.ts` as `settingsStateForAgent`, never the store; `listSyncStates`, `listSecrets`, `readJobRuns`, `readClusterNetworks`, `listTerminals` from `packages/db`). The tools: `read_settings` (`readSettingsTool`) and the client tool `show_setting` in `packages/tools/src/settings-tools.ts`, the chat's only; the prompt's part `SETTINGS_PART` in `apps/agent/src/prompt.ts`; the page's half of `show_setting` and its steps in `apps/web/src/components/agent-sidebar.tsx` and `agent-steps.tsx`; the scripted model's "Check the settings" in `apps/agent/test/fake-llm.ts`. **A change it proposes**: what may be proposed and the check (`agentMayPropose`, `checkSettingsProposal`, `settingsProposalView`) in the same core file; kept in `settings_proposals` by `packages/db/src/settings-proposals.ts` from `POST /internal/settings/proposals`; read, applied (through the same checks as `PATCH /api/settings`) and declined in `apps/api/src/settings-routes.ts`; the tool `propose_settings` in `packages/tools/src/settings-tools.ts`; the card in `apps/web/src/components/settings-proposal.tsx`, placed under the answer by `settingsProposalIdsOf` (`agent-steps.tsx`) in `agent-messages.tsx` |
 | Settings as a file, `settings.jsonc` (M28) | `packages/core/src/settings-list.ts`, `packages/settings/src/store.ts`. Part by part in "Settings as a file, `settings.jsonc`", below the table |
 | AI on or off (Settings, under AI), and what hides with it | No setting of its own: on while the chat model has its address and its name. `aiSettingsOf` in `packages/core/src/settings-values.ts` makes the model from the two, `aiOn` in `settings.ts` says whether there is one; `meta.ai` from `GET /api/meta` (`apps/api/src/app.ts`); `readAgentModel` gives the agent no model while there's none (`AI_OFF` in `apps/agent/src/model.ts`); the worker uses each model once it's set (`modelSettingsOf` in `apps/worker/src/models.ts`). The line the switch there was (`ai.enabled`) left in a file: `GONE_SETTINGS` in `settings-list.ts`, passed over by `resolveSettings` and taken out by the store's `change`. On the page: the badge on Chat model in `ai-settings.tsx`. In the web app `useAiOn` (`lib/queries.ts`, with what the api said last kept as `planner.ai` for a load that's still asking) leaves out the agent's sidebar (`routes/_site.tsx`), Ask the agent (`command-menu.tsx`) and the writing buttons (`new-item-dialog.tsx`, `DescriptionField` in `item-fields.tsx`) |
 | Who "me" is: found from each read token, or picked under the connection | `whoAmI` in `packages/connectors/src/{jira,azure-devops,github}/reader.ts` (how each tool is asked: `docs/notes/who-am-i.md`); `detectMe` in `apps/worker/src/jobs.ts` (a connection's first poll, every full sync); kept by `saveDetectedMe` in `packages/db/src/settings.ts` (`me-found`), which is the layer under the settings `connections.jira.me`, `connections.azureDevOps.me` and `connections.github.me`; `myIdsOf` in `packages/core/src/settings-values.ts`; a chosen one must be someone the sync has seen (`isKnownPerson`, checked in `apps/api/src/settings-routes.ts`); used by `GET /api/meta` (`me`), `/internal/meta`, and the sync's notifications; the pick in this window while nobody is named: `apps/web/src/lib/me.ts` |
@@ -259,7 +264,7 @@ window was in front of it (`tell` in `apps/api/src/terminals/life.ts`, M31), to
 | Live updates | `packages/db/src/events.ts`, `apps/api/src/events.ts` (the hub, and `tellPages`, which a route announces with), `apps/web/src/lib/live-updates.ts` |
 | Who may call (no sign-in since M27: the desktop app's own window, and the agent's token) | `apps/desktop/src/key.ts` (the key made at each start), `apps/desktop/src/web.ts` (the Host check, `/agent` passed on with the agent's token), `apps/api/src/origin.ts` (same origin), `apps/agent/src/auth.ts` (only what carries the agent's token) |
 | Environment variables (how a process runs; no tool, token or model: those are Settings') | `apps/*/src/env.ts`, `packages/connectors/src/config.ts`, `packages/db/src/secrets.ts` (the two settings keys), `.env.example` |
-| Traces, metrics, logs | `packages/telemetry/src/index.ts` (`ConsoleLineProcessor` writes each log line at once, so a refusal to start is seen), `apps/worker/src/telemetry.ts` |
+| Traces, metrics, logs | `packages/telemetry/src/index.ts` (`ConsoleLineProcessor` writes each log line at once, so a refusal to start is seen), `apps/worker/src/telemetry.ts`. The agent's: `apps/agent/src/tracing.ts` (`toolCallMiddleware` around the model's calls; the tracer and the meter are OpenTelemetry's own, asked for by `agentTracer` and `agentMeter` under the service's name, `AGENT_SERVICE`) |
 | Looking after it: the data folder, the log, rotating tokens, lost keys, Reset, a backup | `docs/runbook.md`. There's no deployment since M27: the cluster's chart and images left the repository on 2026-12-08 (`PLAN.md` section 16) |
 | The desktop app (M25, M26): everything in one process, no cluster | `apps/desktop/src/desktop.ts`. File by file in "The desktop app: everything in one process", below the table |
 | The desktop app's shell (M25, M27): the window, and the app as a file | `apps/desktop/shell/src-tauri/src/main.rs`, `apps/desktop/shell/build.mjs`. Part by part in "The desktop app's shell", below the table |
@@ -301,7 +306,7 @@ The features with the most parts have a part of their own here, in the table's o
     take only its `stateOf` and `PARTLY`, for a checkbox that's partly on.
 - **The agent's proposal**: its card in the chat panel, `terminal-proposal.tsx` (Start… and Don't
   start), placed under the answer by `terminalProposalIdsOf` in `agent-steps.tsx` and read with
-  `useTerminalProposal`. The tool is `propose_terminal` in `packages/tools/src/tools.ts`, given
+  `useTerminalProposal`. The tool is `propose_terminal` in `packages/tools/src/terminal-tools.ts`, given
   while terminals are on and never on the MCP endpoint; the prompt's part is in
   `apps/agent/src/prompt.ts`. The agent's port keeps a proposal, `POST /internal/terminal-proposals`
   in `apps/api/src/internal.ts`, with the kinds at `GET /internal/terminal-kinds`.
@@ -538,7 +543,9 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
     `apps/agent/src/writing.ts`. What the two buttons sent before they had a memory, recorded:
     `apps/agent/test/fixtures/writing-requests.json`.
   - The New item dialog's two routes, `/agent/chat/new-title` and `/agent/chat/new-description`
-    (`writeDescription`), beside the others in `apps/agent/src/app.ts` and `writing.ts`; the
+    (`writeDescription`), beside the others in `apps/agent/src/app.ts` and `writing.ts`: all four
+    writing routes are made by `writingRoute` in `app.ts`, and what each says when the api doesn't
+    answer is `API_AWAY` in `model.ts`. The
     request's shape and text (`newDescriptionRequestSchema`, `newDescriptionText`) in
     `packages/core/src/writing.ts`.
   - On the page: `useFieldAgentOn` in `apps/web/src/lib/queries.ts` (a button shows while AI, field
@@ -566,7 +573,7 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
     `proposeMemoryChange`.
   - My click is the public port's: `POST /api/memories/changes/:id/save`, `…/drop` and
     `/api/memories/changes/seen` in `memories-routes.ts`.
-  - The tool: `rememberDef` and `rememberTool` in `packages/tools/src/tools.ts`, among `agentTools`
+  - The tool: `rememberDef` and `rememberTool` in `packages/tools/src/memory-tools.ts`, among `agentTools`
     and not among `serverTools`, so the MCP endpoint has none. The prompt's part "Memories" is in
     `apps/agent/src/prompt.ts`.
   - On the page: the change shown whole with Save and Don't save,
@@ -605,7 +612,7 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
     `packages/db/src/field-presses.ts`.
   - The agent's port hands those over, `POST /internal/field-agents/:field/press` and `…/check` in
     `internal.ts`, with the client's `fieldPress` and `checkFieldValue`. The five reads it may use:
-    `fieldAgentTools` in `packages/tools/src/tools.ts`.
+    `fieldAgentTools` in `packages/tools/src/item-tools.ts`.
   - The press itself, `POST /agent/field` in `apps/agent/src/app.ts`: the reading, the answer in its
     form, one answer sent back, and the count of model calls, `apps/agent/src/field.ts`. llama.cpp
     gets the form in a call without tools: `llamaAdapter` in `model.ts`.
@@ -635,7 +642,7 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
     reads (`fieldQuestionNote`), that conversation's part of the prompt (`FIELD_QUESTION_PROMPT`),
     and what the chat agent hands a field (`suggestFieldInputSchema`, `fieldSuggestionSchema`,
     `fieldValueFromText`): `packages/core/src/field-question.ts`.
-  - The tool, `suggestFieldDef` and `suggestFieldTool` in `packages/tools/src/tools.ts`: it checks a
+  - The tool, `suggestFieldDef` and `suggestFieldTool` in `packages/tools/src/field-tools.ts`: it checks a
     value through `checkFieldValue`, cleans a text as the writing buttons do, drafts nothing, and is
     in neither `agentTools` nor `serverTools`.
   - The chat route gives a turn the tool and the prompt's part only when my last message carries a
@@ -663,7 +670,7 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
   - How many items a run takes, what it answers, the reason each draft gets and the progress event
     (`fieldRunSchema`, `fieldRunReason`, `FIELD_RUN_PROGRESS`): `packages/core/src/field-runs.ts`.
   - The tool, which loops, drafts each value as the agent's and says what came of it
-    (`runFieldAgentDef`, `runFieldAgentTool`, `FieldAgentRunner`), in `packages/tools/src/tools.ts`,
+    (`runFieldAgentDef`, `runFieldAgentTool`, `FieldAgentRunner`), in `packages/tools/src/field-tools.ts`,
     among `agentTools` and not among `serverTools`.
   - The presses, each its button's, on the turn's model (`fieldAgentRunner`):
     `apps/agent/src/field-runs.ts`, made in the chat route in `app.ts`.
@@ -707,7 +714,7 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
     `api.memories()` in the chat route (`apps/agent/src/app.ts`); the prompt's part "Memories" says
     when the agent adds to it by itself.
   - `remember` with `knowledge` in the field's place: `memorySaid` and `rememberTool` in
-    `packages/tools/src/tools.ts`, the ops in `packages/core/src/memory-changes.ts`.
+    `packages/tools/src/memory-tools.ts`, the ops in `packages/core/src/memory-changes.ts`.
   - The routes: `GET` and `PATCH /api/memories/knowledge` in `memories-routes.ts`, and `knowledge`
     in what `GET /internal/memories` answers (`internal.ts`).
   - On the page: `KnownSide` in `memories-page.tsx`; a conversation about it, `knowledgeTalkOf` in
@@ -740,7 +747,9 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
 - **The store** that reads, watches and writes it, says yes to what the window writes and holds what
   changed elsewhere: `openSettingsStore` in `packages/settings/src/store.ts`, opened by
   `apps/desktop/src/desktop.ts` (the file's name, a new file and the rename of a `settings.json`
-  from before: `SETTINGS_FILE`, `NEW_SETTINGS_FILE` and `EARLIER_SETTINGS_FILE` there).
+  from before: `SETTINGS_FILE`, `NEW_SETTINGS_FILE` and `EARLIER_SETTINGS_FILE` there). How the file
+  is followed and written whole is `packages/settings/src/followed-file.ts` (`follow`, `writeWhole`,
+  `keepSchema`), which `variables-store.ts` uses for `variables.jsonc` too.
 - **A new file** is filled in, every setting a comment with its default and what it does:
   `newSettingsFile` and `waitingLines` in `packages/core/src/settings-new-file.ts`, with
   `docs/settings.new.jsonc` what it makes, held to the list by its test. Taking the "//" off a line
@@ -863,7 +872,7 @@ with `shell/` is in `apps/desktop`; the others are in `apps/desktop/shell/src-ta
   `apps/api/src/e2e-server.ts` (the real routes on an in-memory database with the sample data), in
   Chromium; `e2e/webkit.spec.ts` in WebKit, the desktop app's window on a Mac and Linux, for what
   it does differently (the `webkit` project in `apps/web/playwright.config.ts`).
-- The agent's questions and expected outcomes are in `evals/agent/` (`cases.yaml`, and the questions the chat panel itself suggests in `suggested.yaml`).
+- The agent's questions and expected outcomes are in `evals/agent/` (`cases.yaml`, and the questions the chat panel itself suggests in `suggested.yaml`). What the four evals that ask the chat model share is `evals/agent/setup.ts`: the model the environment names (`chatModel`), a path as it was typed (`fromHere`), the cases to keep (`onlyThese`), the sample data in a database in memory (`sampleData`) and the api's agent port in the same process (`apiOn`).
 - A browser for them (M32, `given.browser` or `--browser`): `evals/agent/browser.ts` plays back Playwright MCP 0.0.87's tools (`browser/tools.json`) and its answers on six pages made up for the evals (`browser/pages/`, recorded in `browser/pages.json`), with its `browser_find` ported; `run.ts` hands it to the internal port as the api's MCP part, and `score.ts` checks a page read in part (`pageRead`), no server's tool for work items (`noServerCalls`) and what calls send (`callsLack`).
 - What a field's agent answers at a field I choose or set (`pnpm eval:fields`, M30): `evals/agent/fields.ts` presses the cases in `fields.yaml` on the sample data, through the agent's own code and the api's agent port, and `field-checks.ts` says whether a press met its case.
 - Whether a field's memory changes what its agent writes (`pnpm eval:memories`, M30): `evals/agent/field-memories.ts` on the descriptions and memories in `field-memories.yaml`, with the checks on a text in `writing-checks.ts` (was the memory followed, does the field's task still hold, which language it reads as). With `--ask` it runs the cases under `asking` there: May ask first, which should ask with nothing to go on and write with enough.

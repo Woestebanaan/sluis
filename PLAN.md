@@ -5015,7 +5015,7 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   (`memories-page.tsx`), from the menu on the left under Terminals, whose count there took the
   place of the mark in Settings' menu.
 - [x] **`remember`, and the click its change waits for** (2026-12-12). The chat agent's tool
-  (`rememberDef` in `packages/tools/src/tools.ts`): `show`, and `add`, `change`, `remove`,
+  (`rememberDef` in `packages/tools/src/memory-tools.ts`): `show`, and `add`, `change`, `remove`,
   `set_task`, `switch_on`, `switch_off`, `forget` as a proposal. **The click is held by the
   api and not by `needsApproval`** ("The click is held by the api", above): the agent's port
   proposes (`POST /internal/memories/:field/proposals`, and `GET /internal/memories` to
@@ -5142,7 +5142,7 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   differs from what was planned ("a tool of the page, as `show_view` is one"). A value has
   to pass the check a press's value gets, and that check is the api's: a tool of the page
   would have needed a route of its own for it, or would have shown values nobody checked.
-  So the tool (`suggestFieldTool` in `packages/tools/src/tools.ts`) takes the value as text,
+  So the tool (`suggestFieldTool` in `packages/tools/src/field-tools.ts`) takes the value as text,
   asks the api's existing check, and answers what Use would draft, or the problem with what
   the field takes for that item, for the model to give another. For the title and the
   description it cleans the text as their buttons do. It drafts nothing and is on neither
@@ -5191,7 +5191,7 @@ What a memory keeps in mind adds at most about 300 tokens to its prompt.
   and apply as the agent's other drafts, not a suggestion in the conversation with Use. And,
   asked while it was built, a hard rule for it: "All agents cannot change any item directly it
   should only be able to make a draft" (rule 3 reworded in `CLAUDE.md`, and principle 3 above).
-  **Built**: the chat's tool `run_field_agent` (`packages/tools/src/tools.ts`), `{ field,
+  **Built**: the chat's tool `run_field_agent` (`packages/tools/src/field-tools.ts`), `{ field,
   itemIds }`, at most 50 items a call and 10 for the description. It presses that field's
   agent at one item after another, each press the one its button makes, in the agent's
   process on the turn's model (`apps/agent/src/field-runs.ts`): the title's and the

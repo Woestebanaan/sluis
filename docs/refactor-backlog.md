@@ -22,8 +22,8 @@ entry when it's done.
   (`cancelRefetch: false`) can show old data when that request started before the change was
   stored, and skipping the event for a moment loses another tab's change. A clean fix needs the
   event to say which change it is about, so the tab that made it can ignore it.
-- **The tools sync one after the other.** `syncPoll` and `syncFull` in `apps/worker/src/jobs.ts`
-  could run the readers together. No gain while one tool is connected, and tools storing at
+- **The tools sync one after the other.** `syncProjects` in `apps/worker/src/jobs.ts`, the loop
+  `syncPoll` and `syncFull` share, could run the readers together. No gain while one tool is connected, and tools storing at
   once all match people by email in `people`, which would need a look first.
 - **An apply reads the item's discussion twice** (`applier.ts`, the conflict check and then the
   writer's own read), and all boards up to three times. Left: it's one request and two small
