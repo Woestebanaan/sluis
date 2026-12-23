@@ -6,7 +6,8 @@
  * refusal's own words. Anything else is the server's fault: logged, and a 500 that says no more.
  *
  * The public port only. The agent's port (internal.ts) answers its own way: what a file or a
- * folder says there is for the model to pass on, and never says where the skills are.
+ * folder says there is for the model to pass on ("Tell the person: …"), only on the routes that
+ * catch it, and anything else thrown there is a 500 that says no more.
  */
 import { MemoriesFileError, SkillsFolderError } from "@planner/core";
 import { safeErrorText, StaleRequestError } from "@planner/db";
