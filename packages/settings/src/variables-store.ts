@@ -12,9 +12,9 @@
  */
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { errorText, NEW_VARIABLES_FILE, readVariables, sameValue, variableNameProblem, VARIABLES_FILE, VARIABLES_SCHEMA_FILE, variablesJsonSchema, variableValueProblem, type Variables, type VariablesProblem } from "@planner/core";
+import { errorText, NEW_VARIABLES_FILE, readVariables, sameValue, variableNameProblem, VARIABLES_FILE, VARIABLES_SCHEMA_FILE, variablesJsonSchema, variableValueProblem, type Variables, type VariablesProblem, turns } from "@planner/core";
 import { changeSettingsText, readSettingsText, type FileWords } from "./file";
-import { follow, isMissing, keepSchema, turns, withoutMark, writeWhole } from "./followed-file";
+import { follow, isMissing, keepSchema, withoutMark, writeWhole } from "./followed-file";
 
 const WORDS: FileWords = { file: VARIABLES_FILE, line: "variable", key: "name" };
 

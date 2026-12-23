@@ -72,9 +72,10 @@ import {
   type VariableLayers,
   type Variables,
   type VariablesProblem,
+  turns,
 } from "@planner/core";
 import { changeSettingsText, readSettingsText, renameSettingLines, type FilledIn } from "./file";
-import { follow, isMissing, keepSchema, turns, withoutMark, writeWhole } from "./followed-file";
+import { follow, isMissing, keepSchema, withoutMark, writeWhole } from "./followed-file";
 import { readMachine, type ReadMachine } from "./machine";
 import { openVariablesStore, VariablesFileError, type VariablesChange } from "./variables-store";
 

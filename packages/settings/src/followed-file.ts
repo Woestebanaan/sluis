@@ -17,16 +17,6 @@ const LOOK_MS = 2_000;
 export const withoutMark = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 export const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
 
-/** One thing at a time: a reading never runs through a write, nor one write through another. */
-export function turns(): <T>(work: () => Promise<T>) => Promise<T> {
-  let last: Promise<unknown> = Promise.resolve();
-  return (work) => {
-    const mine = last.then(work, work);
-    last = mine.catch(() => undefined);
-    return mine;
-  };
-}
-
 /** Puts `text` in the place of the file's, in one move. When it can't, the file is as it was, and what kept it is thrown. */
 export async function writeWhole(file: string, text: string): Promise<void> {
   // A file that's a link to another place stays one: what it points at is replaced.

@@ -14,7 +14,7 @@
  *   it and a rename, so it's never half written. It writes over none it can't read.
  * - The folder is made when the first skill is written, or when I open it.
  */
-import { errorText, SKILL_FILE, SKILL_LIMITS, skillNameProblem, SkillsFolderError, type FoundSkill, type SkillsAccess, type SkillUpdate, type SkillText } from "@planner/core";
+import { errorText, SKILL_FILE, SKILL_LIMITS, skillNameProblem, SkillsFolderError, type FoundSkill, type SkillsAccess, type SkillUpdate, type SkillText, turns } from "@planner/core";
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { readSkillFile, writeSkillFile, type SkillFile } from "./file";
@@ -109,12 +109,7 @@ export function openSkillsStore(folder: string): SkillsStore {
   }
 
   // One change at a time, so one tried on a skill's words is written on those words.
-  let last: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = last.then(work, work);
-    last = next.catch(() => undefined);
-    return next;
-  };
+  const inTurn = turns();
 
   async function write(name: string, next: SkillText, before: SkillFile | undefined): Promise<void> {
     const at = path.join(folder, name);

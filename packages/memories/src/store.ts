@@ -49,6 +49,7 @@ import {
   type MemoriesUpdate,
   type MemoryName,
   type StoredMemories,
+  turns,
 } from "@planner/core";
 import { changeMemoriesText, readMemoriesText } from "./file";
 
@@ -114,16 +115,6 @@ function fileValueOf(memories: StoredMemories, without: readonly MemoryName[]): 
     if (stored && !without.includes(field)) fields[field] = fieldFileValue(stored);
   }
   return { ...(memories.knowledge && !without.includes(KNOWLEDGE) ? { [KNOWLEDGE]: knowledgeFileValue(memories.knowledge) } : {}), fields };
-}
-
-/** One thing at a time: a reading never runs through a write, nor one change through another. */
-function turns(): <T>(work: () => Promise<T>) => Promise<T> {
-  let last: Promise<unknown> = Promise.resolve();
-  return (work) => {
-    const mine = last.then(work, work);
-    last = mine.catch(() => undefined);
-    return mine;
-  };
 }
 
 /** The state, and who hears of a change of it: only one that differs is told. */
