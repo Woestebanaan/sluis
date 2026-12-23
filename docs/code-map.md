@@ -75,7 +75,7 @@ reader in `packages/db` and its shapes in `packages/core`:
 | Planning | `components/plan/` (`plan-view.tsx`, `plan-switches.tsx`, `time-scale.ts`, `plan-layout.ts`), with the graph's `use-tree-pages.ts` and `loaded-tree.ts` | `/api/tree/*` with `spans`, `/api/plan/critical-path` | `graph.ts`, `plan.ts` | `tree-pages.ts`, `plan.ts`, `dates.ts` |
 | Details | `components/item-details.tsx` and `item-*.tsx` | `/api/items/:id` | `items.ts` | `schemas.ts` |
 | Activity | `components/activity-*.tsx`; the search is the activity page's (`activity-page.tsx`), the job icons `job-icon.tsx` | `/api/activity` (`search`: `activityMatch` in `activity.ts`) | `activity.ts` (which job stored a version and who changed it: `work_item_versions.synced_by`, `changed_by`, written by `upsertSyncedItems` in `sync.ts`) | `history.ts`, `jobs.ts` |
-| Terminals (`PLAN.md` M31, in every release since 0.64.0: the page, the agent's proposal, sluis's MCP server in a terminal, and the shell's folder dialog and downloads; what's still to try in the built app is in `PLAN.md`, section 19) | The page `components/terminals/terminals-page.tsx`: the list, where the selected row and a row the pointer or the focus is on show Stop while it runs and Remove behind a yes otherwise (`RowButton`, the one `RemoveDialog` on the page), the selected one in the address (`?terminal=`), its bar with Show the task and Files, and the lines on how it started or ended; Files beside it, `files-panel.tsx`: what changed or all of it as a tree (`lib/file-tree.ts`), each file marked, a tick for each file and folder, an arrow that downloads one, and Download and Update originals for the ticked ones, with Update originals' yes in `home-dialog.tsx`; `?new`, `?for=<item>` and `?proposal=<id>` open New terminal. The agent's proposal: its card in the chat panel, `terminal-proposal.tsx` (Start… and Don't start), placed under the answer by `terminalProposalIdsOf` in `agent-steps.tsx`, read with `useTerminalProposal`. The terminal itself, `terminal-screen.tsx`: xterm.js on the stream's events, what's typed and the window's size as posts, the stream asked for again when it's over, refused or silent. New terminal, `new-terminal-dialog.tsx`: the task, a work item searched for with `ItemSearch` from `parent-search.tsx` or none, with Show, and Context, my own words (`words` on a start), the kind with its config files by path, each with Show (`ConfigFiles`), the cluster, the folders whose copies go in (each looked at first, with Copy them too for its `.git`'s sign-ins), the secrets by name with Leave out and Add, the network for this start, the kind's to start with, with its list and the warning when nothing is listed (`NOTHING_LISTED_WARNING` in core), and only the internet on a cluster known not to hold it (`networkChoosable`), and the MCP servers' trees of tools for this start (`mcp-tree.tsx`, the dialog's tree; Settings and the files' panel take only its `stateOf` and `PARTLY`, for a checkbox that's partly on). The menu's button with its count (`TerminalsItem` in `nav-menu.tsx`), Terminals and New terminal in `command-menu.tsx`, Open a terminal in `item-actions.tsx`, a button of its own beside the group of actions: all only while terminals are on (`useTerminalsOn` in `lib/queries.ts`). `useTerminals` in `lib/queries.ts`, read again on `terminals.changed` (`lib/live-updates.ts`). Settings › Terminals: the section `components/terminals/terminal-settings.tsx`, and the controls of its settings in `terminal-controls.tsx` (kubectl's file as `KUBECONFIG` writes it, the contexts with the look before one is switched on and Make it ready, the Mac's Local Network link under one on the local network that doesn't answer (`LocalNetworkHint`, `mayBeOnLocalNetwork` in core), whether one switched on holds a terminal to its network, with Test again, tested after a switch-on (`NetworkLine`), and a pod's list not to be chosen where none does (`useUnheld`), the pods (a kind of terminal each, and `kind` in the code) with their secrets by name and their config files, `KindFiles`, with Add a file from `CONFIG_FILE_TEMPLATES` and the line beside Setup when its setup writes over one, from `configFilesOverwritten`, the hours an ended one stays); `useTerminalClusters` in `lib/queries.ts` | `apps/api/src/terminals`, public port only, and the only folder that imports `packages/clusters` (hard rule 9, `.dependency-cruiser.cjs`). `routes.ts`: `GET` and `POST /api/terminals`, `POST …/:id/stop`, `DELETE …/:id` (`?forget=true`: the list alone), `POST …/:id/seen`, `GET …/:id/task`, `GET /api/terminals/task?item=`, `POST /api/terminals/folder`, `GET /api/terminals/proposals/:id` and `POST …/proposals/:id/decline`, `GET …/:id/files`, `…/files/one?path=`, `POST …/files/ticked` (a download's list, kept for 10 minutes) and `GET …/files/archive?which=changed|ticked|all` (streamed by `download`), `POST …/files/home/look` and `…/files/home` (Update originals), the stream `GET …/:id/stream` with `POST …/:id/input`, `…/size` and `…/looking`; and the clusters' `GET /api/terminals/clusters` (`clusters-view.ts`, with what's known of each enabled one's network), `POST /api/terminals/clusters/look`, `POST /api/terminals/clusters/network` (the test container, `testNetwork` in `life.ts` and `packages/clusters/src/terminal.ts`; what it and each start find, `cluster_networks` in `packages/db/src/cluster-networks.ts`; a list refused at a start where it isn't held, `networkChoosable` in core). `life.ts`: a start in its order (the task's file from the item, the proposal and my words, or `noTaskFile`; the network chosen for it or the kind's, kept in its `profile`), bringing one up (the names in its network looked up in the container and let through, `letNamesThrough`; the kind's config files written before the setup), holding its stream, hearing its bell and its end, the look at the cluster when sluis starts, Stop and Remove. `folders.ts`: a folder of mine read for a copy (`.gitignore` with `ignore`, what's refused, the sign-ins in `.git/config`, the limits) and the archive that carries it in, with the list of what went in. `files.ts`: the marks against that list, and a download's archive written again from the container's. `home.ts`: Update originals, the only write in a folder of mine (hard rule 9): where a file goes home, what's there now against what went in, and the write from the container's tar, beside each file and then over it. `mcp.ts`: sluis's MCP server in a terminal, the relay that takes an opening from the container's hold, checks its token and switch, and posts each line to the agent's `/agent/mcp` with the tools ticked for it (`agentMcp`, the header `MCP_TOOLS_HEADER` in `packages/core/src/agent.ts`, which `apps/agent/src/mcp.ts` narrows its tools to; the token, one for every terminal, is made in `life.ts` from the settings key); the drafts' label from the terminal's name is `mcpDraftsSummary` in `packages/core/src/agent.ts`, read in `apps/agent/src/app.ts`. `session.ts`: one stream for many windows. `screen.ts`: the screen the backend keeps (`@xterm/headless`; `screen-writer.js` with its types beside it). Made in `apps/desktop/src/desktop.ts`, which lets a start under way finish (`writes.ts`) and names the data folder and the copies beside it as never to be copied | `terminals` (`packages/db/src/terminals.ts`; a start's secrets opened by `readTerminalSecrets` in `settings.ts`), `terminal_proposals` (`terminal-proposals.ts`: kept by the agent's port, `POST /internal/terminal-proposals` in `apps/api/src/internal.ts`, with the kinds at `GET /internal/terminal-kinds`; the tool `propose_terminal` in `packages/tools/src/tools.ts`, given while terminals are on, never on the MCP endpoint; the prompt's part in `apps/agent/src/prompt.ts`) | `packages/core/src/terminal.ts`, `terminals.ts`, `terminal-proposal.ts` and `task-file.ts` |
+| Terminals | `components/terminals/` | `/api/terminals/*`, in `apps/api/src/terminals` | `terminals.ts`, `terminal-proposals.ts`, `cluster-networks.ts` | `terminal.ts`, `terminals.ts`, `terminal-proposal.ts`, `task-file.ts`. All of it: "Terminals: the page and the api", under "Finding a feature" |
 | The start page, and the pages' shortcuts | `/`: `components/start-page.tsx` (its rows by how far I am), its mark `MarkLine` in `components/logo.tsx` (`public/mark.svg`, written by `scripts/render-icons.mjs`). The shortcuts: what one is, what's refused and when it's pressed in `packages/core/src/shortcuts.ts`; the settings `shortcuts.*`; `components/shortcut-settings.tsx` and `shortcut-control.tsx`; `lib/page-shortcuts.ts`, read by the menu, the start page and `components/command-menu.tsx`, which listens for them | `/api/settings`, `/api/secrets`, `/api/meta` | | |
 | Command menu | `components/command-menu.tsx` (its commands and their groups; Open settings.jsonc is one, and started nowhere else but from a row's gear: `api.openSettingsFile`, `POST /api/settings/open`, `apps/desktop/src/open-file.ts`); which show for what's typed, and with nothing typed only Go to and Create: `matchingCommands` in `lib/command-search.ts` | `/api/views/resolve` | `views.ts`, `query.ts` | `views.ts`, `query.ts` |
 
@@ -229,18 +229,18 @@ window was in front of it (`tell` in `apps/api/src/terminals/life.ts`, M31), to
 | Settings: the connections and AI with its models (M24), the only place they come from | Each is a setting, a line of `settings.jsonc` (below). The shapes the services take, made from the lines: `connectedTools`, `unfinishedConnections`, `aiSettingsOf`, `tokenSecretOf`, `modelKeySecretOf` in `packages/core/src/settings-values.ts`; the older shapes and words in `packages/core/src/settings.ts`. Opening the tokens and keys the settings name: `readToolAccess`, `readModelAccess`, `readAgentModel` in `packages/db/src/settings.ts` (`app_secrets` through `secrets.ts`, which seals with the data folder's `settings.key` and `write.key`); `fromSettings` builds again after a change. What the page asks a model server: `POST /api/settings/ai/models` (its models) and `/ai/efforts` (the effort levels a model has) in `apps/api/src/settings-routes.ts`, `apps/api/src/model-list.ts` (asks `<address>/models`, and llama.cpp's `/props`), the levels a server named kept by `saveModelEfforts` in `packages/db/src/settings.ts`; on the page `apps/web/src/lib/model-server.ts` (`useModelList`, `useModelEfforts`). The embeddings call that sends its key: `embeddingsCall` in `apps/worker/src/models.ts`. Who uses them: the worker's readers and model clients (`apps/worker/src/live.ts`), the api's writers (`writersFromSettings` in `apps/api/src/apply/writers.ts`), the agent's chat model (`GET /internal/settings/model` in `apps/api/src/internal.ts`, `settingsModel` in `apps/agent/src/model.ts`), the command-line tools (`apps/desktop/src/cli/data-folder.ts`, which reads the folder's settings once); readers and writers are built from them in `packages/connectors/src/config.ts` |
 | Variables, `${variable:name}`, and Settings › Variables (M38) | What a reference is, filling one in, sluis's own names and what they're made from, the checks on mine and the page's list: `packages/core/src/variables.ts`. Where a line is filled in before its check, kept as it's written, and held for my yes: `readLine` and `resolveSettings` in `settings-layers.ts`. `variables.jsonc`: `packages/settings/src/variables-store.ts`, opened by the settings' store (`store.ts`: `variables`, `valuesFor`, `state().written`); this computer's address, name and user: `machine.ts` there. The chat model's context, asked of its server and kept (`sluis.chatContext`): `apps/api/src/chat-context.ts`, and `readModelContext` in `packages/db/src/settings.ts`. The routes, public port only: `apps/api/src/variables-routes.ts`. What refuses to start without a value: `variablesMissing`, in `terminals/life.ts` and `packages/mcp-servers/src/pool.ts`. The section: `apps/web/src/components/variable-settings.tsx`; what each is now, under a setting: `variables-now.tsx`. The Qwen Code kind that names the chat model's: `kindOfTemplate` in core's `terminals.ts` |
 | Secrets by name, and Settings › Secrets (M28) | What a name and a reference (`${secret:name}`) are, what a secret is for (reading or changing), the day it runs out and the page's list: `packages/core/src/secrets.ts`. The six settings that name one: `secret` in `settings-list.ts`; which secret each uses: `secretsUsed` in `settings-layers.ts`. Listing, saving and removing one, sealed with the key its use has, and its day: `listSecrets`, `saveNamedSecret`, `saveSecretDay`, `removeNamedSecret` in `packages/db/src/settings.ts` (`openSecrets` there refuses one saved for the other use). Which tokens run out soon, for the banner and the daily check: `tokenDatesOf` and `tokenExpiryOf` in `packages/core/src/settings-values.ts`. The routes, public port only: `apps/api/src/secrets-routes.ts`. The section, a table with New secret in a dialog: `apps/web/src/components/secret-settings.tsx`; how near a secret's day is and which secrets want looking at, for the table and the mark in the page's menu: `apps/web/src/lib/secret-rows.ts` |
-| Terminals: clusters, the settings and the shapes (M31) | The settings (`terminals.clusters.kubeconfig`, `.contexts`, which have terminals on while one is there (`terminalsOn`), `terminals.pods`, `terminals.removeAfterHours`) in `settings-list.ts`; what they hold, in `packages/core/src/terminals.ts`: kubectl's files as text, a context enabled by name and address, a cluster's row and a look's answer, a kind of terminal (`terminalProfileSchema`, its secrets by name, its config files with their path's rules, the secrets they name (`secretsInFiles`, filled in at a start by `fillFileSecrets`) and `secretWrittenOut`, which `PATCH /api/settings` in `apps/api/src/settings-routes.ts` uses to refuse a saved secret's value in one or in its environment, its network and `networkOf`, the names in its list (`networkNameOf`, `networkEntryProblem`, `networkNames`) and what they reach once looked up (`namesReach`), its MCP servers with their tools on, `terminalMcpSchema`, and each server's tools in groups with their sizes, `TERMINAL_MCP_TOOLS`, the templates Add a pod starts from, Qwen Code's with the Qwen team's image and `QWEN_CODE_MODEL_STEP`, its setup that asks the server for its model, run against a server in `packages/clusters/src/qwen-model-step.test.ts`), an address (`networkAddressOf`), the private ranges, and the kubectl that makes a namespace ready, with its YAML inside the first command, for a Mac's and Linux's shell or PowerShell (`makeReadyCommands`). The task's file a terminal started on an item gets, capped, my words before it (`wordsTaskFile`) and the file with no task (`noTaskFile`): `packages/core/src/task-file.ts`. A terminal as the list has it, its states, what a start asks for, sluis's first lines on its screen and how its end reads: `packages/core/src/terminal.ts`. The cluster's side, all of it in `packages/clusters/src`: kubectl's files read and merged by hand, a context described without its sign-in, and its sign-in for one call (`kubeconfig.ts`); a call over HTTPS and a stream over a WebSocket, with what a failure means (`client.ts`); a terminal as a Job with its Secret and NetworkPolicy, sluis's lines, start, look, attach, progress and its watch, a config file written at its path (`writeConfigFile`), the copies in and the files' list, checksums and downloads out, Stop, remove and the network's check, a name looked up in the container (`lookUp`) and the second NetworkPolicy for what it found (`allow`, `namesPolicyOf`), and sluis's MCP servers in it, the file, the hold and a session (`terminal.ts`, `terminalsOn`); the scripts of those three in the container, `/sluis/mcp` among them (`mcp.ts`); tar written and read by hand (`tar.ts`); the namespace's YAML (`namespace-yaml.ts`), which the clusters' list carries to the page; the one entry the api uses, which holds a context to the address it was enabled with (`clusters.ts`); the pretend cluster for sample data and the browser tests (`pretend.ts`); and for its tests, what Minikube answered (`fixtures/minikube.json`, `replay.ts`). What was tried on Minikube: `docs/notes/terminals.md` |
+| Terminals: clusters, the settings and the shapes (M31) | `apps/api/src/terminals`, `packages/clusters/src`, `packages/core/src/terminals.ts`, `apps/web/src/components/terminals`. Part by part in "Terminals: the page and the api" and "Terminals: clusters, the settings and the shapes", below the table |
 | A terminal's screen, read by the agent once for each yes (M33) | The tool's input, the read's and the answer's shapes, blanking out (`blankSecrets`), the lines it gets (`screenForAgent`) and the frame (`framedScreen`): `packages/core/src/terminal-reads.ts`. The tool `read_terminal` (`readTerminalTool`) in `packages/tools/src/tools.ts`, with the client's `askTerminalRead`, `waitTerminalRead` and `cancelTerminalRead` in `internal-api.ts`; its prompt line in `terminalsPart`, `apps/agent/src/prompt.ts`. The agent's port: `POST /internal/terminal-reads` and `…/:id/wait`, `…/:id/cancel` in `apps/api/src/internal.ts`, handed `terminalReads` as functions. The reads, in memory: `apps/api/src/terminals/reads.ts`, made in `apps/desktop/src/desktop.ts` (and `e2e-server.ts`) for both ports; the screen's lines with the secrets blanked out: `readScreen` in `life.ts`, from `lines()` in `screen.ts` and `session.ts`; my answer: `GET /api/terminals/reads`, `POST …/reads/:id/allow` and `…/decline` in `routes.ts`. The page: the card `apps/web/src/components/terminals/terminal-read.tsx`, placed for each `read_terminal` call in `agent-messages.tsx`, with its step in `agent-steps.tsx` and `useTerminalReads` in `lib/queries.ts`. The eval runner reads `given.screen` (`evals/agent/run.ts`) |
 | A terminal's memory and processors (M31) | The limit a start sends, and why the cluster ended one: `packages/clusters/src/terminal.ts` (`resourcesOf`, `endedBecause`). The guard in the container, which ends the command that uses the most close to the limit: `packages/clusters/src/memory-guard.ts`, told to the page by `took` in `apps/api/src/terminals/life.ts`. What a cluster gives one terminal: `limits` in `terminal.ts`, `limitScale` in `packages/core/src/terminals.ts`, and the sliders, `apps/web/src/components/terminals/limit-slider.tsx` |
 | What a kind of terminal needs that its network won't let through (M33) | From the settings alone: `packages/core/src/kind-addresses.ts` (`kindAddresses`, `kindAddressChecks`). Said in `apps/web/src/components/terminals/new-terminal-dialog.tsx`, for the network and the cluster chosen, and read by the agent with the settings (`agent-settings.ts` in core). Whether a cluster holds a terminal to its network: `testNetwork` in `packages/clusters/src/terminal.ts` and `apps/api/src/terminals/life.ts`, kept by `packages/db/src/cluster-networks.ts` |
-| External MCP servers (M32; built so far: the package, the settings, the calls' record, what I saw of a tool, Settings › AI › MCP servers (a part of AI since 2026-12-18), the chat's and the fields' agents' tools, their steps in the chat, earlier results shortened, a server's folder emptied, a terminal's servers, and sluis's own server in the list) | The settings `ai.mcp.servers` and `ai.mcp.tools` in `settings-list.ts`, both restricted, with their checks in `packages/core/src/mcp-servers.ts`: a server's line as other clients write it (a command with `args` and `env`, or a `url` with `headers`, and sluis's own `container` form), a key only as `${secret:name}` in `env`, `headers` or the address and never in `args` (`holdsKey`), the secrets a line names (`secretsOfMcpServers`, which Secrets lists through the setting's `secretsIn`), a tool's name for the model (`agentToolNameOf`), why one can't be switched on (`mcpToolProblem`, with `SLUIS_TOOL_NAMES`, which packages/tools' test holds to its tools), its size (`mcpToolSize`), and the page's shapes (`mcpServersViewSchema`). A pasted config read for Add: `packages/core/src/mcp-paste.ts`. `packages/mcp-servers`: `ServerPool` in `pool.ts` starts a server by its command (the SDK's stdio transport, in its own folder, its error output kept in `error-lines.ts` with its secrets hidden) or reaches one at an address, lists its tools, makes a call with a time limit, follows a change of the settings, and stops it after a while; one turn holds a server at a time (`hold.ts`); its tests run `test/scripted-server.mjs` and a server over HTTP made in the test, never a real one. The api's part: `apps/api/src/mcp-servers/servers.ts` (the pool for a run, the page's view, a look, switching tools with what I saw, after asking the chat model's server whether it takes them in `model-check.ts`, Add, Change and Remove, and `mcpServersFolderOf`: `<data folder>-mcp-servers`) and `routes.ts` (`/api/mcp-servers`, public port alone); made in `apps/desktop/src/desktop.ts` and the e2e api, and followed by `settings-follow.ts` (`follows: "mcp"`). The page: `apps/web/src/components/mcp-servers/mcp-settings.tsx` (the two settings' controls, the warning, the calls), `add-mcp-servers.tsx` (Add and Change) and `try-mcp-tool.tsx` (Try it: one call of a tool I choose, `POST /api/mcp-servers/:name/try` → `tryTool` in `servers.ts`, with core's `mcpInputFields`, `mcpExampleInput` and `mcpResultPlain`; what a failure says of a screen or a proxy the server was started without, core's `mcpEnvironmentHint`, added by the pool and the api; the `PATH` a command is looked for on and started with, `startPath` and `USUAL_FOLDERS` in `pool.ts`); browser tests in `apps/web/e2e/mcp-servers.spec.ts`. For the agents: `servers.ts`'s `agentTools`, `agentCall` and `release`, handed to `apps/api/src/internal.ts` (`/internal/mcp-tools`, `/internal/mcp-calls`, `/internal/mcp-holds/release`); a result framed by core's `mcpResultText` and cut at the length the call says (`maxChars`: a tenth of the model's context, or the room that's left, `nextResultChars` in `packages/core/src/model-context.ts`, sent by `roomOf` in `apps/agent/src/last-step.ts`); the agent's client in `packages/tools/src/internal-api.ts` and the tools in `packages/tools/src/mcp-tools.ts` (`mcpServerTools`); made at each turn in `apps/agent/src/app.ts` and at each press in `field.ts`, after sluis's own, their schemas sent as their servers wrote them (`keepServerToolSchemas` in `model.ts`), with the prompt's part `SERVER_TOOLS` in `prompt.ts` while one is on. A call's step in the chat's panel: `serverStep` in `apps/web/src/components/agent-steps.tsx`, reading the answer back with core's `readMcpAnswer`; the fake model's "Echo … with <server>" calls a server's echo (`apps/agent/test/fake-llm.ts`). A result from an earlier question goes back shortened: `apps/agent/src/earlier-results.ts` with core's `mcpResultShortened`. A server's folder is emptied by `remove` and `emptyFolder` in `servers.ts` (`DELETE /api/mcp-servers/:name/folder`). `packages/db/src/mcp-calls.ts`: each call's row in `mcp_calls` (cleared after 30 days when a call is written), what I saw of each tool that's on (`mcp-tools-seen` in `app_settings`) and the last look at each server (`mcp-looks`); a server's secrets are opened for reading only by `readMcpServerSecrets` in `settings.ts`. In a terminal: a start's `mcp` by any server's name in `packages/core/src/terminals.ts` (`terminalMcpSchema`, `isSluisServer`, `mcpToolNamesOn`); a server as a container gets it, `terminalFormOf` and `secretsOfTerminalForm` in core's `mcp-servers.ts`, with `isThisMachine`; `servers.ts`'s `terminalLine` and `reach`, handed to the terminals' part as `servers` (`TerminalServers` in `apps/api/src/terminals/life.ts`, which checks a start and opens the way at each session, `openServer`); the passage to one at an address, `packages/mcp-servers/src/passage.ts`; the relay's `passThrough` in `apps/api/src/terminals/mcp.ts`, which leaves out the tools I didn't tick both ways; one that has a command started in the container by `mcpServe` and the script `SERVE` in packages/clusters' `terminal.ts` and `mcp.ts`, played in memory by `pretend.ts` (`mcp-tools <server>`, `mcp-call`); New terminal's tree in `apps/web/src/components/terminals/mcp-tree.tsx` (`sluisTree`, without the tools of sluis's own I switched off, and `addedTree`) and `new-terminal-dialog.tsx` (`AddedServerWords`); browser test in `apps/web/e2e/terminals.spec.ts` **sluis's own server in the list** (2026-12-18): the first row of the servers' table, built in, with its tools in their groups and a tick on each, and the row of its setting that says which are off: `apps/web/src/components/mcp-servers/sluis-server.tsx` (`SluisServerRows`, `SluisToolsControl`), drawn first by `McpServersControl` in `mcp-settings.tsx`, switched by `useSwitchSluisTools` in `lib/queries.ts`. The setting `ai.mcp.sluisToolsOff` (restricted) in `settings-list.ts`, its check `sluisToolsOffSchema` in core's `mcp-servers.ts`, and the tools that are on, `sluisToolsOn` in core's `terminals.ts`. The agent's MCP endpoint leaves the others out at each message: `allowed` in `apps/agent/src/app.ts`, which asks `GET /internal/sluis-mcp-tools` (`apps/api/src/internal.ts`, the client's `sluisToolsOff`); a terminal's start that ticks one is refused in `apps/api/src/terminals/life.ts`; browser tests in `apps/web/e2e/mcp-servers.spec.ts` and `terminals.spec.ts` |
+| External MCP servers (M32) | `packages/mcp-servers`, `apps/api/src/mcp-servers`, `packages/core/src/mcp-servers.ts`, `apps/web/src/components/mcp-servers`. Part by part in "External MCP servers", below the table |
 | Skills (M29, 2026-12-17) | **What one is**: the name, the settings' shape, the catalog for the prompt with its share of the context (`skillsPrompt`, `skillsThatFit`), the note of one I named (`withSkillNote`), and a change the agent proposes (`resolveSkillProposal`, `applySkillOp`): `packages/core/src/skills.ts`. **The folder**: `packages/skills/src/store.ts` (`openSkillsStore`; whole writes, links that leave the folder refused) over a `SKILL.md`'s text in `file.ts`; opened by `apps/desktop/src/desktop.ts`, which hands it to both ports and takes it away at Reset's part Skills. **What's kept beside it**: `packages/db/src/skills.ts` (changes that wait, and how often each was loaded), tables `skill_changes` and `skill_loads`. **For the agent**: `GET /internal/skills`, `…/:name` and `…/:name/proposals` in `apps/api/src/internal.ts`; the tools `load_skill` and `propose_skill` in `packages/tools/src/skill-tools.ts` (`skillsGiven`: the instructions a conversation has already; `asksInstructions`: whether a call asked for instructions, which compaction leaves, or for another file of the skill, which it clears); the prompt's part through `apps/agent/src/prompt.ts`; one I named, `namedSkillsOf` in `apps/agent/src/notes.ts`; kept by compaction in `compaction.ts`. **On the page**: `/api/skills…` in `apps/api/src/skills-routes.ts`; the list with its switches, `apps/web/src/components/skills/skill-settings.tsx`, a part of AI on the Settings page since 2026-12-18 (`components/ai-settings.tsx`), what the agent wrote as a card there and in the conversation, `skill-change.tsx`; the list at a `/` in the message box, `command-offers.tsx` with `lib/agent-commands.ts`; the count on Settings in `nav-menu.tsx`. Browser tests: `apps/web/e2e/skills.spec.ts`, with the scripted model's lines in `apps/agent/test/fake-llm.ts` ("Write a skill NAME: … Steps: …"). Evals: the cases `skill-…` in `evals/agent/cases.yaml`, and `--no-skills` |
 | Learning from a conversation (M29, 2026-12-17; `/learn` alone since 2026-12-18) | **What's given and told**: `packages/core/src/look-back.ts` (`conversationSaid`: my messages, the agent's answers and its calls, never a result's text, and of a failed call only which kind of failure, `failureOf`; `lookBackPrompt`, `lookBackMessage`; the budgets). **The conversation, with what was proposed before**: `packages/db/src/look-backs.ts` (`readLookBack`); the route `/internal/look-backs/:threadId` in `apps/api/src/internal.ts`. **The look back**: `apps/agent/src/look-back.ts` (`lookBack`), `POST /agent/learn` in `app.ts`; its tools in `packages/tools/src/look-back-tools.ts`. **On the page**: `/learn` in `lib/agent-commands.ts` and `agent-sidebar.tsx` (`lookBackAt` in `lib/agent-writing.ts`); what it came to, kept as an activity message (`lib/look-back.ts`) and drawn by `components/look-back.tsx`, which also has `ChangeFrom`, the conversation a proposal at Memories or Skills is from (opened through `lib/ask-agent.tsx`). Browser tests: `apps/web/e2e/learning.spec.ts`, with the scripted model's "Next time, …" in `apps/agent/test/fake-llm.ts`. Evals: `pnpm eval:learning`, `evals/agent/learning.ts` and `learning.yaml`; with `--then`, the question asked afterwards as cases of `pnpm eval:agent` (`casesAfter` in `learning-checks.ts`) |
-| A field's agent and its memory (M30; built so far: the store, the title's and the description's buttons, the Memories page, `remember`, the conversation about a memory, the agent's button at a field I choose or set, the buttons in the details, the New item dialog and a draft item's details, a field's question in the sidebar with May ask first, a field's agent at many items from the chat, the New item dialog's own two, a memory that follows others, and an agent per place with the Memories page's section for each, M35) | The fields, their kind, the task each starts with (the two prompts the buttons had), the New item dialog's own (`newTitle`, `newDescription`, `newParent`: `NEW_ITEM_AGENTS`, with `writes` and `place` on each agent), a field's agent at each place and the one a press there uses (`agentAt`, `placesOf`, `agentServing`; `fieldAgentPressAt` in `packages/core/src/memories.ts`, which the press route calls with the subject's place: an unsaved `newItem` is the New item dialog), the rules four of them start with (`rules` on each, `startingEntries`, `keptEntries`, `ownEntries`: a list left out is theirs), the sizes, what's said to the model (`fieldMemoryPrompt`, with the rules of the memories it follows: `followedRules`, `rulesKept`, `pressedMemory`) and the rules for a change (`changeFieldMemory`, `followsProblem`, `readsLikeToken`): `packages/core/src/field-agents.ts`. The New item dialog's two routes, `/agent/chat/new-title` and `/agent/chat/new-description` (`writeDescription`), beside the others in `apps/agent/src/app.ts` and `writing.ts`; the request's shape and text (`newDescriptionRequestSchema`, `newDescriptionText`) in `packages/core/src/writing.ts`; the page's Follows in `memories-page.tsx`. Where they're kept, `memories.jsonc` in the data folder: the row below. The routes, which change one as me: `apps/api/src/memories-routes.ts`; the agent's one read, `GET /internal/memories/:field` in `internal.ts`, and its client's `fieldAgent` in `packages/tools/src/internal-api.ts`. The two buttons' model call, on the memory as its prompt: `writingPrompt` in `apps/agent/src/app.ts`, `apps/agent/src/writing.ts`; what they sent before, recorded: `apps/agent/test/fixtures/writing-requests.json`. The Memories page (`/memories`), where one is changed by hand: `apps/web/src/components/memories-page.tsx` (the menu, one entry per field with an agent and `AddFieldAgent`, and beside it `KnownSide` or a field's `FieldPage`, a section for each place: `FieldSide`, `NoAgentSide`, or `SharedPlace` with Give it its own agent; the sentences changed in place in `Sentences`), its route `routes/_site/memories.tsx`, in the menu on the left under Terminals (`MemoriesItem` in `nav-menu.tsx`) and the command menu's Go to; its browser tests in `apps/web/e2e/memories.spec.ts`. The switch for all of them, `ai.memories.enabled` ("Field agents"): `packages/core/src/settings-list.ts`, shown under AI in `ai-settings.tsx`, and told to the page and to the agent as `agentsOn` beside the memories. On the page: `useFieldAgentOn` in `apps/web/src/lib/queries.ts` (a button shows while AI, field agents and the field's memory are on), `lib/agent-writing.ts`, the buttons in `components/new-item-dialog.tsx` and `DescriptionField` in `components/item-fields.tsx`. **`remember`, the chat agent's tool that proposes a change to a memory**: what it can ask for, the change as it's kept and as the page reads it, its words, and the rules for making it at my click (`resolveMemoryProposal`, `applyMemoryOp`): `packages/core/src/memory-changes.ts`. The table `memory_changes` and its store, `packages/db/src/memory-changes.ts` (`proposeMemoryChange`, `saveMemoryChange`, `dropMemoryChange`, `listMemoryChangesToSee`, `markMemoryChangesSeen`), which writes the memory through core's `MemoriesAccess` first and the row after. The agent's port only proposes: `GET /internal/memories` and `POST /internal/memories/:field/proposals` in `internal.ts`, and its client's `memories` and `proposeMemoryChange`. My click is the public port's: `POST /api/memories/changes/:id/save`, `…/drop` and `/api/memories/changes/seen` in `memories-routes.ts`. The tool: `rememberDef` and `rememberTool` in `packages/tools/src/tools.ts`, among `agentTools` and not among `serverTools`, so the MCP endpoint has none; the prompt's part "Memories" in `apps/agent/src/prompt.ts`. On the page: the change shown whole with Save and Don't save, `apps/web/src/components/memory-change.tsx`, under the agent's answer (`memoryChangeIdsOf` in `agent-steps.tsx`, `agent-messages.tsx`) and on top of its memory on Memories (`FromTheAgent` in `memories-page.tsx`); the count on Memories in the menu on the left (`MemoriesItem` in `nav-menu.tsx`). The setting `ai.memories.askBeforeSaving` ("Ask before saving a memory", restricted) in `settings-list.ts`, shown under AI. Its eval cases (`memory-…` in `evals/agent/cases.yaml`), and the check in `score.ts` that no other case proposes a change to a memory. **A conversation about a memory**, which the + and the balloon at a field and Talk about it start: what it carries and the one-line note the model reads (`memoryTalkOf`, `memoryTalkNote`), `packages/core/src/memory-talk.ts`; the note taken off a question again, `splitQuestionNotes` in `chat.ts`. The agent's process writes it in front of each question from the question's metadata: `apps/agent/src/notes.ts` (with the note on what's on screen); the prompt's sentence on it in `prompt.ts`. On the page: the opening words as a message the model never gets (`openingMessage`, `talkOf`), `apps/web/src/lib/memory-talk.ts`; the line and the words themselves, with the +'s Save, `components/memory-talk.tsx`; the icons and the button at a field (`MemoryButton`), `components/field-agent.tsx`, placed in `Field`, `TitleField` and `DescriptionField` of `item-fields.tsx` and fed by `useFieldAgent` in `lib/queries.ts`; the click on its way to the sidebar, `talkAbout` in `lib/ask-agent.tsx`, taken by `startTalk` in `agent-sidebar.tsx`, where each question gets the memory as it is then (`messageContent` in `lib/agent-queue.ts`); the stored conversation's name, `conversationTitle` in `lib/agent-conversations.ts`; Talk about it in `memories-page.tsx`. Its eval cases are `talk-…` (`given.about` in `score.ts`, the note added in `run.ts`), and the scripted model's lines for it in `apps/agent/test/fake-llm.ts`. **The agent's button at a field I choose or set** (Type to Parent): what a field takes for an item (`fieldTakes`), the form of the model's answer (`modelFieldAnswerSchema`), the value it stands for as a draft would set it (`suggestionOf`), and what's said to the model (`fieldPressPrompt`, `fieldPressMessage`, `fieldRetryMessage`): `packages/core/src/field-suggestions.ts`. The item as drafted and what its field takes, and the check of a value by the check a field edit of mine gets (`fieldEditProblem` in `draft-store.ts`), which drafts nothing: `packages/db/src/field-presses.ts`. The agent's port hands those over, `POST /internal/field-agents/:field/press` and `…/check` in `internal.ts`, with the client's `fieldPress` and `checkFieldValue`; the five reads it may use, `fieldAgentTools` in `packages/tools/src/tools.ts`. The press itself, `POST /agent/field` in `apps/agent/src/app.ts`: the reading, the answer in its form, one answer sent back, and the count of model calls, `apps/agent/src/field.ts`; that llama.cpp gets the form in a call without tools, `llamaAdapter` in `model.ts`. How many calls, `ai.memories.fieldAgentCalls` in `settings-list.ts` (`FIELD_AGENT_CALLS` in `field-agents.ts`; left to sluis, `fieldAgentCalls` there, more while an MCP server's tool is on, worked out in `internal.ts`), shown under AI. On the page: the button, the answer under the field with Use, Not this and For next time (`useFieldPress`), `apps/web/src/components/field-suggestion.tsx`, placed in `Field` of `item-fields.tsx` and at Parent in `item-hierarchy.tsx`; the call, `suggestField` in `lib/agent-writing.ts`. A field without an agent on Memories, with the task proposed for it to add: `NoAgentSide` in `memories-page.tsx`. Its browser tests: `apps/web/e2e/field-agents.spec.ts`, on the scripted model's `fieldPressReply`. **The buttons in their other places**: the title's in the details, `TitleField` in `item-fields.tsx`, whose `TextField` opens with an offered text (`offer`); the description's and Parent's in `components/new-item-dialog.tsx`. A press at an item that isn't in a tool yet: the request names an item by its id or carries an unsaved one (`fieldPressSubjectSchema`, `unsavedItemSchema`), and what was asked and answered before (`asked`), in `field-suggestions.ts`; `pressed` in `field-presses.ts` reads a draft item from its create draft and builds an unsaved one from what the dialog sent (`draftItemDetailOf` in `items.ts`), and checks a value as that draft with the value in it (`newItemProblem` in `draft-store.ts`). On the page one hook for any place (`useFieldPressAt`, `PressPlace`, and the agent's place, whose agent `useAgentServing` in `lib/queries.ts` picks), with the details (`useFieldPress`) and the dialog as places, and the field a question is answered in (`AnswerField`), all in `field-suggestion.tsx`. **Asking in the sidebar**: what a question's conversation carries (`fieldQuestionSchema`), the one-line note the model reads (`fieldQuestionNote`), that conversation's part of the prompt (`FIELD_QUESTION_PROMPT`), and what the chat agent hands a field (`suggestFieldInputSchema`, `fieldSuggestionSchema`, `fieldValueFromText`): `packages/core/src/field-question.ts`. The tool, `suggestFieldDef` and `suggestFieldTool` in `packages/tools/src/tools.ts`: it checks a value through `checkFieldValue`, cleans a text as the writing buttons do, drafts nothing, and is in neither `agentTools` nor `serverTools`. The chat route gives a turn the tool and the prompt's part only when my last message carries a field's question (`fieldQuestionOf` in `apps/agent/src/notes.ts`, which also writes the note; `apps/agent/src/app.ts`). On the page: the fields' way to the sidebar and back, `askFieldQuestion`, `useHandToField` and `useHandedSuggestion` in `apps/web/src/lib/ask-agent.tsx`; the opening message and what was handed over, read from the conversation (`questionOpening`, `fieldQuestionIn`, `handedIn`), `lib/field-question.ts`; the line and the opening words, `components/field-question.tsx`; `startQuestion` and the hand-over in `agent-sidebar.tsx`; the step, `suggest_field` in `agent-steps.tsx`; a question sent from a field and a handed value shown at it, `sidebar` on `PressPlace` in `field-suggestion.tsx`; the title's and the description's, `useWrittenQuestion` in `item-fields.tsx`. **May ask first**, for the two fields I write: the sentence after the task (`fieldMemoryPrompt` with `mayAsk`, `WRITTEN_QUESTION` in `field-agents.ts`), an answer read as a question (`writtenQuestion`) and the requests' `asked` in `packages/core/src/writing.ts`; `apps/agent/src/writing.ts` and the two routes in `app.ts`; the switch in a memory's form, `memories-page.tsx`; the question answered under the field in the dialog, `WrittenQuestion` in `field-suggestion.tsx` and `new-item-dialog.tsx`. Its browser tests: `apps/web/e2e/field-questions.spec.ts`. Its eval cases: `asked-…` in `evals/agent/cases.yaml` (`given.asked` and `suggestion` in `score.ts`, run as the chat route runs one in `run.ts`), and `asking` in `field-memories.yaml`, run by `pnpm eval:memories -- --ask`. **A field's agent at many items, from the chat** (`run_field_agent`): how many items a run takes, what it answers, the reason each draft gets and the progress event (`fieldRunSchema`, `fieldRunReason`, `FIELD_RUN_PROGRESS`), `packages/core/src/field-runs.ts`; the tool, which loops, drafts each value as the agent's and says what came of it (`runFieldAgentDef`, `runFieldAgentTool`, `FieldAgentRunner`), in `packages/tools/src/tools.ts`, among `agentTools` and not among `serverTools`; the presses, each its button's, on the turn's model (`fieldAgentRunner`), `apps/agent/src/field-runs.ts`, made in the chat route in `app.ts`; the title's and the description's text, `POST /internal/field-agents/:field/text` in `internal.ts` (`readWrittenFieldText` in `field-presses.ts`, the client's `fieldText`). On the page: the progress, `apps/web/src/lib/field-run-progress.ts`, taken from the chat's stream in `agent-sidebar.tsx` (`onCustomEvent`); the step, `run_field_agent` in `agent-steps.tsx`. Its eval cases: `run-…` in `evals/agent/cases.yaml`, and the scripted model's line for it ("Run the title agent at …") in `apps/agent/test/fake-llm.ts` |
-| General knowledge, and `memories.jsonc` (M30, 2026-12-14) | **The file.** Its shape, read into the memories with what's wrong in it by memory (`readMemoriesValue`), the value written for a memory, the words a new file starts with and its JSON schema: `packages/core/src/memories-file.ts`. The memories as one value and the way anything gets to them (`StoredMemories`, `MemoriesAccess`, `MemoriesFileError`): `packages/core/src/memories.ts`. The store that reads, watches and writes the file: `packages/memories/src/store.ts` (`openMemoriesStore`, and `memoriesInMemory` for a test), the text with its comments kept in `file.ts`, and a change to one memory put through it in `memories.ts` (`saveFieldMemory`, `saveKnowledge`, `removeFieldMemory`). Opened and followed by the desktop app in `apps/desktop/src/desktop.ts`, which hands it to both ports and takes the file away at Reset's part Memories; a database's old rows moved into it before the migration that drops their table, `apps/desktop/src/memories-move.ts` (`beforeMigrating` in `database.ts`, `fieldMemoriesBeforeTheFile` in `packages/db/src/memory-changes.ts`). Opening it in an editor: `POST /api/memories/open` in `apps/api/src/memories-routes.ts`, "Open memories.jsonc" in `apps/web/src/components/command-menu.tsx` and `TheFile` in `memories-page.tsx`; a mistake in it shown with its line, `FileProblems` there. The dependency rules that keep the agent, its tools, the jobs and the agent's port away from the store: `agent-no-memories-file`, `jobs-no-memories-file` and `internal-port-no-memories-store` in `.dependency-cruiser.cjs`. **What the agent knows.** The list, its sizes, the rules for a change and the two parts of the chat's prompt (`knowledgePrompt`, `fieldRulesPrompt`): `packages/core/src/knowledge.ts`. In the prompt at each turn: `memoriesPart` in `apps/agent/src/prompt.ts`, fed by `api.memories()` in the chat route (`apps/agent/src/app.ts`); the prompt's part "Memories" says when the agent adds to it by itself. `remember` with `knowledge` in the field's place: `memorySaid` and `rememberTool` in `packages/tools/src/tools.ts`, the ops in `packages/core/src/memory-changes.ts`. The routes: `GET` and `PATCH /api/memories/knowledge` in `memories-routes.ts`, and `knowledge` in what `GET /internal/memories` answers (`internal.ts`). On the page: `KnownSide` in `memories-page.tsx`; a conversation about it, `knowledgeTalkOf` in `packages/core/src/memory-talk.ts`, `knowledgeOpening` in `apps/web/src/lib/memory-talk.ts` and `Known` in `components/memory-talk.tsx`. Its browser tests are in `apps/web/e2e/memories.spec.ts`, and the scripted model's lines for it ("Know from now on: …") in `apps/agent/test/fake-llm.ts` |
+| A field's agent and its memory (M30, M35) | `packages/core/src/field-agents.ts`, `apps/agent/src/field.ts`, `apps/web/src/components/memories-page.tsx`. Part by part in "A field's agent and its memory", below the table |
+| General knowledge, and `memories.jsonc` (M30) | `packages/memories/src/store.ts`, `packages/core/src/knowledge.ts`. Part by part in "General knowledge, and `memories.jsonc`", below the table |
 | Searching the settings (M28) | The search over the list's titles, ids and descriptions: `searchSettings` in `packages/core/src/settings-search.ts`. The field and its results on the page, and the words a section is found by: `SearchBox`, `SearchResults` and `words` in `apps/web/src/components/settings-page.tsx` |
 | The agent reads sluis's own settings (M33) | What it reads, from plain facts: `agentSettingsReading` in `packages/core/src/agent-settings.ts` (a section's settings with their values, where each is from, restricted or not, a line that waits and what's wrong, and what sluis last found in words; without a section, what's wrong in each), with `settingPlace` for `show_setting`. The route: `GET /internal/settings` in `apps/api/src/internal.ts`, gathered by `apps/api/src/agent-settings.ts` (the settings' state handed in by `apps/desktop/src/desktop.ts` as `settingsStateForAgent`, never the store; `listSyncStates`, `listSecrets`, `readJobRuns`, `readClusterNetworks`, `listTerminals` from `packages/db`). The tools: `read_settings` (`readSettingsTool`) and the client tool `show_setting` in `packages/tools/src/tools.ts`, the chat's only; the prompt's part `SETTINGS_PART` in `apps/agent/src/prompt.ts`; the page's half of `show_setting` and its steps in `apps/web/src/components/agent-sidebar.tsx` and `agent-steps.tsx`; the scripted model's "Check the settings" in `apps/agent/test/fake-llm.ts`. **A change it proposes**: what may be proposed and the check (`agentMayPropose`, `checkSettingsProposal`, `settingsProposalView`) in the same core file; kept in `settings_proposals` by `packages/db/src/settings-proposals.ts` from `POST /internal/settings/proposals`; read, applied (through the same checks as `PATCH /api/settings`) and declined in `apps/api/src/settings-routes.ts`; the tool `propose_settings` in `packages/tools/src/tools.ts`; the card in `apps/web/src/components/settings-proposal.tsx`, placed under the answer by `settingsProposalIdsOf` (`agent-steps.tsx`) in `agent-messages.tsx` |
-| Settings as a file, `settings.jsonc` (M28) | The list of settings, each declared once: `SETTINGS` in `packages/core/src/settings-list.ts`. Where each is shown, read from its id (M36): `SETTING_SECTIONS`, `SETTING_PARTS` (each part's title), `settingSection`, `settingPart` and `settingPlaceWords` there, which the page (`apps/web/src/lib/settings-sections.ts`, `partsOf`; `components/settings-part.tsx`), the command menu and a new file's headings use; an id a setting had before: `was`, `EARLIER_SETTING_IDS` and `settingIdNow`. Rename them: `RenamedLines` in `components/settings-page.tsx`, `POST /api/settings/rename`, the store's `rename`, and `renameSettingLines` in `packages/settings/src/file.ts`. The layers a value comes from, what's wrong in the file, and the restricted lines that wait for my yes (`held`): `resolveSettings` in `settings-layers.ts`. The file's JSON Schema: `settingsJsonSchema` in `settings-schema.ts`; `docs/settings.schema.json` is what it makes, held to the list by its test. The shapes the services take, made from the lines, and what the page gets and sends: `packages/core/src/settings-values.ts`. The file as text, read strictly and changed a line at a time with comments kept: `packages/settings/src/file.ts`. The store that reads, watches and writes it, says yes to what the window writes and holds what changed elsewhere: `openSettingsStore` in `packages/settings/src/store.ts`, opened by `apps/desktop/src/desktop.ts` (the file's name, a new file and the rename of a `settings.json` from before: `SETTINGS_FILE`, `NEW_SETTINGS_FILE` and `EARLIER_SETTINGS_FILE` there). A new file is filled in, every setting a comment with its default and what it does: `newSettingsFile` and `waitingLines` in `packages/core/src/settings-new-file.ts`, with `docs/settings.new.jsonc` what it makes, held to the list by its test; taking the "//" off a line where it waits and putting it back on a reset: `waitingAt`, `withLine` and `withoutLine` in `file.ts`; what I said yes to is kept by `confirmedSettings` in `packages/db/src/settings.ts`. The window's routes: `GET` and `PATCH /api/settings`, `POST /api/settings/confirm` and `/open` in `apps/api/src/settings-routes.ts` (`apps/desktop/src/open-file.ts` opens the file, on a Mac without an app for `.jsonc` in the one it opens a `.json` file with). What follows a change (the writers, a read, the schedules, `settings.changed`): `followSettings` in `apps/api/src/settings-follow.ts`. In tests: `testSettings` in `packages/db/src/test-support.ts`; the browser tests' api has a real file (`apps/api/src/e2e-server.ts`, `/__test/settings-file`) |
+| Settings as a file, `settings.jsonc` (M28) | `packages/core/src/settings-list.ts`, `packages/settings/src/store.ts`. Part by part in "Settings as a file, `settings.jsonc`", below the table |
 | AI on or off (Settings, under AI), and what hides with it | No setting of its own: on while the chat model has its address and its name. `aiSettingsOf` in `packages/core/src/settings-values.ts` makes the model from the two, `aiOn` in `settings.ts` says whether there is one; `meta.ai` from `GET /api/meta` (`apps/api/src/app.ts`); `readAgentModel` gives the agent no model while there's none (`AI_OFF` in `apps/agent/src/model.ts`); the worker uses each model once it's set (`modelSettingsOf` in `apps/worker/src/models.ts`). The line the switch there was (`ai.enabled`) left in a file: `GONE_SETTINGS` in `settings-list.ts`, passed over by `resolveSettings` and taken out by the store's `change`. On the page: the badge on Chat model in `ai-settings.tsx`. In the web app `useAiOn` (`lib/queries.ts`, with what the api said last kept as `planner.ai` for a load that's still asking) leaves out the agent's sidebar (`routes/_site.tsx`), Ask the agent (`command-menu.tsx`) and the writing buttons (`new-item-dialog.tsx`, `DescriptionField` in `item-fields.tsx`) |
 | Who "me" is: found from each read token, or picked under the connection | `whoAmI` in `packages/connectors/src/{jira,azure-devops,github}/reader.ts` (how each tool is asked: `docs/notes/who-am-i.md`); `detectMe` in `apps/worker/src/jobs.ts` (a connection's first poll, every full sync); kept by `saveDetectedMe` in `packages/db/src/settings.ts` (`me-found`), which is the layer under the settings `connections.jira.me`, `connections.azureDevOps.me` and `connections.github.me`; `myIdsOf` in `packages/core/src/settings-values.ts`; a chosen one must be someone the sync has seen (`isKnownPerson`, checked in `apps/api/src/settings-routes.ts`); used by `GET /api/meta` (`me`), `/internal/meta`, and the sync's notifications; the pick in this window while nobody is named: `apps/web/src/lib/me.ts` |
 | Settings: the version (About) | `apps/web/src/components/settings-page.tsx` (`/settings`); the version, commit and build time from `apps/web/vite.config.ts` (`__SLUIS_ABOUT__`); its updates parts are `VersionWithUpdates` and `UpdateModeRow` (below) |
@@ -259,12 +259,596 @@ window was in front of it (`tell` in `apps/api/src/terminals/life.ts`, M31), to
 | Environment variables (how a process runs; no tool, token or model: those are Settings') | `apps/*/src/env.ts`, `packages/connectors/src/config.ts`, `packages/db/src/secrets.ts` (the two settings keys), `.env.example` |
 | Traces, metrics, logs | `packages/telemetry/src/index.ts` (`ConsoleLineProcessor` writes each log line at once, so a refusal to start is seen), `apps/worker/src/telemetry.ts` |
 | Looking after it: the data folder, the log, rotating tokens, lost keys, Reset, a backup | `docs/runbook.md`. There's no deployment since M27: the cluster's chart and images left the repository on 2026-12-08 (`PLAN.md` section 16) |
-| The desktop app (M25, M26): everything in one process, no cluster | `apps/desktop/src/desktop.ts` (puts `createPublicApp`, `createInternalApp` and `startWorker` together on one database and one pg-boss; the writers and the applier for the public port, and who gets which key; `settings.jsonc`'s store, opened once per run and handed to the public port alone, the jobs and the agent's port getting its values to read; one run at a time, which Settings' Reset ends and starts again), `database.ts` (PGlite on a folder, and what it leaves to the app: the log's size, `tidy`, `breathing`; `openFolderDatabase`, the one way to it, for the backend and the tools: a database a newer version migrated is refused, and one this version is about to migrate is copied first, M27 step 9a, tested in `database.test.ts`), `folder.ts` (the data folder, its lock, its two keys: `settings.key`, and `write.key` for the write tokens; `version.json`, the version that last opened it; `keepCopy`, the copy beside it, `data-before-0.57.0`; and what a reset clears in it), `web.ts` (the web build's files, `/agent` passed on, the Host check), `key.ts` (the key made at each start: who gets an answer, and the address that opens the app), `agent-process.ts` (the agent as a second process), `index.ts` (the start, and the stop: a signal, or standard input closing when a shell started it, `SLUIS_STOP_WITH_STDIN`; `index.test.ts` starts it that way), `writes.ts` (the changes under way on both ports, which a stop lets finish before anything closes, an apply among them, and refuses new ones during, M27 step 9c), `env.ts`, `resources.ts` (where the web build, the migrations and the agent are: in the repository, or beside the built file; and the version, from the `package.json` there); `build.mjs` (the backend as a folder plain Node runs, `dist/`); `cli/` (the tools on a data folder through `data-folder.ts`: `check` for `pnpm sync:check`, `verify` for `pnpm sync:verify` (the comparison is `apps/worker/src/counts.ts`), `record-fixtures` for `pnpm fixtures:record`, `seed-scale`; and `first-looks`, `waits`, and `run-key` for the key those two carry); what it found in `docs/notes/desktop.md` |
-| The desktop app's shell (M25; Windows and Linux in M27; notifications in M27, step 8; the updater in M27, step 9): the window, and the app as a file | `apps/desktop/shell/src-tauri/src/main.rs` (what differs between the Mac, Windows and Linux is marked `cfg`; makes the run's key, starts the bundled Node on `desktop.mjs` with a pipe as its standard input, waits for its own Node, opens the window with the page's top bar as its title bar on all three systems (`TITLE_BAR` and `title_bar`, `WINDOW_BUTTONS` for the Mac's buttons, no decorations on Windows and Linux; the page's side is `apps/web/src/lib/title-bar.ts`, `components/top-bar.tsx`, `components/window-buttons.tsx` (the window's buttons on Windows and Linux, and the bare bar of the not-found and error pages), `lib/shell.ts` (the shell's invoke), the end of `index.css`, `e2e/title-bar.spec.ts`), shows why when Node ends; `stop_node`, the stop for quitting and for an update, which waits `STOP_TIMEOUT` for the backend's own; `capabilities/default.json`: what the page may ask the shell, to move and to zoom the window, updates.rs's four commands, the screenshot, `pick_folder` and `open_local_network_settings`, made permissions in `build.rs`, and the notification plugin's yes or no about whether notifications are allowed, which its own script in the page asks; `capabilities/window-buttons.json`: on Windows and Linux alone, to minimize, maximize and close the window, and whether it's maximized; `for_my_browser`: a link that asks for a new window opens in my browser when it's a web address outside the app, with its tests at the end of the file), `tauri.conf.json` (what goes in the bundle: Node as `externalBin`, `apps/desktop/dist` as `backend/`, the version from the repository's `package.json`), `Entitlements.plist`, `Node.entitlements` and `Node-jit.entitlements` with `shell/sign.sh` (the store's and the cask's signatures), `shell/page/index.html` (the window when the backend didn't start), `shell/build.mjs` (`pnpm desktop:app`: backend, the pinned Node, the shell's tests, the shell, the signature; `windows`: Windows' installer, cross-compiled on Linux; `linux`: the `.deb`, `.rpm` and AppImage; in `cask`, `windows` and `linux` the shell's `updater` feature and each update's `.sig`, made with the update key, which only Tauri is handed: `UPDATES`, `signed`, and `macUpdate` for the cask's `sluis.app.tar.gz`), the updater itself: `tauri-plugin-updater` behind the `updater` feature in `src-tauri/Cargo.toml`, registered in `main.rs`, where it looks (`endpoints`) and its public key under `plugins.updater` in `tauri.conf.json` (README step 16); `src/updates.rs` (M27 step 9c): the mode in `updates.json` beside the data folder, the schedule, the state the page gets (`update_state`, and a `sluis:update` event on the window), a look, the download kept in `update/`, the restart that stops Node and puts the new version in place, and who installs: `how_it_installs` (the app, or apt and dnf for a `.deb` or `.rpm`), with its tests at the end of the file, `.github/workflows/windows.yml` and `linux.yml` (those builds on GitHub's own runners, with the update key from Actions' secrets, which `release.yml` calls for a tag), `src/container.rs` (M27 step 9e: the cask's first start on a Mac moves the store's data out of its container, with its tests), `src/notifications.rs` (M27 step 8: the long poll on `GET /api/notifications` with the run's key, each notification shown through `tauri-plugin-notification`, and a click's `sluis:open` event, with its tests), `src/folders.rs` (M31: `pick_folder`, the system's dialog for a folder to copy into a terminal, through `tauri-plugin-dialog`, whose own commands the page isn't granted), `src/system_settings.rs` (M31: `open_local_network_settings`, the Mac's System Settings at Local Network, an address the shell holds, for the link under a cluster that doesn't answer), `src/downloads.rs` (M31: the window's `on_download` in `main.rs` saves a terminal's files from Files in Downloads, and nothing else, and a notification says where, with its tests), `shell/appimage-libraries.json` (the AppImage's system libraries, each with its license, held to rule 5's second list by `scripts/license-check.mjs` and to the AppImage by `build.mjs`), `icons/` (from `icons/icon.svg`, the app's own drawing, cut to Apple's grid by `apps/web/scripts/render-icons.mjs`; the other files by `cargo tauri icon`); the Rust packages' licenses: `scripts/rust-licenses.mjs` writes `src-tauri/rust-licenses.json`, `scripts/license-check.mjs` checks it |
+| The desktop app (M25, M26): everything in one process, no cluster | `apps/desktop/src/desktop.ts`. File by file in "The desktop app: everything in one process", below the table |
+| The desktop app's shell (M25, M27): the window, and the app as a file | `apps/desktop/shell/src-tauri/src/main.rs`, `apps/desktop/shell/build.mjs`. Part by part in "The desktop app's shell", below the table |
 | A version's release, and its notices (M27, step 9e) | `.github/workflows/release.yml` (a tag: Windows' and Linux's builds, then a draft release with them) and `scripts/release.mjs` (`draft` for that job; `pnpm release mac` on the Mac, the Mac's update and `latest.json`; `manifest`, `latest.json` alone; README step 18); `.github/workflows/repositories.yml` and `scripts/repositories.mjs` (sluis's apt and dnf repositories on GitHub Pages, made whole from the last three published releases and signed with the repository key, README step 17); `apps/desktop/shell/linux/` (the `.deb`'s question whether to add the apt repository: `debconf.templates`, `postinst`, `postrm`, and the key's public half, `repository.asc`, named in `tauri.conf.json` under `bundle.linux.deb`); `scripts/notices.mjs` (`THIRD-PARTY-NOTICES.txt` in every bundle, written by `shell/build.mjs`; the standard texts in `scripts/license-texts/`, the AppImage runtime's in `appimage-runtime.txt`); `LICENSE` (Apache-2.0); `CHANGELOG.md` (each version's notes); what it found in `docs/notes/updates.md`, "What 9e found" |
 | The agent as the desktop app starts it | `apps/agent/src/index.ts`; `API_INTERNAL_URL` and `AGENT_STOP_WITH_STDIN` in `env.ts` (it listens on 127.0.0.1 alone), the token check in `auth.ts` |
 | Development: `pnpm dev` and the tools beside it | `scripts/dev.mjs` (the key, the folder `.sluis-dev`, the backend under watch and Vite), the dev proxy in `apps/web/vite.config.ts` (`proxyTargets`), the desktop's `dev` script |
 | The pretend tools for sample data | `apps/api/src/apply/fake-writers.ts`, `packages/connectors/src/fake-tool.ts` |
+
+The features with the most parts have a part of their own here, in the table's order.
+
+### Terminals: the page and the api
+
+`PLAN.md` M31; what's still to try in the built app is in its section 19. The page's files are in
+`apps/web/src`. The clusters, the settings and the shapes are the next part.
+
+- **The page**, `components/terminals/terminals-page.tsx`: the list, where the selected row and a
+  row the pointer or the focus is on show Stop while it runs and Remove behind a yes otherwise
+  (`RowButton`, the one `RemoveDialog` on the page); the selected one in the address (`?terminal=`);
+  its bar with Show the task and Files; the lines on how it started or ended. `?new`, `?for=<item>`
+  and `?proposal=<id>` open New terminal. The list is `useTerminals` in `lib/queries.ts`, read again
+  on `terminals.changed` (`lib/live-updates.ts`).
+- **Files**, beside the terminal, `files-panel.tsx`: what changed or all of it as a tree
+  (`lib/file-tree.ts`), each file marked, a tick for each file and folder, an arrow that downloads
+  one, and Download and Update originals for the ticked ones, with Update originals' yes in
+  `home-dialog.tsx`.
+- **The terminal itself**, `terminal-screen.tsx`: xterm.js on the stream's events, what's typed and
+  the window's size as posts, the stream asked for again when it's over, refused or silent.
+- **New terminal**, `new-terminal-dialog.tsx`:
+  - the task: a work item searched for with `ItemSearch` from `parent-search.tsx` or none, with
+    Show, and Context, my own words (`words` on a start);
+  - the kind with its config files by path, each with Show (`ConfigFiles`), and the cluster;
+  - the folders whose copies go in, each looked at first, with Copy them too for its `.git`'s
+    sign-ins;
+  - the secrets by name, with Leave out and Add;
+  - the network for this start, the kind's to start with, with its list and the warning when nothing
+    is listed (`NOTHING_LISTED_WARNING` in core), and only the internet on a cluster known not to
+    hold it (`networkChoosable`);
+  - the MCP servers' trees of tools for this start, `mcp-tree.tsx`. Settings and the files' panel
+    take only its `stateOf` and `PARTLY`, for a checkbox that's partly on.
+- **The agent's proposal**: its card in the chat panel, `terminal-proposal.tsx` (Start… and Don't
+  start), placed under the answer by `terminalProposalIdsOf` in `agent-steps.tsx` and read with
+  `useTerminalProposal`. The tool is `propose_terminal` in `packages/tools/src/tools.ts`, given
+  while terminals are on and never on the MCP endpoint; the prompt's part is in
+  `apps/agent/src/prompt.ts`. The agent's port keeps a proposal, `POST /internal/terminal-proposals`
+  in `apps/api/src/internal.ts`, with the kinds at `GET /internal/terminal-kinds`.
+- **The ways in**: the menu's button with its count (`TerminalsItem` in `nav-menu.tsx`), Terminals
+  and New terminal in `command-menu.tsx`, and Open a terminal in `item-actions.tsx`, a button of its
+  own beside the group of actions. All only while terminals are on (`useTerminalsOn` in
+  `lib/queries.ts`).
+- **Settings › Terminals**: the section `components/terminals/terminal-settings.tsx`, and the
+  controls of its settings in `terminal-controls.tsx`, with `useTerminalClusters` in
+  `lib/queries.ts`:
+  - kubectl's file, as `KUBECONFIG` writes it;
+  - the contexts, with the look before one is switched on and Make it ready;
+  - the Mac's Local Network link under one on the local network that doesn't answer
+    (`LocalNetworkHint`, `mayBeOnLocalNetwork` in core);
+  - whether one switched on holds a terminal to its network, with Test again, tested after a
+    switch-on (`NetworkLine`), and a pod's list not to be chosen where none does (`useUnheld`);
+  - the pods (a kind of terminal each, and `kind` in the code) with their secrets by name and their
+    config files, `KindFiles`, with Add a file from `CONFIG_FILE_TEMPLATES` and the line beside
+    Setup when its setup writes over one, from `configFilesOverwritten`;
+  - the hours an ended one stays.
+- **The api**, `apps/api/src/terminals`: public port only, and the only folder that imports
+  `packages/clusters` (hard rule 9, `.dependency-cruiser.cjs`). It's made in
+  `apps/desktop/src/desktop.ts`, which lets a start under way finish (`writes.ts`) and names the
+  data folder and the copies beside it as never to be copied.
+  - `routes.ts`, a terminal: `GET` and `POST /api/terminals`, `POST …/:id/stop`, `DELETE …/:id`
+    (`?forget=true`: the list alone), `POST …/:id/seen`, `GET …/:id/task`,
+    `GET /api/terminals/task?item=`, `POST /api/terminals/folder`,
+    `GET /api/terminals/proposals/:id` and `POST …/proposals/:id/decline`.
+  - `routes.ts`, its files: `GET …/:id/files`, `…/files/one?path=`, `POST …/files/ticked` (a
+    download's list, kept for 10 minutes), `GET …/files/archive?which=changed|ticked|all` (streamed
+    by `download`), and `POST …/files/home/look` and `…/files/home` (Update originals).
+  - `routes.ts`, its screen: the stream `GET …/:id/stream`, with `POST …/:id/input`, `…/size` and
+    `…/looking`.
+  - `routes.ts`, the clusters: `GET /api/terminals/clusters` (`clusters-view.ts`, with what's known
+    of each enabled one's network), `POST /api/terminals/clusters/look`, and
+    `POST /api/terminals/clusters/network`, the test container (`testNetwork` in `life.ts` and
+    `packages/clusters/src/terminal.ts`). What it and each start find is kept in `cluster_networks`
+    (`packages/db/src/cluster-networks.ts`); a list is refused at a start where it isn't held
+    (`networkChoosable` in core).
+  - `life.ts`: a start in its order (the task's file from the item, the proposal and my words, or
+    `noTaskFile`; the network chosen for it or the kind's, kept in its `profile`), bringing one up
+    (the names in its network looked up in the container and let through, `letNamesThrough`; the
+    kind's config files written before the setup), holding its stream, hearing its bell and its end,
+    the look at the cluster when sluis starts, Stop and Remove.
+  - `folders.ts`: a folder of mine read for a copy (`.gitignore` with `ignore`, what's refused, the
+    sign-ins in `.git/config`, the limits) and the archive that carries it in, with the list of what
+    went in.
+  - `files.ts`: the marks against that list, and a download's archive written again from the
+    container's.
+  - `home.ts`: Update originals, the only write in a folder of mine (hard rule 9): where a file goes
+    home, what's there now against what went in, and the write from the container's tar, beside each
+    file and then over it.
+  - `mcp.ts`: sluis's MCP server in a terminal. The relay takes an opening from the container's
+    hold, checks its token and switch, and posts each line to the agent's `/agent/mcp` with the
+    tools ticked for it (`agentMcp`; the header `MCP_TOOLS_HEADER` in `packages/core/src/agent.ts`,
+    which `apps/agent/src/mcp.ts` narrows its tools to). The token, one for every terminal, is made
+    in `life.ts` from the settings key. The drafts' label from the terminal's name is
+    `mcpDraftsSummary` in `packages/core/src/agent.ts`, read in `apps/agent/src/app.ts`.
+  - `session.ts`: one stream for many windows.
+  - `screen.ts`: the screen the backend keeps (`@xterm/headless`; `screen-writer.js` with its types
+    beside it).
+- **The database**: `terminals` (`packages/db/src/terminals.ts`; a start's secrets are opened by
+  `readTerminalSecrets` in `settings.ts`) and `terminal_proposals` (`terminal-proposals.ts`).
+- **The shapes**: `packages/core/src/terminal.ts`, `terminals.ts`, `terminal-proposal.ts` and
+  `task-file.ts`.
+
+### Terminals: clusters, the settings and the shapes
+
+`PLAN.md` M31. What was tried on Minikube: `docs/notes/terminals.md`.
+
+- **The settings**, in `settings-list.ts`: `terminals.clusters.kubeconfig`, `.contexts`, which have
+  terminals on while one is there (`terminalsOn`), `terminals.pods` and
+  `terminals.removeAfterHours`.
+- **What they hold**, `packages/core/src/terminals.ts`:
+  - kubectl's files as text, a context enabled by name and address, a cluster's row and a look's
+    answer;
+  - a kind of terminal, `terminalProfileSchema`: its secrets by name, and its config files with
+    their path's rules and the secrets they name (`secretsInFiles`, filled in at a start by
+    `fillFileSecrets`);
+  - `secretWrittenOut`, which `PATCH /api/settings` in `apps/api/src/settings-routes.ts` uses to
+    refuse a saved secret's value in a config file or in its environment;
+  - its network and `networkOf`, the names in its list (`networkNameOf`, `networkEntryProblem`,
+    `networkNames`) and what they reach once looked up (`namesReach`), an address
+    (`networkAddressOf`), and the private ranges;
+  - its MCP servers with their tools on, `terminalMcpSchema`, and each server's tools in groups with
+    their sizes, `TERMINAL_MCP_TOOLS`;
+  - the templates Add a pod starts from: Qwen Code's, with the Qwen team's image and
+    `QWEN_CODE_MODEL_STEP`, its setup that asks the server for its model, run against a server in
+    `packages/clusters/src/qwen-model-step.test.ts`;
+  - the kubectl that makes a namespace ready, with its YAML inside the first command, for a Mac's
+    and Linux's shell or PowerShell (`makeReadyCommands`).
+- **The task's file** a terminal started on an item gets, capped, my words before it
+  (`wordsTaskFile`), and the file with no task (`noTaskFile`): `packages/core/src/task-file.ts`.
+- **A terminal as the list has it**, its states, what a start asks for, sluis's first lines on its
+  screen and how its end reads: `packages/core/src/terminal.ts`.
+- **The cluster's side**, all of it in `packages/clusters/src`:
+  - `kubeconfig.ts`: kubectl's files read and merged by hand, a context described without its
+    sign-in, and its sign-in for one call.
+  - `client.ts`: a call over HTTPS and a stream over a WebSocket, with what a failure means.
+  - `terminal.ts`: a terminal as a Job with its Secret and NetworkPolicy, sluis's lines, start,
+    look, attach, progress and its watch, a config file written at its path (`writeConfigFile`), the
+    copies in and the files' list, checksums and downloads out, Stop, remove and the network's
+    check, a name looked up in the container (`lookUp`) and the second NetworkPolicy for what it
+    found (`allow`, `namesPolicyOf`), and sluis's MCP servers in it: the file, the hold and a
+    session. `terminalsOn` there is all of it for one cluster.
+  - `mcp.ts`: the scripts of those three in the container, `/sluis/mcp` among them.
+  - `tar.ts`: tar written and read by hand.
+  - `namespace-yaml.ts`: the namespace's YAML, which the clusters' list carries to the page.
+  - `clusters.ts`: the one entry the api uses, which holds a context to the address it was enabled
+    with.
+  - `pretend.ts`: the pretend cluster for sample data and the browser tests.
+  - `fixtures/minikube.json` and `replay.ts`: for its tests, what Minikube answered.
+
+### External MCP servers
+
+`PLAN.md` M32: servers I add under Settings › AI › MCP servers, whose tools the chat's and the
+fields' agents may call, and a terminal's program too.
+
+- **The settings** `ai.mcp.servers` and `ai.mcp.tools` in `settings-list.ts`, both restricted, with
+  their checks in `packages/core/src/mcp-servers.ts`:
+  - a server's line as other clients write it (a command with `args` and `env`, or a `url` with
+    `headers`, and sluis's own `container` form);
+  - a key only as `${secret:name}` in `env`, `headers` or the address, and never in `args`
+    (`holdsKey`);
+  - the secrets a line names (`secretsOfMcpServers`, which Secrets lists through the setting's
+    `secretsIn`);
+  - a tool's name for the model (`agentToolNameOf`), why one can't be switched on (`mcpToolProblem`,
+    with `SLUIS_TOOL_NAMES`, which packages/tools' test holds to its tools), and its size
+    (`mcpToolSize`);
+  - the page's shapes (`mcpServersViewSchema`);
+  - a pasted config read for Add: `packages/core/src/mcp-paste.ts`.
+- **The package**, `packages/mcp-servers`: `ServerPool` in `pool.ts` starts a server by its command
+  (the SDK's stdio transport, in its own folder, its error output kept in `error-lines.ts` with its
+  secrets hidden) or reaches one at an address, lists its tools, makes a call with a time limit,
+  follows a change of the settings, and stops it after a while. The `PATH` a command is looked for
+  on and started with: `startPath` and `USUAL_FOLDERS` in `pool.ts`. One turn holds a server at a
+  time (`hold.ts`). Its tests run `test/scripted-server.mjs` and a server over HTTP made in the
+  test, never a real one.
+- **The api's part**, `apps/api/src/mcp-servers`, made in `apps/desktop/src/desktop.ts` and the e2e
+  api, and followed by `settings-follow.ts` (`follows: "mcp"`):
+  - `apps/api/src/mcp-servers/servers.ts`: the pool for a run, the page's view, a look, switching
+    tools with what I saw, after asking the chat model's server whether it takes them in
+    `model-check.ts`, Add, Change and Remove, and `mcpServersFolderOf`
+    (`<data folder>-mcp-servers`).
+  - `routes.ts`: `/api/mcp-servers`, public port alone.
+  - A server's folder is emptied by `remove` and `emptyFolder` in `servers.ts`
+    (`DELETE /api/mcp-servers/:name/folder`).
+- **The page**, in `apps/web/src/components/mcp-servers`:
+  - `apps/web/src/components/mcp-servers/mcp-settings.tsx`: the two settings' controls, the warning,
+    the calls.
+  - `add-mcp-servers.tsx`: Add and Change.
+  - `try-mcp-tool.tsx`: Try it, one call of a tool I choose (`POST /api/mcp-servers/:name/try` →
+    `tryTool` in `servers.ts`, with core's `mcpInputFields`, `mcpExampleInput` and
+    `mcpResultPlain`). What a failure says of a screen or a proxy the server was started without is
+    core's `mcpEnvironmentHint`, added by the pool and the api.
+  - Browser tests: `apps/web/e2e/mcp-servers.spec.ts`.
+- **sluis's own server in the list**: the first row of the servers' table, built in, with its tools
+  in their groups and a tick on each, and the row of its setting that says which are off.
+  - The page: `apps/web/src/components/mcp-servers/sluis-server.tsx` (`SluisServerRows`,
+    `SluisToolsControl`), drawn first by `McpServersControl` in `mcp-settings.tsx`, switched by
+    `useSwitchSluisTools` in `lib/queries.ts`.
+  - The setting `ai.mcp.sluisToolsOff` (restricted) in `settings-list.ts`, its check
+    `sluisToolsOffSchema` in core's `mcp-servers.ts`, and the tools that are on, `sluisToolsOn` in
+    core's `terminals.ts`.
+  - The agent's MCP endpoint leaves the others out at each message: `allowed` in
+    `apps/agent/src/app.ts`, which asks `GET /internal/sluis-mcp-tools` (`apps/api/src/internal.ts`,
+    the client's `sluisToolsOff`). A terminal's start that ticks one is refused in
+    `apps/api/src/terminals/life.ts`.
+  - Browser tests: `apps/web/e2e/mcp-servers.spec.ts` and `terminals.spec.ts`.
+- **For the agents**:
+  - The api hands `servers.ts`'s `agentTools`, `agentCall` and `release` to
+    `apps/api/src/internal.ts` (`/internal/mcp-tools`, `/internal/mcp-calls`,
+    `/internal/mcp-holds/release`).
+  - A result is framed by core's `mcpResultText` and cut at the length the call says (`maxChars`: a
+    tenth of the model's context, or the room that's left, `nextResultChars` in
+    `packages/core/src/model-context.ts`, sent by `roomOf` in `apps/agent/src/last-step.ts`).
+  - The agent's client is in `packages/tools/src/internal-api.ts` and the tools in
+    `packages/tools/src/mcp-tools.ts` (`mcpServerTools`). They're made at each turn in
+    `apps/agent/src/app.ts` and at each press in `field.ts`, after sluis's own, their schemas sent
+    as their servers wrote them (`keepServerToolSchemas` in `model.ts`), with the prompt's part
+    `SERVER_TOOLS` in `prompt.ts` while one is on.
+  - A call's step in the chat's panel: `serverStep` in `apps/web/src/components/agent-steps.tsx`,
+    reading the answer back with core's `readMcpAnswer`. The fake model's "Echo … with <server>"
+    calls a server's echo (`apps/agent/test/fake-llm.ts`).
+  - A result from an earlier question goes back shortened: `apps/agent/src/earlier-results.ts` with
+    core's `mcpResultShortened`.
+- **The database**, `packages/db/src/mcp-calls.ts`: each call's row in `mcp_calls` (cleared after 30
+  days when a call is written), what I saw of each tool that's on (`mcp-tools-seen` in
+  `app_settings`) and the last look at each server (`mcp-looks`). A server's secrets are opened for
+  reading only by `readMcpServerSecrets` in `settings.ts`.
+- **In a terminal**:
+  - A start's `mcp` by any server's name in `packages/core/src/terminals.ts` (`terminalMcpSchema`,
+    `isSluisServer`, `mcpToolNamesOn`).
+  - A server as a container gets it: `terminalFormOf` and `secretsOfTerminalForm` in core's
+    `mcp-servers.ts`, with `isThisMachine`.
+  - `servers.ts`'s `terminalLine` and `reach`, handed to the terminals' part as `servers`
+    (`TerminalServers` in `apps/api/src/terminals/life.ts`, which checks a start and opens the way
+    at each session, `openServer`).
+  - The passage to one at an address: `packages/mcp-servers/src/passage.ts`. The relay's
+    `passThrough` in `apps/api/src/terminals/mcp.ts` leaves out the tools I didn't tick, both ways.
+  - One that has a command is started in the container by `mcpServe` and the script `SERVE` in
+    packages/clusters' `terminal.ts` and `mcp.ts`, played in memory by `pretend.ts`
+    (`mcp-tools <server>`, `mcp-call`).
+  - New terminal's tree: `apps/web/src/components/terminals/mcp-tree.tsx` (`sluisTree`, without the
+    tools of sluis's own I switched off, and `addedTree`) and `new-terminal-dialog.tsx`
+    (`AddedServerWords`). Browser test in `apps/web/e2e/terminals.spec.ts`.
+
+### A field's agent and its memory
+
+`PLAN.md` M30, and M35 for an agent per place. A field of a work item can have an agent of its own:
+a button at the field that writes it or suggests its value, from a task and what I told it to keep
+in mind. Where the memories are kept, `memories.jsonc` in the data folder, is the next part.
+
+- **What a field's agent is**, `packages/core/src/field-agents.ts`:
+  - the fields, their kind, and the task each starts with;
+  - the New item dialog's own (`newTitle`, `newDescription`, `newParent`: `NEW_ITEM_AGENTS`, with
+    `writes` and `place` on each agent);
+  - a field's agent at each place and the one a press there uses (`agentAt`, `placesOf`,
+    `agentServing`; `fieldAgentPressAt` in `packages/core/src/memories.ts`, which the press route
+    calls with the subject's place: an unsaved `newItem` is the New item dialog);
+  - the rules four of them start with (`rules` on each, `startingEntries`, `keptEntries`,
+    `ownEntries`: a list left out is theirs), and the sizes;
+  - what's said to the model (`fieldMemoryPrompt`, with the rules of the memories it follows:
+    `followedRules`, `rulesKept`, `pressedMemory`);
+  - the rules for a change (`changeFieldMemory`, `followsProblem`, `readsLikeToken`).
+- **The routes**, which change a memory as me: `apps/api/src/memories-routes.ts`. The agent's one
+  read is `GET /internal/memories/:field` in `internal.ts`, with its client's `fieldAgent` in
+  `packages/tools/src/internal-api.ts`.
+- **The switch for all of them**, `ai.memories.enabled` ("Field agents"):
+  `packages/core/src/settings-list.ts`, shown under AI in `ai-settings.tsx`, and told to the page
+  and to the agent as `agentsOn` beside the memories.
+- **The title's and the description's buttons**:
+  - The model call, on the memory as its prompt: `writingPrompt` in `apps/agent/src/app.ts`, and
+    `apps/agent/src/writing.ts`. What the two buttons sent before they had a memory, recorded:
+    `apps/agent/test/fixtures/writing-requests.json`.
+  - The New item dialog's two routes, `/agent/chat/new-title` and `/agent/chat/new-description`
+    (`writeDescription`), beside the others in `apps/agent/src/app.ts` and `writing.ts`; the
+    request's shape and text (`newDescriptionRequestSchema`, `newDescriptionText`) in
+    `packages/core/src/writing.ts`.
+  - On the page: `useFieldAgentOn` in `apps/web/src/lib/queries.ts` (a button shows while AI, field
+    agents and the field's memory are on), `lib/agent-writing.ts`, the buttons in
+    `components/new-item-dialog.tsx` and `DescriptionField` in `components/item-fields.tsx`.
+- **The Memories page** (`/memories`), where a memory is changed by hand:
+  `apps/web/src/components/memories-page.tsx`.
+  - The menu, one entry per field with an agent, and `AddFieldAgent`; beside it `KnownSide` or a
+    field's `FieldPage`, with a section for each place: `FieldSide`, `NoAgentSide` (a field without
+    an agent, with the task proposed for it to add), or `SharedPlace` with Give it its own agent.
+    The sentences are changed in place in `Sentences`. The page's Follows is there too.
+  - Its route is `routes/_site/memories.tsx`; it's in the menu on the left under Terminals
+    (`MemoriesItem` in `nav-menu.tsx`, with its count) and in the command menu's Go to.
+  - Browser tests: `apps/web/e2e/memories.spec.ts`.
+- **`remember`**, the chat agent's tool that proposes a change to a memory:
+  - What it can ask for, the change as it's kept and as the page reads it, its words, and the rules
+    for making it at my click (`resolveMemoryProposal`, `applyMemoryOp`):
+    `packages/core/src/memory-changes.ts`.
+  - The table `memory_changes` and its store, `packages/db/src/memory-changes.ts`
+    (`proposeMemoryChange`, `saveMemoryChange`, `dropMemoryChange`, `listMemoryChangesToSee`,
+    `markMemoryChangesSeen`), which writes the memory through core's `MemoriesAccess` first and the
+    row after.
+  - The agent's port only proposes: `GET /internal/memories` and
+    `POST /internal/memories/:field/proposals` in `internal.ts`, and its client's `memories` and
+    `proposeMemoryChange`.
+  - My click is the public port's: `POST /api/memories/changes/:id/save`, `…/drop` and
+    `/api/memories/changes/seen` in `memories-routes.ts`.
+  - The tool: `rememberDef` and `rememberTool` in `packages/tools/src/tools.ts`, among `agentTools`
+    and not among `serverTools`, so the MCP endpoint has none. The prompt's part "Memories" is in
+    `apps/agent/src/prompt.ts`.
+  - On the page: the change shown whole with Save and Don't save,
+    `apps/web/src/components/memory-change.tsx`, under the agent's answer (`memoryChangeIdsOf` in
+    `agent-steps.tsx`, `agent-messages.tsx`) and on top of its memory on Memories (`FromTheAgent` in
+    `memories-page.tsx`).
+  - The setting `ai.memories.askBeforeSaving` ("Ask before saving a memory", restricted) in
+    `settings-list.ts`, shown under AI.
+  - Its eval cases are `memory-…` in `evals/agent/cases.yaml`, with the check in `score.ts` that no
+    other case proposes a change to a memory.
+- **A conversation about a memory**, which the + and the balloon at a field and Talk about it start:
+  - What it carries and the one-line note the model reads (`memoryTalkOf`, `memoryTalkNote`):
+    `packages/core/src/memory-talk.ts`. The note is taken off a question again by
+    `splitQuestionNotes` in `chat.ts`.
+  - The agent's process writes it in front of each question from the question's metadata:
+    `apps/agent/src/notes.ts` (with the note on what's on screen). The prompt's sentence on it is in
+    `prompt.ts`.
+  - On the page: the opening words as a message the model never gets (`openingMessage`, `talkOf`),
+    `apps/web/src/lib/memory-talk.ts`; the line and the words themselves, with the +'s Save,
+    `components/memory-talk.tsx`; the icons and the button at a field (`MemoryButton`),
+    `components/field-agent.tsx`, placed in `Field`, `TitleField` and `DescriptionField` of
+    `item-fields.tsx` and fed by `useFieldAgent` in `lib/queries.ts`.
+  - The click on its way to the sidebar: `talkAbout` in `lib/ask-agent.tsx`, taken by `startTalk` in
+    `agent-sidebar.tsx`, where each question gets the memory as it is then (`messageContent` in
+    `lib/agent-queue.ts`). The stored conversation's name is `conversationTitle` in
+    `lib/agent-conversations.ts`. Talk about it is in `memories-page.tsx`.
+  - Its eval cases are `talk-…` (`given.about` in `score.ts`, the note added in `run.ts`), and the
+    scripted model's lines for it are in `apps/agent/test/fake-llm.ts`.
+- **The agent's button at a field I choose or set** (Type to Parent):
+  - What a field takes for an item (`fieldTakes`), the form of the model's answer
+    (`modelFieldAnswerSchema`), the value it stands for as a draft would set it (`suggestionOf`),
+    and what's said to the model (`fieldPressPrompt`, `fieldPressMessage`, `fieldRetryMessage`):
+    `packages/core/src/field-suggestions.ts`.
+  - The item as drafted and what its field takes, and the check of a value by the check a field edit
+    of mine gets (`fieldEditProblem` in `draft-store.ts`), which drafts nothing:
+    `packages/db/src/field-presses.ts`.
+  - The agent's port hands those over, `POST /internal/field-agents/:field/press` and `…/check` in
+    `internal.ts`, with the client's `fieldPress` and `checkFieldValue`. The five reads it may use:
+    `fieldAgentTools` in `packages/tools/src/tools.ts`.
+  - The press itself, `POST /agent/field` in `apps/agent/src/app.ts`: the reading, the answer in its
+    form, one answer sent back, and the count of model calls, `apps/agent/src/field.ts`. llama.cpp
+    gets the form in a call without tools: `llamaAdapter` in `model.ts`.
+  - How many calls: `ai.memories.fieldAgentCalls` in `settings-list.ts`, shown under AI
+    (`FIELD_AGENT_CALLS` in `field-agents.ts`; left to sluis, `fieldAgentCalls` there, more while an
+    MCP server's tool is on, worked out in `internal.ts`).
+  - On the page: the button, and the answer under the field with Use, Not this and For next time
+    (`useFieldPress`), `apps/web/src/components/field-suggestion.tsx`, placed in `Field` of
+    `item-fields.tsx` and at Parent in `item-hierarchy.tsx`. The call is `suggestField` in
+    `lib/agent-writing.ts`.
+  - Browser tests: `apps/web/e2e/field-agents.spec.ts`, on the scripted model's `fieldPressReply`.
+- **The buttons in their other places**:
+  - The title's in the details: `TitleField` in `item-fields.tsx`, whose `TextField` opens with an
+    offered text (`offer`). The description's and Parent's: `components/new-item-dialog.tsx`.
+  - A press at an item that isn't in a tool yet: the request names an item by its id or carries an
+    unsaved one (`fieldPressSubjectSchema`, `unsavedItemSchema`), and what was asked and answered
+    before (`asked`), in `field-suggestions.ts`. `pressed` in `field-presses.ts` reads a draft item
+    from its create draft and builds an unsaved one from what the dialog sent (`draftItemDetailOf`
+    in `items.ts`), and checks a value as that draft with the value in it (`newItemProblem` in
+    `draft-store.ts`).
+  - On the page, one hook for any place (`useFieldPressAt`, `PressPlace`, and the agent's place,
+    whose agent `useAgentServing` in `lib/queries.ts` picks), with the details (`useFieldPress`) and
+    the dialog as places, and the field a question is answered in (`AnswerField`), all in
+    `field-suggestion.tsx`.
+- **Asking in the sidebar**:
+  - What a question's conversation carries (`fieldQuestionSchema`), the one-line note the model
+    reads (`fieldQuestionNote`), that conversation's part of the prompt (`FIELD_QUESTION_PROMPT`),
+    and what the chat agent hands a field (`suggestFieldInputSchema`, `fieldSuggestionSchema`,
+    `fieldValueFromText`): `packages/core/src/field-question.ts`.
+  - The tool, `suggestFieldDef` and `suggestFieldTool` in `packages/tools/src/tools.ts`: it checks a
+    value through `checkFieldValue`, cleans a text as the writing buttons do, drafts nothing, and is
+    in neither `agentTools` nor `serverTools`.
+  - The chat route gives a turn the tool and the prompt's part only when my last message carries a
+    field's question (`fieldQuestionOf` in `apps/agent/src/notes.ts`, which also writes the note;
+    `apps/agent/src/app.ts`).
+  - On the page: the fields' way to the sidebar and back, `askFieldQuestion`, `useHandToField` and
+    `useHandedSuggestion` in `apps/web/src/lib/ask-agent.tsx`; the opening message and what was
+    handed over, read from the conversation (`questionOpening`, `fieldQuestionIn`, `handedIn`),
+    `lib/field-question.ts`; the line and the opening words, `components/field-question.tsx`;
+    `startQuestion` and the hand-over in `agent-sidebar.tsx`; the step, `suggest_field` in
+    `agent-steps.tsx`; a question sent from a field and a handed value shown at it, `sidebar` on
+    `PressPlace` in `field-suggestion.tsx`; the title's and the description's, `useWrittenQuestion`
+    in `item-fields.tsx`.
+- **May ask first**, for the two fields I write:
+  - The sentence after the task (`fieldMemoryPrompt` with `mayAsk`, `WRITTEN_QUESTION` in
+    `field-agents.ts`), an answer read as a question (`writtenQuestion`) and the requests' `asked`
+    in `packages/core/src/writing.ts`; `apps/agent/src/writing.ts` and the two routes in `app.ts`.
+  - The switch in a memory's form, `memories-page.tsx`; the question answered under the field in the
+    dialog, `WrittenQuestion` in `field-suggestion.tsx` and `new-item-dialog.tsx`.
+  - Browser tests: `apps/web/e2e/field-questions.spec.ts`. Eval cases: `asked-…` in
+    `evals/agent/cases.yaml` (`given.asked` and `suggestion` in `score.ts`, run as the chat route
+    runs one in `run.ts`), and `asking` in `field-memories.yaml`, run by
+    `pnpm eval:memories -- --ask`.
+- **A field's agent at many items, from the chat** (`run_field_agent`):
+  - How many items a run takes, what it answers, the reason each draft gets and the progress event
+    (`fieldRunSchema`, `fieldRunReason`, `FIELD_RUN_PROGRESS`): `packages/core/src/field-runs.ts`.
+  - The tool, which loops, drafts each value as the agent's and says what came of it
+    (`runFieldAgentDef`, `runFieldAgentTool`, `FieldAgentRunner`), in `packages/tools/src/tools.ts`,
+    among `agentTools` and not among `serverTools`.
+  - The presses, each its button's, on the turn's model (`fieldAgentRunner`):
+    `apps/agent/src/field-runs.ts`, made in the chat route in `app.ts`.
+  - The title's and the description's text: `POST /internal/field-agents/:field/text` in
+    `internal.ts` (`readWrittenFieldText` in `field-presses.ts`, the client's `fieldText`).
+  - On the page: the progress, `apps/web/src/lib/field-run-progress.ts`, taken from the chat's
+    stream in `agent-sidebar.tsx` (`onCustomEvent`); the step, `run_field_agent` in
+    `agent-steps.tsx`.
+  - Eval cases: `run-…` in `evals/agent/cases.yaml`, and the scripted model's line for it ("Run the
+    title agent at …") in `apps/agent/test/fake-llm.ts`.
+
+### General knowledge, and `memories.jsonc`
+
+`PLAN.md` M30.
+
+- **The file**:
+  - Its shape, read into the memories with what's wrong in it by memory (`readMemoriesValue`), the
+    value written for a memory, the words a new file starts with and its JSON schema:
+    `packages/core/src/memories-file.ts`.
+  - The memories as one value and the way anything gets to them (`StoredMemories`, `MemoriesAccess`,
+    `MemoriesFileError`): `packages/core/src/memories.ts`.
+  - The store that reads, watches and writes the file: `packages/memories/src/store.ts`
+    (`openMemoriesStore`, and `memoriesInMemory` for a test), the text with its comments kept in
+    `file.ts`, and a change to one memory put through it in `memories.ts` (`saveFieldMemory`,
+    `saveKnowledge`, `removeFieldMemory`).
+  - Opened and followed by the desktop app in `apps/desktop/src/desktop.ts`, which hands it to both
+    ports and takes the file away at Reset's part Memories. A database's old rows are moved into it
+    before the migration that drops their table: `apps/desktop/src/memories-move.ts`
+    (`beforeMigrating` in `database.ts`, `fieldMemoriesBeforeTheFile` in
+    `packages/db/src/memory-changes.ts`).
+  - Opening it in an editor: `POST /api/memories/open` in `apps/api/src/memories-routes.ts`, "Open
+    memories.jsonc" in `apps/web/src/components/command-menu.tsx` and `TheFile` in
+    `memories-page.tsx`; a mistake in it is shown with its line, `FileProblems` there.
+  - The dependency rules that keep the agent, its tools, the jobs and the agent's port away from the
+    store: `agent-no-memories-file`, `jobs-no-memories-file` and `internal-port-no-memories-store`
+    in `.dependency-cruiser.cjs`.
+- **What the agent knows**:
+  - The list, its sizes, the rules for a change and the two parts of the chat's prompt
+    (`knowledgePrompt`, `fieldRulesPrompt`): `packages/core/src/knowledge.ts`.
+  - In the prompt at each turn: `memoriesPart` in `apps/agent/src/prompt.ts`, fed by
+    `api.memories()` in the chat route (`apps/agent/src/app.ts`); the prompt's part "Memories" says
+    when the agent adds to it by itself.
+  - `remember` with `knowledge` in the field's place: `memorySaid` and `rememberTool` in
+    `packages/tools/src/tools.ts`, the ops in `packages/core/src/memory-changes.ts`.
+  - The routes: `GET` and `PATCH /api/memories/knowledge` in `memories-routes.ts`, and `knowledge`
+    in what `GET /internal/memories` answers (`internal.ts`).
+  - On the page: `KnownSide` in `memories-page.tsx`; a conversation about it, `knowledgeTalkOf` in
+    `packages/core/src/memory-talk.ts`, `knowledgeOpening` in `apps/web/src/lib/memory-talk.ts` and
+    `Known` in `components/memory-talk.tsx`.
+  - Browser tests: `apps/web/e2e/memories.spec.ts`. The scripted model's lines for it ("Know from
+    now on: …") are in `apps/agent/test/fake-llm.ts`.
+
+### Settings as a file, `settings.jsonc`
+
+`PLAN.md` M28, and M36 for where each setting is shown.
+
+- **The list of settings**, each declared once: `SETTINGS` in `packages/core/src/settings-list.ts`.
+- **Where each is shown**, read from its id: `SETTING_SECTIONS`, `SETTING_PARTS` (each part's
+  title), `settingSection`, `settingPart` and `settingPlaceWords` there, which the page
+  (`apps/web/src/lib/settings-sections.ts`, `partsOf`; `components/settings-part.tsx`), the command
+  menu and a new file's headings use.
+- **An id a setting had before**: `was`, `EARLIER_SETTING_IDS` and `settingIdNow`. Renaming them in
+  the file: `RenamedLines` in `components/settings-page.tsx`, `POST /api/settings/rename`, the
+  store's `rename`, and `renameSettingLines` in `packages/settings/src/file.ts`.
+- **The layers a value comes from**, what's wrong in the file, and the restricted lines that wait
+  for my yes (`held`): `resolveSettings` in `settings-layers.ts`. What I said yes to is kept by
+  `confirmedSettings` in `packages/db/src/settings.ts`.
+- **The file's JSON Schema**: `settingsJsonSchema` in `settings-schema.ts`;
+  `docs/settings.schema.json` is what it makes, held to the list by its test.
+- **The shapes the services take**, made from the lines, and what the page gets and sends:
+  `packages/core/src/settings-values.ts`.
+- **The file as text**, read strictly and changed a line at a time with comments kept:
+  `packages/settings/src/file.ts`.
+- **The store** that reads, watches and writes it, says yes to what the window writes and holds what
+  changed elsewhere: `openSettingsStore` in `packages/settings/src/store.ts`, opened by
+  `apps/desktop/src/desktop.ts` (the file's name, a new file and the rename of a `settings.json`
+  from before: `SETTINGS_FILE`, `NEW_SETTINGS_FILE` and `EARLIER_SETTINGS_FILE` there).
+- **A new file** is filled in, every setting a comment with its default and what it does:
+  `newSettingsFile` and `waitingLines` in `packages/core/src/settings-new-file.ts`, with
+  `docs/settings.new.jsonc` what it makes, held to the list by its test. Taking the "//" off a line
+  where it waits and putting it back on a reset: `waitingAt`, `withLine` and `withoutLine` in
+  `file.ts`.
+- **The window's routes**: `GET` and `PATCH /api/settings`, `POST /api/settings/confirm` and `/open`
+  in `apps/api/src/settings-routes.ts` (`apps/desktop/src/open-file.ts` opens the file, on a Mac
+  without an app for `.jsonc` in the one it opens a `.json` file with).
+- **What follows a change** (the writers, a read, the schedules, `settings.changed`):
+  `followSettings` in `apps/api/src/settings-follow.ts`.
+- **In tests**: `testSettings` in `packages/db/src/test-support.ts`; the browser tests' api has a
+  real file (`apps/api/src/e2e-server.ts`, `/__test/settings-file`).
+
+### The desktop app: everything in one process
+
+`PLAN.md` M25 and M26. What the spike found: `docs/notes/desktop.md`. All of it is in
+`apps/desktop`; the files below are in its `src`.
+
+- `desktop.ts` puts `createPublicApp`, `createInternalApp` and `startWorker` together on one
+  database and one pg-boss: the writers and the applier for the public port, and who gets which key;
+  `settings.jsonc`'s store, opened once per run and handed to the public port alone, the jobs and
+  the agent's port getting its values to read; one run at a time, which Settings' Reset ends and
+  starts again.
+- `database.ts`: PGlite on a folder, and what it leaves to the app (the log's size, `tidy`,
+  `breathing`). `openFolderDatabase` is the one way to it, for the backend and the tools: a database
+  a newer version migrated is refused, and one this version is about to migrate is copied first (M27
+  step 9a, tested in `database.test.ts`).
+- `folder.ts`: the data folder, its lock, its two keys (`settings.key`, and `write.key` for the
+  write tokens); `version.json`, the version that last opened it; `keepCopy`, the copy beside it
+  (`data-before-0.57.0`); and what a reset clears in it.
+- `web.ts`: the web build's files, `/agent` passed on, the Host check.
+- `key.ts`: the key made at each start: who gets an answer, and the address that opens the app.
+- `agent-process.ts`: the agent as a second process.
+- `index.ts`: the start, and the stop: a signal, or standard input closing when a shell started it
+  (`SLUIS_STOP_WITH_STDIN`; `index.test.ts` starts it that way).
+- `writes.ts`: the changes under way on both ports, which a stop lets finish before anything closes,
+  an apply among them, and refuses new ones during (M27 step 9c).
+- `env.ts`, and `resources.ts`: where the web build, the migrations and the agent are (in the
+  repository, or beside the built file), and the version, from the `package.json` there.
+- `build.mjs`, beside `src`: the backend as a folder plain Node runs, `dist/`.
+- `cli/`: the tools on a data folder, through `data-folder.ts`: `check` for `pnpm sync:check`,
+  `verify` for `pnpm sync:verify` (the comparison is `apps/worker/src/counts.ts`), `record-fixtures`
+  for `pnpm fixtures:record`, `seed-scale`, `renumbered-migrations` for `pnpm db:renumbered`; and
+  `first-looks`, `waits`, and `run-key` for the key those two carry.
+
+### The desktop app's shell
+
+The window, and the app as a file: `apps/desktop/shell`, in Rust on Tauri. `PLAN.md` M25; Windows
+and Linux in M27, notifications in M27 step 8, the updater in M27 step 9. A path below that starts
+with `shell/` is in `apps/desktop`; the others are in `apps/desktop/shell/src-tauri`.
+
+- **The start and the window**, `apps/desktop/shell/src-tauri/src/main.rs` (what differs between the
+  Mac, Windows and Linux is marked `cfg`):
+  - It makes the run's key, starts the bundled Node on `desktop.mjs` with a pipe as its standard
+    input, waits for its own Node, and shows why when Node ends.
+  - It opens the window with the page's top bar as its title bar on all three systems (`TITLE_BAR`
+    and `title_bar`, `WINDOW_BUTTONS` for the Mac's buttons, no decorations on Windows and Linux).
+    The page's side: `apps/web/src/lib/title-bar.ts`, `components/top-bar.tsx`,
+    `components/window-buttons.tsx` (the window's buttons on Windows and Linux, and the bare bar of
+    the not-found and error pages), `lib/shell.ts` (the shell's invoke), the end of `index.css`, and
+    `e2e/title-bar.spec.ts`.
+  - `stop_node`: the stop for quitting and for an update, which waits `STOP_TIMEOUT` for the
+    backend's own.
+  - `for_my_browser`: a link that asks for a new window opens in my browser when it's a web address
+    outside the app, with its tests at the end of the file.
+- **What the page may ask the shell**:
+  - `capabilities/default.json`: to move and to zoom the window, updates.rs's four commands, the
+    screenshot, `pick_folder` and `open_local_network_settings`, made permissions in `build.rs`, and
+    the notification plugin's yes or no about whether notifications are allowed, which its own
+    script in the page asks.
+  - `capabilities/window-buttons.json`: on Windows and Linux alone, to minimize, maximize and close
+    the window, and whether it's maximized.
+- **What goes in the bundle**, `tauri.conf.json`: Node as `externalBin`, `apps/desktop/dist` as
+  `backend/`, the version from the repository's `package.json`. `shell/page/index.html` is the
+  window when the backend didn't start.
+- **Signing on a Mac**: `Entitlements.plist`, `Node.entitlements` and `Node-jit.entitlements` with
+  `shell/sign.sh` (the store's and the cask's signatures).
+- **The build**, `shell/build.mjs`: `pnpm desktop:app` (backend, the pinned Node, the shell's tests,
+  the shell, the signature); `windows`, Windows' installer, cross-compiled on Linux; `linux`, the
+  `.deb`, `.rpm` and AppImage. In `cask`, `windows` and `linux` it builds the shell's `updater`
+  feature and each update's `.sig`, made with the update key, which only Tauri is handed: `UPDATES`,
+  `signed`, and `macUpdate` for the cask's `sluis.app.tar.gz`. `.github/workflows/windows.yml` and
+  `linux.yml` run those builds on GitHub's own runners, with the update key from Actions' secrets,
+  and `release.yml` calls them for a tag.
+- **The updater**: `tauri-plugin-updater` behind the `updater` feature in `src-tauri/Cargo.toml`,
+  registered in `main.rs`; where it looks (`endpoints`) and its public key are under
+  `plugins.updater` in `tauri.conf.json` (README step 16). `src/updates.rs` (M27 step 9c): the mode
+  in `updates.json` beside the data folder, the schedule, the state the page gets (`update_state`,
+  and a `sluis:update` event on the window), a look, the download kept in `update/`, the restart
+  that stops Node and puts the new version in place, and who installs: `how_it_installs` (the app,
+  or apt and dnf for a `.deb` or `.rpm`), with its tests at the end of the file.
+- **The other Rust files**:
+  - `src/container.rs` (M27 step 9e): the cask's first start on a Mac moves the store's data out of
+    its container, with its tests.
+  - `src/notifications.rs` (M27 step 8): the long poll on `GET /api/notifications` with the run's
+    key, each notification shown through `tauri-plugin-notification`, and a click's `sluis:open`
+    event, with its tests.
+  - `src/folders.rs` (M31): `pick_folder`, the system's dialog for a folder to copy into a terminal,
+    through `tauri-plugin-dialog`, whose own commands the page isn't granted.
+  - `src/system_settings.rs` (M31): `open_local_network_settings`, the Mac's System Settings at
+    Local Network, an address the shell holds, for the link under a cluster that doesn't answer.
+  - `src/downloads.rs` (M31): the window's `on_download` in `main.rs` saves a terminal's files from
+    Files in Downloads, and nothing else, and a notification says where, with its tests.
+- **Licenses and icons**:
+  - `shell/appimage-libraries.json`: the AppImage's system libraries, each with its license, held to
+    rule 5's second list by `scripts/license-check.mjs` and to the AppImage by `build.mjs`.
+  - The Rust packages' licenses: `scripts/rust-licenses.mjs` writes `src-tauri/rust-licenses.json`,
+    and `scripts/license-check.mjs` checks it.
+  - `icons/`: from `icons/icon.svg`, the app's own drawing, cut to Apple's grid by
+    `apps/web/scripts/render-icons.mjs`; the other files by `cargo tauri icon`.
 
 ## Tests
 
