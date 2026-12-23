@@ -2,7 +2,7 @@ import { pairKey, type Candidate } from "@planner/core";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./client";
-import { markEmbeddingsChecked, readJudgeExamples, saveEmbeddings, saveItemPairs, saveVerdict } from "./duplicate-store";
+import { markEmbeddingsChecked, nearestByMeaning, readJudgeExamples, saveEmbeddings, saveItemPairs, saveVerdict } from "./duplicate-store";
 import { appliedChanges, draftBatches, drafts, duplicateCandidates, EMBEDDING_DIMENSIONS, embeddings, workItems } from "./schema";
 import { seedSampleData } from "./seed";
 import { createTestDb } from "./test-support";
@@ -24,6 +24,31 @@ const NOW = new Date("2026-11-15T10:00:00.000Z");
 const vector = (first: number) => [first, ...Array.from({ length: EMBEDDING_DIMENSIONS - 1 }, () => 0)];
 const embedding = (itemId: string, textHash: string, first = 1) => ({ itemId, model: MODEL, textHash, vector: vector(first), itemRevision: "1", parentTitle: null });
 const stored = async () => (await db.select().from(embeddings).orderBy(embeddings.itemId)).map((row) => ({ itemId: row.itemId, textHash: row.textHash, first: row.vector[0], itemRevision: row.itemRevision, parentTitle: row.parentTitle }));
+
+describe("the nearest items by meaning", () => {
+  /** A vector at an angle to the first axis: the nearer `first` is to 1, the nearer to vector(1). */
+  const near = (first: number) => [first, Math.sqrt(1 - first * first), ...Array.from({ length: EMBEDDING_DIMENSIONS - 2 }, () => 0)];
+  const at = (itemId: string, first: number) => ({ ...embedding(itemId, itemId), vector: near(first) });
+
+  it("looks in every tool, each with a list of its own, best first", async () => {
+    const [row] = await db.select().from(workItems).where(eq(workItems.id, "jira:SHOP-15"));
+    await db.insert(workItems).values({ ...row!, id: "gh:acme/shop#7", source: "github", externalId: "acme/shop#7", project: "acme/shop" });
+    await saveEmbeddings(db, [at("jira:SHOP-14", 1), at("jira:SHOP-15", 0.99), at("jira:SHOP-23", 0.98), at("ado:1231", 0.9), at("gh:acme/shop#7", 0.8), at("jira:SHOP-18", 0.2)], NOW);
+
+    const found = await nearestByMeaning(db, MODEL, "jira:SHOP-14", { perTool: 1, minSimilarity: 0.5 });
+    // Jira's second nearest is nearer than the other tools' first, and still doesn't take their place.
+    expect(found.map((match) => match.id)).toEqual(["jira:SHOP-15", "ado:1231", "gh:acme/shop#7"]);
+    expect(found[0]!.similarity).toBeCloseTo(0.99, 5);
+    expect((await nearestByMeaning(db, MODEL, "jira:SHOP-14", { perTool: 5, minSimilarity: 0.95 })).map((match) => match.id)).toEqual(["jira:SHOP-15", "jira:SHOP-23"]);
+  });
+
+  it("finds nothing for an item without a vector, and leaves out items that are done", async () => {
+    await saveEmbeddings(db, [at("jira:SHOP-15", 0.99), at("jira:SHOP-9", 0.99)], NOW);
+    expect(await nearestByMeaning(db, MODEL, "jira:SHOP-14", { perTool: 5, minSimilarity: 0 })).toEqual([]);
+    await saveEmbeddings(db, [at("jira:SHOP-14", 1)], NOW);
+    expect((await nearestByMeaning(db, MODEL, "jira:SHOP-14", { perTool: 5, minSimilarity: 0 })).map((match) => match.id)).toEqual(["jira:SHOP-15"]);
+  });
+});
 
 describe("embeddings", () => {
   it("stores many vectors at once, and replaces the ones it has", async () => {
