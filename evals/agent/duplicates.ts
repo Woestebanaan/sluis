@@ -67,7 +67,7 @@ if (values.data === "live") {
   const access = await readToolAccess(app.db, app.keys, app.values, "read").finally(() => app.close());
   const { readers, mode, problems } = createReaders(access, process.env);
   if (mode !== "live" || readers.length === 0) throw new Error(`--data live reads the tools connected on the settings page, with CONNECTORS_MODE=live. ${problems.join(" ")}`);
-  const summary = await syncFull({ db, readers, log: () => {} });
+  const summary = await syncFull({ db, readers });
   console.log(`Synced ${summary.projects.map((p) => `${p.source}/${p.project}: ${p.read}`).join(", ")}.`);
 } else {
   await seedSampleData(db);

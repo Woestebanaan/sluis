@@ -18,7 +18,7 @@ beforeEach(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier });
+  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier });
 });
 
 afterEach(async () => {
@@ -56,12 +56,11 @@ describe("drafts made by hand", () => {
     });
   });
 
-  it("can be filtered by state, author and batch", async () => {
-    const made = await makeDrafts("One", "Two");
+  it("can be filtered by state", async () => {
+    await makeDrafts("One", "Two");
     expect((await send("GET", "/api/drafts?state=applied")).status).toBe(200);
     expect(draftListSchema.parse(await (await send("GET", "/api/drafts?state=applied")).json()).drafts).toEqual([]);
-    expect(draftListSchema.parse(await (await send("GET", `/api/drafts?batch=${made.batchId}`)).json()).drafts).toHaveLength(2);
-    expect(draftListSchema.parse(await (await send("GET", "/api/drafts?author=agent")).json()).drafts).toEqual([]);
+    expect(draftListSchema.parse(await (await send("GET", "/api/drafts?state=open")).json()).drafts).toHaveLength(2);
     expect((await send("GET", "/api/drafts?state=sideways")).status).toBe(400);
   });
 });

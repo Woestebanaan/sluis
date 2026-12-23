@@ -30,7 +30,6 @@ const options = (folder: string, env: Record<string, string> = {}): DesktopOptio
   folder: path.join(scratch, folder),
   port: 0,
   internalPort: 0,
-  hosts: [],
   webRoot,
   timeZone: "Europe/Amsterdam",
   env,
@@ -181,7 +180,7 @@ describe("sluis as one process on sample data", () => {
       expect([route, page.status, page.headers.get("content-type")]).toEqual([route, 401, "text/html; charset=UTF-8"]);
       expect(await page.text()).toMatch(/only answers its own window/);
     }
-    // What a browser fetches without cookies, such as the manifest's files, holds nothing of mine.
+    // The web build's own files, which a browser may fetch without cookies, hold nothing of mine.
     expect((await fetch(`${desktop.url}/assets/app-1a2b.js`)).status).toBe(200);
     expect((await fetch(`${desktop.url}/assets/gone.js`)).status).toBe(404);
   });

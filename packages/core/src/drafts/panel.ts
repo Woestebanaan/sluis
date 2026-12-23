@@ -53,8 +53,6 @@ export const draftListParamsSchema = z.strictObject({
       }
       return parsed.data;
     }),
-  author: draftAuthorSchema.optional(),
-  batch: z.string().min(1).optional(),
 });
 
 // ---------------------------------------------------------------------------

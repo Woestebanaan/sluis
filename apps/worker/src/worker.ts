@@ -13,9 +13,9 @@
  * Which tools it reads and which models it uses come from the settings page (live.ts, PLAN.md
  * milestone 24), asked for when a job starts: it starts and waits when nothing is connected yet.
  *
- * startWorker takes the database and the job queue from whoever runs it: the worker's own
- * process (index.ts) hands it Postgres, and the desktop spike (apps/desktop, PLAN.md milestone
- * 25) a database in a folder, with the api in the same process.
+ * startWorker takes the database and the job queue from whoever runs it: the desktop app
+ * (apps/desktop, PLAN.md milestone 25), with its database in a folder and the api in the same
+ * process. The worker has no process of its own.
  */
 import type { ToolReader } from "@planner/connectors";
 import { JOB_QUEUES as QUEUES, jobSchedulesOf, myIdsOf, SETTINGS_AI, tokenDatesOf } from "@planner/core";
@@ -49,8 +49,6 @@ import { dailyCheck, notifyRunSchema, ONCE_A_DAY, showNotification, SyncTrouble,
 import type { NotifyJob } from "@planner/core";
 import { workerTelemetry } from "./telemetry";
 
-/** Queues of jobs that no longer exist, whose schedules an older release may have left behind. */
-const RETIRED_SCHEDULES = ["duplicates.judge"];
 /** A scan I'm waiting for: picked up within half a second (pg-boss's least) rather than its default two. */
 const SCAN_POLLING_SECONDS = 0.5;
 const FULL_SYNC_LIMIT_SECONDS = 4 * 60 * 60;
@@ -88,8 +86,8 @@ export interface WorkerDeps {
   /** The time zone the schedules' times are in: this machine's (apps/desktop/src/env.ts). */
   timeZone: string;
   telemetry: { tracer: Tracer; meter: Meter };
-  /** Where the notify job hands a notification to be shown: the desktop app's shell (PLAN.md M27, step 8). Without it, none shows. */
-  notifications?: NotificationShower;
+  /** Where the notify job hands a notification to be shown: the desktop app's shell (PLAN.md M27, step 8). */
+  notifications: NotificationShower;
 }
 
 export interface RunningWorker {
@@ -394,9 +392,8 @@ export async function startWorker({ db, boss, keys, settings, env, timeZone, tel
 
   // When the settings say, in this machine's time zone. A change of them while sluis runs is put in place by whoever follows the settings (apps/api's settings-follow.ts).
   await scheduleJobs(boss, jobSchedulesOf(settings.values()), timeZone);
-  for (const retired of RETIRED_SCHEDULES) await boss.unschedule(retired).catch(() => {});
 
-  // A database from before the tags table, or after a deploy, has the tags in use at once.
+  // A database from before the tags table has the tags in use at once.
   await countTags();
 
   // What Settings has when the worker starts. Nothing connected, or a mapping that isn't
@@ -410,9 +407,9 @@ export async function startWorker({ db, boss, keys, settings, env, timeZone, tel
   } catch (error) {
     log.warn(`Worker started, but the connections can't be used yet: ${safeErrorText(error)}`);
   }
-  // Otherwise embeddings only follow a sync that changed something, so a deploy, a new
-  // embedding model or a database from before them would wait for an edit. It skips what's
-  // unchanged, so catching up on every start is cheap.
+  // Otherwise embeddings only follow a sync that changed something, so a new embedding
+  // model or a database from before them would wait for an edit. It skips what's unchanged,
+  // so catching up on every start is cheap.
   const startModels = await currentModels();
   if (startModels.settings.enabled) await boss.send(QUEUES.embeddings);
   else log.info(`Duplicate detection is off: no embeddings, and scans are refused. It's turned on in ${SETTINGS_AI}.`);

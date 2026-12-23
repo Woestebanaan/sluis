@@ -12,7 +12,7 @@ import { mappingSection, type Mapping } from "./config";
 import { createReplayFetch, type FixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
 import { createJiraReader } from "./jira/reader";
-import { loadFixtureMapping } from "./readers";
+import { FIXTURE_MAPPING } from "./readers";
 import { recordAdo, recordJira } from "./recording";
 
 const CLOUD_ID = "a436116f-02ce-4520-8fbb-7301462a1674";
@@ -69,12 +69,11 @@ function addSingleItemReads(): void {
 }
 addSingleItemReads();
 
-const fixtureMapping = loadFixtureMapping();
 const mapping = {
-  ...fixtureMapping,
-  jira: mappingSection(fixtureMapping, "jira"),
+  ...FIXTURE_MAPPING,
+  jira: mappingSection(FIXTURE_MAPPING, "jira"),
   azureDevOps: {
-    ...mappingSection(fixtureMapping, "azureDevOps"),
+    ...mappingSection(FIXTURE_MAPPING, "azureDevOps"),
     boards: [{ project: "Contoso Web", team: "Team Rocket", backlog: "Stories" }],
   },
 } satisfies Mapping;

@@ -1,5 +1,5 @@
 /**
- * The agent's routes on :8090 (PLAN.md section 14):
+ * The agent's routes (PLAN.md section 14):
  * - POST /agent/chat: the chat panel. A turn goes on when
  *   its page goes away, and the api hears when it ends unseen (turns.ts); POST /agent/chat/stop
  *   is Stop. In a conversation a field's agent started with a question (PLAN.md M30) the turn

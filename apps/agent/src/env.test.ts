@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadAgentEnv } from "./env";
 
-const base = { AGENT_INTERNAL_TOKEN: "0123456789abcdef0123", API_INTERNAL_URL: "http://127.0.0.1:8781" };
+const base = { AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: "0123456789abcdef0123", API_INTERNAL_URL: "http://127.0.0.1:8781" };
 
 describe("the agent's settings", () => {
   it("need the internal token, which every request to the agent carries too", () => {
@@ -15,18 +15,17 @@ describe("the agent's settings", () => {
     expect(JSON.stringify(env)).not.toMatch(/llama|secret/);
   });
 
-  it("listen on the address the app that started the agent names, and stop with it", () => {
-    const env = loadAgentEnv({ ...base, AGENT_HOST: "127.0.0.1" });
-    expect(env.host).toBe("127.0.0.1");
-    expect(env).not.toHaveProperty("stopWithStdin");
+  it("stop with the app that started the agent, when it says so", () => {
+    expect(loadAgentEnv(base)).not.toHaveProperty("stopWithStdin");
     expect(loadAgentEnv({ ...base, AGENT_STOP_WITH_STDIN: "true" }).stopWithStdin).toBe(true);
-    expect(loadAgentEnv(base).host).toBe("127.0.0.1");
   });
 
-  it("read their own port, not the api's, and need the api's internal port", () => {
+  it("need their own port, which is never the api's, and the api's internal port", () => {
     const env = loadAgentEnv({ ...base, PORT: "8080" });
-    expect(env.port).toBe(8090);
+    expect(env.port).toBe(8790);
     expect(env.api.url).toBe("http://127.0.0.1:8781");
-    expect(() => loadAgentEnv({ AGENT_INTERNAL_TOKEN: base.AGENT_INTERNAL_TOKEN })).toThrow(/API_INTERNAL_URL/);
+    expect(() => loadAgentEnv({ ...base, AGENT_PORT: undefined, PORT: "8080" })).toThrow(/AGENT_PORT has to be the port the agent listens on/);
+    expect(() => loadAgentEnv({ ...base, AGENT_PORT: "" })).toThrow(/AGENT_PORT/);
+    expect(() => loadAgentEnv({ ...base, API_INTERNAL_URL: undefined })).toThrow(/API_INTERNAL_URL/);
   });
 });

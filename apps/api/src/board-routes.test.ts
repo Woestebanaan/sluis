@@ -15,7 +15,7 @@ let app: ReturnType<typeof createPublicApp>;
 beforeAll(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier: createApplier({ db, writers: {}, log: () => {} }) });
+  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier: createApplier({ db, writers: {}, log: () => {} }) });
 });
 afterAll(async () => {
   await close();

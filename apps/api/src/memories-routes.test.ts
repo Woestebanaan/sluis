@@ -48,7 +48,7 @@ beforeEach(async () => {
   ({ db, close } = await createTestDb());
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
   memories = memoriesInMemory();
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier, memories: { memories } });
+  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier, memories: { memories } });
 });
 
 afterEach(async () => {

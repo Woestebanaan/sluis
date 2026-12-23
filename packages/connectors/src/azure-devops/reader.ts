@@ -579,11 +579,11 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
 
     async discover({ mappingOnly = false } = {}): Promise<Discovery> {
       const { checks, check } = checkList();
-      const mappingHints: string[] = [];
       const found: FoundInAdo = { storyPoints: [], boards: [] };
+      /** The estimate field a type has, by the process its project is on. */
+      const estimateOf = (list: z.infer<typeof typeFieldsSchema>) =>
+        ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.Size"].find((name) => list.value.some((field) => field.referenceName === name));
 
-      const boardHints: string[] = [];
-      const pointFields = new Map<string, string[]>();
       for (const project of projects) {
         const meta = await check(
           `Read project ${project}`,
@@ -613,11 +613,10 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           const fields = await check(
             `Read the fields of ${requirement.name}`,
             () => http.get(`/${encode(project)}/_apis/wit/workitemtypes/${encode(requirement.name)}/fields?${API}`, typeFieldsSchema),
-            (list) => `${list.value.length} fields`,
+            (list) => `${list.value.length} fields${estimateOf(list) ? `, with its story points in ${estimateOf(list)}` : ""}`,
           );
-          const names = new Set(fields?.value.map((field) => field.referenceName));
-          const pointsField = ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.Size"].find((name) => names.has(name));
-          if (pointsField) pointFields.set(pointsField, [...(pointFields.get(pointsField) ?? []), `${requirement.name} in ${project}`]);
+          const pointsField = fields && estimateOf(fields);
+          if (pointsField && !found.storyPoints.includes(pointsField)) found.storyPoints.push(pointsField);
         }
 
         const teams = await check(
@@ -634,21 +633,9 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
             (list) => `${list.value.length} boards`,
             used ? undefined : "No board of this team is in the mapping, so the sync isn't affected.",
           );
-          for (const board of boards?.value ?? []) {
-            boardHints.push(`    # - { project: ${JSON.stringify(project)}, team: ${JSON.stringify(team.name)}, backlog: ${JSON.stringify(board.name)} }`);
-            found.boards.push({ project, team: team.name, backlog: board.name });
-          }
+          for (const board of boards?.value ?? []) found.boards.push({ project, team: team.name, backlog: board.name });
         }
       }
-      if (pointFields.size > 0) {
-        const names = [...pointFields.keys()];
-        found.storyPoints = names;
-        const used = [...pointFields.values()].flat().join(", ");
-        mappingHints.push(`  storyPointsField: ${names.length === 1 ? names[0] : `[${names.join(", ")}]`}   # used by ${used}`);
-      }
-      if (boardHints.length > 0) mappingHints.push("  boards:   # pick from these:", ...boardHints);
-      if (mappingHints.length > 0) mappingHints.unshift("azureDevOps:");
-
       for (const ref of mapping.boards) {
         await check(
           `Read the ${ref.backlog} board of ${ref.team}`,
@@ -657,7 +644,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
         );
       }
 
-      return { checks, mappingHints, found: { azureDevOps: found } };
+      return { checks, found: { azureDevOps: found } };
     },
   };
 }

@@ -75,7 +75,7 @@ describe("saveDrafts", () => {
     const source = { system: "github" as const, project: "acme/1", externalId: "acme/shop#12", url: "https://github.com/acme/shop/issues/12", type: "Issue", state: "Todo", revision: "2026-12-19T10:00:00.000Z" };
     const { parentId: _parent, sprint: _sprint, ...own } = shop14;
     const issue: WorkItem = { ...own, id: "gh:acme/shop#12", source };
-    await upsertSyncedItems(db(), [synced(issue)], clock.now());
+    await upsertSyncedItems(db(), [synced(issue)], clock.now(), "poll");
     const saved = await saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "update", itemId: issue.id, fields: { title: "Delivery date, always" } } }] }, clock);
     expect(saved).toMatchObject({ ok: true, drafts: [{ state: "open", baseRevision: "2026-12-19T10:00:00.000Z" }] });
     // An id that names no item is still refused, in the words that say what an id looks like.
@@ -199,7 +199,7 @@ describe("editDraft", () => {
 describe("reconcileOpenDrafts", () => {
   it("marks a draft applied when the sync finds the tool already matches it", async () => {
     const saved = await draftTitle("Delivery date in the cart");
-    await upsertSyncedItems(db(), [synced({ ...shop14, title: "Delivery date in the cart", updatedAt: "2026-11-08T13:00:00.000Z", source: { ...shop14.source, revision: "2026-11-08T13:00:00.000Z" } })], clock.now());
+    await upsertSyncedItems(db(), [synced({ ...shop14, title: "Delivery date in the cart", updatedAt: "2026-11-08T13:00:00.000Z", source: { ...shop14.source, revision: "2026-11-08T13:00:00.000Z" } })], clock.now(), "poll");
     expect(await reconcileOpenDrafts(db())).toEqual([{ draftId: saved.drafts[0]!.id, state: "applied", note: expect.stringMatching(/^Done in Jira by hand/) }]);
     expect((await readDrafts(db(), [saved.drafts[0]!.id]))[0]?.state).toBe("applied");
     expect(await reconcileOpenDrafts(db())).toEqual([]);
@@ -207,7 +207,7 @@ describe("reconcileOpenDrafts", () => {
 
   it("marks a draft out of date when someone changed the same field", async () => {
     const saved = await draftTitle("Mine");
-    await upsertSyncedItems(db(), [synced({ ...shop14, title: "Theirs", updatedAt: "2026-11-08T13:00:00.000Z", source: { ...shop14.source, revision: "2026-11-08T13:00:00.000Z" } })], clock.now());
+    await upsertSyncedItems(db(), [synced({ ...shop14, title: "Theirs", updatedAt: "2026-11-08T13:00:00.000Z", source: { ...shop14.source, revision: "2026-11-08T13:00:00.000Z" } })], clock.now(), "poll");
     const [update] = await reconcileOpenDrafts(db());
     expect(update).toEqual({ draftId: saved.drafts[0]!.id, state: "out_of_date", note: "Someone changed the title in Jira since this was drafted." });
   });

@@ -5,13 +5,12 @@ import type { FetchLike } from "../http";
 import type { OwnFields } from "../own-fields";
 import type { ToolReader } from "../reader";
 import { mappingSection } from "../config";
-import { loadFixtureMapping } from "../readers";
+import { FIXTURE_MAPPING } from "../readers";
 import { jiraTimestamp, kindOf } from "./map";
 import { createJiraReader } from "./reader";
 
 const BASE = "https://example.atlassian.net";
-const fixtureMapping = loadFixtureMapping();
-const mapping = { ...fixtureMapping, jira: mappingSection(fixtureMapping, "jira") };
+const mapping = { ...FIXTURE_MAPPING, jira: mappingSection(FIXTURE_MAPPING, "jira") };
 const fixture = loadFixtureFile("jira.json");
 const NOW = new Date("2026-11-06T10:00:00.000Z");
 
@@ -617,21 +616,6 @@ describe("counting", () => {
 });
 
 describe("discover", () => {
-  it("checks access and suggests the values the mapping needs", async () => {
-    const { reader } = setup();
-    const { checks, mappingHints } = await reader.discover();
-    expect(checks.filter((check) => !check.ok)).toEqual([]);
-    const text = mappingHints.join("\n");
-    expect(text).toContain('storyPointsField: customfield_10016   # "Story point estimate"');
-    expect(text).toContain('# Also found: customfield_10028 ("Story Points")');
-    expect(text).toContain("sprintField: customfield_10020");
-    expect(text).toContain("rankField: customfield_10019");
-    // The timeline's date picker, not Plans' "Target start".
-    expect(text).toContain('startDateField: customfield_10015   # "Start date"');
-    expect(text).not.toContain("customfield_10022");
-    expect(text).toContain('# 43: "SHOP support" (kanban, SHOP)');
-  });
-
   it("says how many fields of its own a project has", async () => {
     const { reader } = setup();
     const { checks } = await reader.discover();
@@ -645,9 +629,10 @@ describe("discover", () => {
     expect(sent.some((request) => request.url.includes("/createmeta/"))).toBe(false);
   });
 
-  it("hands what it found over as values too, for the settings page and a first mapping", async () => {
+  it("checks access, and hands over what the mapping needs, for the settings page and a first mapping", async () => {
     const { reader } = setup();
-    const { found } = await reader.discover();
+    const { checks, found } = await reader.discover();
+    expect(checks.filter((check) => !check.ok)).toEqual([]);
     expect(found.jira).toMatchObject({
       storyPoints: [
         { id: "customfield_10016", name: "Story point estimate" },
@@ -655,8 +640,10 @@ describe("discover", () => {
       ],
       sprint: [{ id: "customfield_10020", name: expect.any(String) }],
       rank: [{ id: "customfield_10019", name: expect.any(String) }],
+      // The timeline's date picker, not Plans' "Target start".
       startDate: [{ id: "customfield_10015", name: "Start date" }],
     });
+    expect(JSON.stringify(found)).not.toContain("customfield_10022");
     expect(found.jira?.boards).toContainEqual({ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" });
     expect(found.azureDevOps).toBeUndefined();
   });

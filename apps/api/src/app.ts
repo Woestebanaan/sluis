@@ -9,7 +9,7 @@
  * settings.jsonc's lines in settings-routes.ts, its secrets by name in secrets-routes.ts, a notification to try in
  * notification-routes.ts, and its Reset, which only the desktop app hands in, in reset-routes.ts.
  */
-import { aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelRequestSchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, treeSearchRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
+import { aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
 import {
   StaleRequestError,
   countView,
@@ -27,15 +27,12 @@ import {
   listSecrets,
   readMeta,
   readTags,
-  readTreeLevel,
   readTreeLevels,
   readCriticalPath,
   readTreeLinks,
   resolveView,
   revealInTree,
-  runQuery,
   safeErrorText,
-  searchTreeItems,
   type Db,
 } from "@planner/db";
 import { memoriesInMemory } from "@planner/memories";
@@ -165,7 +162,6 @@ export function createPublicApp(deps: AppDeps): Hono {
       }
     });
 
-  reads("/api/query", querySchema, "query", (query) => runQuery(deps.db, query));
   // How many items a view's filters find and how many there are in all: the browser's answer to
   // the agent's show_view (PLAN.md section 14), so the model can tell a view that came out wrong.
   reads("/api/count", querySchema, "query", (query) => countView(deps.db, query));
@@ -183,11 +179,9 @@ export function createPublicApp(deps: AppDeps): Hono {
   // Where the selected item's row is, for the list's "Go to the selected item".
   reads("/api/list/reveal", listRevealRequestSchema, "list reveal", (request) => revealInList(deps.db, request));
 
-  // The graph a level at a time (PLAN.md milestone 9): a page of one level, what to load to show
-  // one item, and search, each with the view's filters and "Hide done".
-  reads("/api/tree/level", treeLevelRequestSchema, "graph level", (request) => readTreeLevel(deps.db, request));
+  // The graph a level at a time (PLAN.md milestone 9): pages of its levels, and what to load to
+  // show one item, each with the view's filters.
   reads("/api/tree/levels", treeLevelsRequestSchema, "graph levels", async (request) => ({ levels: await readTreeLevels(deps.db, request) }));
-  reads("/api/tree/search", treeSearchRequestSchema, "search", (request) => searchTreeItems(deps.db, request));
   // The links between the cards on the canvas, for its dashed lines.
   reads("/api/tree/links", treeLinksRequestSchema, "list of cards", (request) => readTreeLinks(deps.db, request));
   // The Planning view (PLAN.md M20) reads its rows through the tree routes above, with `spans`. Its

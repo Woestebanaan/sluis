@@ -210,9 +210,8 @@ function folderDatabase(client: PGlite, db: ReturnType<typeof drizzle<typeof sch
       return Math.round(performance.now() - started);
     },
     // In-process: nothing drops, so it's listening as soon as this returns.
-    listen: async (channel, onMessage, onConnected) => {
+    listen: async (channel, onMessage) => {
       await client.listen(channel, onMessage);
-      onConnected?.();
     },
   };
 }

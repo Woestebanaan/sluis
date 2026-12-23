@@ -6,7 +6,7 @@ import { createRecordingFetch, createReplayFetch, fixturePath, loadFixtureFile, 
 import { createJiraReader } from "./jira/reader";
 import type { ToolReader } from "./reader";
 import { mappingSection } from "./config";
-import { createFixtureReaders, createReaders, loadFixtureMapping } from "./readers";
+import { createFixtureReaders, createReaders, FIXTURE_MAPPING } from "./readers";
 
 describe("requestKey", () => {
   it("ignores page sizes and field lists", () => {
@@ -104,7 +104,7 @@ describe.skipIf(!existsSync(fixturePath("recorded/jira.json")))("recorded Jira r
   const load = () => {
     const file = loadFixtureFile("recorded/jira.json");
     const base = "https://example.atlassian.net";
-    const mapping = file.config?.mapping ?? loadFixtureMapping();
+    const mapping = file.config?.mapping ?? FIXTURE_MAPPING;
     return {
       file,
       reader: createJiraReader({
@@ -137,7 +137,7 @@ describe.skipIf(!existsSync(fixturePath("recorded/jira.json")))("recorded Jira r
 describe.skipIf(!existsSync(fixturePath("recorded/azure-devops.json")))("recorded Azure DevOps responses", () => {
   const load = () => {
     const file = loadFixtureFile("recorded/azure-devops.json");
-    const mapping = file.config?.mapping ?? loadFixtureMapping();
+    const mapping = file.config?.mapping ?? FIXTURE_MAPPING;
     return {
       file,
       reader: createAdoReader({

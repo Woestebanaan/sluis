@@ -3,14 +3,8 @@
  * the mapping all come from the Settings page (ToolAccess, read by packages/db/src/settings.ts;
  * PLAN.md milestone 24, and core's mapping.ts for the mapping). The environment only says how
  * the process runs: live or on fixtures, how long finished work is kept.
- *
- * mapping.yaml is still read here, for two things: the fixtures' own mapping, and bringing an
- * earlier installation's file along once (loadMapping; the services save it to Settings).
  */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { githubConnectionSchema, mappingSchema, missingMapping, NO_MAPPING, SETTINGS_CONNECTIONS, type Mapping, type MappingPart, type ToolAccess } from "@planner/core";
-import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
 export { mappingSchema, type AdoMapping, type JiraMapping, type Mapping } from "@planner/core";
@@ -20,35 +14,6 @@ export function mappingSection<S extends MappingPart>(mapping: Mapping, section:
   const value = mapping[section];
   if (!value) throw new Error(missingMapping(section, undefined));
   return value as NonNullable<Mapping[S]>;
-}
-
-/** Parses mapping.yaml's text. `where` names the file in error messages. */
-export function parseMapping(text: string, where: string): Mapping {
-  let data: unknown;
-  try {
-    data = parseYaml(text);
-  } catch (error) {
-    throw new Error(`${where} isn't valid YAML: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  }
-  const parsed = mappingSchema.safeParse(data);
-  if (!parsed.success) {
-    const problems = parsed.error.issues.map((issue) => `  ${issue.path.join(".") || "(top level)"}: ${issue.message}`);
-    throw new Error(
-      `${where} has problems:\n${problems.join("\n")}\nSee config/mapping.example.yaml for the expected shape.`,
-    );
-  }
-  return parsed.data;
-}
-
-export function loadMapping(path: string): Mapping {
-  const absolute = resolve(path);
-  let text: string;
-  try {
-    text = readFileSync(absolute, "utf8");
-  } catch {
-    throw new Error(`Can't read the mapping file at ${absolute}. The mapping is on the settings page now: leave MAPPING_CONFIG out, or point it at a file to bring along once.`);
-  }
-  return parseMapping(text, absolute);
 }
 
 /** `.env` files leave unset values as empty strings. Treat those as missing. */

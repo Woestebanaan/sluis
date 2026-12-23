@@ -69,8 +69,7 @@ export async function finishJobRun(db: Db, id: string, end: { outcome: JobOutcom
 
 /**
  * When the worker starts, runs that were still going ended with the worker that ran them:
- * pg-boss starts those jobs again. A run still finishing in an old worker during a deploy says
- * how it really ended once it does.
+ * pg-boss starts those jobs again.
  */
 export async function interruptJobRuns(db: Db, now: Date): Promise<number> {
   const rows = await db

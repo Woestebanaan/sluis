@@ -85,7 +85,7 @@ export interface EmbeddingRow {
 const proposed = (column: { name: string }) => sql.raw(`excluded."${column.name}"`);
 
 /** Stores new vectors, one statement for all of them. */
-export async function saveEmbeddings(db: Db, rows: readonly EmbeddingRow[], now: Date = new Date()): Promise<void> {
+export async function saveEmbeddings(db: Db, rows: readonly EmbeddingRow[], now: Date): Promise<void> {
   // One row an item and model: Postgres refuses to update a row twice in one statement.
   const unique = [...new Map(rows.map((row) => [`${row.itemId}\n${row.model}`, row])).values()];
   if (unique.length === 0) return;

@@ -39,7 +39,7 @@ afterAll(async () => {
   await close();
 });
 
-const sync: SyncRequester = { requestSync: async () => "queued", stop: async () => {} };
+const sync: SyncRequester = { requestSync: async () => "queued" };
 const deps = () => ({ db, env, events: createEventHub(), sync, applier: createApplier({ db, writers: {}, log: () => {} }), values: () => settings.values() });
 
 const request = (path = "/api/meta") => createPublicApp(deps()).request(path);
@@ -141,15 +141,6 @@ describe("the read routes", () => {
     app = createPublicApp(deps());
   });
 
-  it("POST /api/query runs a query", async () => {
-    const response = await post("/api/query", { sources: ["jira"], limit: 2 });
-    const body = (await response.json()) as { items: { source: { system: string } }[]; truncated: boolean };
-    expect(response.status).toBe(200);
-    expect(body.items).toHaveLength(2);
-    expect(body.items.every((item) => item.source.system === "jira")).toBe(true);
-    expect(body.truncated).toBe(true);
-  });
-
   it("POST /api/count says how many items a query finds, and how many there are in all", async () => {
     const all = ((await (await post("/api/count", {})).json()) as { items: number; all: number }).all;
     expect(await (await post("/api/count", { sources: ["jira"], kinds: ["bug"] })).json()).toEqual({ items: 2, all });
@@ -159,17 +150,17 @@ describe("the read routes", () => {
   });
 
   it("says what's wrong with a bad query, in words", async () => {
-    const response = await post("/api/query", { kinds: ["saga"] });
+    const response = await post("/api/count", { kinds: ["saga"] });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: expect.stringMatching(/^That query isn't valid\. kinds\.0:/) });
   });
 
   it("refuses a field that doesn't exist instead of ignoring it", async () => {
-    expect((await post("/api/query", { kind: ["bug"] })).status).toBe(400);
+    expect((await post("/api/count", { kind: ["bug"] })).status).toBe(400);
   });
 
   it("says when the body isn't JSON", async () => {
-    const response = await post("/api/query", "{nope");
+    const response = await post("/api/count", "{nope");
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "That query isn't valid JSON." });
   });
@@ -340,7 +331,7 @@ describe("a scan job's state", () => {
 
 describe("POST /api/sync", () => {
   const withSync = async (requestSync: SyncRequester["requestSync"]) =>
-    createPublicApp({ ...deps(), sync: { requestSync, stop: async () => {} } }).request("/api/sync", { method: "POST" });
+    createPublicApp({ ...deps(), sync: { requestSync } }).request("/api/sync", { method: "POST" });
 
   it("queues a sync", async () => {
     const response = await withSync(async () => "queued");

@@ -1,9 +1,8 @@
 /** Builds the readers the worker uses, from the connections Settings holds (PLAN.md milestone 24). */
-import { readFileSync } from "node:fs";
 import { createAdoReader } from "./azure-devops/reader";
 import { mappingSchema, type ToolAccess } from "@planner/core";
-import { liveConfig, mappingSection, parseMapping, readerEnvSchema, type Mapping } from "./config";
-import { createReplayFetch, fixturePath, loadFixtureFile } from "./fixtures";
+import { liveConfig, mappingSection, readerEnvSchema, type Mapping } from "./config";
+import { createReplayFetch, loadFixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
 import { createGithubReader } from "./github/reader";
 import { createJiraReader } from "./jira/reader";
@@ -22,10 +21,22 @@ export interface Readers {
   problems: string[];
 }
 
-export function loadFixtureMapping(): Mapping {
-  const path = fixturePath("mapping.yaml");
-  return parseMapping(readFileSync(path, "utf8"), path);
-}
+/** The mapping that goes with fixtures/jira.json and fixtures/azure-devops.json. */
+export const FIXTURE_MAPPING: Mapping = mappingSchema.parse({
+  jira: {
+    storyPointsField: "customfield_10016",
+    sprintField: "customfield_10020",
+    rankField: "customfield_10019",
+    startDateField: "customfield_10015",
+    kinds: { Bug: "bug" },
+  },
+  azureDevOps: {
+    storyPointsField: "Microsoft.VSTS.Scheduling.StoryPoints",
+    kinds: { Bug: "bug" },
+    boards: [{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }],
+  },
+  jiraBoards: [42],
+});
 
 /**
  * Readers that answer from the fixtures in this package, with no token and no
@@ -34,7 +45,7 @@ export function loadFixtureMapping(): Mapping {
  */
 export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: number) => Promise<void>; toolFields?: ToolFieldsOf } = {}): Readers {
   const { toolFields, ...timing } = deps;
-  const mapping = loadFixtureMapping();
+  const mapping = FIXTURE_MAPPING;
   const jira = loadFixtureFile("jira.json");
   const ado = loadFixtureFile("azure-devops.json");
   return {

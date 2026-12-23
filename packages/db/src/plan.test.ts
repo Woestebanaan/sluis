@@ -1,12 +1,12 @@
 import type { TreeCard } from "@planner/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "./client";
-import { readTreeLevel, revealInTree } from "./graph";
+import { revealInTree } from "./graph";
 import { readCriticalPath } from "./plan";
 import { draftBatches, drafts } from "./schema";
 import { runQuery } from "./query";
 import { seedSampleData } from "./seed";
-import { createTestDb } from "./test-support";
+import { createTestDb, readTreeLevel } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;

@@ -9,7 +9,7 @@
  * part of the mapping, so a tool that has none yet gets a stand-in for the look; nothing is read
  * with it but what `discover` reads.
  */
-import { adoMappingSchema, jiraMappingSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type MappingFound, type ToolAccess } from "@planner/core";
+import { adoMappingSchema, jiraMappingSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type Mapping, type MappingFound, type ToolAccess } from "@planner/core";
 import type { FetchLike } from "./http";
 import { errorText, type Discovery } from "./reader";
 import { createReaders } from "./readers";
@@ -19,6 +19,9 @@ const STAND_IN = {
   jira: () => jiraMappingSchema.parse({ storyPointsField: "customfield_10016", sprintField: "customfield_10020" }),
   azureDevOps: () => adoMappingSchema.parse({ storyPointsField: "Microsoft.VSTS.Scheduling.StoryPoints" }),
 };
+
+/** The mapping with a stand-in for each part it lacks, to look with: here, and in `pnpm sync:check`. */
+export const withStandIns = (mapping: Mapping): Mapping => ({ ...mapping, jira: mapping.jira ?? STAND_IN.jira(), azureDevOps: mapping.azureDevOps ?? STAND_IN.azureDevOps() });
 
 /** A failed check as a sentence. A warning about something the sync doesn't need isn't one. */
 function problemsOf(discovery: Discovery, standIn: boolean): string[] {
@@ -45,7 +48,7 @@ export async function findMapping(access: ToolAccess, env: Record<string, string
 
   let built;
   try {
-    built = createReaders({ ...access, mapping: { ...saved, jira: saved.jira ?? STAND_IN.jira(), azureDevOps: saved.azureDevOps ?? STAND_IN.azureDevOps() } }, env, deps.fetch ? { fetch: deps.fetch } : {});
+    built = createReaders({ ...access, mapping: withStandIns(saved) }, env, deps.fetch ? { fetch: deps.fetch } : {});
   } catch (error) {
     return nothing(errorText(error));
   }

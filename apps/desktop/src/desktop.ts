@@ -309,7 +309,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // The job queue on the same database: pg-boss neither opens nor closes it.
     const boss = new PgBoss({ db: fromPglite(client), backend: "pglite", schema: "pgboss" });
     // The api's side of the queue is the worker's queue, which the worker starts and stops.
-    const jobs = jobsOn(boss, { start: async () => {}, stop: async () => {} });
+    const jobs = jobsOn(boss);
 
     // The applier keeps these writers, and the tools in them change with the settings: when I
     // change a connection or the mapping, in the window or in the file, when a secret one of them
@@ -400,7 +400,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const terminalReads = createTerminalReads({ life: terminals, values, changed: () => events.publish({ type: "terminals.changed" }) });
     opened.push(() => terminalReads.close());
     const app = new Hono();
-    app.use("*", requireOwnHost(() => port, options.hosts));
+    app.use("*", requireOwnHost(() => port));
     // Before anything else answers: any program on this machine can call the port, and only this app's window has the key.
     app.use("*", requireKey(key));
     // The cookie that carries the key goes along from this app's own page only, and so does this check.

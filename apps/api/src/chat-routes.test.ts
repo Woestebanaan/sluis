@@ -19,7 +19,7 @@ let app: ReturnType<typeof createPublicApp>;
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier });
+  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier });
 });
 
 afterEach(async () => {

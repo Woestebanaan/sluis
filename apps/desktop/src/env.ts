@@ -23,8 +23,6 @@ const envSchema = z.object({
   AGENT_PORT: port("AGENT_PORT", 8790),
   /** "off" leaves the agent's process out: the app works, and the chat says the agent isn't there. */
   SLUIS_AGENT: z.preprocess((value) => (value === "" ? undefined : value), z.enum(["on", "off"], { error: "SLUIS_AGENT must be on or off." }).default("on")),
-  /** Other names the app answers to, such as a tunnel's. Without it only 127.0.0.1 and localhost. */
-  SLUIS_HOSTS: optional,
   /** This run's key, when the shell that starts sluis made it, so it can open its window with it. Without it sluis makes one. */
   SLUIS_KEY: optional,
   /** "true": stop when standard input closes. The shell that started sluis holds the other end, so sluis never outlives it. */
@@ -39,7 +37,6 @@ export interface DesktopEnv {
   internalPort: number;
   /** Undefined when SLUIS_AGENT is off. */
   agent?: { port: number };
-  hosts: string[];
   /** Undefined when sluis is to make its own. */
   key?: string;
   /** Stop when standard input closes: the shell that started sluis is gone, even if it was killed. */
@@ -64,7 +61,6 @@ export function loadDesktopEnv(env: Record<string, string | undefined>): Desktop
     port: values.PORT,
     internalPort: values.INTERNAL_PORT,
     ...(values.SLUIS_AGENT === "on" ? { agent: { port: values.AGENT_PORT } } : {}),
-    hosts: (values.SLUIS_HOSTS ?? "").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean),
     ...(values.SLUIS_KEY ? { key: checkedKey(values.SLUIS_KEY) } : {}),
     ...(values.SLUIS_STOP_WITH_STDIN === "true" ? { stopWithStdin: true } : {}),
     webRoot: values.SLUIS_WEB_DIR ? path.resolve(values.SLUIS_WEB_DIR) : resources.web,

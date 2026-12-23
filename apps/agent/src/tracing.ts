@@ -1,7 +1,6 @@
 /**
  * Every tool call the agent makes, logged with its time and outcome (PLAN.md section 14,
  * `toolCallTracing`). Arguments stay out of the log: they can hold descriptions.
- * Milestone 8 sends the same as OpenTelemetry spans.
  */
 import { log } from "@planner/telemetry";
 import type { ChatMiddleware } from "@tanstack/ai";

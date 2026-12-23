@@ -9,8 +9,9 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
-import { resolveSettings, SETTINGS, type SettingId, type SettingsReader } from "@planner/core";
+import { resolveSettings, SETTINGS, type SettingId, type SettingsReader, type TreeLevel, type TreeLevelsRequest } from "@planner/core";
 import type { Connection, Db } from "./client";
+import { readTreeLevels } from "./graph";
 import { MIGRATIONS_FOLDER } from "./migrations-folder";
 import * as schema from "./schema";
 import { readFoundSettings } from "./settings";
@@ -67,9 +68,15 @@ export async function createTestDb(): Promise<Connection & { migrate(): Promise<
     db,
     migrate,
     close: () => client.close(),
-    listen: async (channel, onMessage, onConnected) => {
+    listen: async (channel, onMessage) => {
       await client.listen(channel, onMessage);
-      onConnected?.();
     },
   };
+}
+
+/** One page of one level of the tree: what a test asks for most, through the several-pages read the app uses. */
+export type TreeLevelRequest = Omit<TreeLevelsRequest, "pages"> & { parent: string | null; after?: string };
+export async function readTreeLevel(db: Db, { parent, after, ...view }: TreeLevelRequest): Promise<TreeLevel> {
+  const [level] = await readTreeLevels(db, { ...view, pages: [{ parent, ...(after ? { after } : {}) }] });
+  return level!;
 }

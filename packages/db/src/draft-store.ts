@@ -100,7 +100,7 @@ export async function draftEntries(db: Db, list: readonly Draft[]): Promise<{ en
 export interface DraftFilter {
   /** Default: open and failed, the drafts that wait for me. */
   states?: DraftState[];
-  author?: DraftAuthor;
+  /** Only one batch's drafts, in any state unless `states` says which. */
   batchId?: string;
 }
 
@@ -109,7 +109,6 @@ export async function listDrafts(db: Db, filter: DraftFilter = {}): Promise<Draf
   const states = filter.states ?? (filter.batchId ? undefined : (["open", "failed"] as DraftState[]));
   const conditions: SQL[] = [];
   if (states) conditions.push(inArray(drafts.state, states));
-  if (filter.author) conditions.push(eq(drafts.author, filter.author));
   if (filter.batchId) conditions.push(eq(drafts.batchId, filter.batchId));
   const rows = await db
     .select()

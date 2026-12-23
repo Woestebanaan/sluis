@@ -22,8 +22,6 @@ export interface GithubReaderOptions {
   now?: () => Date;
   /** Names the token in error messages. The read token unless the api reads with its write token. */
   tokenName?: string;
-  /** Where GitHub's API is. github.com's unless a test says otherwise. */
-  baseUrl?: string;
 }
 
 const GITHUB_API = "https://api.github.com";
@@ -63,10 +61,9 @@ const encode = encodeURIComponent;
 export function createGithubReader(options: GithubReaderOptions): ToolReader {
   const { projects, mapping } = options;
   const now = options.now ?? (() => new Date());
-  const baseUrl = options.baseUrl ?? GITHUB_API;
   const client = createHttpClient({
     tool: "GitHub",
-    baseUrl,
+    baseUrl: GITHUB_API,
     authorization: `Bearer ${options.token}`,
     tokenName: options.tokenName ?? "the read token",
     addressName: "the Project's owner and number",
@@ -321,7 +318,6 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
 
     async discover(): Promise<Discovery> {
       const { checks, check } = checkList();
-      const hints: string[] = [];
       const statuses: string[] = [];
       const types: string[] = [];
       await check("Who the token is", me, (user) => `${user.login}${user.name ? ` (${user.name})` : ""}`);
@@ -344,8 +340,7 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
           return `${total} issues: ${Object.entries(counts).map(([name, count]) => `${count} ${name}`).join(", ") || "none"}`;
         });
       }
-      if (statuses.length > 0) hints.push("github:", "  statuses:", ...statuses.map((option) => `    ${JSON.stringify(option)}: ${categoryOf(option)}`));
-      return { checks, mappingHints: hints, found: { github: { statuses, types } } };
+      return { checks, found: { github: { statuses, types } } };
     },
   };
 }

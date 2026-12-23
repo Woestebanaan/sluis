@@ -133,9 +133,10 @@ describe("telemetry", () => {
     expect(JSON.parse(written[0] ?? "")).toMatchObject({ level: "WARN", msg: 'OpenTelemetry: dropping invalid resource attribute value for key "host.id"' });
   });
 
-  it("logs JSON in production and text elsewhere, unless LOG_FORMAT says", () => {
-    expect(logFormatOf({ NODE_ENV: "production" })).toBe("json");
+  it("logs text unless LOG_FORMAT says JSON", () => {
     expect(logFormatOf({})).toBe("text");
-    expect(logFormatOf({ NODE_ENV: "production", LOG_FORMAT: "text" })).toBe("text");
+    expect(logFormatOf({ LOG_FORMAT: "json" })).toBe("json");
+    expect(logFormatOf({ LOG_FORMAT: " JSON " })).toBe("json");
+    expect(logFormatOf({ LOG_FORMAT: "text" })).toBe("text");
   });
 });

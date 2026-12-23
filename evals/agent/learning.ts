@@ -24,12 +24,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { conversationSaid, fieldAgentsOf, lookBackChars, memoryLabel, type MemoryProposalRequest, type SkillProposalRequest } from "@planner/core";
+import { conversationSaid, effortSchema, fieldAgentsOf, lookBackChars, memoryLabel, type MemoryProposalRequest, type SkillProposalRequest } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { askContext, contextSource } from "../../apps/agent/src/context";
-import { effortSchema } from "../../apps/agent/src/env";
 import { lookBack } from "../../apps/agent/src/look-back";
 import { llamaAdapter } from "../../apps/agent/src/model";
 import { casesAfter, checkProposals, knowledgeOfCase, learningCasesSchema, messagesOf, skillAfter, type Checked, type LearningCase, type Proposed } from "./learning-checks";

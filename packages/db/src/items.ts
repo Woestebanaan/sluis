@@ -170,15 +170,15 @@ export async function readItemDetail(db: Db, itemId: string): Promise<ItemDetail
   };
 }
 
-/** An item's discussion as the sync stored it, oldest first. `latest` keeps only that many of the newest. */
-export async function readItemComments(db: Db, itemId: string, latest?: number): Promise<ItemComment[]> {
+/** An item's discussion as the sync stored it, oldest first. */
+export async function readItemComments(db: Db, itemId: string): Promise<ItemComment[]> {
   const rows = await db
     .select()
     .from(workItemComments)
     .where(eq(workItemComments.itemId, itemId))
-    .orderBy(latest === undefined ? asc(workItemComments.createdAt) : desc(workItemComments.createdAt), asc(workItemComments.id))
-    .limit(latest ?? 10_000);
-  const comments = rows.map(
+    .orderBy(asc(workItemComments.createdAt), asc(workItemComments.id))
+    .limit(10_000);
+  return rows.map(
     (row): ItemComment => ({
       id: row.id,
       itemId: row.itemId,
@@ -188,7 +188,6 @@ export async function readItemComments(db: Db, itemId: string, latest?: number):
       ...(row.updatedAt ? { updatedAt: row.updatedAt.toISOString() } : {}),
     }),
   );
-  return latest === undefined ? comments : comments.reverse();
 }
 
 /**

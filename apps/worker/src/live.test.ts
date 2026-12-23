@@ -228,7 +228,7 @@ describe("the worker's readers", () => {
   it("take no mapping from a file: one the environment names connects nothing and stands in for nothing", async () => {
     await saveToken("azure-devops.read");
     const refused: FetchLike = async () => new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 });
-    await expect(liveReaders(db(), workerKeys, settingsOf(ado), { MAPPING_CONFIG: "config/mapping.example.yaml" }, { fetch: refused })()).rejects.toThrow(/Azure DevOps's fields aren't known yet/);
+    await expect(liveReaders(db(), workerKeys, settingsOf(ado), {}, { fetch: refused })()).rejects.toThrow(/Azure DevOps's fields aren't known yet/);
   });
 });
 

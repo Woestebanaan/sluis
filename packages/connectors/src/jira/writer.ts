@@ -39,7 +39,6 @@ export interface JiraWriterOptions {
   ownFields?: OwnFields;
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
-  now?: () => Date;
 }
 
 const TOKEN_NAME = "the write token";
@@ -113,7 +112,6 @@ export function createJiraWriter(options: JiraWriterOptions): ToolWriter {
     ...(options.ownFields ? { ownFields: options.ownFields } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
-    ...(options.now ? { now: options.now } : {}),
   });
   const http = createHttpClient({
     tool: "Jira",

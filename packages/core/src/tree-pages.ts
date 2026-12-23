@@ -19,9 +19,6 @@ import { viewItemSchema } from "./views";
 /** Cards in one page. The top level can have a few more: its groups come together. */
 export const TREE_PAGE = 50;
 
-/** Matches a search returns, at most. */
-export const TREE_SEARCH_LIMIT = 100;
-
 const viewOptions = {
   /** The view's filters. Its limit doesn't apply: levels come a page at a time. */
   query: querySchema.default({}),
@@ -33,15 +30,6 @@ const viewOptions = {
    */
   spans: z.boolean().default(false),
 };
-
-export const treeLevelRequestSchema = z.strictObject({
-  ...viewOptions,
-  /** Null for the top level; otherwise an item's id or a group's ("group:jira:bug"). */
-  parent: z.string().min(1).nullable(),
-  /** The `next` of the page before. */
-  after: z.string().min(1).optional(),
-});
-export type TreeLevelRequest = z.input<typeof treeLevelRequestSchema>;
 
 const countsSchema = {
   /** Children that show with this view's filters and "Hide done". */
@@ -129,17 +117,6 @@ export const treeRevealSchema = z.object({
   levels: z.array(treeLevelSchema),
 });
 export type TreeReveal = z.infer<typeof treeRevealSchema>;
-
-export const treeSearchRequestSchema = z.strictObject({ ...viewOptions, text: z.string().trim().min(1) });
-export type TreeSearchRequest = z.input<typeof treeSearchRequestSchema>;
-
-export const treeSearchSchema = z.object({
-  /** An item's own key first, then the best matches by words. */
-  matches: z.array(z.object({ id: z.string(), path: z.array(z.string()) })),
-  /** More matched than TREE_SEARCH_LIMIT. */
-  truncated: z.boolean(),
-});
-export type TreeSearch = z.infer<typeof treeSearchSchema>;
 
 /** Items a links request can name: more than the graph shows at once (MAX_LOADED_CARDS). */
 export const TREE_LINKS_MAX = 5_000;

@@ -29,7 +29,6 @@ import {
   type ItemFacts,
   type OverlaidRelation,
   type OverlaidItem,
-  type OverlayResult,
   type Person,
   type Query,
   type Relation,
@@ -49,10 +48,6 @@ export interface QueryResult {
   items: OverlaidItem[];
   /** Every link touching a returned item. */
   relations: OverlaidRelation[];
-  /** Rank drafts on returned data. Only with includeDrafts. */
-  ranks: OverlayResult["ranks"];
-  /** Duplicate decisions in draft. Only with includeDrafts. */
-  decisions: OverlayResult["decisions"];
   /** More items matched than the limit, so some were left out. */
   truncated: boolean;
 }
@@ -134,11 +129,11 @@ export const selectItems = (db: Db, options: RunQueryOptions = {}) =>
 
 export const textQuery = (text: string) => sql`websearch_to_tsquery('english', ${fullTextSearch(text)})`;
 
-/** JSON goes in as text, cast on the database side, so every driver sends it the same way. */
+/** JSON goes in as text, cast on the database side. */
 const jsonParam = (value: unknown) => sql`(${JSON.stringify(value)}::text)::jsonb`;
 
 /** Whether a row's own id is what the search asked for, as in "SHOP-14" or "#1207". */
-export function idMatch(text: string): SQL | undefined {
+function idMatch(text: string): SQL | undefined {
   const id = externalIdInText(text);
   return id ? sql`lower(${workItems.externalId}) = ${id}` : undefined;
 }
@@ -154,7 +149,7 @@ export const anywhere = (term: string) => `%${likeText(term)}%`;
  * "NorthGateDock", which full-text search reads as one word. The trigram index makes it quick
  * (work_items_title_trgm_idx). Undefined when no word is long enough to look for (titleSearchTerms).
  */
-export function titleMatch(text: string): SQL | undefined {
+function titleMatch(text: string): SQL | undefined {
   const terms = titleSearchTerms(text);
   if (!terms) return undefined;
   return and(
@@ -593,8 +588,6 @@ export async function runQuery(db: Db, query: Query, options: RunQueryOptions = 
     return {
       items,
       relations: await loadRelations(db, items.map((item) => item.id)),
-      ranks: [],
-      decisions: [],
       truncated: matched.length > plan.limit,
     };
   }
@@ -625,8 +618,6 @@ export async function runQuery(db: Db, query: Query, options: RunQueryOptions = 
   return {
     items,
     relations: overlay.relations.filter((r) => ids.has(r.from) || ids.has(r.to)),
-    ranks: overlay.ranks.filter((r) => ids.has(r.itemId)),
-    decisions: overlay.decisions,
     truncated: keep.length > plan.limit,
   };
 }

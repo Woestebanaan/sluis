@@ -30,7 +30,7 @@ function reader(system: Source, answer: { person?: PersonSighting; fails?: boole
     readItem: async () => null,
     readCatalog: async () => ({ types: [], fields: [], boards: [], sprints: [], boardsComplete: true, errors: [] }),
     countByType: async () => ({}),
-    discover: async () => ({ checks: [], mappingHints: [], found: {} }),
+    discover: async () => ({ checks: [], found: {} }),
     whoAmI: async () => {
       fake.asked += 1;
       if (answer.fails) throw new Error("the tool is away");

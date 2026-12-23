@@ -20,9 +20,7 @@ type FoundInGithub = Omit<GithubFound, "at" | "problems">;
 
 export interface Discovery {
   checks: CheckLine[];
-  /** What was found, as lines in mapping.yaml's shape with comments, for `pnpm sync:check` to print. */
-  mappingHints: string[];
-  /** The same as values, for the settings page to offer and for a first mapping (core's mapping.ts). */
+  /** What was found, for the settings page to offer, for a first mapping (core's mapping.ts) and for `pnpm sync:check` to print. */
   found: { jira?: FoundInJira; azureDevOps?: FoundInAdo; github?: FoundInGithub };
 }
 

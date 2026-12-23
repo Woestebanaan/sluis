@@ -236,9 +236,6 @@ interface VersionInfo {
 
 const versionKey = ({ itemId, revision }: VersionKey) => `${itemId}\n${revision}`;
 
-/** JSON columns come back parsed from both drivers; this covers one that doesn't. */
-const json = (value: unknown): unknown => (typeof value === "string" ? JSON.parse(value) : value);
-
 /** Each version with the one before it, compared the way an item's details do. */
 async function readVersions(db: Db, keys: readonly VersionKey[]): Promise<Map<string, VersionInfo>> {
   if (keys.length === 0) return new Map();
@@ -263,10 +260,10 @@ async function readVersions(db: Db, keys: readonly VersionKey[]): Promise<Map<st
   return new Map(
     rows.map((row) => {
       // A version stored in an older shape can't be compared, but it still happened.
-      const current = workItemSchema.safeParse(json(row.data));
-      const previous = row.previous === null ? undefined : workItemSchema.safeParse(json(row.previous));
+      const current = workItemSchema.safeParse(row.data);
+      const previous = row.previous === null ? undefined : workItemSchema.safeParse(row.previous);
       const fields = current.success && previous?.success ? itemChanges(previous.data, current.data, labels) : [];
-      const by = changedBySchema.safeParse(json(row.changed_by));
+      const by = changedBySchema.safeParse(row.changed_by);
       const info: VersionInfo = { first: row.previous === null, fields, ...(row.synced_by ? { job: row.synced_by } : {}), ...(by.success ? { by: by.data } : {}) };
       return [versionKey({ itemId: row.item_id, revision: row.revision }), info];
     }),

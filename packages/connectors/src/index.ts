@@ -1,12 +1,14 @@
 /**
- * Jira and Azure DevOps readers and field mapping.
+ * The readers of Jira, Azure DevOps and GitHub and what they're built from: the connections and
+ * the mapping, with the look for what the mapping needs. Also the shape a writer has, and the
+ * pretend tool.
  *
  * Never re-export a writer from here. Only apps/api/src/apply/** may import
  * writers (CLAUDE.md, hard rule 2), through their own subpaths.
  */
-export { errorText, type ToolReader } from "./reader";
+export { errorText, type Discovery, type ToolReader } from "./reader";
 export { createFixtureReaders, createReaders, type Readers } from "./readers";
-export { findMapping } from "./find-mapping";
+export { findMapping, withStandIns } from "./find-mapping";
 export { placementPlan, placementsForItem } from "./placements";
 export { ToolRequestError, type FetchLike } from "./http";
 export {
@@ -19,7 +21,7 @@ export {
   type WriteOutcome,
 } from "./writing";
 export { createFakeTool, type FakeTool } from "./fake-tool";
-export { liveConfig, loadMapping, missingParts, readerEnvSchema, writerConfig, writerEnvSchema } from "./config";
+export { liveConfig, missingParts, readerEnvSchema, writerConfig, writerEnvSchema } from "./config";
 /** For `pnpm fixtures:record` (apps/desktop/src/cli/record-fixtures.ts), which reads the connections from Settings. */
 export { recordAdo, recordJira } from "./recording";
 export { fixturePath } from "./fixtures";

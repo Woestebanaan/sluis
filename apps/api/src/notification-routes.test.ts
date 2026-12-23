@@ -35,7 +35,7 @@ function app(options: { withQueue?: boolean } = {}) {
     db,
     env: { timeZone: "Europe/Amsterdam" },
     events: createEventHub(),
-    sync: { requestSync: async () => "queued", stop: async () => {} },
+    sync: { requestSync: async () => "queued" },
     ...(options.withQueue === false ? {} : { notifications }),
     applier: createApplier({ db, writers: {}, log: () => {} }),
   });

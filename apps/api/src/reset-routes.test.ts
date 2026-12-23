@@ -25,7 +25,7 @@ function app(reset?: ResetControl) {
     db,
     env,
     events: createEventHub(),
-    sync: { requestSync: async () => "queued", stop: async () => {} },
+    sync: { requestSync: async () => "queued" },
     applier: createApplier({ db, writers: {}, log: () => {} }),
     ...(reset ? { reset } : {}),
   });

@@ -5,14 +5,13 @@ import type { FetchLike } from "../http";
 import type { OwnFields } from "../own-fields";
 import type { ToolReader } from "../reader";
 import { mappingSection } from "../config";
-import { loadFixtureMapping } from "../readers";
+import { FIXTURE_MAPPING } from "../readers";
 import { htmlToMarkdown } from "./html";
 import { mapWorkItem, rankString } from "./map";
 import { adoBoardId, columnCategory, createAdoReader } from "./reader";
 
 const BASE = "https://dev.azure.com/example";
-const fixtureMapping = loadFixtureMapping();
-const mapping = { ...fixtureMapping, azureDevOps: mappingSection(fixtureMapping, "azureDevOps") };
+const mapping = { ...FIXTURE_MAPPING, azureDevOps: mappingSection(FIXTURE_MAPPING, "azureDevOps") };
 const fixture = loadFixtureFile("azure-devops.json");
 
 function setup(
@@ -772,13 +771,11 @@ describe("counting", () => {
 });
 
 describe("discover", () => {
-  it("checks access and suggests the values the mapping needs", async () => {
+  it("checks access, and says how many fields of its own a project has and where its stories keep their points", async () => {
     const { reader } = setup();
-    const { checks, mappingHints } = await reader.discover();
+    const { checks } = await reader.discover();
     expect(checks.filter((check) => !check.ok)).toEqual([]);
-    const text = mappingHints.join("\n");
-    expect(text).toContain("storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints");
-    expect(text).toContain('{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }');
+    expect(checks).toContainEqual(expect.objectContaining({ label: "Read the fields of User Story", ok: true, detail: expect.stringMatching(/^\d+ fields, with its story points in Microsoft\.VSTS\.Scheduling\.StoryPoints$/) }));
     expect(checks).toContainEqual(expect.objectContaining({ label: "Read the fields of Phoenix", ok: true, detail: expect.stringMatching(/^\d+ fields of its own on 5 work item types$/) }));
   });
 
@@ -789,7 +786,7 @@ describe("discover", () => {
     expect(sent.some((request) => request.url.includes("$expand=allowedValues") || request.url.includes("/_apis/wit/fields?"))).toBe(false);
   });
 
-  it("hands what it found over as values too, for the settings page and a first mapping", async () => {
+  it("hands over what the mapping needs, for the settings page and a first mapping", async () => {
     const { reader } = setup();
     const { found } = await reader.discover();
     expect(found.azureDevOps?.storyPoints).toEqual(["Microsoft.VSTS.Scheduling.StoryPoints"]);

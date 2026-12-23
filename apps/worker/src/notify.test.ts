@@ -63,7 +63,7 @@ function tool(): ToolReader & { next: SyncedItem[] } {
     readItem: async () => reader.next[0] ?? null,
     readCatalog: async () => ({ types: [], fields: [], boards: [], sprints: [], boardsComplete: true, errors: [] }),
     countByType: async () => ({}),
-    discover: async () => ({ checks: [], mappingHints: [], found: {} }),
+    discover: async () => ({ checks: [], found: {} }),
     whoAmI: async () => undefined,
   };
   return reader;
@@ -203,9 +203,5 @@ describe("the notify job", () => {
     mine.set({ "notifications.assigned": false });
     expect(showNotification({ settings: mine.values(), shower: app }, assigned)).toMatch(/a kind that's off/);
     expect(app.shown).toHaveLength(1);
-  });
-
-  it("says so when nothing shows notifications here", () => {
-    expect(showNotification({ settings: settings() }, assigned)).toBe("Found one (assigned). Only the desktop app shows notifications, and this isn't it.");
   });
 });

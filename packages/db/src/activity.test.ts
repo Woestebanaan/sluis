@@ -62,7 +62,7 @@ describe("readActivity", () => {
   it("says what a version from the tool changed", async () => {
     const original = sampleItems[1]!;
     const changed = renamed(original, "rev-2", "2030-01-01T00:00:00.000Z");
-    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date(changed.updatedAt));
+    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date(changed.updatedAt), "poll");
 
     const [entry] = (await read({ limit: 1 })).entries;
     expect(entry).toMatchObject({
@@ -90,7 +90,7 @@ describe("readActivity", () => {
       response: null,
     });
     // The re-sync after the apply stores the version the change produced.
-    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date(changed.updatedAt));
+    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date(changed.updatedAt), "apply");
 
     const { entries } = await read();
     const about = entries.filter((entry) => entry.item?.id === original.id);

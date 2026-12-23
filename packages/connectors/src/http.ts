@@ -33,10 +33,6 @@ export interface HttpClientOptions {
   random?: () => number;
   /** Requests in flight at once. */
   concurrency?: number;
-  maxAttempts?: number;
-  /** Longest wait a Retry-After header can ask for before this attempt is given up. */
-  maxWaitMs?: number;
-  timeoutMs?: number;
 }
 
 export interface HttpClient {
@@ -220,9 +216,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
   const fetchFn = options.fetch ?? ((url, init) => fetch(url, init));
   const sleep = options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const random = options.random ?? Math.random;
-  const maxAttempts = options.maxAttempts ?? DEFAULTS.maxAttempts;
-  const maxWaitMs = options.maxWaitMs ?? DEFAULTS.maxWaitMs;
-  const timeoutMs = options.timeoutMs ?? DEFAULTS.timeoutMs;
+  const { maxAttempts, maxWaitMs, timeoutMs } = DEFAULTS;
   const limit = createLimiter(options.concurrency ?? DEFAULTS.concurrency);
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
 

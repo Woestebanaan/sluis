@@ -46,8 +46,7 @@ async function eachLimited<T>(items: readonly T[], limit: number, fn: (item: T) 
 
 /**
  * Replaces all work items with `items` generated ones (about half per tool). The 40 projects
- * are generated `concurrency` at a time, each in a transaction of its own, so give the
- * connection a pool at least that big.
+ * are generated `concurrency` at a time, each in a transaction of its own.
  */
 export async function seedScale(db: Db, { items, concurrency = 1 }: { items: number; concurrency?: number }): Promise<ScaleCounts> {
   const perTool = Math.round(items / 2);

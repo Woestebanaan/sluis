@@ -221,7 +221,6 @@ const sync: SyncRequester = {
     }, 300);
     return "queued";
   },
-  stop: async () => {},
 };
 
 // A scan as the worker runs it, on the pairs the item already has: they show first without a

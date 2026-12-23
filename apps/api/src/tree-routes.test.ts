@@ -1,4 +1,4 @@
-import { TREE_LINKS_MAX, treeLevelSchema, treeLinksSchema, treeRevealSchema, treeSearchSchema } from "@planner/core";
+import { TREE_LINKS_MAX, treeLevelSchema, treeLinksSchema, treeRevealSchema } from "@planner/core";
 import { seedSampleData, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,7 +15,7 @@ let app: ReturnType<typeof createPublicApp>;
 beforeAll(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier: createApplier({ db, writers: {}, log: () => {} }) });
+  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier: createApplier({ db, writers: {}, log: () => {} }) });
 });
 afterAll(async () => {
   await close();
@@ -24,22 +24,26 @@ afterAll(async () => {
 const post = (path: string, body: unknown) => app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 describe("the graph's routes", () => {
-  it("serve a level, its children and the next page", async () => {
-    const response = await post("/api/tree/level", { parent: null });
+  const level = async (page: object, view: object = {}) => {
+    const response = await post("/api/tree/levels", { ...view, pages: [page] });
     expect(response.status).toBe(200);
-    const top = treeLevelSchema.parse(await response.json());
+    return treeLevelSchema.parse(((await response.json()) as { levels: unknown[] }).levels[0]);
+  };
+
+  it("serve a level and its children", async () => {
+    const top = await level({ parent: null });
     expect(top).toMatchObject({ parent: null, offset: 0, filtered: false });
     expect(top.cards.length).toBeGreaterThan(0);
-    const epic = treeLevelSchema.parse(await (await post("/api/tree/level", { parent: "jira:SHOP-1", hideDone: true, query: { kinds: ["story"] } })).json());
+    const epic = await level({ parent: "jira:SHOP-1" }, { query: { kinds: ["story"] } });
     expect(epic.filtered).toBe(true);
-    expect(epic.cards.every((card) => card.kind === "item" && card.item.kind === "story" && card.item.status !== "done")).toBe(true);
+    expect(epic.cards.every((card) => card.kind === "item" && card.item.kind === "story")).toBe(true);
   });
 
   it("say what's wrong with a bad request or cursor", async () => {
-    const bad = await post("/api/tree/level", { parent: 3 });
+    const bad = await post("/api/tree/levels", { pages: [{ parent: 3 }] });
     expect(bad.status).toBe(400);
-    expect(((await bad.json()) as { error: string }).error).toMatch(/That graph level isn't valid/);
-    const cursor = await post("/api/tree/level", { parent: null, after: "made-up" });
+    expect(((await bad.json()) as { error: string }).error).toMatch(/That graph levels isn't valid/);
+    const cursor = await post("/api/tree/levels", { pages: [{ parent: null, after: "made-up" }] });
     expect(cursor.status).toBe(400);
     expect(((await cursor.json()) as { error: string }).error).toMatch(/Open the level again/);
   });
@@ -51,12 +55,6 @@ describe("the graph's routes", () => {
     const missing = await post("/api/tree/reveal", { id: "jira:NOPE-1" });
     expect(missing.status).toBe(404);
     expect(((await missing.json()) as { error: string }).error).toMatch(/no synced item jira:NOPE-1/);
-  });
-
-  it("search, with each match's place", async () => {
-    const found = treeSearchSchema.parse(await (await post("/api/tree/search", { text: "SHOP-14" })).json());
-    expect(found.matches[0]).toEqual({ id: "jira:SHOP-14", path: ["jira:SHOP-1"] });
-    expect((await post("/api/tree/search", { text: "  " })).status).toBe(400);
   });
 
   it("send the links between the cards, and refuse too many cards", async () => {

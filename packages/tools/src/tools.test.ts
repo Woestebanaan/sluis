@@ -6,6 +6,7 @@ import {
   fieldAgentsOf,
   knowledgeOf,
   memoryLabel,
+  modelQuerySchema,
   querySchema,
   SLUIS_TOOL_NAMES,
   type AgentDraftsRequest,
@@ -21,7 +22,7 @@ import {
 import { describe, expect, it } from "vitest";
 import type { InternalApi } from "./internal-api";
 import { mcpServerTools } from "./mcp-tools";
-import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, modelQuerySchema, proposeTerminalDef, proposeTerminalTool, rememberDef, rememberTool, runFieldAgentDef, runFieldAgentTool, serverTools, suggestFieldDef, suggestFieldTool, TOOL_NAMES, toDraftOp, toolParameters, type FieldAgentRunner, type FieldRunAnswer } from "./tools";
+import { agentTools, countWorkItemsInputSchema, editDraftDef, fieldAgentTools, proposeTerminalDef, proposeTerminalTool, rememberDef, rememberTool, runFieldAgentDef, runFieldAgentTool, serverTools, suggestFieldDef, suggestFieldTool, toDraftOp, toolParameters, type FieldAgentRunner, type FieldRunAnswer } from "./tools";
 
 /** The changes to drafts the tools asked the api for. */
 const edited: { id: string; change: DraftEdit }[] = [];
@@ -150,10 +151,34 @@ describe("edit_draft", () => {
 /** What the chat gives the tools for skills. */
 const SKILLS = { resultChars: async () => 10_000 };
 
+/** The chat's tools with skills and terminals on, in the order the model gets them: the prompt's prefix stays the same while this does. */
+const CHAT_TOOL_NAMES = [
+  "search_work_items",
+  "count_work_items",
+  "get_work_item",
+  "traverse",
+  "analyze_item",
+  "list_drafts",
+  "list_tags",
+  "propose_changes",
+  "propose_work_item",
+  "edit_draft",
+  "show_view",
+  "remember",
+  "load_skill",
+  "propose_skill",
+  "run_field_agent",
+  "read_settings",
+  "show_setting",
+  "propose_settings",
+  "read_terminal",
+  "propose_terminal",
+];
+
 describe("the tool list", () => {
   it("reads and proposes, and has no tool that applies", () => {
     const names = agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true, skills: SKILLS }).map((tool) => tool.name);
-    expect(names).toEqual([...TOOL_NAMES]);
+    expect(names).toEqual(CHAT_TOOL_NAMES);
     for (const name of names) expect(name).not.toMatch(/apply|write|commit|save|sync|decide|start|stop|remove/);
   });
 
@@ -165,9 +190,9 @@ describe("the tool list", () => {
   it("has read_terminal and propose_terminal only while terminals are on and a skill's two only while skills are, and the MCP endpoint's none of them", () => {
     const names = (options: Parameters<typeof agentTools>[3]) => agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, options).map((tool) => tool.name);
     const terminal = (name: string) => name.endsWith("_terminal");
-    expect(names({ skills: SKILLS, terminals: true })).toEqual([...TOOL_NAMES]);
-    expect(names({ skills: SKILLS })).toEqual(TOOL_NAMES.filter((name) => !terminal(name)));
-    expect(names({})).toEqual(TOOL_NAMES.filter((name) => !terminal(name) && !name.endsWith("_skill")));
+    expect(names({ skills: SKILLS, terminals: true })).toEqual(CHAT_TOOL_NAMES);
+    expect(names({ skills: SKILLS })).toEqual(CHAT_TOOL_NAMES.filter((name) => !terminal(name)));
+    expect(names({})).toEqual(CHAT_TOOL_NAMES.filter((name) => !terminal(name) && !name.endsWith("_skill")));
     expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name).join()).not.toContain("skill");
     expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name).join()).not.toContain("terminal");
     expect(fieldAgentTools(fakeApi()).map((tool) => tool.name).join()).not.toContain("terminal");
@@ -306,7 +331,7 @@ describe("the tools' own schemas, as the chat model gets them", () => {
 
   it("are there for every tool", () => {
     // And suggest_field, which a conversation has only when a field's agent started it with a question.
-    expect(Object.keys(parameters)).toEqual([...TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal", "read_settings", "show_setting", "propose_settings", "read_terminal"]);
+    expect(Object.keys(parameters)).toEqual([...CHAT_TOOL_NAMES.slice(0, 7), "propose_changes", "propose_work_item", "edit_draft", "show_view", "remember", "load_skill", "propose_skill", "run_field_agent", "suggest_field", "propose_terminal", "read_settings", "show_setting", "propose_settings", "read_terminal"]);
   });
 
   it("require only what a call can't do without", () => {
@@ -864,7 +889,7 @@ describe("what a field's agent may read (PLAN.md M30)", () => {
     const names = fieldAgentTools(fakeApi()).map((tool) => tool.name);
     expect(names).toEqual(["search_work_items", "count_work_items", "get_work_item", "traverse", "list_tags"]);
     // Each is one the chat has too, so it's sent with its own schema (toolParameters) and described as there.
-    for (const name of names) expect(TOOL_NAMES).toContain(name);
+    for (const name of names) expect(CHAT_TOOL_NAMES).toContain(name);
     for (const name of names) expect(name).not.toMatch(/propose|edit|remember|show|draft|analyze/);
   });
 

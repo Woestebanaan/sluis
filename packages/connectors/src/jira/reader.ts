@@ -470,7 +470,6 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
 
     async discover({ mappingOnly = false } = {}): Promise<Discovery> {
       const { checks, check } = checkList();
-      const mappingHints: string[] = [];
       const found: FoundInJira = { storyPoints: [], sprint: [], rank: [], startDate: [], boards: [] };
       const option = (field: { id: string; name: string }) => ({ id: field.id, name: field.name });
 
@@ -485,16 +484,8 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
         const sprintField = fieldList.find((field) => field.schema?.custom === SPRINT_FIELD_TYPE);
         const rankField = fieldList.find((field) => field.schema?.custom === RANK_FIELD_TYPE);
         const pointFields = fieldList.filter((field) => /story ?points?/i.test(field.name));
-        mappingHints.push("jira:");
-        if (pointFields.length === 0) mappingHints.push("  # No field named like story points was found. Leave the default, or pick your estimate field.");
-        for (const field of pointFields.slice(1)) mappingHints.push(`  # Also found: ${field.id} ("${field.name}")`);
-        if (pointFields[0]) mappingHints.push(`  storyPointsField: ${pointFields[0].id}   # "${pointFields[0].name}"`);
-        if (sprintField) mappingHints.push(`  sprintField: ${sprintField.id}`);
-        if (rankField) mappingHints.push(`  rankField: ${rankField.id}`);
         // The timeline's own start date: a date picker with that name (docs/notes/dates.md).
         const startFields = fieldList.filter((field) => field.schema?.custom === DATE_FIELD_TYPE && /^start ?date$/i.test(field.name));
-        if (startFields[0]) mappingHints.push(`  startDateField: ${startFields[0].id}   # "${startFields[0].name}"`);
-        for (const field of startFields.slice(1)) mappingHints.push(`  # Also found: ${field.id} ("${field.name}")`);
         found.storyPoints = pointFields.map(option);
         found.sprint = sprintField ? [option(sprintField)] : [];
         found.rank = rankField ? [option(rankField)] : [];
@@ -516,7 +507,6 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
       // Listing projects is only a help here, so a token that can't do it just skips this.
       const visible = await http.get("/rest/api/3/project/search?maxResults=100", projectListSchema).catch(() => undefined);
 
-      const boardHints: string[] = [];
       for (const project of projects) {
         if (visible && !visible.values.some((candidate) => candidate.key === project)) {
           const named = visible.values.find(
@@ -556,12 +546,10 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
           (list) => `${list.values.length} boards`,
         );
         for (const board of boards?.values ?? []) {
-          boardHints.push(`  # ${board.id}: "${board.name}" (${board.type}, ${project})`);
           // A board that spans two connected projects is listed under the first.
           if (!found.boards.some((known) => known.id === board.id)) found.boards.push({ id: board.id, name: board.name, type: board.type, project });
         }
       }
-      if (boardHints.length > 0) mappingHints.push("jiraBoards: []   # pick from these:", ...boardHints);
 
       const categories = options.boards.length > 0 ? await readStatusCategories().catch(() => new Map<string, string>()) : new Map<string, string>();
       for (const boardId of options.boards) {
@@ -572,7 +560,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
         );
       }
 
-      return { checks, mappingHints, found: { jira: found } };
+      return { checks, found: { jira: found } };
     },
   };
 }

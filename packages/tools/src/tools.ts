@@ -181,21 +181,14 @@ export function toDraftOp(op: ProposedOp): AgentOp {
 }
 
 // ---------------------------------------------------------------------------
-// A query, the way the model fills it
-// ---------------------------------------------------------------------------
-
-/**
- * The query is packages/core's modelQuerySchema, which search_work_items, count_work_items and
- * show_view share: a field the model filled in with something that means nothing ("", None, the
- * quote marks themselves) counts as left out, and modelQuery drops it before the api sees it. The
- * tests read the schema from here.
- */
-export { modelQuerySchema };
-
-// ---------------------------------------------------------------------------
 // Definitions
 // ---------------------------------------------------------------------------
 
+/**
+ * search_work_items. Its query is packages/core's modelQuerySchema, which count_work_items and
+ * show_view share: a field the model filled in with something that means nothing ("", None, the
+ * quote marks themselves) counts as left out, and modelQuery drops it before the api sees it.
+ */
 const searchWorkItemsDef = toolDefinition({
   name: "search_work_items",
   description:
@@ -876,26 +869,3 @@ export function toolParameters(): Record<string, Record<string, unknown>> {
     return schema ? [[definition.name, schema as Record<string, unknown>]] : [];
   }));
 }
-
-export const TOOL_NAMES = [
-  "search_work_items",
-  "count_work_items",
-  "get_work_item",
-  "traverse",
-  "analyze_item",
-  "list_drafts",
-  "list_tags",
-  "propose_changes",
-  "propose_work_item",
-  "edit_draft",
-  "show_view",
-  "remember",
-  "load_skill",
-  "propose_skill",
-  "run_field_agent",
-  "read_settings",
-  "show_setting",
-  "propose_settings",
-  "read_terminal",
-  "propose_terminal",
-] as const;

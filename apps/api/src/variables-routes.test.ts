@@ -42,7 +42,7 @@ function app(open?: (file: string) => Promise<void>) {
     db,
     env: {},
     events: createEventHub(),
-    sync: { requestSync: async () => "queued", stop: async () => {} },
+    sync: { requestSync: async () => "queued" },
     applier: createApplier({ db, writers: {}, log: () => {} }),
     settings: { keys, sampleData: false, store, followed: async () => void (followed += 1), ...(open ? { open } : {}) },
   });

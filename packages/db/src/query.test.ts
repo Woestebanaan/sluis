@@ -466,14 +466,6 @@ describe("runQuery", () => {
       expect(result.relations.find((r) => r.from === "jira:SHOP-15" && r.to === shop14)?.draft).toEqual({ draftId: gone, change: "removed" });
     });
 
-    it("reports rank drafts and decisions", async () => {
-      await addDraft({ kind: "rank", itemId: shop14, beforeId: "jira:SHOP-23" });
-      await addDraft({ kind: "duplicate-decision", pairId: "ado:1231~jira:SHOP-14", decision: "same" });
-      const result = await withDrafts();
-      expect(result.ranks).toMatchObject([{ itemId: shop14, beforeId: "jira:SHOP-23" }]);
-      expect(result.decisions).toMatchObject([{ pairId: "ado:1231~jira:SHOP-14", decision: "same" }]);
-    });
-
     describe("with around", () => {
       const aroundDrafts = (id: string, links: EdgeType[], depth: 1 | 2 | 3 = 1) => withDrafts({ around: { id, depth, links } });
 

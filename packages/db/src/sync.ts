@@ -61,8 +61,6 @@ export interface ItemObservation {
 export interface UpsertResult {
   /** Items that are new or have a new revision. */
   changedIds: string[];
-  /** Items skipped because the database already has something newer. */
-  staleIds: string[];
   /** Every item this stored, with what it held before. */
   observations: ItemObservation[];
 }
@@ -73,8 +71,8 @@ export interface UpsertResult {
  * so an interrupted sync leaves whole items behind. `job` is which job read them, which
  * each new version keeps for the activity, with who changed the item in the tool.
  */
-export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], now: Date, job?: VersionJob): Promise<UpsertResult> {
-  if (items.length === 0) return { changedIds: [], staleIds: [], observations: [] };
+export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], now: Date, job: VersionJob): Promise<UpsertResult> {
+  if (items.length === 0) return { changedIds: [], observations: [] };
 
   // The same item can appear twice in a page when it changes while being read. Keep the newest.
   const newest = new Map<string, SyncedItem>();
@@ -94,14 +92,11 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
     );
 
     // A slow read must not overwrite what a newer read or an apply already stored.
-    const staleIds: string[] = [];
-    const fresh: SyncedItem[] = [];
-    for (const item of newest.values()) {
+    const fresh = [...newest.values()].filter((item) => {
       const stored = existing.get(item.workItem.id);
-      if (stored && stored.updatedAt.getTime() > Date.parse(item.workItem.updatedAt)) staleIds.push(item.workItem.id);
-      else fresh.push(item);
-    }
-    if (fresh.length === 0) return { changedIds: [], staleIds, observations: [] };
+      return !(stored && stored.updatedAt.getTime() > Date.parse(item.workItem.updatedAt));
+    });
+    if (fresh.length === 0) return { changedIds: [], observations: [] };
 
     await upsertPeople(tx, fresh.flatMap((item) => item.people));
     await upsertSprints(tx, fresh.flatMap((item) => item.sprints));
@@ -174,7 +169,7 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
             revision: item.workItem.source.revision,
             data: item.workItem,
             validFrom: new Date(item.workItem.updatedAt),
-            syncedBy: job ?? null,
+            syncedBy: job,
             changedBy: item.changedBy ?? null,
           })),
         )
@@ -233,7 +228,7 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
       const stored = existing.get(item.workItem.id);
       return { itemId: item.workItem.id, isNew: !stored, assigneeBefore: stored?.assigneeId ?? null, newComments: newComments.get(item.workItem.id) ?? [] };
     });
-    return { changedIds: changed.map((item) => item.workItem.id), staleIds, observations };
+    return { changedIds: changed.map((item) => item.workItem.id), observations };
   });
 }
 
@@ -619,7 +614,7 @@ export async function readRawValues<K extends string>(
   });
 }
 
-/** Arrays travel as JSON text, so every driver sends them the same way. */
+/** An array travels as one parameter of JSON text, and the database makes the array of it again. */
 const textArray = (values: readonly (string | null)[]) =>
   sql`array(select e from jsonb_array_elements_text(${JSON.stringify(values)}::jsonb) with ordinality as t(e, i) order by i)`;
 const boolArray = (values: readonly (boolean | null)[]) =>

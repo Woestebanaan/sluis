@@ -1,9 +1,9 @@
 /**
  * Notifications (PLAN.md milestone 16), in the worker: what a sync finds to tell me about, the
  * sync kind (reads that keep failing, tokens that run out), and the `notify` queue they go into.
- * Web Push delivered them until 2026-12-08; since M27 step 8 the queue's job (showNotification)
- * leaves out the kinds Settings, Notifications turned off, puts the words together and hands them
- * to the desktop app, whose shell shows them as the system's own notifications. A notification
+ * The queue's job (showNotification, PLAN.md M27 step 8) leaves out the kinds Settings,
+ * Notifications turned off, puts the words together and hands them to the desktop app, whose
+ * shell shows them as the system's own notifications. A notification
  * only reads and points into the app: no buttons, no token (CLAUDE.md, hard rule 1).
  */
 import { notificationOf, notificationSettingsOf, notificationWanted, notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type SettingsValues, type ShellNotification, type Source, type TokenExpiry } from "@planner/core";
@@ -24,11 +24,10 @@ export interface NotificationShower {
  * The notify job: one notification, shown if Settings wants its kind. Says what it did, for the
  * job's run on the settings page: its kind, never its words.
  */
-export function showNotification(deps: { settings: SettingsValues; shower?: NotificationShower | undefined }, job: NotifyJob): string {
+export function showNotification(deps: { settings: SettingsValues; shower: NotificationShower }, job: NotifyJob): string {
   const what = job.kind === "sync" ? `sync (${job.reason})` : job.kind;
   const settings = notificationSettingsOf(deps.settings);
   if (!notificationWanted(job, settings)) return `Found one (${what}), a kind that's off in Settings, Notifications.`;
-  if (!deps.shower) return `Found one (${what}). Only the desktop app shows notifications, and this isn't it.`;
   const { title, body, open } = notificationOf(job, { commentPreview: settings.commentPreview });
   deps.shower.show({ title, body, open });
   return `Showed one (${what}).`;

@@ -1,6 +1,6 @@
 /**
- * The agent: chat and MCP on :8090 (PLAN.md section 14), as a process the desktop app starts
- * (apps/desktop/src/agent-process.ts), and Playwright too.
+ * The agent: chat and MCP on 127.0.0.1, at the port it's started with (PLAN.md section 14), as a
+ * process the desktop app starts (apps/desktop/src/agent-process.ts), and Playwright too.
  * It drafts and never changes a work item. Its only way to the planner is the api's internal port, which also
  * tells it which chat model the settings page names (PLAN.md milestone 24).
  */
@@ -22,7 +22,8 @@ try {
   const api = createInternalApi({ baseUrl: env.api.url, token: env.api.token });
   const app = createAgentApp({ env, api, model: settingsModel(() => api.model()), tracer: telemetry.tracer, meter: telemetry.meter });
 
-  const server = serve({ fetch: app.fetch, port: env.port, hostname: env.host }, ({ port }) => {
+  // On this machine only: nothing but the app that started the agent is to reach it.
+  const server = serve({ fetch: app.fetch, port: env.port, hostname: "127.0.0.1" }, ({ port }) => {
     log.info(`agent listening on :${port}. The chat model is the one the settings page names.`);
     // Says at start what the settings name, without failing when it's nothing or the api isn't up yet.
     api.model().then(

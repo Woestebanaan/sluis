@@ -51,7 +51,7 @@ function app(options: { keys?: SettingsKeys } = {}) {
     db,
     env,
     events: createEventHub(),
-    sync: { requestSync: async () => "queued", stop: async () => {} },
+    sync: { requestSync: async () => "queued" },
     applier: createApplier({ db, writers: {}, log: () => {} }),
     settings: { keys: options.keys ?? keys, sampleData: false, store, changed: async (what) => void followed.push(what) },
   });

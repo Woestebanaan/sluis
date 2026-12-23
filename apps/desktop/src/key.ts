@@ -7,7 +7,7 @@
  * Whoever starts sluis opens `<address>/?sluis_key=<key>` once. That sets a cookie no script can
  * read and goes on to the same address without the key; every later request carries the cookie.
  * The web build's own files (scripts, styles, icons) hold nothing of mine and stay open, so the
- * browser can fetch the ones it asks for without cookies, such as the manifest.
+ * browser can fetch the ones it asks for without cookies.
  *
  * The key lasts until sluis stops. It's never written to the log.
  */
@@ -19,7 +19,7 @@ import { getCookie, setCookie } from "hono/cookie";
 export const KEY_NAME = "sluis_key";
 const KEY_SHAPE = /^[A-Za-z0-9_-]{32,}$/;
 /** The web build's files by their endings. Never the page, and never anything under /api or /agent. */
-const OPEN_FILE = /\.(js|css|png|svg|webmanifest)$/;
+const OPEN_FILE = /\.(js|css|png|svg)$/;
 const NEEDS_KEY = /^\/(api|agent)(\/|$)/;
 
 const REFUSED = "sluis only answers its own window, and this request doesn't carry this run's key. Open sluis from its app, or with the address it gave when it started.";

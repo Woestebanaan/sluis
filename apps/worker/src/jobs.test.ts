@@ -77,7 +77,7 @@ function fakeReader(options: {
       return { types: [], fields: [], boards: [], sprints: [], boardsComplete: true, errors: [], ...options.catalog };
     },
     countByType: async () => ({}),
-    discover: async () => ({ checks: [], mappingHints: [], found: {} }),
+    discover: async () => ({ checks: [], found: {} }),
     whoAmI: async () => undefined,
   };
 }

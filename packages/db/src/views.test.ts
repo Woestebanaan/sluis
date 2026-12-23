@@ -135,7 +135,7 @@ describe("readItemDetail", () => {
       updatedAt: "2026-03-01T00:00:00.000Z",
       source: { ...original.source, revision: "rev-2" },
     };
-    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date("2026-03-01T00:00:00.000Z"));
+    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date("2026-03-01T00:00:00.000Z"), "poll");
     const { history } = await detail(original.id);
     expect(history.map((h) => h.revision)).toEqual(["rev-2", original.source.revision]);
     expect(history[0]?.changes).toEqual([{ label: "Title", from: original.title, to: changed.title }]);

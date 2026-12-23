@@ -35,7 +35,7 @@ const tsvector = customType<{ data: string }>({
   dataType: () => "tsvector",
 });
 
-/** Bytes, as Postgres' bytea: a Buffer from the postgres driver, a Uint8Array from PGlite. */
+/** Bytes, as Postgres' bytea, read as a plain Uint8Array. */
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
   dataType: () => "bytea",
   fromDriver: (value) => new Uint8Array(value.buffer, value.byteOffset, value.byteLength),

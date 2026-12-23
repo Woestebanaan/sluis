@@ -36,7 +36,6 @@ export interface JobDeps {
   db: Db;
   readers: readonly ToolReader[];
   now?: () => Date;
-  log?: (message: string) => void;
   /**
    * My person ids, from the settings page. With them, a sync spots what to notify me about (PLAN.md milestone 16): an item
    * assigned to me by someone else, and someone else's comment on mine. Without, nothing.
@@ -72,8 +71,8 @@ export interface SyncSummary {
 
 /**
  * One reader of a project at a time in this process. A poll and a nightly sync could
- * otherwise move the cursor past each other. The worker runs as one replica, and the
- * jobs are idempotent even if that ever changes.
+ * otherwise move the cursor past each other. The worker runs once, in the app's own
+ * process, and running a job twice leaves the same rows.
  */
 const busyProjects = new Set<string>();
 

@@ -1,87 +1,19 @@
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { ToolAccess } from "@planner/core";
-import { liveConfig, loadMapping, missingParts, parseMapping, readerEnvSchema, writerConfig, writerEnvSchema } from "./config";
+import { liveConfig, mappingSchema, missingParts, readerEnvSchema, writerConfig, writerEnvSchema } from "./config";
 
-const VALID = `
-jira:
-  storyPointsField: customfield_10016
-  sprintField: customfield_10020
-  kinds: { Bug: bug }
-azureDevOps:
-  storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints
-  kinds: { Bug: bug }
-  boards:
-    - { project: Phoenix, team: "Phoenix Team", backlog: Stories }
-jiraBoards: [42]
-`;
-
-describe("mapping.yaml", () => {
-  it("reads the shape from the plan and fills in defaults", () => {
-    const mapping = parseMapping(VALID, "test");
-    expect(mapping.jira).toEqual({
-      storyPointsField: "customfield_10016",
-      sprintField: "customfield_10020",
-      rankField: "customfield_10019",
-      kinds: { Bug: "bug" },
-      priorities: {},
-    });
-    expect(mapping.azureDevOps?.resolvedStatus).toBe("in_progress");
-    expect(mapping.azureDevOps?.boards).toEqual([{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }]);
-    expect(mapping.jiraBoards).toEqual([42]);
-  });
-
-  it("reads planning dates from Azure DevOps' own fields in Amsterdam's days unless it's told otherwise", () => {
-    const ado = parseMapping(VALID, "test").azureDevOps;
-    expect(ado?.startDateField).toBe("Microsoft.VSTS.Scheduling.StartDate");
-    expect(ado?.endDateFields).toEqual(["Microsoft.VSTS.Scheduling.TargetDate", "Microsoft.VSTS.Scheduling.DueDate", "Microsoft.VSTS.Scheduling.FinishDate"]);
-    expect(ado?.timeZone).toBe("Europe/Amsterdam");
-    expect(parseMapping(VALID, "test").jira?.startDateField).toBeUndefined();
-    const elsewhere = VALID.replace("  boards:", "  timeZone: America/New_York\n  endDateFields: [Custom.Deadline]\n  boards:");
-    expect(parseMapping(elsewhere, "test").azureDevOps).toMatchObject({ timeZone: "America/New_York", endDateFields: ["Custom.Deadline"] });
-    expect(() => parseMapping(VALID.replace("  boards:", "  timeZone: Europe/Sluis\n  boards:"), "test")).toThrow("azureDevOps.timeZone: Not a time zone I know");
-  });
-
-  it("takes one story points field or a list, for projects on different processes", () => {
-    expect(parseMapping(VALID, "test").azureDevOps?.storyPointsField).toEqual(["Microsoft.VSTS.Scheduling.StoryPoints"]);
-    const list = VALID.replace(
-      "storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints",
-      "storyPointsField: [Microsoft.VSTS.Scheduling.Effort, Microsoft.VSTS.Scheduling.StoryPoints]",
-    );
-    expect(parseMapping(list, "test").azureDevOps?.storyPointsField).toEqual(["Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.StoryPoints"]);
-    expect(() => parseMapping(VALID.replace("storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints", "storyPointsField: []"), "test")).toThrow("azureDevOps.storyPointsField");
-  });
-
-  it("names the file and field for each problem", () => {
-    expect(() => parseMapping("jira:\n  storyPointsField: x\nazureDevOps: {}\njiraBoards: [not-a-number]", "config/mapping.yaml")).toThrow(
-      /config\/mapping\.yaml has problems:[\s\S]*jira\.sprintField[\s\S]*azureDevOps\.storyPointsField[\s\S]*jiraBoards/,
-    );
-  });
-
-  it("rejects a kind that doesn't exist", () => {
-    expect(() => parseMapping(VALID.replace("Bug: bug }\nazure", "Bug: defect }\nazure"), "test")).toThrow("jira.kinds.Bug");
-  });
-
-  it("rejects a misspelled setting instead of ignoring it", () => {
-    expect(() => parseMapping(VALID.replace("sprintField", "sprintFeild"), "test")).toThrow("sprintFeild");
-  });
-
-  it("explains broken YAML", () => {
-    expect(() => parseMapping("jira: [", "test")).toThrow("test isn't valid YAML");
-  });
-
-  it("the example file in the repository is valid", () => {
-    expect(() => loadMapping(fileURLToPath(new URL("../../../config/mapping.example.yaml", import.meta.url)))).not.toThrow();
-  });
-
-  it("says where the mapping is now when a file to bring along isn't there", () => {
-    expect(() => loadMapping("/does/not/exist.yaml")).toThrow(/Can't read the mapping file at \/does\/not\/exist\.yaml\. The mapping is on the settings page now/);
-  });
+/** A mapping with both tools' parts, as Settings holds it. */
+const mapping = mappingSchema.parse({
+  jira: { storyPointsField: "customfield_10016", sprintField: "customfield_10020", kinds: { Bug: "bug" } },
+  azureDevOps: {
+    storyPointsField: "Microsoft.VSTS.Scheduling.StoryPoints",
+    kinds: { Bug: "bug" },
+    boards: [{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }],
+  },
+  jiraBoards: [42],
 });
 
 describe("what a sync reads with", () => {
-  const mapping = parseMapping(VALID, "test");
-
   /** What Settings holds, as packages/db hands it over: the connections with their read tokens, and the mapping. */
   const full: ToolAccess = {
     jira: { baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP", "PAY"], token: "jira-token" },
@@ -101,12 +33,12 @@ describe("what a sync reads with", () => {
   });
 
   it("takes no tool, project, token or mapping from the environment", () => {
-    const env = { JIRA_BASE_URL: "https://env.atlassian.net", JIRA_EMAIL: "env@example.com", JIRA_READ_TOKEN: "env-token", JIRA_PROJECTS: "ENV", ADO_ORG: "env", ADO_READ_PAT: "env-pat", ADO_PROJECTS: "Env", MAPPING_CONFIG: "/env/mapping.yaml" };
+    const env = { JIRA_BASE_URL: "https://env.atlassian.net", JIRA_EMAIL: "env@example.com", JIRA_READ_TOKEN: "env-token", JIRA_PROJECTS: "ENV", ADO_ORG: "env", ADO_READ_PAT: "env-pat", ADO_PROJECTS: "Env" };
     const result = config({ problems: [] }, env);
     expect(result.jira).toBeUndefined();
     expect(result.azureDevOps).toBeUndefined();
     expect(JSON.stringify(config(full, env))).not.toMatch(/env/i);
-    // A file the environment names doesn't stand in for a mapping that isn't saved.
+    // Nothing in the environment stands in for a mapping that isn't saved.
     expect(() => config({ ...full, mapping: { jiraBoards: [] } }, env)).toThrow(/fields aren't known yet/);
   });
 
@@ -188,7 +120,6 @@ describe("what a sync reads with", () => {
 });
 
 describe("what the api writes with", () => {
-  const mapping = parseMapping(VALID, "test");
   const access: ToolAccess = {
     jira: { baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], token: "jw" },
     azureDevOps: { org: "example", projects: ["Phoenix"], token: "aw" },

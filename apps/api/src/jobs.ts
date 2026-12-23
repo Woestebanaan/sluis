@@ -5,8 +5,8 @@
  * every open item, the schedules I set go into pg-boss, and it says what waits and when each
  * scheduled job runs next.
  *
- * jobsOn sends through a queue someone else runs: the desktop app's one process, where the
- * worker's queue is the only one there is (apps/desktop, PLAN.md milestone 25).
+ * jobsOn sends through the worker's queue, the only one there is: the worker's jobs run in this
+ * same process (apps/desktop, PLAN.md milestone 25).
  */
 import { JOB_QUEUES, jobCrons, type ItemScan, type JobSchedules, type JobStopStatus, type NotifyJob, type RunnableJob, type StoppableJob } from "@planner/core";
 import { safeErrorText, scheduleJobs } from "@planner/db";
@@ -18,7 +18,6 @@ type SyncRequest = "queued" | "already-queued";
 
 export interface SyncRequester {
   requestSync(): Promise<SyncRequest>;
-  stop(): Promise<void>;
 }
 
 /** One item's duplicates, scanned because I asked (PLAN.md section 13). */
@@ -49,7 +48,7 @@ export interface JobControl {
 /** Thrown when the queue can't take the job. The message is for the person who clicked. */
 export class SyncUnavailableError extends Error {}
 
-const NOT_SET_UP = "The worker hasn't set up the job queue yet. Start the worker, then try again.";
+const NOT_ANSWERING = "The job queue isn't answering. Try again in a moment. If it stays this way, quit sluis and open it again; its log says why.";
 
 /** What the worker's scan job returns, as pg-boss keeps it. */
 const scanOutputSchema = z.object({ found: z.number().int(), judged: z.number().int() }).partial();
@@ -96,36 +95,29 @@ const QUEUED_COUNTED = 100;
 
 export type Jobs = SyncRequester & ScanRequester & NotificationQueue & JobControl;
 
-/**
- * The jobs, through `boss`. `start` is called before every use and has to be cheap once the queue
- * runs; `stop` ends what this side opened, which is nothing when the queue is someone else's.
- */
-export function jobsOn(boss: PgBoss, { start, stop }: { start(): Promise<unknown>; stop(): Promise<void> }): Jobs {
+/** The jobs, through `boss`: the queue the worker's part of this process started and will stop. */
+export function jobsOn(boss: PgBoss): Jobs {
 
   /** Sends one job, or says plainly why it couldn't. */
   const send = async (queue: string, what: string, data: object, options: { singletonKey?: string; singletonSeconds?: number } = {}): Promise<SyncRequest> => {
     try {
-      await start();
-      if (!(await boss.getQueue(queue))) throw new SyncUnavailableError(NOT_SET_UP);
       // A stately queue holds one waiting job (per key), and returns null for any more.
       return (await boss.send(queue, data, options)) ? "queued" : "already-queued";
     } catch (error) {
-      if (error instanceof SyncUnavailableError) throw error;
       const message = safeErrorText(error);
       log.error(`Couldn't queue ${what}: ${message}`, exceptionAttributes(error, message));
-      throw new SyncUnavailableError(`${NOT_SET_UP} If it's running, check the api's logs.`);
+      throw new SyncUnavailableError(NOT_ANSWERING);
     }
   };
 
   /** Runs a read on the queue, or says plainly why it couldn't. */
   const reading = async <T>(what: string, read: () => Promise<T>): Promise<T> => {
     try {
-      await start();
       return await read();
     } catch (error) {
       const message = safeErrorText(error);
       log.error(`Couldn't ${what}: ${message}`, exceptionAttributes(error, message));
-      throw new SyncUnavailableError(`${NOT_SET_UP} If it's running, check the api's logs.`);
+      throw new SyncUnavailableError(NOT_ANSWERING);
     }
   };
 
@@ -164,15 +156,13 @@ export function jobsOn(boss: PgBoss, { start, stop }: { start(): Promise<unknown
     queueNotification: (job, key) => send(JOB_QUEUES.notify, "a notification", { job }, key ? { singletonKey: key, singletonSeconds: 60 * 60 } : {}),
     async scanStatus(itemId) {
       try {
-        await start();
         // Oldest first: the last is the latest.
         return scanOf((await boss.findJobs(JOB_QUEUES.scanItem, { key: itemId })).at(-1));
       } catch (error) {
         const message = safeErrorText(error);
         log.error(`Couldn't read the duplicate scan of ${itemId}: ${message}`, exceptionAttributes(error, message));
-        throw new SyncUnavailableError(`${NOT_SET_UP} If it's running, check the api's logs.`);
+        throw new SyncUnavailableError(NOT_ANSWERING);
       }
     },
-    stop,
   };
 }

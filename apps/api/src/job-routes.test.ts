@@ -62,7 +62,7 @@ function app(options: { withJobs?: boolean } = {}) {
     db,
     env,
     events: createEventHub(),
-    sync: { requestSync: async () => "queued", stop: async () => {} },
+    sync: { requestSync: async () => "queued" },
     ...(options.withJobs === false ? {} : { jobs }),
     applier: createApplier({ db, writers: {}, log: () => {} }),
     values: () => settings.values(),

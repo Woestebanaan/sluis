@@ -87,7 +87,6 @@ printf '\\n[sluis] Ended with code %s. The files stay until this terminal is rem
 while [ $(( $(date +%s) - ended )) -lt "$SLUIS_KEEP" ]; do sleep 2; done 2>/dev/null
 `;
 
-/** What a start asks of the cluster. The secrets' values are here and nowhere after: they go into the Secret and are dropped. */
 /** A server's command as a container starts it: the program, its arguments and what it adds to the environment, secrets filled in. */
 export interface McpCommand {
   command: string;
@@ -95,6 +94,7 @@ export interface McpCommand {
   env: Readonly<Record<string, string>>;
 }
 
+/** What a start asks of the cluster. The secrets' values are here and nowhere after: they go into the Secret and are dropped. */
 export interface TerminalSpec {
   /** The Job's name, and the terminal's in every label: letters, digits and dashes. */
   name: string;
@@ -420,7 +420,7 @@ export interface Progress {
 
 interface RunOptions {
   /** What the program reads. Sent a piece at a time, each when the one before is on its way. */
-  input?: AsyncIterable<Buffer> | Buffer | string;
+  input?: AsyncIterable<Buffer> | string;
   /** Takes the program's output as it comes, in place of collecting it. The stream is held back while a piece is taken. */
   onOutput?: (data: Buffer) => void | Promise<void>;
   /** Collected output beyond this ends the program with an error. */
@@ -565,13 +565,13 @@ export interface TerminalCluster {
 const STUCK = new Set(["ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "CreateContainerConfigError", "CreateContainerError", "RunContainerError"]);
 const cut = (text: string | undefined) => (text ? text.slice(0, 600) : undefined);
 
-/** One look at how far the lines are: the exit code's line, then a word for each file that's there. */
 /**
  * Writes a config file from what comes in: its path is the script's first word, so nothing of it
  * is read as a command. `~/` is the home of the container's user, and the folders it's in are made.
  */
 const WRITE_CONFIG_FILE = `p="$0"; case "$p" in "~/"*) p="\${HOME:-/root}/\${p#??}";; esac; d="\${p%/*}"; { [ -z "$d" ] || mkdir -p "$d"; } && cat > "$p"`;
 
+/** One look at how far the lines are: the exit code's line, then a word for each file that's there. */
 const PROGRESS = `cat ${SLUIS_FOLDER}/exit 2>/dev/null || echo; [ -e ${SLUIS_FOLDER}/running ] && echo running; [ -e ${SLUIS_FOLDER}/too-long ] && echo too-long
 ${SAY_ENDED_FOR_MEMORY}`;
 /** The same, said when it changes: it ignores Stop's first two signals, so it mostly lives to say the end. */
@@ -1056,7 +1056,7 @@ async function collect(stream: ContainerStream, options: RunOptions): Promise<Ru
   await stream.opened;
   if (options.input !== undefined) {
     try {
-      if (typeof options.input === "string" || Buffer.isBuffer(options.input)) await stream.write(options.input);
+      if (typeof options.input === "string") await stream.write(options.input);
       else for await (const piece of options.input) await stream.write(piece);
       stream.endInput();
     } catch (error) {

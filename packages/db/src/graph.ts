@@ -26,14 +26,11 @@ import {
   SOURCE_ORDER,
   sourceSchema,
   treeGroup,
-  treeLevelRequestSchema,
   treeLevelsRequestSchema,
   treeLinksRequestSchema,
   treeRevealRequestSchema,
-  treeSearchRequestSchema,
   TREE_GROUP_IDS,
   TREE_PAGE,
-  TREE_SEARCH_LIMIT,
   type CompiledQuery,
   type Draft,
   type OverlaidItem,
@@ -41,24 +38,21 @@ import {
   type Source,
   type TreeCard,
   type TreeLevel,
-  type TreeLevelRequest,
   type TreeLevelsRequest,
   type TreeLink,
   type TreeLinks,
   type TreeLinksRequest,
   type TreeReveal,
   type TreeRevealRequest,
-  type TreeSearch,
-  type TreeSearchRequest,
 } from "@planner/core";
-import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
 import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
 import { beforeKey, fromKey, isKey, keyOf, ORDER, ORDER_TUPLE, type Key } from "./card-order";
 import { toolOrder } from "./tool-order";
 import { rowToItem } from "./mapping";
-import { factsAmong, filtersOf, isFiltered, idMatch, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, possibleDuplicateIds, textQuery, titleMatch } from "./query";
+import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, possibleDuplicateIds } from "./query";
 import { rowsOf } from "./raw";
 import { people, sprints, workItems as w } from "./schema";
 
@@ -284,7 +278,7 @@ async function groupCards(db: Db, view: View): Promise<TreeCard[]> {
     byId.set(row.id, group);
   }
   const shown = TREE_GROUP_IDS.filter((id) => byId.has(id));
-  // A group can hold tens of thousands of items, so each is counted on a connection of its own.
+  // A group can hold tens of thousands of items, so each is counted in a query of its own.
   const matching = view.filtered ? new Map((await Promise.all(shown.map((id) => matchingChildCounts(db, view, [id])))).flatMap((counts) => [...counts])) : undefined;
   return shown.flatMap((id): TreeCard[] => {
     const group = byId.get(id)!;
@@ -569,14 +563,7 @@ function withDrafts(view: View, level: TreeLevel, drafted: DraftedTree): TreeLev
   };
 }
 
-/** POST /api/tree/level: a page of one level. Throws a ZodError for a bad request and TreeCursorError for a bad `after`. */
-export async function readTreeLevel(db: Db, request: TreeLevelRequest): Promise<TreeLevel> {
-  const { query, hideDone, spans, parent, after } = treeLevelRequestSchema.parse(request);
-  const view = await viewOf(db, query, hideDone, spans);
-  const [level, drafted] = await Promise.all([pageOf(db, view, parent, after), draftedTree(db, view)]);
-  return drafted ? withDrafts(view, level, drafted) : level;
-}
-
+/** A page of one level. Throws TreeCursorError for a bad `after`. */
 function pageOf(db: Db, view: View, parent: string | null, after: string | undefined): Promise<TreeLevel> {
   const cursor = after ? readCursor(after) : undefined;
   if (cursor && !cursor.k) return Promise.resolve({ parent, cards: [], offset: cursor.o, total: cursor.t, next: null, start: after ?? null, filtered: view.filtered });
@@ -605,7 +592,7 @@ export async function readTreeLinks(db: Db, request: TreeLinksRequest): Promise<
   return { links };
 }
 
-/** POST /api/tree/levels: several pages at once, each as readTreeLevel would give it. */
+/** POST /api/tree/levels: several pages at once. Throws a ZodError for a bad request and TreeCursorError for a bad `after`. */
 export async function readTreeLevels(db: Db, request: TreeLevelsRequest): Promise<TreeLevel[]> {
   const { query, hideDone, spans, pages } = treeLevelsRequestSchema.parse(request);
   const view = await viewOf(db, query, hideDone, spans);
@@ -614,7 +601,7 @@ export async function readTreeLevels(db: Db, request: TreeLevelsRequest): Promis
 }
 
 // ---------------------------------------------------------------------------
-// Opening the graph at an item, and search
+// Opening the graph at an item
 // ---------------------------------------------------------------------------
 
 interface Placed {
@@ -745,28 +732,4 @@ async function lastTopKey(db: Db, view: View, groupId: string): Promise<Key | un
   );
   const row = rows[0];
   return row ? keyOf({ ...row, rankKey: row.rank_key }) : undefined;
-}
-
-/** Word matches ranked for a search, at most. A word in most items would otherwise rank them all. */
-const SEARCH_RANKED = 1000;
-
-/**
- * POST /api/tree/search: items in this view whose key or words match, with their place in the
- * tree. Key matches first, then by how well the words match among the first SEARCH_RANKED found.
- */
-export async function searchTreeItems(db: Db, request: TreeSearchRequest): Promise<TreeSearch> {
-  const { query, hideDone, text } = treeSearchRequestSchema.parse(request);
-  const view = await viewOf(db, query, hideDone);
-  const byKey = idMatch(text);
-  const keyed = byKey ? await db.select({ id: w.id, path: w.path }).from(w).where(and(view.match, byKey)).orderBy(w.id).limit(TREE_SEARCH_LIMIT) : [];
-  const words = await rowsOf<{ id: string; path: string[] }>(
-    db,
-    sql`SELECT found.id, found.path FROM (
-          SELECT ${w.id} AS id, ${w.path} AS path, ${w.search} AS search FROM ${w}
-          WHERE ${view.match} AND ${or(sql`${w.search} @@ ${textQuery(text)}`, titleMatch(text))} LIMIT ${SEARCH_RANKED}) AS found
-        ORDER BY ts_rank(found.search, ${textQuery(text)}) DESC, found.id LIMIT ${TREE_SEARCH_LIMIT + 1}`,
-  );
-  const seen = new Set(keyed.map((row) => row.id));
-  const matches = [...keyed, ...words.filter((row) => !seen.has(row.id))];
-  return { matches: matches.slice(0, TREE_SEARCH_LIMIT), truncated: matches.length > TREE_SEARCH_LIMIT };
 }

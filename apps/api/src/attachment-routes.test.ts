@@ -20,7 +20,7 @@ beforeEach(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier });
+  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier });
 });
 
 afterEach(async () => {

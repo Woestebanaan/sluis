@@ -1,12 +1,12 @@
-import { buildTree, TREE_PAGE, type TreeCard, type TreeLevel, type TreeLevelRequest, type Where } from "@planner/core";
+import { buildTree, TREE_PAGE, type TreeCard, type TreeLevel, type Where } from "@planner/core";
 import { sampleItems } from "@planner/core/sample";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./client";
-import { readTreeLevel, readTreeLevels, readTreeLinks, revealInTree, searchTreeItems, TreeCursorError } from "./graph";
+import { readTreeLevels, readTreeLinks, revealInTree, TreeCursorError } from "./graph";
 import { draftBatches, drafts, workItems } from "./schema";
 import { seedSampleData } from "./seed";
-import { createTestDb } from "./test-support";
+import { createTestDb, readTreeLevel, type TreeLevelRequest } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -379,7 +379,7 @@ describe("the graph a level at a time", () => {
       reason: "",
       op: { kind: "add-link", relation: { from: "jira:SHOP-14", to: "jira:SHOP-18", type: "relates", source: { system: "jira", rawType: "Relates" } } },
     });
-    const found = async (query: object) => (await searchTreeItems(db, { text: "coupon", query })).matches.map((match) => match.id);
+    const found = async (query: object) => (await wholeLevel({ parent: "group:jira:bug", query })).map(cardId);
     expect(await found({ around })).not.toContain("jira:SHOP-18");
     expect(await found({ around, includeDrafts: true })).toContain("jira:SHOP-18");
   });
@@ -395,20 +395,6 @@ describe("the graph a level at a time", () => {
     expect(after.total).toBe(before.total - 1);
     // Without Show drafts, it's still there.
     expect((await readTreeLevel(db, { parent: null })).cards.map(cardId)).toContain("group:azure-devops:story");
-  });
-
-  it("searches by key and by words, with each match's place", async () => {
-    const byKey = await searchTreeItems(db, { text: "SHOP-14" });
-    expect(byKey.matches[0]).toEqual({ id: "jira:SHOP-14", path: ["jira:SHOP-1"] });
-    const byWords = await searchTreeItems(db, { text: "coupon" });
-    expect(byWords.matches.map((match) => match.id)).toEqual(expect.arrayContaining(["jira:SHOP-18", "jira:SHOP-25"]));
-    expect(byWords.matches.find((match) => match.id === "jira:SHOP-18")?.path).toEqual(["group:jira:bug"]);
-    // The view's filters apply.
-    const bugs = await searchTreeItems(db, { text: "coupon", query: { sources: ["jira"] } });
-    expect(bugs.matches.every((match) => match.id.startsWith("jira:"))).toBe(true);
-    expect(await searchTreeItems(db, { text: "coupon", query: { kinds: ["epic"] } })).toEqual({ matches: [], truncated: false });
-    // A word inside a title, joined to others: "oupo" isn't a word, but it's in "coupon".
-    expect((await searchTreeItems(db, { text: "oupo" })).matches.map((match) => match.id)).toEqual(expect.arrayContaining(["jira:SHOP-18", "jira:SHOP-25"]));
   });
 });
 

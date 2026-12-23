@@ -17,7 +17,6 @@
     "@planner/core": "workspace:*",
     "marked": "catalog:",
     "turndown": "catalog:",
-    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

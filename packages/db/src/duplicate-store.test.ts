@@ -37,7 +37,7 @@ describe("embeddings", () => {
   });
 
   it("keeps the last of two vectors for one item in a batch, and takes an empty batch", async () => {
-    await saveEmbeddings(db, []);
+    await saveEmbeddings(db, [], NOW);
     await saveEmbeddings(db, [embedding("jira:SHOP-14", "a"), embedding("jira:SHOP-14", "b")], NOW);
     expect((await stored()).map((row) => row.textHash)).toEqual(["b"]);
   });
