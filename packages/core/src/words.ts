@@ -8,5 +8,9 @@
 export const listWords = (words: readonly string[], joiner: "and" | "or" = "and"): string =>
   words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} ${joiner} ${words.at(-1)}`;
 
+/** A long list cut short: the first twelve, "and 5 more". */
+export const listUpTo = (values: readonly string[], most = 12): string =>
+  values.length > most ? `${values.slice(0, most).join(", ")} and ${values.length - most} more` : values.join(", ");
+
 /** What anything thrown says: an error's message, and anything else as text. */
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));

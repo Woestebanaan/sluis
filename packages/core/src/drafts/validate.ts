@@ -6,6 +6,7 @@
  * Messages say what's wrong and what to use instead, in words the agent can act on.
  * Nothing here reaches a tool: the facts are what the last sync stored.
  */
+import { listUpTo } from "../words";
 import { dayText, END_DATE_LABELS } from "../dates";
 import { SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD, type Placement } from "../board";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
@@ -47,9 +48,6 @@ const LINK_TYPES_BY_TOOL: Record<Source, ReadonlySet<Relation["type"]>> = {
   github: new Set(["blocks", "duplicates", "relates"]),
 };
 
-const list = (values: readonly string[], most = 12) =>
-  values.length > most ? `${values.slice(0, most).join(", ")} and ${values.length - most} more` : values.join(", ");
-
 class Checker {
   constructor(private readonly facts: DraftFacts) {}
 
@@ -89,7 +87,7 @@ class Checker {
       const states = this.states(target.system, target.project, target.type);
       if (states && !states.some((s) => s.name === fields.state)) {
         problems.push(
-          `"${fields.state}" isn't a ${STATE_WORD[target.system]} of ${target.type} in ${target.project}. Use one of: ${list(states.map((s) => s.name))}.`,
+          `"${fields.state}" isn't a ${STATE_WORD[target.system]} of ${target.type} in ${target.project}. Use one of: ${listUpTo(states.map((s) => s.name))}.`,
         );
       }
     }
@@ -162,7 +160,7 @@ class Checker {
         const board = this.facts.boards.find((b) => b.id === op.boardId);
         if (!board) {
           const known = this.facts.boards.filter((b) => !item || b.source === item.source.system).map((b) => `${b.id} (${b.name})`);
-          problems.push(`There's no board ${op.boardId}.${known.length > 0 ? ` Boards: ${list(known)}.` : ""}`);
+          problems.push(`There's no board ${op.boardId}.${known.length > 0 ? ` Boards: ${listUpTo(known)}.` : ""}`);
           break;
         }
         if (item && board.source !== item.source.system) {
@@ -170,7 +168,7 @@ class Checker {
           break;
         }
         const columns = board.config.columns.map((c) => c.name);
-        if (!columns.includes(op.column)) problems.push(`The board ${board.name} has no column "${op.column}". Its columns are: ${list(columns)}.`);
+        if (!columns.includes(op.column)) problems.push(`The board ${board.name} has no column "${op.column}". Its columns are: ${listUpTo(columns)}.`);
         if (item && !this.facts.placements.some((p) => p.itemId === item.id && p.boardId === board.id)) {
           problems.push(`${op.itemId} isn't on the board ${board.name}, so it can't be moved there. Change its ${STATE_WORD[item.source.system]} instead.`);
         }
@@ -188,9 +186,9 @@ class Checker {
         const tool = SOURCE_LABELS[target.system];
         if (!project) {
           const known = this.facts.projects.filter((p) => p.source === target.system).map((p) => p.key);
-          problems.push(`This app doesn't read a ${tool} project "${target.project}".${known.length > 0 ? ` Projects: ${list(known)}.` : ""}`);
+          problems.push(`This app doesn't read a ${tool} project "${target.project}".${known.length > 0 ? ` Projects: ${listUpTo(known)}.` : ""}`);
         } else if (project.types.length > 0 && !project.types.some((t) => t.name === target.type)) {
-          problems.push(`"${target.type}" isn't a type in ${target.project}. Use one of: ${list(project.types.map((t) => t.name))}.`);
+          problems.push(`"${target.type}" isn't a type in ${target.project}. Use one of: ${listUpTo(project.types.map((t) => t.name))}.`);
         }
         problems.push(...this.fields(op.fields, target));
         for (const file of op.attachments ?? []) problems.push(...this.file(file));
