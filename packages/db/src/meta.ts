@@ -2,10 +2,9 @@
  * GET /api/meta's part of the database: the projects with their types and last syncs, the
  * boards, sprints and people. Drafts are checked against it too, and the agent reads it.
  */
-import { sourceSchema, type Meta, type Source } from "@planner/core";
+import { personById, sourceSchema, type Meta, type Source } from "@planner/core";
 import { accountIn } from "./apply-reads";
 import type { Db } from "./client";
-import { personFromRow } from "./mapping";
 import { boards, people, sprints, syncState, workItemTypes } from "./schema";
 
 /** Everything GET /api/meta returns except the token dates, which come from the environment. */
@@ -55,7 +54,7 @@ export async function readMeta(db: Db): Promise<Omit<Meta, "tokenExpiry" | "writ
       state: row.state,
     })),
     people: peopleRows.map((row) => ({
-      ...personFromRow(row.id, row.name),
+      ...personById(row.id, row.name),
       tools: sourceSchema.options.filter((tool) => accountIn(row, tool)),
     })),
   };

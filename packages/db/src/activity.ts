@@ -32,13 +32,14 @@ import {
   type SprintRef,
   type VersionJob,
   type WorkItem,
+  personById,
 } from "@planner/core";
 import { and, desc, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { readAppliedChangesById, readDrafts, type StoredChange } from "./drafts";
-import { personFromRow, rowToDraft, rowToItem } from "./mapping";
+import { rowToDraft, rowToItem } from "./mapping";
 import { anywhere, likeText, selectItems } from "./query";
 import { readToolFieldLabels } from "./sync";
 import { rowsOf } from "./raw";
@@ -57,7 +58,7 @@ export async function readLookups(db: Db): Promise<Lookups> {
     db.select({ id: sprints.id, name: sprints.name }).from(sprints),
   ]);
   return {
-    people: new Map<string, Person>(peopleRows.map((p) => [p.id, personFromRow(p.id, p.name)])),
+    people: new Map<string, Person>(peopleRows.map((p) => [p.id, personById(p.id, p.name)])),
     sprints: new Map<string, SprintRef>(sprintRows.map((s) => [s.id, s])),
   };
 }

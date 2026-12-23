@@ -13,7 +13,7 @@
  * field of each kind counts until I choose another, and the page offers all of them.
  */
 import { createReaders, findMapping, missingParts, type FetchLike, type Readers } from "@planner/connectors";
-import type { SettingsReader } from "@planner/core";
+import { SOURCE_SLOT, sourceSchema, type SettingsReader } from "@planner/core";
 import { fromSettings, readModelAccess, readSettingsRevision, readToolAccess, readToolFields, saveMappingFound, type Db, type SettingsKeys } from "@planner/db";
 import { modelSettingsOf, type ModelSettings } from "./models";
 
@@ -41,7 +41,7 @@ export interface LookDeps {
 export async function lookForMapping(db: Db, keys: SettingsKeys, settings: WorkerSettings, env: Record<string, string | undefined>, deps: LookDeps = {}): Promise<boolean> {
   const now = (deps.now ?? (() => new Date()))();
   const found = await findMapping(await readToolAccess(db, keys, settings.values(), "read"), env, { now, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
-  if (!found.jira && !found.azureDevOps && !found.github) return false;
+  if (sourceSchema.options.every((tool) => !found[SOURCE_SLOT[tool]])) return false;
   await saveMappingFound(db, found, now);
   await settings.refound();
   return true;

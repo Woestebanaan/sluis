@@ -6,11 +6,9 @@
  * shell shows them as the system's own notifications. A notification
  * only reads and points into the app: no buttons, no token (CLAUDE.md, hard rule 1).
  */
-import { notificationOf, notificationSettingsOf, notificationWanted, notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type SettingsValues, type ShellNotification, type Source, type TokenExpiry } from "@planner/core";
+import { DAY_MS, notificationOf, notificationSettingsOf, notificationWanted, notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type SettingsValues, type ShellNotification, type Source, type TokenExpiry } from "@planner/core";
 import { z } from "zod";
 import type { SyncSummary } from "./jobs";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What the notify queue carries. */
 export const notifyRunSchema = z.object({ job: notifyJobSchema });

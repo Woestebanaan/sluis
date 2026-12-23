@@ -14,8 +14,6 @@
  * under a card whose children are all exceptions is read as a level without filters.
  */
 import {
-  compileQuery,
-  draftEdgeChanges,
   draftedItemIds,
   isGroupId,
   isTempId,
@@ -48,13 +46,13 @@ import {
 import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
-import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
+import { encodeCursor, readCursor, StaleRequestError } from "./cursor";
 import { beforeKey, fromKey, isKey, keyOf, ORDER, ORDER_TUPLE, type Key } from "./card-order";
 import { toolOrder } from "./tool-order";
 import { rowToItem } from "./mapping";
-import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, possibleDuplicateIds } from "./query";
+import { factsAmong, filtersOf, loadOpenDrafts, loadRelationsBetween, overlayContext, ownFiltersOf, plannedFilter, selectItems, viewFiltersOf } from "./query";
 import { rowsOf } from "./raw";
-import { people, sprints, workItems as w } from "./schema";
+import { workItems as w } from "./schema";
 
 // ---------------------------------------------------------------------------
 // The tree's order and its cursor
@@ -82,11 +80,7 @@ export class TreeCursorError extends StaleRequestError {}
 
 const cursorSchema: z.ZodType<Cursor> = z.object({ k: z.custom<Key>(isKey).optional(), o: z.number().int(), t: z.number().int(), i: z.literal(true).optional() });
 
-function readCursor(text: string): Cursor {
-  const cursor = decodeCursor(cursorSchema, text);
-  if (cursor) return cursor;
-  throw new TreeCursorError("That link to more cards doesn't work any more. Open the level again from its parent.");
-}
+const decode = (text: string): Cursor => readCursor(cursorSchema, text, () => new TreeCursorError("That link to more cards doesn't work any more. Open the level again from its parent."));
 
 // ---------------------------------------------------------------------------
 // The view: its filters
@@ -101,25 +95,18 @@ interface View {
   match: SQL;
   /** With exceptions: whether an item passes the filters itself, to tell it from an exception. Absent without exceptions, when every match does. */
   passes?: SQL;
-  /** The open drafts, read once for the request and only when something asks. */
-  open: () => Promise<readonly Draft[]>;
+  /** The open drafts, with "Show drafts". */
+  open: readonly Draft[];
   /** Each item card says when the planned work below it starts and ends (the Planning view). */
   spans: boolean;
 }
 
 /** A request's filters as SQL over the tree. The Planning view's critical path reads its items with the same (plan.ts). */
 export async function viewOf(db: Db, query: unknown, spans = false): Promise<View> {
-  const plan = compileQuery(query as Parameters<typeof compileQuery>[0]);
-  let loaded: Promise<readonly Draft[]> | undefined;
-  const open = () => (loaded ??= loadOpenDrafts(db));
-  // With "Show drafts", links a draft adds or removes count, as on the board and in the list.
-  const aroundIds = plan.around ? await neighborhood(db, plan.around, plan.includeDrafts ? draftEdgeChanges(await open()) : undefined) : undefined;
-  const draftedIds = plan.usesDrafted ? draftedItemIds(await open()) : undefined;
-  const ids = { around: aroundIds, drafted: draftedIds, duplicates: await possibleDuplicateIds(db, plan) };
-  const filtered = isFiltered(plan);
+  const { plan, open, ids, filtered } = await viewFiltersOf(db, query);
   const match = and(sql`${w.status} <> 'removed'`, sql`${w.topId} IS NOT NULL`, filtersOf(plan, ids))!;
   const passes = filtered && plan.also ? (ownFiltersOf(plan, ids) ?? sql`true`) : undefined;
-  return { plan, aroundIds, filtered, match, ...(passes ? { passes } : {}), open, spans };
+  return { plan, aroundIds: ids.around, filtered, match, ...(passes ? { passes } : {}), open, spans };
 }
 
 /**
@@ -142,12 +129,7 @@ const idList = (ids: readonly string[]) =>
 // ---------------------------------------------------------------------------
 
 /** Items as cards show them: without descriptions, with the key for the next page. */
-const selectCards = (db: Db) =>
-  db
-    .select({ ...itemColumns, description: sql<string | null>`NULL`, rankKey: w.rankKey })
-    .from(w)
-    .leftJoin(people, eq(people.id, w.assigneeId))
-    .leftJoin(sprints, eq(sprints.id, w.sprintId));
+const selectCards = (db: Db) => selectItems(db, { omitDescription: true }, { rankKey: w.rankKey });
 
 type CardRow = Awaited<ReturnType<ReturnType<typeof selectCards>["where"]>>[number];
 
@@ -464,11 +446,10 @@ interface DraftedTree {
 
 /** Undefined without "Show drafts" or without open drafts. */
 async function draftedTree(db: Db, view: View): Promise<DraftedTree | undefined> {
-  if (!view.plan.includeDrafts) return undefined;
-  const open = await view.open();
+  const { open } = view;
   if (open.length === 0) return undefined;
   const touched = [...draftedItemIds(open)];
-  const rows = touched.length === 0 ? [] : await db.select({ ...itemColumns, treeParent: w.treeParent }).from(w).leftJoin(people, eq(people.id, w.assigneeId)).leftJoin(sprints, eq(sprints.id, w.sprintId)).where(inArray(w.id, touched));
+  const rows = touched.length === 0 ? [] : await selectItems(db, {}, { treeParent: w.treeParent }).where(inArray(w.id, touched));
   const live = rows.filter((row) => row.status !== "removed");
   const liveItems = live.map(rowToItem);
   const overlay = overlayDrafts({ items: liveItems, relations: [] }, open, await overlayContext(db, { items: liveItems, drafts: open }));
@@ -555,7 +536,7 @@ function withDrafts(view: View, level: TreeLevel, drafted: DraftedTree): TreeLev
 
 /** A page of one level. Throws TreeCursorError for a bad `after`. */
 function pageOf(db: Db, view: View, parent: string | null, after: string | undefined): Promise<TreeLevel> {
-  const cursor = after ? readCursor(after) : undefined;
+  const cursor = after ? decode(after) : undefined;
   if (cursor && !cursor.k) return Promise.resolve({ parent, cards: [], offset: cursor.o, total: cursor.t, next: null, start: after ?? null, filtered: view.filtered });
   return levelOf(db, view, parent, {
     ...(cursor?.k ? { key: cursor.k } : {}),

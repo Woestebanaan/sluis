@@ -206,11 +206,13 @@ function advanced(current: string | null | undefined, next: Date | null): string
 }
 
 /**
- * sync.poll: reads what changed in each project since its cursor. A project with no
- * cursor yet gets a complete read, without marking anything removed; that's sync.full's job.
+ * The read of every project, for the poll or the full sync, one project at a time. A poll reads
+ * what changed since the project's cursor; a full sync, and a poll of a project without a cursor
+ * yet, read everything. Only the full sync says what's gone, and only once its read finished.
  */
-export async function syncPoll(deps: JobDeps): Promise<SyncSummary> {
+async function syncProjects(deps: JobDeps, job: "poll" | "full"): Promise<ProjectResult[]> {
   const now = deps.now ?? (() => new Date());
+  const full = job === "full";
   const projects: ProjectResult[] = [];
 
   for (const reader of deps.readers) {
@@ -222,21 +224,36 @@ export async function syncPoll(deps: JobDeps): Promise<SyncSummary> {
           () => ({ ...emptyResult(reader.system, project), busy: true }),
           async () => {
             const state = await readSyncState(deps.db, reader.system, project);
-            const since = state?.cursor ? new Date(state.cursor) : null;
+            const since = !full && state?.cursor ? new Date(state.cursor) : null;
+            const seen = new Set<string>();
             const spotted: NotifyJob[] = [];
             try {
               // A project's first read has nothing to compare with: a new database doesn't notify.
-              const { cursor, ...result } = await readInto(deps, reader, project, since, { job: "poll", notify: since !== null, spotted });
+              const { cursor, ...result } = await readInto(deps, reader, project, since, { job, ...(full ? { onItem: (id: string) => seen.add(id) } : {}), notify: Boolean(state?.cursor), spotted });
+
+              if (full) {
+                if (seen.size === 0 && (await countActiveItems(deps.db, reader.system, project)) > 0) {
+                  throw new Error(
+                    `The read of ${project} found nothing, but we hold items for it, so nothing was marked removed. Check that the token can still see this project.`,
+                  );
+                }
+                // Finished items the read left out are old, not deleted: forgotten rather than marked removed.
+                if (reader.doneDays !== undefined) result.forgotten = (await forgetUnseenFinished(deps.db, { source: reader.system, project, seenIds: seen })).length;
+                result.removed = (await markMissingRemoved(deps.db, { source: reader.system, project, seenIds: seen, now: now() })).length;
+              }
+
               const nextCursor = advanced(state?.cursor, cursor);
               await saveSyncState(deps.db, reader.system, project, {
                 ...(nextCursor ? { cursor: nextCursor } : {}),
+                ...(full ? { lastFullAt: now() } : {}),
                 lastPollAt: now(),
                 lastError: skippedMessage(result.skipped),
               });
               return { ...result, notifications: spotted };
             } catch (error) {
               const message = safeErrorText(error);
-              await saveSyncState(deps.db, reader.system, project, { lastPollAt: now(), lastError: message });
+              // A poll that failed still ran; a full sync that failed keeps when the last one ran.
+              await saveSyncState(deps.db, reader.system, project, { ...(full ? {} : { lastPollAt: now() }), lastError: message });
               return { ...emptyResult(reader.system, project), error: message, notifications: spotted };
             }
           },
@@ -244,7 +261,15 @@ export async function syncPoll(deps: JobDeps): Promise<SyncSummary> {
       );
     }
   }
+  return projects;
+}
 
+/**
+ * sync.poll: reads what changed in each project since its cursor. A project with no
+ * cursor yet gets a complete read, without marking anything removed; that's sync.full's job.
+ */
+export async function syncPoll(deps: JobDeps): Promise<SyncSummary> {
+  const projects = await syncProjects(deps, "poll");
   return { projects, catalogErrors: [], changed: projects.some((project) => project.changed > 0) };
 }
 
@@ -255,50 +280,7 @@ export async function syncPoll(deps: JobDeps): Promise<SyncSummary> {
  * every item having been deleted.
  */
 export async function syncFull(deps: JobDeps): Promise<SyncSummary> {
-  const now = deps.now ?? (() => new Date());
-  const projects: ProjectResult[] = [];
-
-  for (const reader of deps.readers) {
-    for (const project of reader.projects) {
-      projects.push(
-        await withProject<ProjectResult>(
-          reader.system,
-          project,
-          () => ({ ...emptyResult(reader.system, project), busy: true }),
-          async () => {
-            const state = await readSyncState(deps.db, reader.system, project);
-            const seen = new Set<string>();
-            const spotted: NotifyJob[] = [];
-            try {
-              const { cursor, ...result } = await readInto(deps, reader, project, null, { job: "full", onItem: (id) => seen.add(id), notify: Boolean(state?.cursor), spotted });
-
-              if (seen.size === 0 && (await countActiveItems(deps.db, reader.system, project)) > 0) {
-                throw new Error(
-                  `The read of ${project} found nothing, but we hold items for it, so nothing was marked removed. Check that the token can still see this project.`,
-                );
-              }
-              // Finished items the read left out are old, not deleted: forgotten rather than marked removed.
-              if (reader.doneDays !== undefined) result.forgotten = (await forgetUnseenFinished(deps.db, { source: reader.system, project, seenIds: seen })).length;
-              result.removed = (await markMissingRemoved(deps.db, { source: reader.system, project, seenIds: seen, now: now() })).length;
-
-              const nextCursor = advanced(state?.cursor, cursor);
-              await saveSyncState(deps.db, reader.system, project, {
-                ...(nextCursor ? { cursor: nextCursor } : {}),
-                lastFullAt: now(),
-                lastPollAt: now(),
-                lastError: skippedMessage(result.skipped),
-              });
-              return { ...result, notifications: spotted };
-            } catch (error) {
-              const message = safeErrorText(error);
-              await saveSyncState(deps.db, reader.system, project, { lastError: message });
-              return { ...emptyResult(reader.system, project), error: message, notifications: spotted };
-            }
-          },
-        ),
-      );
-    }
-  }
+  const projects = await syncProjects(deps, "full");
 
   const catalogErrors: string[] = [];
   for (const reader of deps.readers) {

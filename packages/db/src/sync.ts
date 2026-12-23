@@ -102,52 +102,21 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
     await upsertSprints(tx, fresh.flatMap((item) => item.sprints));
 
     for (const batch of chunks(fresh)) {
+      const rows = batch.map((item) => ({
+        ...itemToRow(item.workItem),
+        // A read that didn't see the item's place keeps the rank it has (core's SyncedItem.rankUnread). A new item has none yet.
+        ...(item.rankUnread ? { rank: existing.get(item.workItem.id)?.rank ?? null } : {}),
+        raw: item.raw,
+        syncedAt: now,
+        removedAt: null,
+      }));
+      // An item that's stored takes every column the read wrote, so one added to the row is refreshed too.
+      const columns = Object.keys(rows[0]!).filter((column) => column !== "id") as Exclude<keyof (typeof rows)[number], "id">[];
       await tx
         .insert(workItems)
-        .values(
-          batch.map((item) => ({
-            ...itemToRow(item.workItem),
-            // A read that didn't see the item's place keeps the rank it has (core's SyncedItem.rankUnread). A new item has none yet.
-            ...(item.rankUnread ? { rank: existing.get(item.workItem.id)?.rank ?? null } : {}),
-            raw: item.raw,
-            syncedAt: now,
-            removedAt: null,
-          })),
-        )
-        .onConflictDoUpdate({
-          target: workItems.id,
-          set: {
-            source: excluded(workItems.source),
-            project: excluded(workItems.project),
-            externalId: excluded(workItems.externalId),
-            url: excluded(workItems.url),
-            kind: excluded(workItems.kind),
-            type: excluded(workItems.type),
-            title: excluded(workItems.title),
-            description: excluded(workItems.description),
-            status: excluded(workItems.status),
-            state: excluded(workItems.state),
-            parentId: excluded(workItems.parentId),
-            assigneeId: excluded(workItems.assigneeId),
-            priority: excluded(workItems.priority),
-            sprintId: excluded(workItems.sprintId),
-            rank: excluded(workItems.rank),
-            labels: excluded(workItems.labels),
-            points: excluded(workItems.points),
-            remainingHours: excluded(workItems.remainingHours),
-            startDate: excluded(workItems.startDate),
-            endDate: excluded(workItems.endDate),
-            fields: excluded(workItems.fields),
-            createdAt: excluded(workItems.createdAt),
-            updatedAt: excluded(workItems.updatedAt),
-            revision: excluded(workItems.revision),
-            raw: excluded(workItems.raw),
-            syncedAt: excluded(workItems.syncedAt),
-            removedAt: excluded(workItems.removedAt),
-          },
-        });
+        .values(rows)
+        .onConflictDoUpdate({ target: workItems.id, set: Object.fromEntries(columns.map((column) => [column, excluded(workItems[column])])) });
     }
-
     const changed = fresh.filter((item) => existing.get(item.workItem.id)?.revision !== item.workItem.source.revision);
     // Each changed item's open version ends where its new one starts: one statement a batch, not one an item.
     for (const batch of chunks(changed.filter((item) => existing.has(item.workItem.id)))) {
@@ -175,50 +144,21 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
         )
         .onConflictDoNothing();
     }
-    // A revision stored before the app kept who changed it gets that now, from the same revision.
-    const named = fresh.filter((item) => item.changedBy && existing.get(item.workItem.id)?.revision === item.workItem.source.revision);
-    for (const batch of chunks(named)) {
-      const who = sql.join(
-        batch.map((item) => sql`(${item.workItem.id}, ${item.workItem.source.revision}, ${JSON.stringify(item.changedBy)})`),
-        sql`, `,
-      );
-      await tx.execute(sql`
-        UPDATE ${workItemVersions} AS v SET changed_by = x.who::jsonb
-        FROM (VALUES ${who}) AS x(item_id, revision, who)
-        WHERE v.item_id = x.item_id AND v.revision = x.revision AND v.changed_by IS NULL`);
-    }
-    // A revision stored before the app read planning dates (PLAN.md M20) gets them now: the tool's
-    // revision is the same one, and without this its next change would read as the dates being set.
-    const dated = fresh.filter(
-      (item) => existing.get(item.workItem.id)?.revision === item.workItem.source.revision && (item.workItem.startDate !== undefined || item.workItem.endDate !== undefined),
+    // A revision stored before the app read something of it gets that now, from a read of the same
+    // revision: the tool didn't change it.
+    const again = fresh.filter((item) => existing.get(item.workItem.id)?.revision === item.workItem.source.revision);
+    // Who changed it.
+    await patchVersions(tx, again.filter((item) => item.changedBy), (item) => item.changedBy, sql`changed_by = x.value::jsonb`, sql`v.changed_by IS NULL`);
+    // Planning dates (PLAN.md M20): without this its next change would read as the dates being set.
+    await patchVersions(
+      tx,
+      again.filter((item) => item.workItem.startDate !== undefined || item.workItem.endDate !== undefined),
+      ({ workItem: { startDate, endDate } }) => ({ ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}) }),
+      sql`data = v.data || x.value::jsonb`,
+      sql`NOT (v.data @> x.value::jsonb)`,
     );
-    for (const batch of chunks(dated)) {
-      const dates = sql.join(
-        batch.map((item) => {
-          const { startDate, endDate } = item.workItem;
-          return sql`(${item.workItem.id}, ${item.workItem.source.revision}, ${JSON.stringify({ ...(startDate ? { startDate } : {}), ...(endDate ? { endDate } : {}) })})`;
-        }),
-        sql`, `,
-      );
-      await tx.execute(sql`
-        UPDATE ${workItemVersions} AS v SET data = v.data || x.dates::jsonb
-        FROM (VALUES ${dates}) AS x(item_id, revision, dates)
-        WHERE v.item_id = x.item_id AND v.revision = x.revision AND NOT (v.data @> x.dates::jsonb)`);
-    }
-
-    // The same for a project's own fields (PLAN.md M35): a revision stored before they were read,
-    // or read with fewer, gets them now. The tool didn't change them, since the revision is the same.
-    const owned = fresh.filter((item) => existing.get(item.workItem.id)?.revision === item.workItem.source.revision && item.workItem.fields !== undefined);
-    for (const batch of chunks(owned)) {
-      const values = sql.join(
-        batch.map((item) => sql`(${item.workItem.id}, ${item.workItem.source.revision}, ${JSON.stringify(item.workItem.fields)})`),
-        sql`, `,
-      );
-      await tx.execute(sql`
-        UPDATE ${workItemVersions} AS v SET data = jsonb_set(v.data, '{fields}', x.fields::jsonb)
-        FROM (VALUES ${values}) AS x(item_id, revision, fields)
-        WHERE v.item_id = x.item_id AND v.revision = x.revision AND v.data->'fields' IS DISTINCT FROM x.fields::jsonb`);
-    }
+    // A project's own fields (PLAN.md M35), also when the stored version was read with fewer.
+    await patchVersions(tx, again.filter((item) => item.workItem.fields !== undefined), (item) => item.workItem.fields, sql`data = jsonb_set(v.data, '{fields}', x.value::jsonb)`, sql`v.data->'fields' IS DISTINCT FROM x.value::jsonb`);
 
     await replaceRelations(tx, fresh, now);
     const newComments = await replaceComments(tx, fresh, now);
@@ -230,6 +170,20 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
     });
     return { changedIds: changed.map((item) => item.workItem.id), observations };
   });
+}
+
+/** Each item's stored version of the revision just read gets `value` of it, as `set` says, where `lacks` holds. */
+async function patchVersions(db: Db, items: readonly SyncedItem[], value: (item: SyncedItem) => unknown, set: SQL, lacks: SQL): Promise<void> {
+  for (const batch of chunks(items)) {
+    const values = sql.join(
+      batch.map((item) => sql`(${item.workItem.id}, ${item.workItem.source.revision}, ${JSON.stringify(value(item))})`),
+      sql`, `,
+    );
+    await db.execute(sql`
+      UPDATE ${workItemVersions} AS v SET ${set}
+      FROM (VALUES ${values}) AS x(item_id, revision, value)
+      WHERE v.item_id = x.item_id AND v.revision = x.revision AND ${lacks}`);
+  }
 }
 
 /**

@@ -14,9 +14,7 @@
  * it, for the list's "Go to the selected item"; a page of rows can be as long as reaching it needs.
  */
 import {
-  compileQuery,
   draftedItemIds,
-  draftEdgeChanges,
   externalIdInText,
   isTempId,
   KIND_LABELS,
@@ -32,6 +30,7 @@ import {
   overlayDrafts,
   PRIORITY_LABELS,
   SOURCE_LABELS,
+  sourceSchema,
   STATUS_LABELS,
   type CompiledQuery,
   type List,
@@ -46,14 +45,15 @@ import {
   type ListRowsPage,
   type Draft,
   type ListSort,
+  type Source,
   type ViewItem,
 } from "@planner/core";
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
-import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
+import { encodeCursor, readCursor, StaleRequestError } from "./cursor";
 import { rowToItem, withoutDescription } from "./mapping";
-import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext, possibleDuplicateIds, textQuery } from "./query";
+import { factsAmong, filtersOf, overlayContext, textQuery, selectItems, viewFiltersOf } from "./query";
 import { rowsOf } from "./raw";
 import { people, sprints, workItems as w } from "./schema";
 import { toolOrder } from "./tool-order";
@@ -75,16 +75,21 @@ interface SortKey {
 
 const text = (expr: SQL): SQL => sql`(${expr}) COLLATE "C"`;
 
+/** Each tool's ids in natural order, as the table's alphanumeric sort had them: "SHOP-14", "#1207" and "owner/repo#12", the number last, as a number. */
+const ID_KEYS: Record<Source, SQL> = {
+  jira: sql`lower(split_part(${w.externalId}, '-', 1)) || '-' || lpad(split_part(${w.externalId}, '-', 2), 12, '0')`,
+  "azure-devops": sql`'#' || lpad(${w.externalId}, 12, '0')`,
+  github: sql`lower(split_part(${w.externalId}, '#', 1)) || '#' || lpad(split_part(${w.externalId}, '#', 2), 12, '0')`,
+};
+
 /** Each column's key: never null, so pages can start after a row by comparing values alone. */
 const FIELD_KEYS: Record<ListSort[number]["field"], { expr: SQL; cast: Cast }> = {
-  // "SHOP-14", "#1207" and "owner/repo#12" in natural order, as the table's alphanumeric sort had them: the number last, as a number.
   id: {
     expr: text(
-      sql`case ${w.source}
-            when 'azure-devops' then '#' || lpad(${w.externalId}, 12, '0')
-            when 'github' then lower(split_part(${w.externalId}, '#', 1)) || '#' || lpad(split_part(${w.externalId}, '#', 2), 12, '0')
-            else lower(split_part(${w.externalId}, '-', 1)) || '-' || lpad(split_part(${w.externalId}, '-', 2), 12, '0')
-          end`,
+      sql`case ${w.source} ${sql.join(
+        sourceSchema.options.map((tool) => sql`when ${sql.raw(`'${tool}'`)} then ${ID_KEYS[tool]}`),
+        sql` `,
+      )} end`,
     ),
     cast: "text",
   },
@@ -178,11 +183,7 @@ type GroupsCursor = z.infer<typeof groupsCursorSchema>;
 
 const encode = encodeCursor;
 
-function decode<T>(schema: z.ZodType<T>, value: string): T {
-  const cursor = decodeCursor(schema, value);
-  if (cursor === null) throw new ListCursorError("That link to more rows doesn't work any more. Load the list again.");
-  return cursor;
-}
+const decode = <T>(schema: z.ZodType<T>, text: string): T => readCursor(schema, text, () => new ListCursorError("That link to more rows doesn't work any more. Load the list again."));
 
 // ---------------------------------------------------------------------------
 // Groups
@@ -276,7 +277,7 @@ const NO_DRAFTS: Drafted = { stored: new Map(), shown: new Map() };
 async function draftedOf(db: Db, plan: CompiledQuery, open: readonly Draft[], match: SQL, aroundIds: ReadonlySet<string> | undefined, groupBy: ListGroupField | undefined): Promise<Drafted> {
   if (!plan.includeDrafts || open.length === 0) return NO_DRAFTS;
   const ids = [...draftedItemIds(open)].filter((id) => !isTempId(id));
-  const rows = ids.length === 0 ? [] : await db.select(itemColumns).from(w).leftJoin(people, eq(people.id, w.assigneeId)).leftJoin(sprints, eq(sprints.id, w.sprintId)).where(inArray(w.id, ids));
+  const rows = ids.length === 0 ? [] : await selectItems(db).where(inArray(w.id, ids));
   const live = rows.filter((row) => row.status !== "removed").map(rowToItem);
   const overlay = overlayDrafts({ items: live, relations: [] }, open, await overlayContext(db, { items: live, drafts: open }));
   const stored =
@@ -295,12 +296,9 @@ async function draftedOf(db: Db, plan: CompiledQuery, open: readonly Draft[], ma
 }
 
 async function viewOf(db: Db, request: { query: unknown; sort: ListSort; groupBy?: ListGroupField | undefined }, knownOrder?: Order): Promise<View> {
-  const plan = compileQuery(request.query as Parameters<typeof compileQuery>[0]);
-  const open = plan.includeDrafts ? await loadOpenDrafts(db) : [];
-  const aroundIds = plan.around ? await neighborhood(db, plan.around, draftEdgeChanges(open)) : undefined;
-  const filtered = isFiltered(plan);
+  const { plan, open, ids, filtered } = await viewFiltersOf(db, request.query);
   // Without filters, "todo, in progress or done" is "not removed", which partial indexes answer.
-  const match = and(sql`${w.status} <> 'removed'`, filtered ? filtersOf(plan, { around: aroundIds, drafted: draftedItemIds(open), duplicates: await possibleDuplicateIds(db, plan) }) : undefined)!;
+  const match = and(sql`${w.status} <> 'removed'`, filtered ? filtersOf(plan, ids) : undefined)!;
   let counted: Promise<number> | undefined;
   const count = () => (counted ??= rowsOf<{ n: number }>(db, sql`select count(*)::int as n from ${w} where ${match}`).then(([row]) => row?.n ?? 0));
   // Ranking many word matches is slow, so past LIST_RANK_LIMIT they come newest first. A later page keeps its first page's choice.
@@ -314,7 +312,7 @@ async function viewOf(db: Db, request: { query: unknown; sort: ListSort; groupBy
     keys: keysOf(plan, request.sort, order),
     order,
     count,
-    drafted: await draftedOf(db, plan, open, match, aroundIds, request.groupBy),
+    drafted: await draftedOf(db, plan, open, match, ids.around, request.groupBy),
   };
 }
 
@@ -385,12 +383,7 @@ async function readRows(db: Db, view: View, args: RowsArgs): Promise<ListRowsPag
   const fetched =
     pageIds.length === 0
       ? []
-      : await db
-          .select({ ...itemColumns, description: sql<string | null>`NULL` })
-          .from(w)
-          .leftJoin(people, eq(people.id, w.assigneeId))
-          .leftJoin(sprints, eq(sprints.id, w.sprintId))
-          .where(inArray(w.id, pageIds));
+      : await selectItems(db, { omitDescription: true }).where(inArray(w.id, pageIds));
   const byId = new Map(fetched.map((row) => [row.id, row]));
   const pageRows = pageIds.flatMap((id) => byId.get(id) ?? []);
   const rows = ordered;

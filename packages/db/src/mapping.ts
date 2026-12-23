@@ -1,5 +1,5 @@
 /** Converts between database rows and the domain model. */
-import { draftSchema, emailFromPersonId, type Draft, type Person, type Relation, type ViewItem, type WorkItem } from "@planner/core";
+import { draftSchema, personById, type Draft, type Relation, type ViewItem, type WorkItem } from "@planner/core";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 import type { drafts, relations, workItems } from "./schema";
 
@@ -89,11 +89,6 @@ export interface ItemRow
 /** A view's item without its description: views show titles, and the details read the item whole. */
 export const withoutDescription = ({ description: _description, ...item }: ViewItem): ViewItem => item;
 
-export function personFromRow(id: string, name: string): Person {
-  const email = emailFromPersonId(id);
-  return { id, name, ...(email ? { email } : {}) };
-}
-
 export function rowToItem(row: ItemRow): WorkItem {
   const estimate = {
     ...(row.points !== null ? { points: row.points } : {}),
@@ -107,7 +102,7 @@ export function rowToItem(row: ItemRow): WorkItem {
     status: row.status,
     ...(row.parentId !== null ? { parentId: row.parentId } : {}),
     // A sync can see an assignee or sprint before its table is refreshed. Show the id until then.
-    ...(row.assigneeId !== null ? { assignee: personFromRow(row.assigneeId, row.assigneeName ?? row.assigneeId) } : {}),
+    ...(row.assigneeId !== null ? { assignee: personById(row.assigneeId, row.assigneeName ?? row.assigneeId) } : {}),
     ...(row.priority !== null ? { priority: row.priority } : {}),
     ...(row.sprintId !== null
       ? { sprint: { id: row.sprintId, name: row.sprintName ?? row.sprintId, ...(row.sprintStart ? { start: row.sprintStart } : {}), ...(row.sprintEnd ? { end: row.sprintEnd } : {}) } }

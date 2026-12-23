@@ -44,7 +44,7 @@ export interface PersonSighting {
  * The email in a person id, if it is one. The ids given to people whose email is
  * hidden start with a prefix like "ado-user:", and can still contain an @.
  */
-export function emailFromPersonId(id: string): string | undefined {
+function emailFromPersonId(id: string): string | undefined {
   return /^[^\s@:#]+@[^\s@:#]+$/.test(id) ? id : undefined;
 }
 
