@@ -13,6 +13,7 @@
  */
 import { z } from "zod";
 import { displayIdOf, SOURCE_LABELS } from "./board";
+import { DAY_MS } from "./dates";
 import type { ItemStatus, Source } from "./schemas";
 import { SOURCE_SLOT, sourceSchema } from "./schemas";
 import { expiringTokens, type Meta } from "./sync";
@@ -55,7 +56,7 @@ export const SYNC_FAILURES_TO_NOTIFY = 3;
 /** How close a token's expiry has to be for the sync kind to say so. */
 const TOKEN_WARNING_DAYS = 7;
 /** What a sync finds older than this is news no more: a first read of an item, or a poll that was down a long time. */
-export const NOTIFY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const NOTIFY_MAX_AGE_MS = DAY_MS;
 
 // ---------------------------------------------------------------------------
 // What happened, as the worker's notify job carries it

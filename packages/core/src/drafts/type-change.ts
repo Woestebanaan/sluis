@@ -41,14 +41,15 @@ export function typeChangeProblem(item: WorkItem, type: string, state: string | 
   if (!known) return `"${type}" isn't a type in ${project}. Use one of: ${list(facts.types.map((t) => t.name))}.`;
   if (known.states.length === 0) return null;
   const word = STATE_WORD[system];
-  const has = (name: string) => known.states.some((s) => s.name === name);
-  // Jira changes an issue's type only when the new type's workflow has the issue's status
-  // (docs/notes/jira-write-api.md, "Changing the type"). Its Move in Jira does more.
-  if (system === "jira" && !has(item.source.state)) {
-    return `Jira changes an issue's type only when the new type's workflow has the issue's status, and ${type}'s has no ${item.source.state}. Apply a status that ${type} has too first (${list(known.states.map((s) => s.name))}), then change the type; or change it in Jira with Move.`;
+  if (known.states.some((s) => s.name === item.source.state)) return null;
+  switch (system) {
+    case "jira":
+      // Jira changes an issue's type only when the new type's workflow has the issue's status
+      // (docs/notes/jira-write-api.md, "Changing the type"). Its Move in Jira does more.
+      return `Jira changes an issue's type only when the new type's workflow has the issue's status, and ${type}'s has no ${item.source.state}. Apply a status that ${type} has too first (${list(known.states.map((s) => s.name))}), then change the type; or change it in Jira with Move.`;
+    case "azure-devops":
+    case "github":
+      if (state !== undefined) return null;
+      return `${item.source.state} isn't a ${word} of ${type} in ${project}, so changing the type needs a ${word} of ${type} too. Use one of: ${list(known.states.map((s) => s.name))}.`;
   }
-  if (state === undefined && !has(item.source.state)) {
-    return `${item.source.state} isn't a ${word} of ${type} in ${project}, so changing the type needs a ${word} of ${type} too. Use one of: ${list(known.states.map((s) => s.name))}.`;
-  }
-  return null;
 }

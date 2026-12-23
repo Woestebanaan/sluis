@@ -3,25 +3,9 @@
  * the parent picker. The board pages from board-pages.ts, the graph from tree-pages.ts.
  */
 import { z } from "zod";
-import type { NativeBoard, Placement } from "./board";
 import type { DuplicateCandidate } from "./duplicates";
 import { changedBySchema, versionJobSchema } from "./jobs";
-import { draftOpSchema, itemAttachmentSchema, itemCommentSchema, relationSchema, statusCategorySchema, workItemSchema, sourceSchema, type WorkItem } from "./schemas";
-
-export const placementSchema = z.object({
-  itemId: z.string(),
-  boardId: z.string(),
-  column: z.string(),
-  doneHalf: z.boolean().optional(),
-}) satisfies z.ZodType<Placement>;
-
-export const nativeBoardSchema = z.object({
-  id: z.string(),
-  system: sourceSchema,
-  name: z.string(),
-  columns: z.array(z.object({ name: z.string(), category: statusCategorySchema })),
-  url: z.string().optional(),
-}) satisfies z.ZodType<NativeBoard>;
+import { draftOpSchema, itemAttachmentSchema, itemCommentSchema, relationSchema, workItemSchema, sourceSchema, type WorkItem } from "./schemas";
 
 /** A duplicate pair by id, since the items themselves are already in the response. */
 const candidateRefSchema = z.object({

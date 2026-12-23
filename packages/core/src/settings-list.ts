@@ -26,9 +26,9 @@
  */
 import { z } from "zod";
 import { DEFAULT_FIELD_AGENT_CALLS, FIELD_AGENT_CALLS } from "./field-agents";
-import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
+import { DEFAULT_JOB_SCHEDULES, JOB_NAMES, jobSchedulesSchema } from "./jobs";
 import { adoMappingSchema, githubMappingSchema, jiraMappingSchema, mappingSchema } from "./mapping";
-import { NOTIFICATION_KIND_LABELS } from "./notifications";
+import { NOTIFICATION_KIND_LABELS, type NotificationKind } from "./notifications";
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, githubConnectionSchema, jiraConnectionSchema } from "./settings";
@@ -70,7 +70,7 @@ export const SETTING_PARTS = {
   shortcuts: {},
   planning: {},
   notifications: {},
-  jobs: { syncChanges: "Sync changes", fullSync: "Nightly full sync", dailyCheck: "Daily check" },
+  jobs: { syncChanges: JOB_NAMES.poll, fullSync: JOB_NAMES.full, dailyCheck: JOB_NAMES.notifyDaily },
 } as const satisfies Record<SettingSection, Readonly<Record<string, string>>>;
 
 export type SettingPart<Section extends SettingSection = SettingSection> = Section extends SettingSection ? keyof (typeof SETTING_PARTS)[Section] & string : never;
@@ -170,6 +170,10 @@ const pageShortcut = (page: ShortcutPage) =>
     schema: shortcutSchema.default(DEFAULT_SHORTCUTS[page]),
     examples: [DEFAULT_SHORTCUTS[page], "mod+shift+g"],
   });
+
+/** Whether a kind of notification shows (notifications.ts): on to start with. */
+const notificationKind = (kind: NotificationKind) =>
+  setting({ title: NOTIFICATION_KIND_LABELS[kind].label, description: NOTIFICATION_KIND_LABELS[kind].description, schema: z.boolean().default(true) });
 
 export const SETTINGS = {
   // -------------------------------------------------------------------------
@@ -665,31 +669,11 @@ export const SETTINGS = {
   // -------------------------------------------------------------------------
   // Notifications: which kinds show, as the system's own notifications.
   // -------------------------------------------------------------------------
-  "notifications.assigned": setting({
-    title: NOTIFICATION_KIND_LABELS.assigned.label,
-    description: NOTIFICATION_KIND_LABELS.assigned.description,
-    schema: z.boolean().default(true),
-  }),
-  "notifications.comment": setting({
-    title: NOTIFICATION_KIND_LABELS.comment.label,
-    description: NOTIFICATION_KIND_LABELS.comment.description,
-    schema: z.boolean().default(true),
-  }),
-  "notifications.agent": setting({
-    title: NOTIFICATION_KIND_LABELS.agent.label,
-    description: NOTIFICATION_KIND_LABELS.agent.description,
-    schema: z.boolean().default(true),
-  }),
-  "notifications.sync": setting({
-    title: NOTIFICATION_KIND_LABELS.sync.label,
-    description: NOTIFICATION_KIND_LABELS.sync.description,
-    schema: z.boolean().default(true),
-  }),
-  "notifications.terminal": setting({
-    title: NOTIFICATION_KIND_LABELS.terminal.label,
-    description: NOTIFICATION_KIND_LABELS.terminal.description,
-    schema: z.boolean().default(true),
-  }),
+  "notifications.assigned": notificationKind("assigned"),
+  "notifications.comment": notificationKind("comment"),
+  "notifications.agent": notificationKind("agent"),
+  "notifications.sync": notificationKind("sync"),
+  "notifications.terminal": notificationKind("terminal"),
   "notifications.commentPreview": setting({
     title: "A comment's first words",
     description: "Whether a comment's notification shows its first words. Off to start with: they show on the lock screen too.",

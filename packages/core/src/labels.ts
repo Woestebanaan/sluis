@@ -20,9 +20,10 @@ export function labelsHeading(systems: readonly Source[]): string {
   return systems.length > 0 && systems.every((system) => LABELS_WORD[system].many === "labels") ? "Labels" : "Tags";
 }
 
-/** Azure DevOps: at most this many characters in one tag, and tags on one item. */
+/** Azure DevOps: at most this many characters in one tag. */
 const ADO_TAG_LENGTH = 400;
-const ADO_TAGS_PER_ITEM = 100;
+/** The most of them a tool takes on one item, where it has a limit. */
+const MOST_ON_ONE_ITEM: Record<Source, number | undefined> = { "azure-devops": 100, jira: undefined, github: undefined };
 
 /** Why the tool won't take this tag, in plain words; null when it will. */
 export function labelProblem(system: Source, label: string): string | null {
@@ -44,15 +45,21 @@ export function labelProblem(system: Source, label: string): string | null {
 
 /** Something the tool takes but that may surprise, such as a tag its queries can't find; null when there's nothing to say. */
 export function labelWarning(system: Source, label: string): string | null {
-  if (system === "azure-devops" && label.startsWith("@")) return `Azure DevOps queries can't find a tag that starts with @.`;
-  return null;
+  switch (system) {
+    case "azure-devops":
+      return label.startsWith("@") ? `Azure DevOps queries can't find a tag that starts with @.` : null;
+    case "jira":
+    case "github":
+      return null;
+  }
 }
 
 /** Why the tool won't take this list of tags on one item; empty when it will. Each problem once. */
 export function labelsProblems(system: Source, labels: readonly string[]): string[] {
   const problems = labels.flatMap((label) => labelProblem(system, label) ?? []);
-  if (system === "azure-devops" && labels.length > ADO_TAGS_PER_ITEM) {
-    problems.push(`${SOURCE_LABELS[system]} takes at most ${ADO_TAGS_PER_ITEM} tags on one item; this has ${labels.length}.`);
+  const most = MOST_ON_ONE_ITEM[system];
+  if (most !== undefined && labels.length > most) {
+    problems.push(`${SOURCE_LABELS[system]} takes at most ${most} ${LABELS_WORD[system].many} on one item; this has ${labels.length}.`);
   }
   const seen = new Set<string>();
   for (const label of labels) {
@@ -207,7 +214,7 @@ export function tagColorsOf(boards: readonly BoardSnapshot[]): Map<string, TagCo
   const votes = new Map<string, Map<string, { color: TagColor; count: number; first: number }>>();
   const byName = [...boards].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   byName.forEach((board, order) => {
-    if (board.config.tool !== "azure-devops") return;
+    if (!("tagColors" in board.config)) return;
     for (const { tag, background, text } of board.config.tagColors ?? []) {
       if (!HEX_COLOR.test(background) || (text !== undefined && !HEX_COLOR.test(text))) continue;
       const key = tagColorKey(board.source, board.config.project, tag);

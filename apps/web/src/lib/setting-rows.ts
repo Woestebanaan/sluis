@@ -9,6 +9,7 @@
 import {
   FIELD_AGENT_CALLS,
   DEFAULT_SETTINGS,
+  listWords,
   sameValue,
   secretNameOf,
   SETTINGS,
@@ -289,8 +290,7 @@ export function whyAsked(ids: readonly SettingId[]): string {
     if (/^ai\.(memories|skills|mcp)\./.test(id)) return "what the agent can do without asking";
     return "where a token is sent";
   });
-  const each = [...new Set(reasons)];
-  return each.length > 1 ? `${each.slice(0, -1).join(", ")} and ${each.at(-1)}` : (each[0] ?? "");
+  return listWords([...new Set(reasons)]);
 }
 
 export function waitingSettings(view: SettingsView): WaitingSetting[] {

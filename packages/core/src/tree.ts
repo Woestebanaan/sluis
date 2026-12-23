@@ -12,6 +12,7 @@
 import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { isTempId } from "./drafts/apply";
 import { kindSchema, sourceSchema, type Kind, type Source, type WorkItem } from "./schemas";
+import { listWords } from "./words";
 
 /** A group of items without a parent, such as Jira's bugs without an epic. */
 export interface TreeGroup {
@@ -213,10 +214,11 @@ function withArticle(word: string): string {
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-function listKinds(kinds: Kind[]): string {
-  const words = kinds.map((kind, i) => (i === 0 ? withArticle(KIND_LABELS[kind]) : KIND_LABELS[kind]));
-  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
-}
+const listKinds = (kinds: Kind[]): string =>
+  listWords(
+    kinds.map((kind, i) => (i === 0 ? withArticle(KIND_LABELS[kind]) : KIND_LABELS[kind])),
+    "or",
+  );
 
 /** "A User Story can only go under a Feature", "An Epic stays at the top level". */
 export function describeAllowedParents(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): string {

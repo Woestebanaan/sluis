@@ -47,7 +47,17 @@ export function isDay(text: string): boolean {
 // Days as numbers, for the Planning view's axis and the room between items
 // ---------------------------------------------------------------------------
 
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
+
+/**
+ * Whole days from today, by the calendar in UTC, until a day such as 2027-03-01: 0 on the day
+ * itself, less after it. To a moment, part of a day counts as a whole one. Nothing for text that
+ * is neither.
+ */
+export function daysUntil(day: string, now: Date): number | undefined {
+  const then = Date.parse(day.length === 10 ? `${day}T00:00:00.000Z` : day);
+  return Number.isNaN(then) ? undefined : Math.ceil((then - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / DAY_MS);
+}
 
 /** A day as a whole number, one apart for days that follow each other. */
 export function dayNumber(day: string): number {

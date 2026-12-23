@@ -16,8 +16,10 @@
  * setting (CLAUDE.md, hard rule 7), and a secret is said by its name.
  */
 import { z } from "zod";
+import { SOURCE_LABELS } from "./board";
+import { daysUntil } from "./dates";
 import type { ClusterNetwork, TerminalProfile } from "./terminals";
-import type { JobKey, JobRun } from "./jobs";
+import { JOB_NAMES, type JobKey, type JobRun } from "./jobs";
 import type { SecretView } from "./secrets";
 import { kindAddressChecks, kindAddressLabel } from "./kind-addresses";
 import { checkSetting, sameValue, type VariableLayers } from "./settings-layers";
@@ -141,20 +143,6 @@ const sectionOf = (id: string | undefined): AgentSettingsSection | undefined => 
   return now ? settingSection(now) : undefined;
 };
 
-const SOURCE_NAMES: Record<Source, string> = { jira: "Jira", "azure-devops": "Azure DevOps", github: "GitHub" };
-
-const JOB_NAMES: Record<JobKey, string> = {
-  poll: "Sync changes",
-  full: "Nightly full sync",
-  placements: "Board places",
-  reconcile: "Drafts check",
-  embeddings: "Duplicate search index",
-  scanItem: "Duplicate scans",
-  scanAll: "Scan every open item",
-  notify: "Notifications",
-  notifyDaily: "Daily check",
-};
-
 /** A value with each long text in it cut, so one config file doesn't fill the model's context. */
 function cutLong(value: unknown): unknown {
   if (typeof value === "string") return value.length > AGENT_SETTING_TEXT_MAX ? `${value.slice(0, AGENT_SETTING_TEXT_MAX)}… (cut: ${value.length - AGENT_SETTING_TEXT_MAX} characters more)` : value;
@@ -164,7 +152,6 @@ function cutLong(value: unknown): unknown {
 }
 
 const day = (moment: string | null | undefined): string | undefined => moment?.slice(0, 10);
-const daysUntil = (date: string, now: Date): number => Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / 86_400_000);
 
 /** The sections a secret is in: those of the settings that name it, and Terminals for a kind's. */
 const sectionsOfSecret = (secret: SecretView): Set<AgentSettingsSection> => new Set(secret.usedBy.flatMap((use) => sectionOf(use.id) ?? []));
@@ -173,7 +160,7 @@ function secretLine(secret: SecretView, now: Date): string {
   const users = secret.usedBy.map((use) => use.title).join(", ");
   const named = users ? ` Named by ${users}.` : " Named by no setting.";
   if (!secret.saved) return `The secret ${secret.name} isn't saved.${named} It's added in Settings, under Secrets.`;
-  const runsOut = secret.expiresAt ? (daysUntil(secret.expiresAt, now) < 0 ? `, ran out on ${secret.expiresAt}` : `, runs out on ${secret.expiresAt}`) : "";
+  const runsOut = secret.expiresAt ? ((daysUntil(secret.expiresAt, now) ?? 0) < 0 ? `, ran out on ${secret.expiresAt}` : `, runs out on ${secret.expiresAt}`) : "";
   return `The secret ${secret.name} (for ${secret.use === "write" ? "changing" : "reading"}) is saved, last on ${day(secret.savedAt) ?? "an unknown day"}${runsOut}.${named}${secret.problem ? ` ${secret.problem}` : ""}`;
 }
 
@@ -182,15 +169,15 @@ function secretWrong(secret: SecretView, now: Date): string | undefined {
   if (secret.usedBy.length === 0) return undefined;
   if (!secret.saved) return `The secret ${secret.name} isn't saved, and ${secret.usedBy.map((use) => use.title).join(", ")} names it.`;
   if (secret.problem) return secret.problem;
-  if (!secret.expiresAt) return undefined;
-  const left = daysUntil(secret.expiresAt, now);
+  const left = secret.expiresAt ? daysUntil(secret.expiresAt, now) : undefined;
+  if (left === undefined) return undefined;
   if (left < 0) return `The secret ${secret.name} ran out on ${secret.expiresAt}.`;
   if (left <= SOON_DAYS) return `The secret ${secret.name} runs out on ${secret.expiresAt}.`;
   return undefined;
 }
 
 function syncLine(sync: AgentSettingsFacts["syncs"][number]): string {
-  const where = `${SOURCE_NAMES[sync.source]}, ${sync.project}`;
+  const where = `${SOURCE_LABELS[sync.source]}, ${sync.project}`;
   const last = [sync.lastPollAt ? `changes last read ${sync.lastPollAt}` : "changes never read", sync.lastFullAt ? `last read whole ${sync.lastFullAt}` : "never read whole"].join("; ");
   return sync.lastError ? `${where}: the last read failed: ${sync.lastError} (${last}).` : `${where}: ${last}, without a problem.`;
 }

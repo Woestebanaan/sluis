@@ -31,7 +31,7 @@
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { COPIES_ASK_BYTES, secretsInFiles, type FolderLook, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { COPIES_ASK_BYTES, secretsInFiles, type FolderLook, isThisMachine, kindAddressChecks, kindAddressLabel, listWords, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileText, Folder, Loader2, Settings, X } from "lucide-react";
@@ -235,7 +235,7 @@ function AddedServerWords({ server }: { server: McpServerView }) {
   const form = terminalFormOf(server.line);
   const named = secretsOfTerminalForm(form);
   /** "Its secret a goes", "Its secrets a and b go": the verb as many as the names. */
-  const secretsText = (one: string, many: string) => (named.length === 1 ? ` Its secret ${named[0]} ${one}` : ` Its secrets ${named.slice(0, -1).join(", ")} and ${named.at(-1)} ${many}`);
+  const secretsText = (one: string, many: string) => (named.length === 1 ? ` Its secret ${named[0]} ${one}` : ` Its secrets ${listWords(named)} ${many}`);
   if (form.how === "command")
     return (
       <p className="text-xs text-muted-foreground">
@@ -600,7 +600,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                   {kindAddressLabel(check)}, from {check.from.join(" and ")}: {check.words}
                 </p>
               ))}
-              {network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {inReach.length > 1 ? `${inReach.slice(0, -1).join(", ")} and ${inReach.at(-1)}` : inReach[0]} are in reach of the internet.</p>}
+              {network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {listWords(inReach)} are in reach of the internet.</p>}
             </Row>
           )}
           {kind && (

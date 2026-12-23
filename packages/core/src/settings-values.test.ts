@@ -23,7 +23,6 @@ import {
   tokenSecretOf,
   connectionNeeds,
   hasTokenSetting,
-  listWords,
   unfinishedConnections,
 } from "./settings-values";
 
@@ -91,13 +90,6 @@ describe("what a connection still needs", () => {
     expect(connectionNeeds(valuesOf({ "connections.azureDevOps.organization": "example" }))).toMatchObject({ azureDevOps: ["a project"] });
     expect(connectionNeeds(valuesOf({ ...JIRA }))).toMatchObject({ jira: [] });
     expect(connectionNeeds(valuesOf(GITHUB))).toMatchObject({ github: [] });
-  });
-
-  it("is said as a sentence would have it", () => {
-    expect(listWords([])).toBe("");
-    expect(listWords(["a project"])).toBe("a project");
-    expect(listWords(connectionNeeds(DEFAULT_SETTINGS).azureDevOps)).toBe("its organization and a project");
-    expect(listWords(connectionNeeds(DEFAULT_SETTINGS).jira)).toBe("its address, the account's email and a project");
   });
 });
 

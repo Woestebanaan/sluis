@@ -11,6 +11,7 @@
  * id, and the page shows all of what was found to pick from.
  */
 import { z } from "zod";
+import { SOURCE_LABELS } from "./board";
 import { isTimeZone } from "./dates";
 import { kindSchema, prioritySchema, statusCategorySchema, type StatusCategory } from "./schemas";
 
@@ -168,7 +169,7 @@ export type MappingFound = z.infer<typeof mappingFoundSchema>;
 /** Bug is a bug in every tool, whatever level or category its type has: what counts for a tool sluis looked in, until I say otherwise. */
 export const USUAL_KINDS = { Bug: "bug" } as const;
 /** Each part's tool by name, and what a look that found nothing to map means there. */
-export const MAPPING_PART_TOOL: Record<MappingPart, string> = { jira: "Jira", azureDevOps: "Azure DevOps", github: "GitHub" };
+export const MAPPING_PART_TOOL: Record<MappingPart, string> = { jira: SOURCE_LABELS.jira, azureDevOps: SOURCE_LABELS["azure-devops"], github: SOURCE_LABELS.github };
 const NOTHING_FOUND: Record<MappingPart, string> = {
   jira: "sluis found no field named like story points, or no sprint field, on this site",
   azureDevOps: "sluis found no estimate field it knows on the projects' story type",

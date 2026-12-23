@@ -20,8 +20,9 @@
  * (`size`), so the board loads up to the card in one request.
  */
 import { z } from "zod";
+import { nativeBoardSchema, placementSchema } from "./board";
 import { boardGroupBySchema, querySchema, workItemSchema } from "./schemas";
-import { nativeBoardSchema, placementSchema, viewItemSchema } from "./views";
+import { viewItemSchema } from "./views";
 
 /** Cards per page without lanes, and what "Show more" adds in a lane. */
 export const BOARD_PAGE = 25;

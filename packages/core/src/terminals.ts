@@ -10,6 +10,7 @@ import { z } from "zod";
 import { fillSecrets, secretsNamedIn, serverNameProblem } from "./mcp-servers";
 import { secretNameSchema, type SecretUser } from "./secrets";
 import { inJson, variableReference, variablesNamedIn } from "./variables";
+import { listWords } from "./words";
 
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
 export const DEFAULT_KUBECONFIG: readonly string[] = ["~/.kube/config"];
@@ -721,9 +722,7 @@ const SIGN_IN_WORDS: Record<SignInKind, string> = { token: "a token", certificat
 /** "Signs in with a token and a client certificate." */
 export function signInSentence(kinds: readonly SignInKind[]): string {
   if (kinds.length === 0) return "Has no sign-in in kubectl's file.";
-  const words = kinds.map((kind) => SIGN_IN_WORDS[kind]);
-  const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
-  return `Signs in with ${list}.`;
+  return `Signs in with ${listWords(kinds.map((kind) => SIGN_IN_WORDS[kind]))}.`;
 }
 
 const LOCAL_IPV4 = [/^10\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^169\.254\./];

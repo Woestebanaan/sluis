@@ -6,6 +6,7 @@ import { dayText, END_DATE_LABELS } from "../dates";
 import { displayId, displayIdOf, PRIORITY_LABELS, SOURCE_LABELS, STATE_WORD } from "../board";
 import { systemOfItemId, type Draft, type DraftOp, type DraftTarget, type EditableFields, type Person, type Relation, type Source, type SprintRef, type WorkItem } from "../schemas";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
+import { listWords } from "../words";
 
 export interface CopyContext {
   /** Items the drafts refer to, for titles and URLs. */
@@ -82,7 +83,7 @@ class Phrases {
   changeOnItem(op: DraftOp, system: Source): string {
     switch (op.kind) {
       case "update":
-        return joinClauses(this.fields(op.fields, system));
+        return listWords(this.fields(op.fields, system)) || "no changes";
       case "move":
         return `move to column ${op.column}`;
       case "rank":
@@ -113,12 +114,6 @@ function commentQuote(body: string): string {
   return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
 }
 
-/** "a", "a and b", "a, b and c". */
-function joinClauses(parts: string[]): string {
-  if (parts.length <= 1) return parts[0] ?? "no changes";
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-}
-
 /** The item a draft is about, by its id. */
 function itemOf({ op }: Draft): string {
   switch (op.kind) {
@@ -146,7 +141,7 @@ function newItemLine(op: Extract<DraftOp, { kind: "create" }>, target: DraftTarg
   const details = phrases.fields(rest, target.system);
   const parent = parentId ? `, parent ${shortId(parentId)}` : "";
   const files = op.attachments?.length ? [op.attachments.length === 1 ? `attach "${op.attachments[0]!.name}"` : `attach ${op.attachments.length} files`] : [];
-  const more = details.length + files.length > 0 ? `; ${joinClauses([...details, ...files])}` : "";
+  const more = details.length + files.length > 0 ? `; ${listWords([...details, ...files])}` : "";
   return `${head} (${target.type}): "${title}"${parent}${more}.`;
 }
 

@@ -20,6 +20,7 @@ import type { AdoConnection, AiSettings, GithubConnection, JiraConnection } from
 import { resolveSettings } from "./settings-layers";
 import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
 import { earliestDate, type Meta } from "./sync";
+import { listWords } from "./words";
 
 /**
  * The settings as a part of sluis reads them: the values in use now, and a count that goes up
@@ -60,10 +61,6 @@ export function connectedTools(values: SettingsValues): Connections {
   };
 }
 
-/** A few things in a sentence: "its organization and a project", "its address, the account's email and a project". */
-export const listWords = (words: string[]): string => (words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
-const list = listWords;
-
 /**
  * What each tool's connection still needs before anything is read from it, in the order its
  * rows are on the page: nothing for a tool that's connected, all of it for one not begun. A
@@ -82,8 +79,8 @@ export function connectionNeeds(values: SettingsValues): { jira: string[]; azure
 export function unfinishedConnections(values: SettingsValues): string[] {
   const { jira, azureDevOps } = connectionNeeds(values);
   return [
-    ...(jira.length > 0 && jira.length < 3 ? [`Jira isn't connected yet: it still needs ${list(jira)}. Add ${jira.length === 1 ? "it" : "them"} in Settings, under Connections.`] : []),
-    ...(azureDevOps.length === 1 ? [`Azure DevOps isn't connected yet: it still needs ${list(azureDevOps)}. Add it in Settings, under Connections.`] : []),
+    ...(jira.length > 0 && jira.length < 3 ? [`Jira isn't connected yet: it still needs ${listWords(jira)}. Add ${jira.length === 1 ? "it" : "them"} in Settings, under Connections.`] : []),
+    ...(azureDevOps.length === 1 ? [`Azure DevOps isn't connected yet: it still needs ${listWords(azureDevOps)}. Add it in Settings, under Connections.`] : []),
   ];
 }
 

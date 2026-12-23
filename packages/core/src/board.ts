@@ -8,31 +8,34 @@
  * group cards by tool, project, assignee, parent or priority instead.
  */
 
-import { SOURCE_PREFIX, systemOfItemId, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
+import { z } from "zod";
+import { SOURCE_PREFIX, sourceSchema, statusCategorySchema, systemOfItemId, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
 
 // ---------------------------------------------------------------------------
 // Native boards and placements (read models, rebuilt from each tool)
 // ---------------------------------------------------------------------------
 
 /** Where an item sits on one native board. Computed by the worker's placements.rebuild job. */
-export interface Placement {
-  itemId: string;
-  boardId: string;
+export const placementSchema = z.object({
+  itemId: z.string(),
+  boardId: z.string(),
   /** Native column. Jira: derived from status. Azure DevOps: the board's column field. */
-  column: string;
+  column: z.string(),
   /** Azure DevOps split columns: true when the card is in the column's Done half. */
-  doneHalf?: boolean;
-}
+  doneHalf: z.boolean().optional(),
+});
+export type Placement = z.infer<typeof placementSchema>;
 
-export interface NativeBoard {
-  id: string;
-  system: Source;
-  name: string;
+export const nativeBoardSchema = z.object({
+  id: z.string(),
+  system: sourceSchema,
+  name: z.string(),
   /** Columns in board order, each with the status category its states belong to. */
-  columns: { name: string; category: StatusCategory }[];
+  columns: z.array(z.object({ name: z.string(), category: statusCategorySchema })),
   /** The board in its tool, when the sync knows it: the board's toolbar links its name there. */
-  url?: string;
-}
+  url: z.string().optional(),
+});
+export type NativeBoard = z.infer<typeof nativeBoardSchema>;
 
 // ---------------------------------------------------------------------------
 // Unified board configuration

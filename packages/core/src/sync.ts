@@ -4,6 +4,7 @@
  * them and neither depends on the other.
  */
 import { z } from "zod";
+import { daysUntil } from "./dates";
 import {
   kindSchema,
   SOURCE_SLOT,
@@ -284,8 +285,6 @@ export function peopleWhoAreMe(people: readonly { id: string }[], mine: readonly
   return people.filter((person) => wanted.has(person.id.toLowerCase())).map((person) => person.id);
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export interface ExpiringToken {
   tool: Source;
   /** The date as configured: 2027-03-01. */
@@ -297,14 +296,10 @@ export interface ExpiringToken {
 /** The tokens to warn about, soonest first. A token is good through its expiry date. */
 export function expiringTokens(tokenExpiry: Partial<Meta["tokenExpiry"]>, now: Date, withinDays = 14): ExpiringToken[] {
   const entries = sourceSchema.options.map((tool): [Source, string | null] => [tool, tokenExpiry[SOURCE_SLOT[tool]] ?? null]);
-  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const found: ExpiringToken[] = [];
   for (const [tool, date] of entries) {
-    if (!date) continue;
-    const expires = Date.parse(date.length === 10 ? `${date}T00:00:00.000Z` : date);
-    if (Number.isNaN(expires)) continue;
-    const daysLeft = Math.ceil((expires - today) / DAY_MS);
-    if (daysLeft <= withinDays) found.push({ tool, date, daysLeft });
+    const daysLeft = date ? daysUntil(date, now) : undefined;
+    if (date && daysLeft !== undefined && daysLeft <= withinDays) found.push({ tool, date, daysLeft });
   }
   return found.sort((a, b) => a.daysLeft - b.daysLeft);
 }

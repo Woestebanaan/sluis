@@ -18,6 +18,7 @@
 import {
   draftedFields,
   isWaitingDraft,
+  listWords,
   type AttachmentFile,
   type DraftOp,
   type DraftOpInput,
@@ -168,8 +169,7 @@ export function useItemDrafts(detail: ItemDetail): ItemDrafts {
         const gone = (Object.keys(op.fields) as FieldName[]).filter((key) => !(key in fields)).map((key) => FIELD_WORDS[key] ?? key);
         rememberChoice(target);
         if (gone.length > 0) {
-          const list = gone.length === 1 ? gone[0] : `${gone.slice(0, -1).join(", ")} and ${gone.at(-1)}`;
-          toast.add({ type: "info", title: `Its ${list} didn't fit there`, description: `So the draft leaves ${gone.length === 1 ? "it" : "them"} out. Choose again in its details.`, timeout: 8_000, priority: "low" });
+          toast.add({ type: "info", title: `Its ${listWords(gone)} didn't fit there`, description: `So the draft leaves ${gone.length === 1 ? "it" : "them"} out. Choose again in its details.`, timeout: 8_000, priority: "low" });
         }
         return { ...op, target, fields };
       }),

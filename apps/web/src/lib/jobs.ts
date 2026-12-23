@@ -2,7 +2,7 @@
  * The worker's jobs in the words the settings page and the activity use (PLAN.md section 12):
  * each one's name, what it does and when it runs. The icons are in components/job-icon.tsx.
  */
-import { SETTING_PARTS, type JobKey, type JobSchedules, type JobStatus, type VersionJob } from "@planner/core";
+import { JOB_NAMES, type JobKey, type JobSchedules, type JobStatus, type VersionJob } from "@planner/core";
 
 export interface JobWords {
   name: string;
@@ -11,22 +11,21 @@ export interface JobWords {
 }
 
 export const JOB_WORDS: Record<JobKey, JobWords> = {
-  // The three on a clock are parts of Background jobs, called as settings.jsonc's headings call them.
-  poll: { name: SETTING_PARTS.jobs.syncChanges, does: "Reads what changed in Jira, Azure DevOps and GitHub since the last read." },
+  poll: { name: JOB_NAMES.poll, does: "Reads what changed in Jira, Azure DevOps and GitHub since the last read." },
   full: {
-    name: SETTING_PARTS.jobs.fullSync,
+    name: JOB_NAMES.full,
     does: "Reads everything again: marks what's gone from the tools as removed, forgets work that finished long ago, and refreshes boards, sprints, people and types.",
   },
-  notifyDaily: { name: SETTING_PARTS.jobs.dailyCheck, does: "Looks for tokens that run out within a week, to warn you." },
-  placements: { name: "Board places", does: "Works out where each card sits on the boards, and counts the tags in use." },
-  reconcile: { name: "Drafts check", does: "Marks drafts that were already done in the tools, or that went out of date." },
-  embeddings: { name: "Duplicate search index", does: "Embeds open items that are new or changed, so a scan can find duplicates by meaning." },
-  scanItem: { name: "Duplicate scans", does: "Compares one item with every open item, and lets the judge look at the closest." },
+  notifyDaily: { name: JOB_NAMES.notifyDaily, does: "Looks for tokens that run out within a week, to warn you." },
+  placements: { name: JOB_NAMES.placements, does: "Works out where each card sits on the boards, and counts the tags in use." },
+  reconcile: { name: JOB_NAMES.reconcile, does: "Marks drafts that were already done in the tools, or that went out of date." },
+  embeddings: { name: JOB_NAMES.embeddings, does: "Embeds open items that are new or changed, so a scan can find duplicates by meaning." },
+  scanItem: { name: JOB_NAMES.scanItem, does: "Compares one item with every open item, and lets the judge look at the closest." },
   scanAll: {
-    name: "Scan every open item",
+    name: JOB_NAMES.scanAll,
     does: "Scans each open item for duplicates in turn, as Scan for duplicates does, the judge included: about 7 seconds an item, so hours for a big project. An item whose closest haven't changed keeps its verdicts, which is quick.",
   },
-  notify: { name: "Notifications", does: "Shows what sluis tells you as your system's own notification, if Settings, Notifications has its kind on." },
+  notify: { name: JOB_NAMES.notify, does: "Shows what sluis tells you as your system's own notification, if Settings, Notifications has its kind on." },
 };
 
 /**
