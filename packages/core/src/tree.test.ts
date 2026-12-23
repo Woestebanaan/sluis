@@ -8,11 +8,9 @@ import {
   buildTree,
   checkMove,
   describeAllowedParents,
-  expandToDepth,
   isGroupId,
   parseGroupId,
   TREE_GROUP_IDS,
-  visibleIds,
   type HierarchyOptions,
   type WorkTree,
 } from "./tree";
@@ -63,27 +61,8 @@ describe("buildTree", () => {
     const looped = buildTree(withChange("jira:SHOP-1", { parentId: "jira:SHOP-14" }));
     expect(looped.depth.has("jira:SHOP-1")).toBe(true);
     expect(looped.depth.has("jira:SHOP-14")).toBe(true);
-    const all = visibleIds(looped, { expanded: new Set([...looped.items.keys(), ...looped.groups.keys()]) });
-    expect(new Set(all.filter((id) => !isGroupId(id)))).toEqual(new Set(looped.items.keys()));
-  });
-});
-
-describe("visibility", () => {
-  it("opens two levels deep: the top level and its children", () => {
-    const shown = itemsOnly(visibleIds(tree, { expanded: expandToDepth(tree, 2) }));
-    expect(shown).toHaveLength(20);
-    expect(shown).toContain("ado:140");
-    expect(shown).not.toContain("ado:1230");
-  });
-
-  it("hides done items and what's under them, and a group with nothing left", () => {
-    const expanded = new Set([...tree.items.keys(), ...tree.groups.keys()]);
-    const shown = visibleIds(tree, { expanded, hideDone: true });
-    expect(shown).not.toContain("jira:SHOP-9");
-    expect(shown).not.toContain("ado:1189");
-
-    const allDone = buildTree(sampleItems.map((i) => (i.kind === "bug" && i.source.system === "jira" ? { ...i, status: "done" as const } : i)));
-    expect(visibleIds(allDone, { expanded, hideDone: true })).not.toContain("group:jira:bug");
+    // Every item is still reached from the top.
+    expect(new Set(itemsOnly([...looped.depth.keys()]))).toEqual(new Set(looped.items.keys()));
   });
 });
 

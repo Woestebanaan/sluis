@@ -19,8 +19,8 @@ export const ADO_BOARD = "ado:phoenix-stories";
 export const sampleConfig: UnifiedBoardConfig = {
   columns: [
     { id: "todo", title: "To do", category: "todo" },
-    { id: "in-progress", title: "In progress", category: "in_progress", wipLimit: 4 },
-    { id: "review", title: "Review", category: "in_progress", wipLimit: 3 },
+    { id: "in-progress", title: "In progress", category: "in_progress" },
+    { id: "review", title: "Review", category: "in_progress" },
     { id: "done", title: "Done", category: "done" },
   ],
   boards: [

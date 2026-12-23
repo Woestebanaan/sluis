@@ -145,47 +145,6 @@ export function buildTree(items: readonly WorkItem[]): WorkTree {
   return { items: byId, groups, parent, children, roots, depth };
 }
 
-// ---------------------------------------------------------------------------
-// What's on the canvas
-// ---------------------------------------------------------------------------
-
-export interface TreeVisibility {
-  /** Items and groups whose children show. */
-  expanded: ReadonlySet<string>;
-  /** Leave out done items, and everything under them. */
-  hideDone?: boolean;
-}
-
-function isHidden(tree: WorkTree, id: string, hideDone?: boolean): boolean {
-  return hideDone === true && tree.items.get(id)?.status === "done";
-}
-
-/** The children that show when `id` is expanded. */
-function visibleChildren(tree: WorkTree, id: string, hideDone?: boolean): string[] {
-  return (tree.children.get(id) ?? []).filter((child) => !isHidden(tree, child, hideDone));
-}
-
-/** Depth-first list of what's on the canvas. */
-export function visibleIds(tree: WorkTree, { expanded, hideDone }: TreeVisibility): string[] {
-  const visible: string[] = [];
-  const walk = (id: string) => {
-    if (isHidden(tree, id, hideDone)) return;
-    // A group with nothing left to show disappears too.
-    if (isGroupId(id) && visibleChildren(tree, id, hideDone).length === 0) return;
-    visible.push(id);
-    if (expanded.has(id)) for (const child of tree.children.get(id) ?? []) walk(child);
-  };
-  tree.roots.forEach(walk);
-  return visible;
-}
-
-/** Expanded so that `depth` levels show: 1 is the top level only, 2 adds their children, and so on. */
-export function expandToDepth(tree: WorkTree, depth: number): Set<string> {
-  const expanded = new Set<string>();
-  for (const [id, d] of tree.depth) if (d < depth - 1 && tree.children.has(id)) expanded.add(id);
-  return expanded;
-}
-
 /** Parent, grandparent, and so on up to the top. Includes the group for items without a parent. */
 export function ancestorsOf(tree: WorkTree, id: string): string[] {
   const ancestors: string[] = [];

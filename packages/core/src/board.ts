@@ -42,7 +42,6 @@ export interface UnifiedColumn {
   id: string;
   title: string;
   category: StatusCategory;
-  wipLimit?: number;
 }
 
 export interface UnifiedBoardConfig {
@@ -381,15 +380,9 @@ export function buildBoard(
 // ---------------------------------------------------------------------------
 
 interface MovePlan {
-  itemId: string;
-  system: Source;
   boardId: string;
-  /** Native column before the move. Used to put the card back when the write fails. */
-  fromColumn: string;
   /** Native column to write. The first native column that maps to the target. */
   toColumn: string;
-  /** Unified column id the card was dropped in. */
-  columnId: string;
 }
 
 export type MoveResult =
@@ -408,19 +401,12 @@ export function planMove(card: BoardCard, columnId: string, config: UnifiedBoard
   if (!toColumn) {
     return {
       kind: "blocked",
-      reason: `${card.board.name} has no column that maps to ${target.title}. Add a column on that board or an entry in columnMap.`,
+      reason: `${card.board.name} has no column that counts as ${target.title}, so this card can't go there. Add such a column to that board in ${SOURCE_LABELS[card.item.source.system]}.`,
     };
   }
 
   return {
     kind: "ok",
-    plan: {
-      itemId: card.item.id,
-      system: card.item.source.system,
-      boardId: card.board.id,
-      fromColumn: card.placement.column,
-      toColumn,
-      columnId,
-    },
+    plan: { boardId: card.board.id, toColumn },
   };
 }

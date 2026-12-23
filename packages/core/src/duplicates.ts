@@ -1,9 +1,9 @@
 /**
- * A pair of work items that may be the same work: its id, its shape for the views, which of
- * the two is the duplicate, and the groups that pairs and "duplicates" links form. Finding the pairs is a scan of one item
- * (candidates.ts, PLAN.md section 13); the sample data lists its own (sample.ts).
+ * A pair of work items that may be the same work: its id, its shape for the views, and which
+ * of the two is the duplicate. Finding the pairs is a scan of one item (candidates.ts, PLAN.md
+ * section 13); the sample data lists its own (sample.ts).
  */
-import type { Relation, WorkItem } from "./schemas";
+import type { WorkItem } from "./schemas";
 
 export interface DuplicateCandidate {
   /** Stable for the pair whatever the order. Use it to store dismissals. */
@@ -37,48 +37,3 @@ export function duplicateOf(a: WorkItem, b: WorkItem): { duplicate: WorkItem; or
   const age = Date.parse(a.createdAt) - Date.parse(b.createdAt) || idNumber(a) - idNumber(b);
   return age > 0 ? { duplicate: a, original: b } : { duplicate: b, original: a };
 }
-
-/**
- * Groups items that are the same work, following duplicates links and the
- * given suggestions. Returns member id to the id of the item that represents
- * the group: the member listed first in `items`. Items without duplicates are
- * left out.
- */
-export function duplicateGroups(
-  items: WorkItem[],
-  relations: Relation[],
-  candidates: DuplicateCandidate[] = [],
-): Map<string, string> {
-  const order = new Map(items.map((item, i) => [item.id, i]));
-  const parent = new Map<string, string>();
-  const find = (id: string): string => {
-    let root = id;
-    while (parent.get(root) !== undefined && parent.get(root) !== root) root = parent.get(root)!;
-    parent.set(id, root);
-    return root;
-  };
-  const join = (a: string, b: string) => {
-    if (!order.has(a) || !order.has(b)) return;
-    const ra = find(a);
-    const rb = find(b);
-    if (ra === rb) return;
-    // The member listed first represents the group.
-    if (order.get(ra)! <= order.get(rb)!) parent.set(rb, ra);
-    else parent.set(ra, rb);
-  };
-
-  for (const r of relations) if (r.type === "duplicates") join(r.from, r.to);
-  for (const c of candidates) join(c.a.id, c.b.id);
-
-  const groups = new Map<string, string[]>();
-  for (const id of parent.keys()) {
-    const root = find(id);
-    groups.set(root, [...(groups.get(root) ?? []), id]);
-  }
-  const repOf = new Map<string, string>();
-  for (const [root, members] of groups) {
-    if (members.length > 1) for (const id of members) repOf.set(id, root);
-  }
-  return repOf;
-}
-

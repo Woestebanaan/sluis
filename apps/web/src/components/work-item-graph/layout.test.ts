@@ -1,8 +1,8 @@
-import { buildTree, expandToDepth, visibleIds, type TreeCard } from "@planner/core";
+import { buildTree, type TreeCard } from "@planner/core";
 import { sampleItems } from "@planner/core/sample";
 import { describe, expect, it } from "vitest";
 import { findNodeAt, layoutTree, NODE_HEIGHT, NODE_WIDTH, READABLE_ZOOM, START_ZOOM, startViewport } from "./layout";
-import type { LoadedGraph } from "./loaded-tree";
+import { visibleIds, type LoadedGraph } from "./loaded-tree";
 
 const tree = buildTree(sampleItems);
 const counts = (id: string) => {
@@ -19,7 +19,8 @@ const graph: LoadedGraph = {
   gaps: new Map(),
   loadedCount: tree.items.size,
 };
-const visible = visibleIds(tree, { expanded: expandToDepth(tree, 2) });
+// The top level open: it and its children show.
+const visible = visibleIds(graph, new Set(tree.roots));
 const layout = layoutTree(graph, visible);
 const at = (id: string) => layout.positions.get(id)!;
 

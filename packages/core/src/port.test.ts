@@ -1,7 +1,8 @@
 /**
- * The ported graph builder and board mapping must give the prototype's exact results, and
- * the sample's possible duplicates are the ones its matcher found. prototype-baseline.json was captured by running the unmodified
- * code in reference/unified-board on its own sample data.
+ * The ported board mapping must give the prototype's exact results, and the sample's possible
+ * duplicates are the ones its matcher found. prototype-baseline.json was captured by running
+ * the unmodified code in reference/unified-board on its own sample data; what's left of it is
+ * what these tests read.
  */
 import { describe, expect, it } from "vitest";
 import baseline from "./__fixtures__/prototype-baseline.json";
@@ -11,15 +12,7 @@ import {
   planMove,
   type BoardFilter,
 } from "./board";
-import { duplicateGroups } from "./duplicates";
-import { buildGraph, connectionsOf, openBlockers, type WorkGraph } from "./graph";
-import { ADO_BOARD, sampleConfig as config, samplePlacements as placements, sampleDuplicates as candidates, sampleRelations as relations, sampleItems as items } from "./sample";
-
-const graph = (g: WorkGraph) => ({
-  nodes: g.nodes.map((n) => ({ id: n.item.id, members: n.members.map((m) => m.id), degree: n.degree, blocked: n.blocked })),
-  edges: g.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, type: e.type, crossTool: e.crossTool })),
-  repOf: [...g.repOf.entries()],
-});
+import { ADO_BOARD, sampleConfig as config, samplePlacements as placements, sampleDuplicates as candidates, sampleItems as items } from "./sample";
 
 describe("the sample data", () => {
   it("has the prototype's 24 items", () => {
@@ -39,38 +32,6 @@ describe("the sample's possible duplicates", () => {
       baseline.duplicates.balanced.map(({ score: _score, ...rest }) => rest),
     );
     expect(candidates.map((c) => c.score)).toEqual(baseline.duplicates.balanced.map((c) => Math.round(c.score * 100) / 100));
-  });
-
-  it("matches the prototype's groups", () => {
-    const suggested = candidates.filter((c) => c.status === "suggested");
-    expect([...duplicateGroups(items, relations, suggested).entries()]).toEqual(baseline.duplicateGroups);
-  });
-});
-
-describe("graph builder", () => {
-  it("merges 24 items into 16 nodes at balanced", () => {
-    expect(buildGraph(items, relations, { candidates }).nodes).toHaveLength(24);
-    expect(buildGraph(items, relations, { candidates, merge: true }).nodes).toHaveLength(16);
-  });
-
-  it("matches the prototype exactly", () => {
-    expect(graph(buildGraph(items, relations, { candidates }))).toEqual(baseline.graph.balanced.plain);
-    expect(graph(buildGraph(items, relations, { candidates, merge: true }))).toEqual(baseline.graph.balanced.merged);
-  });
-
-  it("matches the prototype when focused on one item", () => {
-    expect(graph(buildGraph(items, relations, { candidates, focus: { id: "jira:SHOP-14", depth: 2 } }))).toEqual(baseline.focus);
-  });
-
-  it("matches the prototype's blockers and connections", () => {
-
-    const blockers = items
-      .map((item) => [item.id, openBlockers(items, relations, item.id).map((b) => b.id)] as const)
-      .filter(([, found]) => found.length > 0);
-    expect(Object.fromEntries(blockers)).toEqual(baseline.openBlockers);
-
-    const connections = connectionsOf(buildGraph(items, relations, { candidates }), "ado:1220");
-    expect(connections.map((g) => ({ label: g.label, items: g.items.map((i) => i.item.id) }))).toEqual(baseline.connections);
   });
 });
 

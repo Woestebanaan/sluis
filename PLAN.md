@@ -2271,7 +2271,10 @@ Dockerfile per app and the chart's skeleton.
 The schemas of section 6, the graph builder and board mapping ported from the prototype, the
 drafts overlay, the tables of section 7, the query compiler and `db:seed`. The sample data's 24
 items merge into 16 nodes with its 8 possible duplicates (`sampleDuplicates` in
-`packages/core/src/sample.ts`, listed by hand; the prototype's matcher is gone).
+`packages/core/src/sample.ts`, listed by hand; the prototype's matcher is gone). The graph
+builder's own filters and its merging were removed on 2026-12-23: only its tests used them, since
+the graph reads the tree from the database (M9). `packages/core/src/graph.ts` keeps what the app
+uses: one item's links by kind for the details, and what blocks an item.
 
 ### M2. Read connectors and sync
 The readers of section 8, the fixture recorder, `sync.poll`, `sync.full` and `placements.rebuild`

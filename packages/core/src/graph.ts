@@ -1,17 +1,12 @@
 /**
- * Graph model for work items and the links between them.
+ * The links between work items as the views name them: each kind's words from either end, the
+ * items that block one, and one item's links grouped by kind for its details.
  *
- * Nodes are WorkItems. Edges come from three places: the parentId on each item
- * (hierarchy), Relation records (blocks, relates, duplicates, ...), and
- * suggested duplicates found by matching (see duplicates.ts). Each relation is
- * stored once, in a fixed direction, as described in the model.
- *
- * With `merge` on, items that are the same work collapse into one node, so the
- * graph shows the work once instead of once per tool.
+ * A link is stored once, in a fixed direction, as the model says (PLAN.md section 6). Everything
+ * comes in as arguments, so this stays pure.
  */
-import { duplicateGroups, type DuplicateCandidate } from "./duplicates";
 import { displayId } from "./board";
-import type { EdgeType, Relation, Source, WorkItem } from "./schemas";
+import type { EdgeType, Relation, RelationType, WorkItem } from "./schemas";
 
 export const EDGE_META: Record<
   EdgeType,
@@ -31,48 +26,6 @@ export const EDGE_META: Record<
   tests: { label: "Tests", outgoing: "Tests", incoming: "Tested by", directed: true },
 };
 
-const EDGE_TYPES = Object.keys(EDGE_META) as EdgeType[];
-
-interface GraphEdge {
-  id: string;
-  from: string;
-  to: string;
-  type: EdgeType;
-  /** The ends live in different tools, so neither tool can store this link; your app does. */
-  crossTool: boolean;
-  relation?: Relation;
-  /** Set on "possible-duplicate" edges. */
-  candidate?: DuplicateCandidate;
-}
-
-interface GraphNode {
-  item: WorkItem;
-  /** The item itself, followed by the items merged into this node. One entry unless `merge` is on. */
-  members: WorkItem[];
-  /** Number of visible edges touching this node. */
-  degree: number;
-  /** Blocked by at least one item that isn't done, counting all items, not only visible ones. */
-  blocked: boolean;
-}
-
-export interface WorkGraph {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  /** With `merge` on: member item id to the id of the node it was merged into. */
-  repOf: Map<string, string>;
-}
-
-export interface GraphFilter {
-  sources?: Source[];
-  types?: EdgeType[];
-  /** Keep only items within `depth` steps of this item, following edges in either direction. */
-  focus?: { id: string; depth: number };
-  /** Suggested duplicates from findDuplicates(). They become "possible-duplicate" edges. */
-  candidates?: DuplicateCandidate[];
-  /** Collapse items that are the same work (duplicates links and suggestions) into one node. */
-  merge?: boolean;
-}
-
 /** Items that block this one and aren't done yet. */
 export function openBlockers(items: WorkItem[], relations: Relation[], itemId: string): WorkItem[] {
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -82,128 +35,52 @@ export function openBlockers(items: WorkItem[], relations: Relation[], itemId: s
     .filter((item): item is WorkItem => item !== undefined && item.status !== "done" && item.status !== "removed");
 }
 
-/** Ids within `depth` steps of `start`, following edges in either direction. */
-function neighborhood(edges: GraphEdge[], start: string, depth: number): Set<string> {
-  const adjacent = new Map<string, string[]>();
-  for (const e of edges) {
-    adjacent.set(e.from, [...(adjacent.get(e.from) ?? []), e.to]);
-    adjacent.set(e.to, [...(adjacent.get(e.to) ?? []), e.from]);
-  }
-  const seen = new Set([start]);
-  let frontier = [start];
-  for (let step = 0; step < depth; step++) {
-    const next: string[] = [];
-    for (const id of frontier) {
-      for (const other of adjacent.get(id) ?? []) {
-        if (!seen.has(other)) {
-          seen.add(other);
-          next.push(other);
-        }
-      }
-    }
-    frontier = next;
-  }
-  return seen;
+/** One link of an item, seen from that item. */
+interface Connection<R extends Relation = Relation> {
+  /** The item at the other end. */
+  item: WorkItem;
+  relation: R;
+  /** The ends live in different tools, so neither tool can store this link; the app does. */
+  crossTool: boolean;
 }
 
-export function buildGraph(items: WorkItem[], relations: Relation[], filter: GraphFilter = {}): WorkGraph {
-  const visibleItems = items
-    .filter((item) => item.status !== "removed")
-    .filter((item) => !filter.sources || filter.sources.includes(item.source.system));
-  const visible = new Map(visibleItems.map((item) => [item.id, item]));
-  const types = new Set(filter.types ?? EDGE_TYPES);
-  const suggested = (filter.candidates ?? []).filter((c) => c.status === "suggested");
+export interface ConnectionGroup<R extends Relation = Relation> {
+  /** "Blocked by", "Relates to": the link's kind, from the item's side. */
+  label: string;
+  items: Connection<R>[];
+}
 
-  // Merged items share the node of the item that represents their group.
-  const repOf = filter.merge ? duplicateGroups(visibleItems, relations, suggested) : new Map<string, string>();
-  const nodeOf = (id: string) => repOf.get(id) ?? id;
+type ItemLink = Exclude<RelationType, "link">;
 
-  const edges: GraphEdge[] = [];
+/** The order the details list the groups in. */
+const GROUP_ORDER = ["Blocked by", "Blocks", "Duplicates", "Duplicated by", "Relates to", "Tests", "Tested by", "Clones", "Cloned by"];
+
+/**
+ * One item's links to the items in `others`, grouped and labelled from that item's side. Parent
+ * and children aren't links here, and a web link leads to no item. A link to an item that isn't
+ * in `others`, or that is removed, is left out, and the same link given twice shows once: the
+ * first of them.
+ */
+export function connectionsOf<R extends Relation>(item: WorkItem, others: readonly WorkItem[], relations: readonly R[]): ConnectionGroup<R>[] {
+  if (item.status === "removed") return [];
+  const byId = new Map(others.filter((other) => other.status !== "removed").map((other) => [other.id, other]));
+  const groups = new Map<string, ConnectionGroup<R>>();
   const seen = new Set<string>();
 
-  const add = (from: string, to: string, type: EdgeType, extra: Pick<GraphEdge, "relation" | "candidate"> = {}) => {
-    const a = visible.get(from);
-    const b = visible.get(to);
-    if (!a || !b || !types.has(type)) return;
-    const [na, nb] = [nodeOf(from), nodeOf(to)];
-    // Links inside a merged group disappear with the group.
-    if (na === nb) return;
-    // Undirected links are stored with sorted ends so the same pair never appears twice.
-    const [x, y] = (EDGE_META[type].directed ? [na, nb] : [na, nb].sort()) as [string, string];
-    const id = `${type}:${x}->${y}`;
-    if (seen.has(id)) return;
-    seen.add(id);
-    edges.push({ id, from: x, to: y, type, crossTool: a.source.system !== b.source.system, ...extra });
-  };
-
-  for (const item of visibleItems) if (item.parentId) add(item.parentId, item.id, "parent");
   for (const relation of relations) {
-    if (relation.type !== "link") add(relation.from, relation.to, relation.type, { relation });
-  }
-  for (const candidate of suggested) add(candidate.a.id, candidate.b.id, "possible-duplicate", { candidate });
-
-  const members = new Map<string, WorkItem[]>();
-  for (const item of visibleItems) {
-    const id = nodeOf(item.id);
-    members.set(id, [...(members.get(id) ?? []), item]);
-  }
-
-  let keep = new Set(members.keys());
-  const focusId = filter.focus ? nodeOf(filter.focus.id) : undefined;
-  if (filter.focus && focusId && members.has(focusId)) keep = neighborhood(edges, focusId, filter.focus.depth);
-  const keptEdges = edges.filter((e) => keep.has(e.from) && keep.has(e.to));
-
-  const degree = new Map<string, number>();
-  for (const e of keptEdges) {
-    degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
-    degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
-  }
-
-  const nodes = [...members.entries()]
-    .filter(([id]) => keep.has(id))
-    .map(([id, group]) => ({
-      item: visible.get(id)!,
-      members: group,
-      degree: degree.get(id) ?? 0,
-      blocked: group.some((item) => openBlockers(items, relations, item.id).length > 0),
-    }));
-
-  return { nodes, edges: keptEdges, repOf };
-}
-
-export interface ConnectionGroup {
-  label: string;
-  items: { item: WorkItem; edge: GraphEdge }[];
-}
-
-const GROUP_ORDER = [
-  "Parent",
-  "Children",
-  "Blocked by",
-  "Blocks",
-  "Duplicates",
-  "Duplicated by",
-  "Possible duplicate",
-  "Relates to",
-  "Tests",
-  "Tested by",
-  "Clones",
-  "Cloned by",
-];
-
-/** The visible links of one item, grouped and labelled from that item's point of view. */
-export function connectionsOf(graph: WorkGraph, itemId: string): ConnectionGroup[] {
-  const byId = new Map(graph.nodes.map((n) => [n.item.id, n.item]));
-  const groups = new Map<string, ConnectionGroup>();
-
-  for (const edge of graph.edges) {
-    const outgoing = edge.from === itemId;
-    if (!outgoing && edge.to !== itemId) continue;
-    const item = byId.get(outgoing ? edge.to : edge.from);
-    if (!item) continue;
-    const label = outgoing ? EDGE_META[edge.type].outgoing : EDGE_META[edge.type].incoming;
+    if (relation.type === "link" || relation.from === relation.to) continue;
+    const outgoing = relation.from === item.id;
+    if (!outgoing && relation.to !== item.id) continue;
+    const other = byId.get(outgoing ? relation.to : relation.from);
+    if (!other) continue;
+    const meta = EDGE_META[relation.type satisfies ItemLink];
+    // A link without a direction is the same link from either end.
+    const key = `${relation.type}:${meta.directed && !outgoing ? "from" : "to"}:${other.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const label = outgoing ? meta.outgoing : meta.incoming;
     const group = groups.get(label) ?? { label, items: [] };
-    group.items.push({ item, edge });
+    group.items.push({ item: other, relation, crossTool: item.source.system !== other.source.system });
     groups.set(label, group);
   }
 
