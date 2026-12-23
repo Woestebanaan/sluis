@@ -27,14 +27,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { answerErrors } from "./errors";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
 import { createFakeWriters } from "./apply/writers";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
+import { testAppDeps } from "./test-support";
 import { registerMemoryRoutes } from "./memories-routes";
 
-const env: ApiEnv = {};
 /** What a field keeps in mind as sluis comes: the rules it comes with, as sluis's. */
 const rulesOf = (field: keyof typeof FIELD_AGENTS) => FIELD_AGENTS[field].rules.map((text) => ({ id: expect.any(String), text, by: "sluis", at: null }));
 
@@ -48,7 +47,7 @@ beforeEach(async () => {
   ({ db, close } = await createTestDb());
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
   memories = memoriesInMemory();
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier, memories: { memories } });
+  app = createPublicApp({ ...testAppDeps(db), applier, memories: { memories } });
 });
 
 afterEach(async () => {
@@ -63,7 +62,7 @@ const viewOf = async (response: Response) => memoriesViewSchema.parse(await resp
 const errorOf = async (response: Response) => ((await response.json()) as { error: string }).error;
 /** The routes on a Hono of the test's own, with what it gives them. */
 const routes = (deps: Omit<Parameters<typeof registerMemoryRoutes>[1], "db">) => {
-  const own = new Hono();
+  const own = new Hono().onError(answerErrors);
   registerMemoryRoutes(own, { db, ...deps });
   return (method: string, at: string, body?: unknown) => own.request(at, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 };

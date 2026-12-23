@@ -65,6 +65,7 @@ import { SettingsFileError, type SettingsStore } from "@planner/settings";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
 import type { z } from "zod";
+import { registerOpenFile } from "./input";
 import { listModels, modelEfforts } from "./model-list";
 
 export interface SettingsRouteDeps {
@@ -269,46 +270,26 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     const body = await formBody(c, settingsConfirmSchema);
     if ("response" in body) return body.response;
     const { lines } = body.value;
-    try {
-      // What the file says is in use only after the yes: checked as a change in the window would be.
-      // The value checked is the one the yes is to: the store refuses the yes when the line says another.
-      const waiting = lines["connections.azureDevOps.organization"];
-      if (typeof waiting === "string") {
-        const organization = await otherOrganization(store.state().values, waiting);
-        if (organization) return c.json({ error: `${organization} Nothing changed.`, fields: { "connections.azureDevOps.organization": organization } }, 409);
-      }
-      await store.confirm(lines);
-    } catch (error) {
-      if (error instanceof SettingsFileError) return c.json({ error: error.message, ...(Object.keys(error.fields).length > 0 ? { fields: error.fields } : {}) }, 409);
-      throw error;
+    // What the file says is in use only after the yes: checked as a change in the window would be.
+    // The value checked is the one the yes is to: the store refuses the yes when the line says another (errors.ts answers that).
+    const waiting = lines["connections.azureDevOps.organization"];
+    if (typeof waiting === "string") {
+      const organization = await otherOrganization(store.state().values, waiting);
+      if (organization) return c.json({ error: `${organization} Nothing changed.`, fields: { "connections.azureDevOps.organization": organization } }, 409);
     }
+    await store.confirm(lines);
     return answer(c);
   });
 
   // Rename them (M36): every line of the file under an id its setting had before gets its id of today, in place. No
   // value in use changes; the store keeps the file as it was beside it first.
   app.post("/api/settings/rename", async (c) => {
-    try {
-      await store.rename();
-    } catch (error) {
-      if (error instanceof SettingsFileError) return c.json({ error: error.message }, 409);
-      throw error;
-    }
+    await store.rename();
     return answer(c);
   });
 
-  // Open settings.jsonc (the command menu's, and a row's gear on the page): the file itself, in
-  // this computer's editor, made first when there's none yet. Which file is the store's to say; nothing in the request names one.
-  app.post("/api/settings/open", async (c) => {
-    if (!deps.open) return c.json({ error: `This sluis can't open a file for you. settings.jsonc is at ${store.file}.` }, 404);
-    try {
-      await store.create();
-      await deps.open(store.file);
-    } catch (error) {
-      return c.json({ error: `settings.jsonc couldn't be opened: ${safeErrorText(error)} It's at ${store.file}.` }, 500);
-    }
-    return c.json({ file: store.file });
-  });
+  // Open settings.jsonc (the command menu's, and a row's gear on the page).
+  registerOpenFile(app, "/api/settings/open", "settings.jsonc", store, deps.open);
 
   /**
    * A model's saved key, for the address the settings have for that model and no other: any

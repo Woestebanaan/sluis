@@ -1,7 +1,8 @@
 /**
  * The public port's routes (PLAN.md section 9). The routes that change Jira or Azure
  * DevOps are in apply/, the only place allowed to import a writer; the rest read, or
- * queue a read (POST /api/sync, POST /api/items/:id/duplicates/scan).
+ * queue a read (POST /api/sync, POST /api/items/:id/duplicates/scan). What a route refuses by
+ * throwing is answered in one place (errors.ts).
  *
  * The drafts panel's routes, which change only this app's drafts, are in drafts-routes.ts, the
  * files I add before a draft sends them in attachment-routes.ts, the chat panel's stored
@@ -11,7 +12,6 @@
  */
 import { aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
 import {
-  StaleRequestError,
   countView,
   decodeActivityCursor,
   readActivity,
@@ -32,11 +32,9 @@ import {
   readTreeLinks,
   resolveView,
   revealInTree,
-  safeErrorText,
   type Db,
 } from "@planner/db";
-import { memoriesInMemory } from "@planner/memories";
-import { exceptionAttributes, log, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
+import { traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
@@ -48,10 +46,11 @@ import { registerMemoryRoutes, type MemoryRouteDeps } from "./memories-routes";
 import { registerSkillRoutes, type SkillRouteDeps } from "./skills-routes";
 import { registerDraftRoutes } from "./drafts-routes";
 import type { ApiEnv } from "./env";
+import { answerErrors } from "./errors";
 import type { EventHub } from "./events";
 import { jsonBody, problemsOf } from "./input";
 import { registerJobRoutes } from "./job-routes";
-import { latestScan, SyncUnavailableError, type JobControl, type NotificationQueue, type ScanRequester, type SyncRequester } from "./jobs";
+import { latestScan, type JobControl, type NotificationQueue, type ScanRequester, type SyncRequester } from "./jobs";
 import { registerNotificationRoutes } from "./notification-routes";
 import { requireSameOrigin } from "./origin";
 import { registerResetRoutes, type ResetControl } from "./reset-routes";
@@ -70,12 +69,12 @@ export interface AppDeps {
   env: ApiEnv;
   events: EventHub;
   sync: SyncRequester;
-  /** Queues a scan of one item's duplicates. Without it, the route says the worker isn't there. */
-  scans?: ScanRequester;
-  /** The settings page's jobs: Run now, the schedules, and what waits. Without it, the page can't start one. */
-  jobs?: JobControl;
-  /** The worker's notify queue, for Settings, Notifications' test (M27, step 8). Without it there's no test. */
-  notifications?: NotificationQueue;
+  /** Queues a scan of one item's duplicates. */
+  scans: ScanRequester;
+  /** The settings page's jobs: Run now, the schedules, and what waits. */
+  jobs: JobControl;
+  /** The notify queue, for Settings, Notifications' test (M27, step 8). */
+  notifications: NotificationQueue;
   /** Applies drafts and direct edits. The only thing here that reaches a writer. */
   applier: Applier;
   /**
@@ -88,19 +87,18 @@ export interface AppDeps {
   values?: () => SettingsValues;
   /**
    * The memories (PLAN.md M30): memories.jsonc in the data folder as its store has it, and what
-   * opens that file in an editor. Without it they're kept in memory, for a test, and are gone
-   * with the process.
+   * opens that file in an editor.
    */
-  memories?: Pick<MemoryRouteDeps, "memories" | "open">;
+  memories: Pick<MemoryRouteDeps, "memories" | "open">;
   /** The skills (PLAN.md M29): skills/ in the data folder, and what opens it and a file of it. Without it there are no routes for them. */
   skills?: Pick<SkillRouteDeps, "skills" | "open">;
   /** Terminals (PLAN.md M31): the terminals themselves (terminals/life.ts), with the clusters they were made with. Without `life` there are only the settings page's routes for them. */
-  terminals?: Pick<TerminalRouteDeps, "clusters" | "life" | "reads">;
+  terminals: Pick<TerminalRouteDeps, "clusters" | "life" | "reads">;
   /** Settings › AI › MCP servers (PLAN.md M32): the servers I added (mcp-servers/servers.ts). Without it there are no routes for them. */
   mcpServers?: McpServers;
   /** Reset on the settings page: the desktop app's, which starts itself again to do it. Without it there's no reset route. */
   reset?: ResetControl;
-  /** How often an idle event stream sends a comment, so proxies keep it open. */
+  /** How often an idle event stream sends a comment, so a stream that's gone is noticed. A test's. */
   heartbeatMs?: number;
 }
 
@@ -148,18 +146,13 @@ export function createPublicApp(deps: AppDeps): Hono {
 
   /**
    * A POST that reads the database from a JSON body. A body that isn't valid, or that no longer
-   * fits the view (a cursor from before it changed), is a 400 that says so.
+   * fits the view (a cursor from before it changed, errors.ts), is a 400 that says so.
    */
   const reads = <T extends z.ZodType>(path: string, schema: T, what: string, read: (value: z.output<T>) => Promise<unknown>) =>
     app.post(path, async (c) => {
       const body = await jsonBody(c, schema, what);
       if ("response" in body) return body.response;
-      try {
-        return c.json(await read(body.value));
-      } catch (error) {
-        if (error instanceof StaleRequestError) return c.json({ error: error.message }, 400);
-        throw error;
-      }
+      return c.json(await read(body.value));
     });
 
   // How many items a view's filters find and how many there are in all: the browser's answer to
@@ -219,12 +212,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   });
 
   app.post("/api/sync", async (c) => {
-    try {
-      return c.json({ status: await deps.sync.requestSync() }, 202);
-    } catch (error) {
-      if (error instanceof SyncUnavailableError) return c.json({ error: error.message }, 503);
-      throw error;
-    }
+    return c.json({ status: await deps.sync.requestSync() }, 202);
   });
 
   // A scan of one item I suspect has a duplicate: the worker compares it with every open item and
@@ -233,13 +221,7 @@ export function createPublicApp(deps: AppDeps): Hono {
     const id = c.req.param("id");
     if (!(await duplicatesOn())) return c.json({ error: DUPLICATES_OFF }, 409);
     if (isTempId(id)) return c.json({ error: "A draft item isn't in the tool yet, so there's nothing to compare it with. Save it first." }, 400);
-    if (!deps.scans) return c.json({ error: "Scans need the worker's job queue, which this api isn't connected to." }, 503);
-    try {
-      return c.json({ status: await deps.scans.requestScan(id) }, 202);
-    } catch (error) {
-      if (error instanceof SyncUnavailableError) return c.json({ error: error.message }, 503);
-      throw error;
-    }
+    return c.json({ status: await deps.scans.requestScan(id) }, 202);
   });
 
   // Its last scan, whichever it was: its own, or the scan of every open item's (latestScan).
@@ -247,13 +229,7 @@ export function createPublicApp(deps: AppDeps): Hono {
     if (!(await duplicatesOn())) return c.json({ state: "none" });
     const id = c.req.param("id");
     const recorded = await readItemScan(deps.db, id);
-    if (!deps.scans) return c.json(latestScan({ state: "none" }, recorded));
-    try {
-      return c.json(latestScan(await deps.scans.scanStatus(id), recorded));
-    } catch (error) {
-      if (error instanceof SyncUnavailableError) return c.json({ error: error.message }, 503);
-      throw error;
-    }
+    return c.json(latestScan(await deps.scans.scanStatus(id), recorded));
   });
 
   registerJobRoutes(app, { db: deps.db, jobs: deps.jobs, timeZone: deps.env.timeZone ?? "UTC", values });
@@ -269,9 +245,9 @@ export function createPublicApp(deps: AppDeps): Hono {
   registerDraftRoutes(app, { db: deps.db });
   registerAttachmentRoutes(app, { db: deps.db });
   registerChatRoutes(app, { db: deps.db });
-  registerMemoryRoutes(app, { db: deps.db, values, ...(deps.memories ?? { memories: memoriesInMemory() }) });
+  registerMemoryRoutes(app, { db: deps.db, values, ...deps.memories });
   if (deps.skills) registerSkillRoutes(app, { db: deps.db, values, ...deps.skills });
-  registerTerminalRoutes(app, { values, sampleData: deps.settings?.sampleData ?? false, ...deps.terminals });
+  registerTerminalRoutes(app, { values, ...deps.terminals });
   if (deps.mcpServers) registerMcpServerRoutes(app, deps.mcpServers);
 
   app.get("/api/events", (c) =>
@@ -289,11 +265,7 @@ export function createPublicApp(deps: AppDeps): Hono {
 
   app.notFound((c) => c.json({ error: `Nothing here: ${c.req.method} ${c.req.path}.` }, 404));
 
-  app.onError((error, c) => {
-    const message = safeErrorText(error);
-    log.error(`${c.req.method} ${c.req.path} failed: ${message}`, exceptionAttributes(error, message));
-    return c.json({ error: "Something went wrong on the server. Check the api's logs." }, 500);
-  });
+  app.onError(answerErrors);
 
   return app;
 }

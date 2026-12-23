@@ -3,12 +3,8 @@ import type { Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
 import type { ResetControl } from "./reset-routes";
-
-const env: ApiEnv = {};
+import { testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -21,14 +17,7 @@ afterEach(async () => {
 });
 
 function app(reset?: ResetControl) {
-  return createPublicApp({
-    db,
-    env,
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued" },
-    applier: createApplier({ db, writers: {}, log: () => {} }),
-    ...(reset ? { reset } : {}),
-  });
+  return createPublicApp({ ...testAppDeps(db), ...(reset ? { reset } : {}) });
 }
 
 /** A reset that only notes what it was asked, and takes one at a time. */

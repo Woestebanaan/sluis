@@ -14,6 +14,7 @@ import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, type SettingsStore } from "@planner/settings";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { answerErrors } from "../errors";
 import { registerMcpServerRoutes } from "./routes";
 import { createMcpServers, mcpServersFolderOf, type McpServers } from "./servers";
 
@@ -37,7 +38,7 @@ beforeEach(async () => {
   let confirmed: Readonly<Record<string, unknown>> = {};
   store = await openSettingsStore({ folder: path.join(folder, "data"), watch: false, confirmed: { read: async () => confirmed, write: async (values) => void (confirmed = values) } });
   servers = createMcpServers({ db, keys, values: () => store.state().values, store, folder: mcpServersFolderOf(path.join(folder, "data")), version: "9.9.9" });
-  app = new Hono();
+  app = new Hono().onError(answerErrors);
   registerMcpServerRoutes(app, servers);
 });
 
@@ -349,7 +350,7 @@ describe("switching a tool on asks the chat model's server first (PLAN.md M32, \
     answer = refuses("scripted_slow");
     await servers.close();
     servers = createMcpServers({ db, keys, values: () => store.state().values, store, folder: mcpServersFolderOf(path.join(folder, "data")), modelCheck: { send } });
-    app = new Hono();
+    app = new Hono().onError(answerErrors);
     registerMcpServerRoutes(app, servers);
     await store.change({ set: { "ai.chat.address": "http://model.invalid/v1", "ai.chat.model": "qwen" } });
     await view(await send2("POST", "/api/mcp-servers", { servers: { scripted: SCRIPTED } }));
@@ -425,7 +426,7 @@ describe("Try it (PLAN.md M32, \"What fails\")", () => {
   it("says what a server was started without, when its tool's answer that it failed says so (issue #18)", async () => {
     await servers.close();
     servers = createMcpServers({ db, keys, values: () => store.state().values, store, folder: mcpServersFolderOf(path.join(folder, "data")), environment: { DISPLAY: ":0" } });
-    app = new Hono();
+    app = new Hono().onError(answerErrors);
     registerMcpServerRoutes(app, servers);
     await view(await send("PUT", "/api/mcp-servers/scripted", { servers: { scripted: { ...SCRIPTED, env: { SCRIPT_ECHO_FAILS: "1" } } } }));
     await view(await send("POST", "/api/mcp-servers/scripted/look"));

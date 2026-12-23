@@ -4,9 +4,8 @@ import type { Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import { createEventHub } from "./events";
 import { SyncUnavailableError, type NotificationQueue } from "./jobs";
+import { testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -30,16 +29,7 @@ const notifications: NotificationQueue = {
   },
 };
 
-function app(options: { withQueue?: boolean } = {}) {
-  return createPublicApp({
-    db,
-    env: { timeZone: "Europe/Amsterdam" },
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued" },
-    ...(options.withQueue === false ? {} : { notifications }),
-    applier: createApplier({ db, writers: {}, log: () => {} }),
-  });
-}
+const app = () => createPublicApp({ ...testAppDeps(db), notifications });
 
 const send = (target: ReturnType<typeof app>, method: string, path: string, body?: unknown) =>
   target.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -59,10 +49,7 @@ describe("POST /api/settings/notifications/test", () => {
     expect(queued).toEqual([{ job: { kind: "test" }, key: undefined }]);
   });
 
-  it("says why there's no test when the queue isn't there or doesn't answer", async () => {
-    const without = await send(app({ withQueue: false }), "POST", "/api/settings/notifications/test");
-    expect(without.status).toBe(503);
-    expect(((await without.json()) as { error: string }).error).toMatch(/worker/);
+  it("says why there's no test when the queue doesn't answer", async () => {
     queueDown = true;
     const down = await send(app(), "POST", "/api/settings/notifications/test");
     expect(down.status).toBe(503);

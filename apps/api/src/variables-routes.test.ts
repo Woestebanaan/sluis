@@ -13,8 +13,7 @@ import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, type SettingsStore } from "@planner/settings";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import { createEventHub } from "./events";
+import { testAppDeps } from "./test-support";
 
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 const machine = () => Promise.resolve({ address: "192.0.2.10", clusterAddress: "192.0.2.1", name: "planner", user: "sanne", home: "/Users/sanne", system: "macos" as const });
@@ -39,11 +38,7 @@ afterEach(async () => {
 
 function app(open?: (file: string) => Promise<void>) {
   return createPublicApp({
-    db,
-    env: {},
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued" },
-    applier: createApplier({ db, writers: {}, log: () => {} }),
+    ...testAppDeps(db),
     settings: { keys, sampleData: false, store, followed: async () => void (followed += 1), ...(open ? { open } : {}) },
   });
 }

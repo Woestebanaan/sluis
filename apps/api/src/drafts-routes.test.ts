@@ -5,10 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
 import { createFakeWriters } from "./apply/writers";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
-
-const env: ApiEnv = {};
+import { testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -18,7 +15,7 @@ beforeEach(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier });
+  app = createPublicApp({ ...testAppDeps(db), applier });
 });
 
 afterEach(async () => {

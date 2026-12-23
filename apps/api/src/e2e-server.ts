@@ -33,6 +33,7 @@
 import { serve } from "@hono/node-server";
 import {
   AGENT_TOKEN_HEADER,
+  DAY_MS,
   DUPLICATE_PAIR_SEPARATOR,
   JOB_QUEUES,
   jobCrons,
@@ -73,7 +74,6 @@ import { createMcpServers, mcpServersFolderOf } from "./mcp-servers/servers";
 import { followChatContext } from "./chat-context";
 import { followSettings } from "./settings-follow";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const PORT = Number(process.env.PORT ?? 18080);
 const INTERNAL_PORT = Number(process.env.INTERNAL_PORT ?? 18081);
 /** The agent's token in the end-to-end tests. Not a secret: it only opens this in-memory api's agent port. */

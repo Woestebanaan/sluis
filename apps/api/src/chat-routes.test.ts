@@ -7,10 +7,7 @@ import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
 import { registerChatRoutes } from "./chat-routes";
 import { createFakeWriters } from "./apply/writers";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
-
-const env: ApiEnv = {};
+import { testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -19,7 +16,7 @@ let app: ReturnType<typeof createPublicApp>;
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier });
+  app = createPublicApp({ ...testAppDeps(db), applier });
 });
 
 afterEach(async () => {

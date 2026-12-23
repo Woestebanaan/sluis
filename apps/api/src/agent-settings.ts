@@ -42,16 +42,15 @@ export const settingsStateForAgent = (state: SettingsStateForAgent): SettingsSta
 export interface AgentSettingsDeps {
   db: Db;
   values: () => SettingsValues;
-  /** Without it, every value counts as its default's and the file has nothing wrong. */
-  state?: (() => SettingsStateForAgent) | undefined;
-  sampleData?: boolean | undefined;
+  state: () => SettingsStateForAgent;
+  sampleData: boolean;
   now: () => Date;
 }
 
 export async function readAgentSettings(deps: AgentSettingsDeps, section?: AgentSettingsSection): Promise<AgentSettingsReading> {
   const { db } = deps;
   const values = deps.values();
-  const state: SettingsStateForAgent = deps.state?.() ?? { from: {}, held: {}, problems: [], withoutFile: {} };
+  const state = deps.state();
   const queues = JOB_KEYS.map((key) => JOB_QUEUES[key]);
   const [secrets, syncs, runs, networks, terminals] = await Promise.all([listSecrets(db), listSyncStates(db), readJobRuns(db, queues), readClusterNetworks(db), listTerminals(db)]);
   return agentSettingsReading(
@@ -63,7 +62,7 @@ export async function readAgentSettings(deps: AgentSettingsDeps, section?: Agent
       from: state.from,
       held: state.held,
       problems: state.problems,
-      sampleData: deps.sampleData ?? false,
+      sampleData: deps.sampleData,
       secrets: secretsView(secrets, secretsUsed(SETTINGS, values), secretsOfKinds(values["terminals.pods"])),
       syncs: syncs.map((sync) => ({ source: sync.source, project: sync.project, lastPollAt: sync.lastPollAt?.toISOString() ?? null, lastFullAt: sync.lastFullAt?.toISOString() ?? null, lastError: sync.lastError })),
       jobs: JOB_KEYS.map((key) => {

@@ -4,12 +4,8 @@ import { finishJobRun, noteJobRun, startJobRun, type Db } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
 import { SyncUnavailableError, type JobControl } from "./jobs";
-
-const env: ApiEnv = { timeZone: "Europe/Amsterdam" };
+import { testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -57,17 +53,7 @@ const jobs: JobControl = {
   nextRuns: () => new Map([[JOB_QUEUES.full, NEXT]]),
 };
 
-function app(options: { withJobs?: boolean } = {}) {
-  return createPublicApp({
-    db,
-    env,
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued" },
-    ...(options.withJobs === false ? {} : { jobs }),
-    applier: createApplier({ db, writers: {}, log: () => {} }),
-    values: () => settings.values(),
-  });
-}
+const app = () => createPublicApp({ ...testAppDeps(db), env: { timeZone: "Europe/Amsterdam" }, jobs, values: () => settings.values() });
 
 const send = (target: ReturnType<typeof app>, method: string, path: string, body?: unknown) =>
   target.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -99,7 +85,6 @@ describe("GET /api/jobs", () => {
     const overview = jobsOverviewSchema.parse(await (await send(app(), "GET", "/api/jobs")).json());
     expect(overview.connected).toBe(false);
     expect(overview.jobs.every((job) => job.queued === 0)).toBe(true);
-    expect(jobsOverviewSchema.parse(await (await send(app({ withJobs: false }), "GET", "/api/jobs")).json()).connected).toBe(false);
   });
 });
 
@@ -142,7 +127,6 @@ describe("POST /api/jobs/:key/run", () => {
     const response = await send(app(), "POST", "/api/jobs/poll/run");
     expect(response.status).toBe(503);
     expect(((await response.json()) as { error: string }).error).toContain("Start the worker");
-    expect((await send(app({ withJobs: false }), "POST", "/api/jobs/poll/run")).status).toBe(503);
   });
 });
 
@@ -162,7 +146,6 @@ describe("POST /api/jobs/:key/stop", () => {
     expect((await send(app(), "POST", "/api/jobs/nonsense/stop")).status).toBe(404);
     queueDown = true;
     expect((await send(app(), "POST", "/api/jobs/scanAll/stop")).status).toBe(503);
-    expect((await send(app({ withJobs: false }), "POST", "/api/jobs/scanAll/stop")).status).toBe(503);
   });
 });
 

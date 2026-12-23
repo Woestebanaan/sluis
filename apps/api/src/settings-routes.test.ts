@@ -14,11 +14,8 @@ import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, readSettingsText, type SettingsStore } from "@planner/settings";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
+import { testAppDeps } from "./test-support";
 
-const env: ApiEnv = {};
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 
 let db: Db;
@@ -45,11 +42,7 @@ afterEach(async () => {
 
 function app(options: { keys?: SettingsKeys; sampleData?: boolean; followed?: () => Promise<void>; open?: (file: string) => Promise<void>; send?: typeof fetch } = {}) {
   return createPublicApp({
-    db,
-    env,
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued" },
-    applier: createApplier({ db, writers: {}, log: () => {} }),
+    ...testAppDeps(db),
     settings: {
       keys: options.keys ?? keys,
       sampleData: options.sampleData ?? false,

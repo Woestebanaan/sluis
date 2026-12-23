@@ -29,6 +29,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createInternalApp } from "./internal";
 import type { NotificationQueue, ScanRequester } from "./jobs";
+import { quietJobs } from "./test-support";
 import { agentSettingsOverviewSchema, agentSettingsSectionSchema, FIELD_AGENTS, FIELD_NAMES, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, fieldTextSchema, MemoriesFileError, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
@@ -43,7 +44,24 @@ let settings: ReturnType<typeof testSettings>;
 /** The memories this port reads and proposes on, kept in memory: a test changes them as the page would. */
 let memories: MemoriesStore;
 /** The internal port on those settings and memories, with whatever else a test gives it. */
-const internal = (more: Partial<Parameters<typeof createInternalApp>[0]> = {}) => createInternalApp({ db, token: TOKEN, log: () => {}, values: settings.values, memories, ...more });
+const internal = (more: Partial<Parameters<typeof createInternalApp>[0]> = {}) =>
+  createInternalApp({
+    db,
+    token: TOKEN,
+    log: () => {},
+    values: settings.values,
+    memories,
+    // The rest reaches nothing until a test hands in its own: no key, a settings file with nothing in it, no skill, a quiet job queue, no MCP server's tool and no terminal to read.
+    keys: {},
+    settingsState: () => ({ from: {}, held: {}, problems: [], withoutFile: DEFAULT_SETTINGS }),
+    sampleData: false,
+    skills: { list: async () => [], read: async () => ({ problem: "There are no skills here." }), change: () => Promise.reject(new Error("There are no skills here.")) },
+    scans: quietJobs,
+    notifications: quietJobs,
+    mcp: { agentTools: async () => [], agentCall: () => Promise.reject(new Error("No MCP server is here.")), release: () => {} },
+    terminalReads: { ask: async () => ({ error: "No terminal is here.", status: 404 }), wait: async () => ({ error: "No terminal is here.", status: 404 }), cancel: () => {} },
+    ...more,
+  });
 
 beforeAll(async () => {
   ({ db, close } = await createTestDb());
@@ -158,26 +176,6 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
   it("can't be changed from here: the agent's port has no route for it", async () => {
     for (const method of ["PATCH", "PUT", "POST", "DELETE"]) expect([method, (await call(method, "/internal/memories/title", { on: false })).status]).toEqual([method, 404]);
     expect((await read("title")).memory).toMatchObject({ on: true, asCame: true });
-  });
-
-  it("is as sluis comes with it for an api that was handed no memories", async () => {
-    const bare = createInternalApp({ db, token: TOKEN, log: () => {}, values: settings.values });
-    const get = async (path: string) => (await bare.request(path, { headers: { [AGENT_TOKEN_HEADER]: TOKEN } })).json();
-    await saveFieldMemory(memories, "title", { entries: [{ text: "Titles are in Dutch." }] }, "me", new Date("2026-12-12T09:00:00Z"));
-    try {
-      expect(fieldAgentPressSchema.parse(await get("/internal/memories/title")).memory).toMatchObject({ task: FIELD_AGENTS.title.task, entries: rulesOf("title"), asCame: true });
-      const all = fieldAgentsResponseSchema.parse(await get("/internal/memories"));
-      expect(all.knowledge).toEqual({ entries: [] });
-      expect(all.knowledgeOn).toBe(true);
-      expect(all.fields.filter((one) => one.memory).map((one) => one.field)).toEqual(["title", "description", "newTitle", "newDescription"]);
-      // And it has nothing to keep a proposal in, with asking off: said, and nothing kept.
-      settings.set({ "ai.memories.askBeforeSaving": false });
-      const refused = await bare.request("/internal/memories/title/proposals", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify({ action: "add", text: "No ids." }) });
-      expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([409, "This api has no memories to change. Tell the person: it's theirs to fix, under Memories."]);
-    } finally {
-      settings.set({ "ai.memories.askBeforeSaving": true });
-      await removeFieldMemory(memories, "title");
-    }
   });
 });
 
@@ -571,12 +569,6 @@ describe("the skills (PLAN.md M29)", () => {
     expect((await ask("POST", "/internal/skills/web/proposals", { action: "change", find: "Read it.", replace: "Read it all." }))[1]).toMatchObject({ waits: false, on: true });
     expect((await ask("GET", "/internal/skills/web"))[1]).toMatchObject({ text: "Read it all." });
   });
-
-  it("are none for an api that was handed none", async () => {
-    skilled = internal();
-    expect(await ask("GET", "/internal/skills")).toEqual([200, { enabled: true, asks: true, skills: [] }]);
-    expect((await ask("POST", "/internal/skills/pages/proposals", NEW))[0]).toBe(409);
-  });
 });
 
 describe("looking back at a conversation (PLAN.md M29, step 2)", () => {
@@ -860,7 +852,7 @@ describe("the internal port's route table", () => {
   });
 
   it("won't start with a token too short to be safe", () => {
-    expect(() => createInternalApp({ db, token: "short" })).toThrow(/too short/);
+    expect(() => internal({ token: "short" })).toThrow(/too short/);
   });
 });
 
@@ -1036,8 +1028,6 @@ describe("the reads", () => {
     expect(failed.note).toMatch(/judge didn't answer/);
     const waited = duplicatesResponseSchema.parse(await (await internal({ scans: slow, scanWaitMs: 300 }).request("/internal/analyze", { method: "POST", headers, body })).json());
     expect(waited.note).toMatch(/still running/);
-    const noWorker = await internal().request("/internal/analyze", { method: "POST", headers, body });
-    expect(noWorker.status).toBe(503);
   });
 
   it("analyze says so while duplicate detection is off, without scanning", async () => {
@@ -1202,11 +1192,6 @@ describe("a terminal's screen, read once for each yes (PLAN.md M33)", () => {
     expect(waitedMs).toBe(1234);
     await post(reading, "/internal/terminal-reads/read_1/cancel");
     expect(stopped).toEqual(["read_1"]);
-  });
-
-  it("refuses a read where the api handed it no way to one", async () => {
-    const response = await post(internal(), "/internal/terminal-reads", { terminal: "ab12" });
-    expect([response.status, await response.json()]).toEqual([409, { error: "sluis reads no terminal's screen here." }]);
   });
 });
 

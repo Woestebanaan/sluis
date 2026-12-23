@@ -1,12 +1,12 @@
 /**
- * "Sync now" and "Scan for duplicates" queue the same read-only work the worker does on its
- * own. The worker runs it; the api only drops a row in the queue, and holds no tool token for this.
- * The settings page's jobs go through here too: Run now queues a job, Stop cancels the scan of
- * every open item, the schedules I set go into pg-boss, and it says what waits and when each
- * scheduled job runs next.
+ * The job queue as the routes use it (PLAN.md section 12). "Sync now" and "Scan for duplicates"
+ * queue the same read-only work the background jobs (apps/worker) do on their own schedule: a
+ * route only drops a row in the queue, and holds no tool token for this. The settings page's
+ * jobs go through here too: Run now queues a job, Stop cancels the scan of every open item, the
+ * schedules I set go into pg-boss, and it says what waits and when each scheduled job runs next.
  *
- * jobsOn sends through the worker's queue, the only one there is: the worker's jobs run in this
- * same process (apps/desktop, PLAN.md milestone 25).
+ * jobsOn sends through the one queue there is: the jobs run in this same process, which starts
+ * the queue (apps/desktop, PLAN.md milestone 25).
  */
 import { JOB_QUEUES, jobCrons, type ItemScan, type JobSchedules, type JobStopStatus, type NotifyJob, type RunnableJob, type StoppableJob } from "@planner/core";
 import { safeErrorText, scheduleJobs } from "@planner/db";

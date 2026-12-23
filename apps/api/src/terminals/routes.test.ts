@@ -8,14 +8,15 @@ import { clustersViewSchema, DEFAULT_SETTINGS, type SettingsValues } from "@plan
 import { KubeconfigError, pretendClusters, type Clusters } from "@planner/clusters";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import { answerErrors } from "../errors";
 import { registerTerminalRoutes } from "./routes";
 
 const ADDRESS = "https://pretend.example.com:6443";
 const READY = { name: "sluis-pretend", server: ADDRESS };
 
-function appWith(settings: Partial<SettingsValues>, clusters?: Clusters) {
-  const app = new Hono();
-  registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, ...(clusters ? { clusters } : {}) });
+function appWith(settings: Partial<SettingsValues>, clusters: Clusters = pretendClusters()) {
+  const app = new Hono().onError(answerErrors);
+  registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), clusters });
   const view = async () => clustersViewSchema.parse(await (await app.request("/api/terminals/clusters")).json());
   const look = (body: unknown) => app.request("/api/terminals/clusters/look", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return { app, view, look };

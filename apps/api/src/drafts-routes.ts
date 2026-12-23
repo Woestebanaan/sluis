@@ -5,22 +5,17 @@
  * drafts, so they sit behind the same checks as everything here.
  */
 import { createDraftsRequestSchema, draftListParamsSchema, draftProblemText, editDraftRequestSchema, fieldEditRequestSchema } from "@planner/core";
-import { draftEntries, editDraft, editItemFields, listDrafts, notifyEvent, safeErrorText, saveDrafts, type Clock, type Db } from "@planner/db";
+import { draftEntries, editDraft, editItemFields, listDrafts, notifyEvent, saveDrafts, type Clock, type Db } from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { Hono } from "hono";
+import { tellPages } from "./events";
 import { newId } from "./ids";
 import { jsonBody, problemsOf } from "./input";
 
 export function registerDraftRoutes(app: Hono, { db }: { db: Db }): void {
   const clock: Clock = { now: () => new Date(), newId };
 
-  const announce = async () => {
-    try {
-      await notifyEvent(db, { type: "drafts.changed" });
-    } catch (error) {
-      log.info(`Couldn't announce a change to open pages: ${safeErrorText(error)}`);
-    }
-  };
+  const announce = () => tellPages(() => notifyEvent(db, { type: "drafts.changed" }), "Couldn't announce a change to open pages", (line) => log.info(line));
 
   app.get("/api/drafts", async (c) => {
     const params = draftListParamsSchema.safeParse(c.req.query());

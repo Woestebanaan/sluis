@@ -4,12 +4,9 @@ import { recordItemScan, saveBoards, saveDetectedMe, saveNamedSecret, saveSprint
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
 import { createEventHub, type EventHub } from "./events";
 import { latestScan, scanOf, SyncUnavailableError, type ScanRequester, type SyncRequester } from "./jobs";
-
-const env: ApiEnv = {};
+import { quietJobs, testAppDeps } from "./test-support";
 
 /** Keys for this test only: they seal the pretend tokens below in its in-memory database. */
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
@@ -39,8 +36,7 @@ afterAll(async () => {
   await close();
 });
 
-const sync: SyncRequester = { requestSync: async () => "queued" };
-const deps = () => ({ db, env, events: createEventHub(), sync, applier: createApplier({ db, writers: {}, log: () => {} }), values: () => settings.values() });
+const deps = () => ({ ...testAppDeps(db), values: () => settings.values() });
 
 const request = (path = "/api/meta") => createPublicApp(deps()).request(path);
 
@@ -242,7 +238,7 @@ describe("the read routes", () => {
 });
 
 describe("scanning one item for duplicates", () => {
-  const app = (scans?: ScanRequester) => createPublicApp({ ...deps(), ...(scans ? { scans } : {}) });
+  const app = (scans: ScanRequester) => createPublicApp({ ...deps(), scans });
   const post = async (target: ReturnType<typeof app>, id: string) =>
     target.request(`/api/items/${encodeURIComponent(id)}/duplicates/scan`, { method: "POST" });
   const get = async (target: ReturnType<typeof app>, id: string) =>
@@ -261,19 +257,16 @@ describe("scanning one item for duplicates", () => {
     expect(await (await get(app(scans), "jira:SHOP-14")).json()).toMatchObject({ state: "done", found: 5, judged: 3 });
   });
 
-  it("refuses a draft item, and says when there's no worker queue", async () => {
-    const scans: ScanRequester = { requestScan: async () => "queued", scanStatus: async () => ({ state: "none" }) };
-    const draft = await post(app(scans), "tmp_new1");
+  it("refuses a draft item", async () => {
+    const draft = await post(app(quietJobs), "tmp_new1");
     expect(draft.status).toBe(400);
     expect(((await draft.json()) as { error: string }).error).toMatch(/isn't in the tool yet/);
-    expect((await post(app(), "jira:SHOP-14")).status).toBe(503);
-    expect(await (await get(app(), "jira:SHOP-14")).json()).toEqual({ state: "none" });
   });
 
   it("refuses while duplicate detection is off, and meta says it's off", async () => {
     const asked: string[] = [];
     const scans: ScanRequester = { requestScan: async (id) => (asked.push(id), "queued"), scanStatus: async () => ({ state: "running" }) };
-    const off = createPublicApp({ ...deps(), scans });
+    const off = app(scans);
     settings.set({ "ai.duplicates.enabled": false });
     try {
       const response = await post(off, "jira:SHOP-14");
@@ -309,7 +302,7 @@ describe("an item's last scan", () => {
 
     // Through the route: recorded in item_scans by any scan.
     await recordItemScan(db, "jira:SHOP-14", { found: 3, at: at("09:00") });
-    const route = createPublicApp({ ...deps(), scans: { requestScan: async () => "queued", scanStatus: async () => ({ state: "none" }) } });
+    const route = createPublicApp(deps());
     expect(await (await route.request(`/api/items/${encodeURIComponent("jira:SHOP-14")}/duplicates/scan`, {})).json()).toEqual({ state: "done", finishedAt: at("09:00").toISOString(), found: 3 });
   });
 });

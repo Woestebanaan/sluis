@@ -104,6 +104,7 @@ import {
   type Db,
 } from "@planner/db";
 import { inSpan, log as defaultLog, trace, type Tracer } from "@planner/telemetry";
+import { tellPages } from "../events";
 import { newId as defaultNewId } from "../ids";
 
 export type Writers = Partial<Record<Source, ToolWriter>>;
@@ -169,13 +170,7 @@ export function createApplier(deps: ApplierDeps): Applier {
     return run;
   };
 
-  const announce = async () => {
-    try {
-      await notifyEvent(db, { type: "drafts.changed" });
-    } catch (error) {
-      log(`Couldn't announce a change to open pages: ${safeErrorText(error)}`);
-    }
-  };
+  const announce = () => tellPages(() => notifyEvent(db, { type: "drafts.changed" }), "Couldn't announce a change to open pages", log);
 
   /** People named in a change, with their account in the tool it goes to. */
   async function contextFor(op: DraftOp, system: Source): Promise<WriteContext> {

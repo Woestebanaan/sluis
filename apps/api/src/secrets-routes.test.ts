@@ -15,12 +15,9 @@ import { openSettingsStore, type SettingsStore } from "@planner/settings";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
 import { registerSecretRoutes } from "./secrets-routes";
+import { testAppDeps } from "./test-support";
 
-const env: ApiEnv = {};
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 const NOW = new Date("2026-12-11T10:00:00Z");
 const jira = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] };
@@ -48,11 +45,7 @@ afterEach(async () => {
 /** The whole public api, as the app's window reaches it. */
 function app(options: { keys?: SettingsKeys } = {}) {
   return createPublicApp({
-    db,
-    env,
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued" },
-    applier: createApplier({ db, writers: {}, log: () => {} }),
+    ...testAppDeps(db),
     settings: { keys: options.keys ?? keys, sampleData: false, store, changed: async (what) => void followed.push(what) },
   });
 }

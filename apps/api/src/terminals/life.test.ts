@@ -16,6 +16,7 @@ import { proposeTerminal, readTerminalManifest, readTerminalProposal, saveNamedS
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { answerErrors } from "../errors";
 import { createEventHub } from "../events";
 import { createTerminals, TERMINALS_OFF, type Terminals, type TerminalsDeps } from "./life";
 import type { McpAnswer } from "./mcp";
@@ -91,8 +92,8 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
   const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
   const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}), ...(valuesFor ? { valuesFor } : {}), ...(copiesAskBytes ? { copiesAskBytes } : {}) });
   made.push(life);
-  const app = new Hono();
-  registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
+  const app = new Hono().onError(answerErrors);
+  registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), clusters, life, heartbeatMs });
   const json = (method: string, path: string, body?: unknown) => app.request(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
   const start = (body: Record<string, unknown> = {}) => json("POST", "/api/terminals", { kind: "Shell", context: "sluis-pretend", ...body });
   const started = async (body: Record<string, unknown> = {}): Promise<Terminal> => {
@@ -1198,10 +1199,11 @@ describe("a terminal's screen, read by the agent once for each yes (PLAN.md M33)
   const values = () => ({ ...DEFAULT_SETTINGS, ...settings });
   /** A world with the reads, and the routes that answer them as the app's own window does. */
   const reading = (waitMs = 60_000) => {
-    const w = world();
+    const clusters = pretendClusters();
+    const w = world(clusters);
     const reads = createTerminalReads({ life: w.life, values, waitMs });
-    const app = new Hono();
-    registerTerminalRoutes(app, { values, sampleData: true, life: w.life, reads });
+    const app = new Hono().onError(answerErrors);
+    registerTerminalRoutes(app, { values, clusters, life: w.life, reads });
     return { ...w, reads, app };
   };
 

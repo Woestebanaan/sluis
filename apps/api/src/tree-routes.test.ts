@@ -3,11 +3,7 @@ import { seedSampleData, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
-
-const env: ApiEnv = {};
+import { testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -15,7 +11,7 @@ let app: ReturnType<typeof createPublicApp>;
 beforeAll(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued" }, applier: createApplier({ db, writers: {}, log: () => {} }) });
+  app = createPublicApp(testAppDeps(db));
 });
 afterAll(async () => {
   await close();

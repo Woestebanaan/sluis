@@ -66,10 +66,8 @@ import type { ReadRefused, TerminalReads } from "./reads";
 export interface TerminalRouteDeps {
   /** The settings in use. */
   values: () => SettingsValues;
-  /** The app runs on sample data (CONNECTORS_MODE=fixtures): the clusters are pretend ones too, and no cluster is reached. */
-  sampleData: boolean;
-  /** The clusters, when they're neither kubectl's nor the pretend ones: a test's, or the ones the terminals' life was made with. */
-  clusters?: Clusters;
+  /** The clusters: the ones the terminals' life was made with (`clustersFor`). */
+  clusters: Clusters;
   /** The terminals themselves. Without it there are only the settings page's routes. */
   life?: Terminals;
   /** The reads of a screen the agent asked for (reads.ts). Without it, none is listed or answered. */
@@ -104,7 +102,7 @@ const TICKED_LIST_MS = 10 * 60_000;
 const TICKED_LISTS = 50;
 
 export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void {
-  const clusters = deps.clusters ?? clustersFor(deps.sampleData);
+  const { clusters } = deps;
   const separator = path.delimiter === ";" ? ";" : ":";
   /** Ticked files kept for a download, by the word its address carries: each for a few minutes, and only so many at once. */
   const tickedLists = new Map<string, { terminal: string; paths: string[]; until: number }>();
@@ -131,43 +129,36 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   const { life } = deps;
   if (!life) return;
 
-  /** Answers a refusal in its own words; anything else is the server's to log. */
-  const refused = (c: Context, error: unknown): Response => {
-    if (error instanceof TerminalRefusal) return c.json({ error: error.message }, error.status);
-    throw error;
-  };
+  /** A route on what its address names by `:id`. A name sluis never made is looked up nowhere: it's a 404 in `missing`'s words. */
+  const byId =
+    (nameIn: (c: Context) => string | undefined, missing: string) =>
+    (work: (c: Context, id: string) => Response | Promise<Response>) =>
+    (c: Context) => {
+      const id = nameIn(c);
+      return id ? work(c, id) : c.json({ error: missing }, 404);
+    };
 
   // My click: switching a context on, or Test again. The test container runs on that cluster, then goes.
   app.post("/api/terminals/clusters/network", async (c) => {
     const context = await jsonBody(c, enabledContextSchema, "context");
     if ("response" in context) return context.response;
-    try {
-      return c.json((await life.testNetwork(context.value)) satisfies ClusterNetwork);
-    } catch (error) {
-      return refused(c, error);
-    }
+    return c.json((await life.testNetwork(context.value)) satisfies ClusterNetwork);
   });
 
   // A screen the agent asked to read: my Allow this once, or my Don't allow (PLAN.md M33). Each read asks again.
   const { reads } = deps;
   if (reads) {
-    const readId = (c: Context) => z.string().min(1).max(60).safeParse(c.req.param("id")).data;
+    const onRead = byId((c) => z.string().min(1).max(60).safeParse(c.req.param("id")).data, "There's no such read of a terminal.");
     const answered = (c: Context, result: TerminalRead | ReadRefused) => ("error" in result ? c.json({ error: result.error }, result.status) : c.json(result));
     app.get("/api/terminals/reads", (c) => c.json({ reads: reads.list() }));
-    app.post("/api/terminals/reads/:id/allow", async (c) => {
-      const id = readId(c);
-      return id ? answered(c, await reads.allow(id)) : c.json({ error: "There's no such read of a terminal." }, 404);
-    });
-    app.post("/api/terminals/reads/:id/decline", (c) => {
-      const id = readId(c);
-      return id ? answered(c, reads.decline(id)) : c.json({ error: "There's no such read of a terminal." }, 404);
-    });
+    app.post("/api/terminals/reads/:id/allow", onRead(async (c, id) => answered(c, await reads.allow(id))));
+    app.post("/api/terminals/reads/:id/decline", onRead((c, id) => answered(c, reads.decline(id))));
   }
 
   /**
    * A download, streamed as `produce` writes it, a piece taken before the next is asked for. A
-   * refusal before the first byte is answered with its words; one after it ends the download
-   * short, which the browser says failed.
+   * refusal before the first byte is answered with its words, as every refusal of life.ts here is
+   * (its TerminalRefusal; errors.ts); one after it ends the download short, which the browser says failed.
    */
   const download = async (c: Context, name: string, type: string, produce: (write: (piece: Buffer) => Promise<void>) => Promise<void>): Promise<Response> => {
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>(undefined, { highWaterMark: 4 }, { highWaterMark: 4 });
@@ -191,7 +182,7 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
       },
     );
     const before = await Promise.race([first.then(() => undefined), done.then(() => undefined, (error: unknown) => ({ error }))]);
-    if (before && "error" in before) return refused(c, before.error);
+    if (before && "error" in before) throw before.error;
     done.catch((error: unknown) => {
       if (!(error instanceof TerminalRefusal)) log.error(`A terminal's download broke off: ${safeErrorText(error)}`);
     });
@@ -209,7 +200,7 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     const id = c.req.param("id") ?? "";
     return ID.test(id) ? id : undefined;
   };
-  const NO_SUCH = "There's no such terminal. It was removed, or the address is wrong.";
+  const onTerminal = byId(idOf, "There's no such terminal. It was removed, or the address is wrong.");
 
   app.get("/api/terminals", async (c) => c.json({ terminals: await life.list() } satisfies TerminalsView));
 
@@ -217,22 +208,14 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   app.post("/api/terminals", async (c) => {
     const body = await jsonBody(c, terminalStartSchema, "start");
     if ("response" in body) return body.response;
-    try {
-      return c.json(await life.start(body.value), 201);
-    } catch (error) {
-      return refused(c, error);
-    }
+    return c.json(await life.start(body.value), 201);
   });
 
   // A folder of mine as it would be copied, shown in New terminal before my Start: refused as a start would refuse it. Read only.
   app.post("/api/terminals/folder", async (c) => {
     const body = await jsonBody(c, startFolderSchema.pick({ path: true }), "folder");
     if ("response" in body) return body.response;
-    try {
-      return c.json(await life.folder(body.value.path));
-    } catch (error) {
-      return refused(c, error);
-    }
+    return c.json(await life.folder(body.value.path));
   });
 
   // What an item would give a terminal as its task, shown in New terminal before my Start. Read only.
@@ -243,83 +226,34 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
   });
 
   // A terminal the agent proposed, for its card in the chat panel, and my Don't start (PLAN.md M31). My Start is a start above, with the proposal's id.
-  const proposalId = (c: Context) => {
+  const onProposal = byId((c) => {
     const id = c.req.param("id") ?? "";
     return /^tpr_[0-9a-f-]{36}$/.test(id) ? id : undefined;
-  };
-  const NO_PROPOSAL = "There's no proposed terminal with that id.";
-  app.get("/api/terminals/proposals/:id", async (c) => {
-    const id = proposalId(c);
-    if (!id) return c.json({ error: NO_PROPOSAL }, 404);
-    try {
-      return c.json(await life.proposal(id));
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
-  app.post("/api/terminals/proposals/:id/decline", async (c) => {
-    const id = proposalId(c);
-    if (!id) return c.json({ error: NO_PROPOSAL }, 404);
-    try {
-      return c.json(await life.decline(id));
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
+  }, "There's no proposed terminal with that id.");
+  app.get("/api/terminals/proposals/:id", onProposal(async (c, id) => c.json(await life.proposal(id))));
+  app.post("/api/terminals/proposals/:id/decline", onProposal(async (c, id) => c.json(await life.decline(id))));
 
-  app.post("/api/terminals/:id/stop", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
-    try {
-      return c.json(await life.stop(id));
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
+  app.post("/api/terminals/:id/stop", onTerminal(async (c, id) => c.json(await life.stop(id))));
 
-  app.delete("/api/terminals/:id", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
-    try {
-      await life.remove(id, { forget: c.req.query("forget") === "true" });
-      return c.json({ ok: true });
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
+  app.delete("/api/terminals/:id", onTerminal(async (c, id) => {
+    await life.remove(id, { forget: c.req.query("forget") === "true" });
+    return c.json({ ok: true });
+  }));
 
-  app.post("/api/terminals/:id/seen", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
-    try {
-      await life.seen(id);
-      return c.json({ ok: true });
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
+  app.post("/api/terminals/:id/seen", onTerminal(async (c, id) => {
+    await life.seen(id);
+    return c.json({ ok: true });
+  }));
 
-  app.get("/api/terminals/:id/files", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
-    try {
-      return c.json(await life.files(id));
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
+  app.get("/api/terminals/:id/files", onTerminal(async (c, id) => c.json(await life.files(id))));
 
-  app.get("/api/terminals/:id/files/one", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
+  app.get("/api/terminals/:id/files/one", onTerminal(async (c, id) => {
     const path = pathInside(c.req.query("path") ?? "");
     if (!path) return c.json({ error: "Say which file, by its path under /workspace." }, 400);
     return download(c, path.split("/").at(-1) ?? "file", "application/octet-stream", (write) => life.fileOut(id, path, write));
-  });
+  }));
 
-  app.get("/api/terminals/:id/files/archive", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
+  app.get("/api/terminals/:id/files/archive", onTerminal(async (c, id) => {
     const asked = c.req.query("which");
     const which = asked === "all" ? "all" : asked === "ticked" ? "ticked" : "changed";
     const kept = which === "ticked" ? tickedLists.get(c.req.query("list") ?? "") : undefined;
@@ -328,12 +262,10 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     const terminal = (await life.list()).find((one) => one.id === id);
     const named = (terminal?.item?.displayId ?? `terminal-${id}`).replace(/[^A-Za-z0-9._-]+/g, "-");
     return download(c, `${named}-${which}.tar`, "application/x-tar", (write) => life.archiveOut(id, which, write, ticked));
-  });
+  }));
 
   // The ticked files, kept for the download that follows: its address names them by a word.
-  app.post("/api/terminals/:id/files/ticked", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
+  app.post("/api/terminals/:id/files/ticked", onTerminal(async (c, id) => {
     const body = await jsonBody(c, tickedRequestSchema, "list of files");
     if ("response" in body) return body.response;
     const now = Date.now();
@@ -342,43 +274,25 @@ export function registerTerminalRoutes(app: Hono, deps: TerminalRouteDeps): void
     const list = randomBytes(12).toString("base64url");
     tickedLists.set(list, { terminal: id, paths: body.value.paths, until: now + TICKED_LIST_MS });
     return c.json({ list });
-  });
+  }));
 
   // Update originals: what's in my folders for the ticked files, and then, on my yes, the write.
-  app.post("/api/terminals/:id/files/home/look", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
+  app.post("/api/terminals/:id/files/home/look", onTerminal(async (c, id) => {
     const body = await jsonBody(c, homeLookRequestSchema, "list of files");
     if ("response" in body) return body.response;
-    try {
-      return c.json((await life.homeLook(id, body.value.paths)) satisfies HomeLook);
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
+    return c.json((await life.homeLook(id, body.value.paths)) satisfies HomeLook);
+  }));
 
-  app.post("/api/terminals/:id/files/home", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
+  app.post("/api/terminals/:id/files/home", onTerminal(async (c, id) => {
     const body = await jsonBody(c, homeRequestSchema, "list of files");
     if ("response" in body) return body.response;
-    try {
-      return c.json((await life.home(id, body.value.paths, body.value.overwrite)) satisfies HomeResult);
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
+    return c.json((await life.home(id, body.value.paths, body.value.overwrite)) satisfies HomeResult);
+  }));
 
-  app.get("/api/terminals/:id/task", async (c) => {
-    const id = idOf(c);
-    if (!id) return c.json({ error: NO_SUCH }, 404);
-    try {
-      const task = await life.task(id);
-      return task ? c.json(task) : c.json({ error: "This terminal wasn't started on an item, so it has no task's file." }, 404);
-    } catch (error) {
-      return refused(c, error);
-    }
-  });
+  app.get("/api/terminals/:id/task", onTerminal(async (c, id) => {
+    const task = await life.task(id);
+    return task ? c.json(task) : c.json({ error: "This terminal wasn't started on an item, so it has no task's file." }, 404);
+  }));
 
   // The screen as it is, and then what the container writes. Bytes travel as base64: an event is text.
   app.get("/api/terminals/:id/stream", (c) => {

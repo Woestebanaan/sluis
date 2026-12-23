@@ -30,12 +30,12 @@
  * POST …/drop leaves the memory as it is. POST /api/memories/changes/seen says I looked at
  * what the agent saved while I had asking switched off.
  */
-import { AGENT_NAMES, agentNameSchema, DEFAULT_SETTINGS, fieldMemoryChangeSchema, KNOWLEDGE, knowledgeChangeSchema, type AgentName, type MemoriesView, type PlannerEvent, type SettingsValues } from "@planner/core";
-import { dropMemoryChange, listMemoryChangesToSee, markMemoryChangesSeen, notifyEvent, readMemoryChange, safeErrorText, saveMemoryChange, type Db } from "@planner/db";
-import { listFieldAgents, MemoriesFileError, readFieldAgent, readKnowledge, removeFieldMemory, saveFieldMemory, saveKnowledge, type MemoriesStore } from "@planner/memories";
-import { log } from "@planner/telemetry";
-import type { Context, Hono } from "hono";
-import { jsonBody } from "./input";
+import { agentNameSchema, DEFAULT_SETTINGS, fieldMemoryChangeSchema, KNOWLEDGE, knowledgeChangeSchema, type MemoriesView, type PlannerEvent, type SettingsValues } from "@planner/core";
+import { dropMemoryChange, listMemoryChangesToSee, markMemoryChangesSeen, notifyEvent, readMemoryChange, saveMemoryChange, type Db } from "@planner/db";
+import { listFieldAgents, readFieldAgent, readKnowledge, removeFieldMemory, saveFieldMemory, saveKnowledge, type MemoriesStore } from "@planner/memories";
+import type { Hono } from "hono";
+import { tellPages } from "./events";
+import { fieldOf, jsonBody, registerOpenFile } from "./input";
 
 export interface MemoryRouteDeps {
   db: Db;
@@ -46,43 +46,19 @@ export interface MemoryRouteDeps {
   /** The settings in use, for whether fields have their agents at all ("Field agents", under AI). The defaults without it. */
   values?: () => SettingsValues;
   now?: () => Date;
-  /** Tells open pages, through Postgres to every api (the default). */
+  /** Tells open pages: through the database to the event hub (the default), or a test's own way. */
   announce?: (event: PlannerEvent) => Promise<void>;
-}
-
-/** The field a route names, a work item's or one of the New item dialog's, or the answer that says which fields there are. */
-function memoryFieldOf(c: Context): { field: AgentName } | { response: Response } {
-  const parsed = agentNameSchema.safeParse(c.req.param("field"));
-  if (parsed.success) return { field: parsed.data };
-  return { response: c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${AGENT_NAMES.join(", ")}.` }, 404) };
 }
 
 export function registerMemoryRoutes(app: Hono, deps: MemoryRouteDeps): void {
   const { db, memories } = deps;
   const now = deps.now ?? (() => new Date());
   const notify = deps.announce ?? ((event: PlannerEvent) => notifyEvent(db, event));
-  // A page that misses it catches up when its event stream comes back; the change itself stands.
-  const announce = async () => {
-    try {
-      await notify({ type: "memories.changed" });
-    } catch (error) {
-      log.warn(`Couldn't tell open pages about a memory: ${safeErrorText(error)}`);
-    }
-  };
+  const announce = () => tellPages(() => notify({ type: "memories.changed" }), "Couldn't tell open pages about a memory");
   // Whatever changed the file: a route here (told once more, which a page takes in its stride), or my editor.
   memories.onChange(() => void announce());
 
   const values = deps.values ?? (() => DEFAULT_SETTINGS);
-
-  /** A change the file wouldn't take (it can't be read, or that memory has a mistake in it) is answered in its words; nothing was written. */
-  const kept = async (c: Context, work: () => Promise<Response>): Promise<Response> => {
-    try {
-      return await work();
-    } catch (error) {
-      if (error instanceof MemoriesFileError) return c.json({ error: error.message }, 409);
-      throw error;
-    }
-  };
 
   app.get("/api/memories", async (c) => {
     const view: MemoriesView = {
@@ -96,19 +72,8 @@ export function registerMemoryRoutes(app: Hono, deps: MemoryRouteDeps): void {
     return c.json(view);
   });
 
-  // Open memories.jsonc (the command menu's, and the page's): the file itself, in this
-  // computer's editor, made first when there's none yet. Which file is the store's to say;
-  // nothing in the request names one.
-  app.post("/api/memories/open", async (c) => {
-    if (!deps.open) return c.json({ error: `This sluis can't open a file for you. memories.jsonc is at ${memories.file}.` }, 404);
-    try {
-      await memories.create();
-      await deps.open(memories.file);
-    } catch (error) {
-      return c.json({ error: `memories.jsonc couldn't be opened: ${safeErrorText(error)} It's at ${memories.file}.` }, 500);
-    }
-    return c.json({ file: memories.file });
-  });
+  // Open memories.jsonc (the command menu's, and the page's).
+  registerOpenFile(app, "/api/memories/open", "memories.jsonc", memories, deps.open);
 
   const NO_CHANGE = "That change to a memory isn't kept anymore. Ask the agent again if you still want it.";
 
@@ -119,15 +84,13 @@ export function registerMemoryRoutes(app: Hono, deps: MemoryRouteDeps): void {
 
   // My click: the memory becomes what the agent proposed, as it was shown. Refused in words when
   // the memory moved since, or when I dropped it before.
-  app.post("/api/memories/changes/:id/save", (c) =>
-    kept(c, async () => {
-      const saved = await saveMemoryChange(db, memories, c.req.param("id"), now());
-      if (!saved) return c.json({ error: NO_CHANGE }, 404);
-      if ("problem" in saved) return c.json({ error: saved.problem }, 409);
-      await announce();
-      return c.json(saved);
-    }),
-  );
+  app.post("/api/memories/changes/:id/save", async (c) => {
+    const saved = await saveMemoryChange(db, memories, c.req.param("id"), now());
+    if (!saved) return c.json({ error: NO_CHANGE }, 404);
+    if ("problem" in saved) return c.json({ error: saved.problem }, 409);
+    await announce();
+    return c.json(saved);
+  });
 
   app.post("/api/memories/changes/:id/drop", async (c) => {
     const dropped = await dropMemoryChange(db, c.req.param("id"), now());
@@ -146,42 +109,36 @@ export function registerMemoryRoutes(app: Hono, deps: MemoryRouteDeps): void {
   // What the agent knows. Before the routes that take a field's name: "knowledge" is none.
   app.get(`/api/memories/${KNOWLEDGE}`, async (c) => c.json(await readKnowledge(memories)));
 
-  app.patch(`/api/memories/${KNOWLEDGE}`, (c) =>
-    kept(c, async () => {
-      const body = await jsonBody(c, knowledgeChangeSchema, "change to the general knowledge");
-      if ("response" in body) return body.response;
-      const saved = await saveKnowledge(memories, body.value, "me", now());
-      if ("problem" in saved) return c.json({ error: saved.problem }, 409);
-      await announce();
-      return c.json(saved.knowledge);
-    }),
-  );
+  app.patch(`/api/memories/${KNOWLEDGE}`, async (c) => {
+    const body = await jsonBody(c, knowledgeChangeSchema, "change to the general knowledge");
+    if ("response" in body) return body.response;
+    const saved = await saveKnowledge(memories, body.value, "me", now());
+    if ("problem" in saved) return c.json({ error: saved.problem }, 409);
+    await announce();
+    return c.json(saved.knowledge);
+  });
 
   app.get("/api/memories/:field", async (c) => {
-    const named = memoryFieldOf(c);
+    const named = fieldOf(c, agentNameSchema);
     if ("response" in named) return named.response;
     return c.json(await readFieldAgent(memories, named.field));
   });
 
-  app.patch("/api/memories/:field", (c) =>
-    kept(c, async () => {
-      const named = memoryFieldOf(c);
-      if ("response" in named) return named.response;
-      const body = await jsonBody(c, fieldMemoryChangeSchema, "change to a memory");
-      if ("response" in body) return body.response;
-      const saved = await saveFieldMemory(memories, named.field, body.value, "me", now());
-      if ("problem" in saved) return c.json({ error: saved.problem }, 409);
-      await announce();
-      return c.json(saved.agent);
-    }),
-  );
+  app.patch("/api/memories/:field", async (c) => {
+    const named = fieldOf(c, agentNameSchema);
+    if ("response" in named) return named.response;
+    const body = await jsonBody(c, fieldMemoryChangeSchema, "change to a memory");
+    if ("response" in body) return body.response;
+    const saved = await saveFieldMemory(memories, named.field, body.value, "me", now());
+    if ("problem" in saved) return c.json({ error: saved.problem }, 409);
+    await announce();
+    return c.json(saved.agent);
+  });
 
-  app.delete("/api/memories/:field", (c) =>
-    kept(c, async () => {
-      const named = memoryFieldOf(c);
-      if ("response" in named) return named.response;
-      if (await removeFieldMemory(memories, named.field)) await announce();
-      return c.json(await readFieldAgent(memories, named.field));
-    }),
-  );
+  app.delete("/api/memories/:field", async (c) => {
+    const named = fieldOf(c, agentNameSchema);
+    if ("response" in named) return named.response;
+    if (await removeFieldMemory(memories, named.field)) await announce();
+    return c.json(await readFieldAgent(memories, named.field));
+  });
 }
