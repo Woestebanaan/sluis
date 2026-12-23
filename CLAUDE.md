@@ -28,12 +28,12 @@ Read what the task needs, not everything: `PLAN.md` is long.
 
 These are not up for interpretation. If a task seems to need breaking one, stop and ask.
 
-1. **Only a human changes Jira or Azure DevOps, and only through an explicit action in the app's
-   own window**: saving an edit, dragging a card, creating an item, or clicking Apply. Nothing
-   writes in the background, on a schedule, or because the agent asked. A program in a terminal
-   is not sluis. A secret I added for its container is in that program's hands, and it does what
-   the secret allows without asking me: with a token that changes Jira or Azure DevOps, it
-   changes them. Adding one is my own act in the app's own window, and sluis adds none by
+1. **Only a human changes Jira, Azure DevOps or GitHub, and only through an explicit action in
+   the app's own window**: saving an edit, dragging a card, creating an item, or clicking Apply.
+   Nothing writes in the background, on a schedule, or because the agent asked. A program in a
+   terminal is not sluis. A secret I added for its container is in that program's hands, and it
+   does what the secret allows without asking me: with a token that changes Jira, Azure DevOps
+   or GitHub, it changes them. Adding one is my own act in the app's own window, and sluis adds none by
    itself. Nor is an MCP server I added (rule 3).
 2. **Write code lives in exactly one place**: `packages/connectors/src/*/writer.ts`. Only
    `apps/api/src/apply` imports the writers, and they're reached only from the apply routes on
@@ -42,17 +42,17 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    reach it and are never handed the key that opens a write token, though they run in the api's
    process.
 3. **Agents draft and never change an item.** No agent changes a work item directly, in Jira,
-   Azure DevOps or this app: not the chat agent, not a field's agent, not the duplicate judge,
+   Azure DevOps, GitHub or this app: not the chat agent, not a field's agent, not the duplicate judge,
    not what calls the MCP endpoint, and not one added later (decided 2026-12-12). The most any
    of them may do is make a draft, which changes nothing until I apply it (rule 1).
-   `apps/agent` and `packages/tools` must never import a writer, hold a Jira or Azure DevOps
-   token, or call a route that applies changes. There is no apply tool, and none may be added.
+   `apps/agent` and `packages/tools` must never import a writer, hold a Jira, Azure DevOps
+   or GitHub token, or call a route that applies changes. There is no apply tool, and none may be added.
    The dependency rules in `.dependency-cruiser.cjs` enforce this; keep them passing and never
    loosen them.
    An MCP server I added on the settings page is not sluis (decided 2026-12-14; `PLAN.md` M32,
    built). A tool of it that I switched on does what that server does when an agent
-   calls it, without asking me: with a server that changes Jira or Azure DevOps, or a browser
-   signed in to them, it changes them. Adding a server and switching a tool on are my own acts
+   calls it, without asking me: with a server that changes Jira, Azure DevOps or GitHub, or a
+   browser signed in to them, it changes them. Adding a server and switching a tool on are my own acts
    in the app's own window, and what they let an agent do is mine to answer for. sluis adds no
    server and switches on no tool by itself.
 4. **Synced data is never edited in place.** Snapshot tables (`work_items`, `relations`,
@@ -110,9 +110,10 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    as the list shows it, and never its files (decided 2026-12-18; `PLAN.md` M33).
 9. **A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled on the
    settings page, and only I start one, in the app's own window** (decided 2026-12-13; `PLAN.md`
-   M31, being built). Terminals are off until I switch them on on the settings page, and while
-   they're off none can be started or proposed. An agent may propose one; nothing starts before
-   my click, with the task, the profile, the files and the secrets shown. Never a shell on the
+   M31). Terminals are on while a cluster is switched on on the settings page, which only my
+   click there does, and off without one (decided 2026-12-19); while they're off none can be
+   started or proposed. An agent may propose one; nothing starts before
+   my click, with the task, the pod, the files and the secrets shown. Never a shell on the
    machine itself: a cluster on this machine is a cluster like any other. Nothing of mine is
    mounted into a container, and sluis edits no file in one: files go in as copies when it
    starts and come out as downloads when I ask, or back into the folders they were copied from
@@ -121,7 +122,7 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    endpoint reaches that write; it never writes into a `.git` or through a link, and deletes
    nothing of mine. A container gets the task, the copies, and the
    secrets I added for it: any secret sluis holds, added by my own act in the app's own window,
-   to its profile on the settings page or to that one start. One I didn't add, it doesn't get.
+   to its pod on the settings page or to that one start. One I didn't add, it doesn't get.
    A container also gets the MCP servers I ticked for that start, each passed through sluis with
    only the tools I ticked: one that has a command is started in the container by sluis, and one
    at an address is reached by sluis. Never a server on the machine itself.
@@ -186,5 +187,6 @@ env; `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls no 
   existing data.
 - Pin exact versions for every dependency. Prefer the latest stable release, and check its license
   before adding it.
-- All work goes on `main`, committed as it's done, and is pushed only when I ask. There are no
-  other branches: `desktop` was merged into `main` and deleted on 2026-12-08.
+- Work goes on `main`, committed as it's done, and is pushed only when I ask. One other branch
+  is kept: `github`, which holds M34 (GitHub Projects) until it's merged into `main`. `desktop`
+  was merged into `main` and deleted on 2026-12-08.
