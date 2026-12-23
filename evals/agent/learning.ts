@@ -23,7 +23,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { conversationSaid, effortSchema, fieldAgentsOf, lookBackChars, memoryLabel, type MemoryProposalRequest, type SkillProposalRequest } from "@planner/core";
+import { errorText, conversationSaid, effortSchema, fieldAgentsOf, lookBackChars, memoryLabel, type MemoryProposalRequest, type SkillProposalRequest } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
@@ -105,7 +105,7 @@ for (const one of cases) {
       await lookBack(apiFor(one, proposed), { adapter, reasoningEffort, context }, { threadId: `eval-${one.id}`, onToolCall: () => void (calls += 1) });
       results.push({ id: one.id, run, ms: Date.now() - started, proposed, calls, checked: checkProposals(proposed, one.expect) });
     } catch (thrown) {
-      const error = thrown instanceof Error ? thrown.message : String(thrown);
+      const error = errorText(thrown);
       results.push({ id: one.id, run, ms: Date.now() - started, proposed, calls, checked: { ok: false, why: error }, error });
     }
     const last = results.at(-1)!;

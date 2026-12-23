@@ -12,9 +12,9 @@
  */
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { NEW_VARIABLES_FILE, readVariables, sameValue, variableNameProblem, VARIABLES_FILE, VARIABLES_SCHEMA_FILE, variablesJsonSchema, variableValueProblem, type Variables, type VariablesProblem } from "@planner/core";
+import { errorText, NEW_VARIABLES_FILE, readVariables, sameValue, variableNameProblem, VARIABLES_FILE, VARIABLES_SCHEMA_FILE, variablesJsonSchema, variableValueProblem, type Variables, type VariablesProblem } from "@planner/core";
 import { changeSettingsText, readSettingsText, type FileWords } from "./file";
-import { follow, isMissing, keepSchema, turns, withoutMark, words, writeWhole } from "./followed-file";
+import { follow, isMissing, keepSchema, turns, withoutMark, writeWhole } from "./followed-file";
 
 const WORDS: FileWords = { file: VARIABLES_FILE, line: "variable", key: "name" };
 
@@ -73,7 +73,7 @@ export async function openVariablesStore(options: { folder: string; watch: boole
       next = withoutMark(await readFile(file, "utf8"));
     } catch (error) {
       if (!isMissing(error)) {
-        unreadable = `variables.jsonc can't be opened: ${words(error)}`;
+        unreadable = `variables.jsonc can't be opened: ${errorText(error)}`;
         settle({ variables: current.variables, problems: [{ message: `${unreadable} Until it can, sluis goes by the variables it read before.` }] });
         // The next reading counts even of the same text.
         readOnce = false;
@@ -104,7 +104,7 @@ export async function openVariablesStore(options: { folder: string; watch: boole
 
   const write = (next: string): Promise<void> =>
     writeWhole(file, next).catch((error: unknown) => {
-      throw new VariablesFileError(`variables.jsonc couldn't be written: ${words(error)} Nothing was saved.`);
+      throw new VariablesFileError(`variables.jsonc couldn't be written: ${errorText(error)} Nothing was saved.`);
     });
 
   const inTurn = turns();
@@ -128,8 +128,8 @@ export async function openVariablesStore(options: { folder: string; watch: boole
     ? follow(
         folder,
         VARIABLES_FILE,
-        () => void inTurn(read).catch((error: unknown) => warn(`variables.jsonc changed, and reading it failed: ${words(error)}`)),
-        (error) => warn(`sluis is no longer told when variables.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did.`),
+        () => void inTurn(read).catch((error: unknown) => warn(`variables.jsonc changed, and reading it failed: ${errorText(error)}`)),
+        (error) => warn(`sluis is no longer told when variables.jsonc changes (${errorText(error)}), so a change made in the file counts a few seconds later than it did.`),
       )
     : undefined;
 

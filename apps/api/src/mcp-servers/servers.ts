@@ -36,6 +36,7 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
+  errorText,
   agentToolNameOf,
   asWritten,
   checkMcpServer,
@@ -267,7 +268,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
     try {
       await deps.store.change({ set });
     } catch (error) {
-      throw new McpServersError(error instanceof Error ? error.message : String(error), 409);
+      throw new McpServersError(errorText(error), 409);
     }
   };
 
@@ -404,7 +405,7 @@ export function createMcpServers(deps: McpServersDeps): McpServers {
         const at = now().toISOString();
         await saveMcpLook(db, name, { at, tools: look.tools.map(({ name: tool, title, description, inputSchema, readOnly, destructive, size }) => ({ name: tool, ...(title ? { title } : {}), description, inputSchema, ...(readOnly !== undefined ? { readOnly } : {}), ...(destructive !== undefined ? { destructive } : {}), size })), ...(look.server ? { server: look.server } : {}) }, now());
       } catch (error) {
-        throw new McpServersError(error instanceof Error ? error.message : String(error), 502);
+        throw new McpServersError(errorText(error), 502);
       }
       return view();
     },

@@ -9,10 +9,10 @@
  * part of the mapping, so a tool that has none yet gets a stand-in for the look (`withStandIns`
  * in config.ts); nothing is read with it but what `discover` reads.
  */
-import { mappingFoundSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type MappingFound, type ToolAccess } from "@planner/core";
+import { errorText, mappingFoundSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type MappingFound, type ToolAccess } from "@planner/core";
 import { withStandIns } from "./config";
 import type { FetchLike } from "./http";
-import { errorText, type Discovery } from "./reader";
+import { type Discovery } from "./reader";
 import { createReaders } from "./readers";
 
 /** A failed check as a sentence. A warning about something the sync doesn't need isn't one. */

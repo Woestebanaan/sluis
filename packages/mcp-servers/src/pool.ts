@@ -32,7 +32,7 @@
  */
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { agentToolNameOf, fillSecrets, isCommandServer, mcpEnvironmentHint, mcpToolSize, secretsOfMcpServer, variablesMissing, type McpServer } from "@planner/core";
+import { errorText, agentToolNameOf, fillSecrets, isCommandServer, mcpEnvironmentHint, mcpToolSize, secretsOfMcpServer, variablesMissing, type McpServer } from "@planner/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -141,8 +141,7 @@ const seconds = (ms: number) => `${Math.round(ms / 1000)} seconds`;
 
 /** A text for what went wrong, without a stack. */
 /** An error's whole text, for what it says of a screen or a proxy. */
-const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split("\n")[0]!.trim() || "It failed without saying why.";
+const wordsOf = (error: unknown): string => errorText(error).split("\n")[0]!.trim() || "It failed without saying why.";
 
 export class ServerPool {
   readonly #slots = new Map<string, Slot>();

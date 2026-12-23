@@ -10,6 +10,7 @@
  * with, which it's asked for one beside the file (it only says for a file that's there), and
  * failing that in its text editor (docs/notes/settings-json-schema.md).
  */
+import { errorText } from "@planner/core";
 import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
@@ -62,7 +63,7 @@ export function openInSystem(file: string, options: { platform?: NodeJS.Platform
   const platform = options.platform ?? process.platform;
   if (platform === "darwin") {
     return openOnMac(file, options.run ?? runCommand).catch((error: unknown) => {
-      throw error instanceof Error && !("code" in error) ? error : new Error(`This computer has no way here to open a file (open: ${error instanceof Error ? error.message : String(error)}).`, { cause: error });
+      throw error instanceof Error && !("code" in error) ? error : new Error(`This computer has no way here to open a file (open: ${errorText(error)}).`, { cause: error });
     });
   }
   return new Promise((resolve, reject) => {

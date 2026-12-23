@@ -26,7 +26,7 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, mcpServerTools, serverTools, showViewDef, skillsGiven, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, sluisToolsOn, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills, type FieldAsked } from "@planner/core";
+import { errorText, agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, sluisToolsOn, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills, type FieldAsked } from "@planner/core";
 import { log, traceRequests } from "@planner/telemetry";
 import { Hono } from "hono";
 import type { z } from "zod";
@@ -319,7 +319,7 @@ export function createAgentApp(deps: AgentDeps): Hono {
 
   app.notFound((c) => c.json({ error: `Nothing here: ${c.req.method} ${c.req.path}.` }, 404));
   app.onError((error, c) => {
-    log.error(`${c.req.method} ${c.req.path} failed: ${error instanceof Error ? error.message : String(error)}`);
+    log.error(`${c.req.method} ${c.req.path} failed: ${errorText(error)}`);
     return c.json({ error: "Something went wrong in the agent. Check its logs." }, 500);
   });
   return app;

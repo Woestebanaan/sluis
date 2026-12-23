@@ -10,7 +10,7 @@ import { z } from "zod";
 import { fillSecrets, secretsNamedIn, serverNameProblem } from "./mcp-servers";
 import { secretNameSchema, type SecretUser } from "./secrets";
 import { inJson, variableReference, variablesNamedIn } from "./variables";
-import { listWords } from "./words";
+import { errorText, listWords } from "./words";
 
 /** kubectl's file to start with, as kubectl has it when nothing says otherwise. */
 export const DEFAULT_KUBECONFIG: readonly string[] = ["~/.kube/config"];
@@ -221,7 +221,7 @@ const terminalConfigFileSchema = z
     try {
       JSON.parse(file.text);
     } catch (error) {
-      ctx.addIssue({ code: "custom", path: ["text"], message: `${file.path} isn't strict JSON: ${error instanceof Error ? error.message : String(error)}. Strict JSON has no comments and no comma after the last entry.` });
+      ctx.addIssue({ code: "custom", path: ["text"], message: `${file.path} isn't strict JSON: ${errorText(error)}. Strict JSON has no comments and no comma after the last entry.` });
     }
   });
 export type TerminalConfigFile = z.infer<typeof terminalConfigFileSchema>;

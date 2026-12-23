@@ -15,6 +15,7 @@
  * A scan I start on an item, or the agent does, goes first: the steps wait while one runs. Reads
  * and writes this app's own tables only, as a scan does; nothing here reaches a tool.
  */
+import { errorText } from "@planner/core";
 import { countItemsWithPossibleDuplicates, countOpenItems, finishJobRun, isJobRunOpen, noteJobRun, readOpenItemIds, startJobRun, type Db } from "@planner/db";
 import { z } from "zod";
 import { ScanItemError, ScanJudgeError } from "./duplicates";
@@ -186,7 +187,7 @@ export async function runScanAllStep(deps: {
     });
   } catch (error) {
     // Out of tries: the run ends here, saying why. Before that, it stays open for the next try.
-    if (deps.job.retryCount >= SCAN_ALL_RETRIES) await end({ outcome: "failed", problem: `The scan stopped after ${of(state)}: ${error instanceof Error ? error.message : String(error)}` });
+    if (deps.job.retryCount >= SCAN_ALL_RETRIES) await end({ outcome: "failed", problem: `The scan stopped after ${of(state)}: ${errorText(error)}` });
     throw error;
   }
   state = step.state;

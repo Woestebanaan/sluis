@@ -1,6 +1,6 @@
 /** What the worker needs from a tool. Each tool's reader implements this, and only reads. */
 import { z } from "zod";
-import { normalizeSprintState, type AdoFound, type GithubFound, type ItemPage, type JiraFound, type PersonSighting, type Source, type SprintState, type SyncedItem, type ToolCatalog } from "@planner/core";
+import { errorText, normalizeSprintState, type AdoFound, type GithubFound, type ItemPage, type JiraFound, type PersonSighting, type Source, type SprintState, type SyncedItem, type ToolCatalog } from "@planner/core";
 
 interface CheckLine {
   label: string;
@@ -53,11 +53,6 @@ export interface ToolReader {
    * knowing is no reason to fail a sync.
    */
   whoAmI(): Promise<PersonSighting | undefined>;
-}
-
-/** The message of anything thrown. Connector errors are already written for people. */
-export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

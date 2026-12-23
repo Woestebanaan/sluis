@@ -5,6 +5,7 @@
  *
  * Details checked against Microsoft's reference are in docs/notes/ado-read-api.md.
  */
+import { errorText } from "@planner/core";
 import type {
   BoardSnapshot,
   ItemComment,
@@ -23,7 +24,7 @@ import type {
 import { z } from "zod";
 import type { AdoMapping } from "../config";
 import { basicAuth, createHttpClient, createLimiter, once, type FetchLike, type HttpClient } from "../http";
-import { checkList, errorText, plainMappingError, sprintStateOf, type Discovery, type FoundInAdo, type ToolReader } from "../reader";
+import { checkList, plainMappingError, sprintStateOf, type Discovery, type FoundInAdo, type ToolReader } from "../reader";
 import type { OwnFields } from "../own-fields";
 import { adoToolField, orgFieldsSchema, typeFieldsSchema, typeFieldsWithValuesSchema, type AdoOrgField } from "./fields";
 import { ADO_IDENTITY_FIELDS, adoCommentCount, adoCommentListSchema, adoPersonIn, mapAdoComments, mapWorkItem, UnknownStateError, type AdoMapContext, type AdoProjectMeta } from "./map";

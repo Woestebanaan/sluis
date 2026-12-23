@@ -6,7 +6,7 @@
  * change. Details checked against Atlassian's specs are in docs/notes/jira-write-api.md
  * and docs/notes/jira-links.md.
  */
-import { externalIdOf, normalizeRelation, relationKey, SETTINGS_MAPPING, type DraftTarget, type EditableFields, type Priority, type Relation, type SyncedItem } from "@planner/core";
+import { errorText, externalIdOf, normalizeRelation, relationKey, SETTINGS_MAPPING, type DraftTarget, type EditableFields, type Priority, type Relation, type SyncedItem } from "@planner/core";
 import { z } from "zod";
 import type { JiraMapping } from "../config";
 import {
@@ -22,7 +22,6 @@ import {
   type RequestParty,
 } from "../http";
 import type { OwnFields } from "../own-fields";
-import { errorText } from "../reader";
 import { PartialWriteError, WriteRefusedError, type MoveTarget, type RankTarget, type ToolWriter, type WriteContext, type WriteOutcome } from "../writing";
 import { markdownToAdf } from "./adf";
 import { jiraAttachmentSchema } from "./map";

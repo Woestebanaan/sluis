@@ -6,10 +6,10 @@
  * What the API answers is in docs/notes/github-api.md. Not read yet, each a step of its own: an
  * issue's parent and links, the Project's own fields beyond Status, and iterations as sprints.
  */
-import { statusCategoryByName, type BoardSnapshot, type GithubMapping, type ItemComment, type ItemPage, type PersonSighting, type SkippedItem, type StatusCategory, type SyncedItem, type ToolCatalog, type TypeSnapshot } from "@planner/core";
+import { errorText, statusCategoryByName, type BoardSnapshot, type GithubMapping, type ItemComment, type ItemPage, type PersonSighting, type SkippedItem, type StatusCategory, type SyncedItem, type ToolCatalog, type TypeSnapshot } from "@planner/core";
 import { z } from "zod";
 import { createHttpClient, createLimiter, once, type FetchLike } from "../http";
-import { checkList, errorText, plainMappingError, type Discovery, type ToolReader } from "../reader";
+import { checkList, plainMappingError, type Discovery, type ToolReader } from "../reader";
 import { githubCommentSchema, githubItemId, githubPerson, githubUserSchema, kindOf, mapGithubComments, mapProjectItem, NO_STATUS, NO_TYPE, parseIssueRef, projectFieldSchema, type ProjectField } from "./map";
 
 export interface GithubReaderOptions {

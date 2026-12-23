@@ -8,7 +8,7 @@
  * there's nothing to keep, at most four where there is. One that's stopped keeps what it
  * proposed so far, which is named to the next so it isn't made twice.
  */
-import { LOOK_BACK_CALLS, lookBackChars, lookBackMessage, lookBackPrompt, type LookBackResult } from "@planner/core";
+import { errorText, LOOK_BACK_CALLS, lookBackChars, lookBackMessage, lookBackPrompt, type LookBackResult } from "@planner/core";
 import { lookBackTools, type InternalApi } from "@planner/tools";
 import { chat, maxIterations, RUN_CANCEL_REASON } from "@tanstack/ai";
 import { roomOf } from "./last-step";
@@ -71,7 +71,7 @@ export async function lookBack(api: InternalApi, model: ChatModelInUse, options:
     });
     for await (const chunk of stream) if (chunk.type === "RUN_ERROR") failure = String((chunk as { message?: unknown }).message ?? "the run failed");
   } catch (error) {
-    failure = error instanceof Error ? error.message : String(error);
+    failure = errorText(error);
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", stop);

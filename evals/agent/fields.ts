@@ -24,7 +24,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { CONTEXT_WHEN_UNSAID, FIELD_AGENTS, fieldAgentCalls, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
+import { errorText, CONTEXT_WHEN_UNSAID, FIELD_AGENTS, fieldAgentCalls, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
 import { editItemFields } from "@planner/db";
 import { memoriesInMemory, saveFieldMemory } from "@planner/memories";
 import { sql } from "drizzle-orm";
@@ -138,7 +138,7 @@ async function press(one: FieldCase, run: number): Promise<Pressed> {
     return { id, run, ms: Date.now() - started, press: pressed, failures: checkPress(one, { answer: pressed.answer, reads: pressed.reads }, { labels }) };
   } catch (thrown) {
     // With what was wrong with the model's two answers, where the press gave up on them.
-    const error = thrown instanceof FieldPressError && thrown.detail ? `${thrown.message} (${thrown.detail})` : thrown instanceof Error ? thrown.message : String(thrown);
+    const error = thrown instanceof FieldPressError && thrown.detail ? `${thrown.message} (${thrown.detail})` : errorText(thrown);
     return { id, run, ms: Date.now() - started, error, failures: checkPress(one, { error, reads }, { labels }) };
   }
 }

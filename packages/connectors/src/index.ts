@@ -6,7 +6,7 @@
  * Never re-export a writer from here. Only apps/api/src/apply/** may import
  * writers (CLAUDE.md, hard rule 2), through their own subpaths.
  */
-export { errorText, type Discovery, type ToolReader } from "./reader";
+export { type Discovery, type ToolReader } from "./reader";
 export { createFixtureReaders, createReaders, type Readers } from "./readers";
 export { findMapping } from "./find-mapping";
 export { placementPlan, placementsForItem } from "./placements";

@@ -46,7 +46,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { effortSchema, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { errorText, effortSchema, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
 import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSyncState, settingsProposals, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { openSkillsStore } from "@planner/skills";
@@ -332,7 +332,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
         if (chunk.type === "RUN_ERROR") error = String((chunk as { message?: unknown }).message ?? "run error");
       }
     } catch (thrown) {
-      error = thrown instanceof Error ? thrown.message : String(thrown);
+      error = errorText(thrown);
     }
     if (!last && error) throw new Error(`Case ${id}: its earlier question "${said}" failed: ${error}`);
     conversation = [...sent, { role: "assistant", content: answer.trim() }];

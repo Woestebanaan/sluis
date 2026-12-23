@@ -16,7 +16,6 @@ const LOOK_MS = 2_000;
 /** Without the byte order mark some editors put at a file's start, which isn't JSON. */
 export const withoutMark = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 export const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
-export const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** One thing at a time: a reading never runs through a write, nor one write through another. */
 export function turns(): <T>(work: () => Promise<T>) => Promise<T> {

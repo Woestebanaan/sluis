@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import {
+  errorText,
   fuseRanks,
   JUDGE_INSTRUCTIONS,
   judgePrompt,
@@ -139,7 +140,7 @@ export async function scanItem(deps: {
   try {
     answer = await deps.judge(judgePrompt(itemSide, candidateSides as JudgeSide[], await readJudgeExamples(deps.db)), closest.length);
   } catch (error) {
-    throw new ScanJudgeError(`The AI judge didn't answer, so the closest items show without a verdict: ${error instanceof Error ? error.message : String(error)}`);
+    throw new ScanJudgeError(`The AI judge didn't answer, so the closest items show without a verdict: ${errorText(error)}`);
   }
   const verdicts: Map<string, Verdict> = verdictsOf(answer, otherIds);
   for (const [index, candidate] of closest.entries()) {

@@ -8,7 +8,7 @@
  *
  * Like every route of the agent it answers only what carries the agent's token (auth.ts).
  */
-import { showViewInputSchema } from "@planner/core";
+import { errorText, showViewInputSchema } from "@planner/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { inSpan } from "@planner/telemetry";
@@ -54,7 +54,7 @@ export function createMcpHandler(deps: McpDeps): (request: Request) => Promise<R
         try {
           return text(await deps.showView(input));
         } catch (error) {
-          return { ...text({ error: `That isn't a view this app can open: ${error instanceof Error ? error.message : String(error)}` }), isError: true };
+          return { ...text({ error: `That isn't a view this app can open: ${errorText(error)}` }), isError: true };
         }
       });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

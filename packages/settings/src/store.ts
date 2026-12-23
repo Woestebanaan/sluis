@@ -43,6 +43,7 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  errorText,
   changedSettings,
   chatVariables,
   EARLIER_SETTING_IDS,
@@ -73,7 +74,7 @@ import {
   type VariablesProblem,
 } from "@planner/core";
 import { changeSettingsText, readSettingsText, renameSettingLines, type FilledIn } from "./file";
-import { follow, isMissing, keepSchema, turns, withoutMark, words, writeWhole } from "./followed-file";
+import { follow, isMissing, keepSchema, turns, withoutMark, writeWhole } from "./followed-file";
 import { readMachine, type ReadMachine } from "./machine";
 import { openVariablesStore, VariablesFileError, type VariablesChange } from "./variables-store";
 
@@ -327,7 +328,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       try {
         listener(changed);
       } catch (error) {
-        warn(`Something that follows the settings failed after a change of them: ${words(error)}`);
+        warn(`Something that follows the settings failed after a change of them: ${errorText(error)}`);
       }
     }
   };
@@ -345,7 +346,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   };
   /** Another cluster may know this machine by another address. */
   const lookFromCluster = (): void => {
-    if (opened && cluster() !== seenFrom) void lookAtMachine().catch((error: unknown) => warn(`Couldn't look at this machine's address: ${words(error)}`));
+    if (opened && cluster() !== seenFrom) void lookAtMachine().catch((error: unknown) => warn(`Couldn't look at this machine's address: ${errorText(error)}`));
   };
   let closed = false;
 
@@ -356,7 +357,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     } catch (error) {
       if (!isMissing(error)) {
         [unreadable, closedToMe] = [true, true];
-        fileProblems = [{ kind: "syntax", message: `settings.jsonc can't be opened: ${words(error)} Until it can, sluis goes by ${readOnce ? "the settings it read before" : "its defaults"}.` }];
+        fileProblems = [{ kind: "syntax", message: `settings.jsonc can't be opened: ${errorText(error)} Until it can, sluis goes by ${readOnce ? "the settings it read before" : "its defaults"}.` }];
         settle();
         return;
       }
@@ -381,12 +382,12 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   /** Keeps what I said yes to. One that can't be kept still counts while this sluis runs, and is asked again at the next start. */
   const keep = async (): Promise<void> => {
     if (!confirmed) return;
-    await options.confirmed?.write(confirmed).catch((error: unknown) => warn(`Couldn't keep which settings you said yes to (${words(error)}), so sluis asks about them again when it starts next.`));
+    await options.confirmed?.write(confirmed).catch((error: unknown) => warn(`Couldn't keep which settings you said yes to (${errorText(error)}), so sluis asks about them again when it starts next.`));
   };
 
   const write = (next: string): Promise<void> =>
     writeWhole(file, next).catch((error: unknown) => {
-      throw new SettingsFileError([`settings.jsonc couldn't be written: ${words(error)} Nothing was saved.`]);
+      throw new SettingsFileError([`settings.jsonc couldn't be written: ${errorText(error)} Nothing was saved.`]);
     });
 
   const change = async ({ set = {}, reset = [] }: SettingsChanges): Promise<SettingsState> => {
@@ -520,7 +521,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     // The file as it was first, beside it: without that copy nothing is renamed.
     const copy = path.join(options.folder, RENAMED_COPY_FILE);
     await writeFile(copy, text, { mode: 0o600 }).catch((error: unknown) => {
-      throw new SettingsFileError([`A copy of settings.jsonc couldn't be kept beside it as ${RENAMED_COPY_FILE} (${words(error)}), so nothing was renamed.`]);
+      throw new SettingsFileError([`A copy of settings.jsonc couldn't be kept beside it as ${RENAMED_COPY_FILE} (${errorText(error)}), so nothing was renamed.`]);
     });
     await write(next);
     await read();
@@ -546,12 +547,12 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       ? follow(
           options.folder,
           SETTINGS_FILE,
-          () => void inTurn(read).catch((error: unknown) => warn(`settings.jsonc changed, and reading it failed: ${words(error)}`)),
-          (error) => warn(`sluis is no longer told when settings.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did. One made in Settings still counts at once.`),
+          () => void inTurn(read).catch((error: unknown) => warn(`settings.jsonc changed, and reading it failed: ${errorText(error)}`)),
+          (error) => warn(`sluis is no longer told when settings.jsonc changes (${errorText(error)}), so a change made in the file counts a few seconds later than it did. One made in Settings still counts at once.`),
         )
       : undefined;
   const looking =
-    (options.watch ?? true) ? setInterval(() => void lookAtMachine().catch((error: unknown) => warn(`Couldn't look at this machine's address: ${words(error)}`)), MACHINE_LOOK_MS).unref() : undefined;
+    (options.watch ?? true) ? setInterval(() => void lookAtMachine().catch((error: unknown) => warn(`Couldn't look at this machine's address: ${errorText(error)}`)), MACHINE_LOOK_MS).unref() : undefined;
 
   return {
     file,

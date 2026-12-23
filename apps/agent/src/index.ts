@@ -4,6 +4,7 @@
  * It drafts and never changes a work item. Its only way to the planner is the api's internal port, which also
  * tells it which chat model the settings page names (PLAN.md milestone 24).
  */
+import { errorText } from "@planner/core";
 import { serve } from "@hono/node-server";
 import { log, startTelemetry } from "@planner/telemetry";
 import { createInternalApi } from "@planner/tools";
@@ -13,7 +14,7 @@ import { settingsModel } from "./model";
 import { AGENT_SERVICE } from "./tracing";
 
 function fail(error: unknown): never {
-  log.error(error instanceof Error ? error.message : String(error));
+  log.error(errorText(error));
   process.exit(1);
 }
 

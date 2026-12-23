@@ -6,6 +6,7 @@
  * project's own fields (PLAN.md M35) in docs/notes/tool-fields.md.
  */
 import {
+  errorText,
   SETTINGS_CONNECTIONS,
   SETTINGS_MAPPING,
   type BoardSnapshot,
@@ -21,7 +22,7 @@ import {
 import { z } from "zod";
 import type { JiraMapping } from "../config";
 import { basicAuth, createHttpClient, once, ToolRequestError, type FetchLike, type HttpClient } from "../http";
-import { checkList, errorText, plainMappingError, type Discovery, type FoundInJira, type ToolReader } from "../reader";
+import { checkList, plainMappingError, type Discovery, type FoundInJira, type ToolReader } from "../reader";
 import type { OwnFields } from "../own-fields";
 import { createMetaFieldsSchema, createMetaTypesSchema, jiraToolField } from "./fields";
 import { jiraCommentPageSchema, jiraCommentsIncomplete, jiraFieldList, jiraIssueSchema, jiraPerson, kindOf, mapIssue, mapJiraComments, sprintSighting, statusCategoryOf } from "./map";

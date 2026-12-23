@@ -14,7 +14,7 @@
  *   it and a rename, so it's never half written. It writes over none it can't read.
  * - The folder is made when the first skill is written, or when I open it.
  */
-import { SKILL_FILE, SKILL_LIMITS, skillNameProblem, SkillsFolderError, type FoundSkill, type SkillsAccess, type SkillUpdate, type SkillText } from "@planner/core";
+import { errorText, SKILL_FILE, SKILL_LIMITS, skillNameProblem, SkillsFolderError, type FoundSkill, type SkillsAccess, type SkillUpdate, type SkillText } from "@planner/core";
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { readSkillFile, writeSkillFile, type SkillFile } from "./file";
@@ -42,7 +42,6 @@ export interface SkillsStore extends SkillsAccess {
 }
 
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
-const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function openSkillsStore(folder: string): SkillsStore {
   /** The file or folder at a path in the skills folder, with its links followed. Nothing when it isn't there or leads out. */
@@ -62,7 +61,7 @@ export function openSkillsStore(folder: string): SkillsStore {
       if (size > MOST_BYTES) return { problem: `it's ${Math.round(size / 1_000).toLocaleString("en-US")} kB, and at most ${MOST_BYTES / 1_000} kB is read` };
       return { text: new TextDecoder("utf-8", { fatal: true }).decode(await readFile(file)) };
     } catch (error) {
-      return { problem: error instanceof TypeError ? "it isn't text" : reasonOf(error) };
+      return { problem: error instanceof TypeError ? "it isn't text" : errorText(error) };
     }
   }
 
@@ -128,7 +127,7 @@ export function openSkillsStore(folder: string): SkillsStore {
       await writeFile(`${file}.new`, writeSkillFile(name, next, before));
       await rename(`${file}.new`, file);
     } catch (error) {
-      throw new SkillsFolderError(`The skill ${name} couldn't be written: ${reasonOf(error)}. The skills folder is ${folder}.`, { cause: error });
+      throw new SkillsFolderError(`The skill ${name} couldn't be written: ${errorText(error)}. The skills folder is ${folder}.`, { cause: error });
     }
   }
 
@@ -137,7 +136,7 @@ export function openSkillsStore(folder: string): SkillsStore {
     async list() {
       const entries = await readdir(folder, { withFileTypes: true }).catch((error: unknown) => {
         if (codeOf(error) === "ENOENT") return [];
-        throw new SkillsFolderError(`The skills folder can't be read: ${reasonOf(error)}. It's ${folder}.`, { cause: error });
+        throw new SkillsFolderError(`The skills folder can't be read: ${errorText(error)}. It's ${folder}.`, { cause: error });
       });
       const folders = entries.filter((entry) => !isHidden(entry.name) && (entry.isDirectory() || entry.isSymbolicLink())).map((entry) => entry.name);
       return Promise.all(folders.sort((a, b) => a.localeCompare(b)).map(found));

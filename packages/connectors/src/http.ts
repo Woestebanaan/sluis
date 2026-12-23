@@ -10,7 +10,7 @@
  *
  * Also `once`, for what's read one time and used many: a site's address, a project's types.
  */
-import { SETTINGS_CONNECTIONS, SETTINGS_MAPPING, type Source, type SOURCE_LABELS } from "@planner/core";
+import { errorText, SETTINGS_CONNECTIONS, SETTINGS_MAPPING, type Source, type SOURCE_LABELS } from "@planner/core";
 import type { z } from "zod";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -265,7 +265,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
         });
       } catch (error) {
         if (attempt >= maxAttempts) {
-          const reason = error instanceof Error ? error.message : String(error);
+          const reason = errorText(error);
           throw new ToolRequestError(
             `Couldn't reach ${tool} at ${path} after ${maxAttempts} attempts (${reason}). Check the network and ${addressName}; the next sync tries again.`,
             tool,

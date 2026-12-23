@@ -27,6 +27,7 @@ import { unwatchFile, watch, watchFile, type FSWatcher } from "node:fs";
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  errorText,
   AGENT_NAMES,
   fieldFileValue,
   KNOWLEDGE,
@@ -92,7 +93,6 @@ export interface MemoriesStoreOptions {
 /** Without the byte order mark some editors put at a file's start, which isn't JSON. */
 const withoutMark = (text: string): string => (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
-const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const sameState = (a: MemoriesState, b: MemoriesState): boolean => JSON.stringify(a) === JSON.stringify(b);
 const differ = (a: StoredMemories, b: StoredMemories, names: readonly MemoryName[] = MEMORY_NAMES): boolean => names.some((name) => !sameMemory(a, b, name));
 
@@ -139,7 +139,7 @@ function told(start: MemoriesState, warn: (message: string) => void) {
         try {
           listener();
         } catch (error) {
-          warn(`Something that follows the memories failed after a change of them: ${words(error)}`);
+          warn(`Something that follows the memories failed after a change of them: ${errorText(error)}`);
         }
       }
     },
@@ -176,7 +176,7 @@ export async function openMemoriesStore(options: MemoriesStoreOptions): Promise<
     } catch (error) {
       if (!isMissing(error)) {
         [unreadable, closedToMe] = [true, true];
-        fileProblems = [{ message: `memories.jsonc can't be opened: ${words(error)}` }];
+        fileProblems = [{ message: `memories.jsonc can't be opened: ${errorText(error)}` }];
         const meanwhile = `Until it can, sluis goes by ${readOnce ? "the memories it read before" : "the memories it comes with"}.`;
         settle({ memories: state().memories, problems: fileProblems.map((problem) => ({ ...problem, message: `${problem.message} ${meanwhile}` })), exists: true });
         return;
@@ -213,7 +213,7 @@ export async function openMemoriesStore(options: MemoriesStoreOptions): Promise<
       await rename(beside, target);
     } catch (error) {
       await rm(beside, { force: true });
-      throw new MemoriesFileError(`memories.jsonc couldn't be written: ${words(error)} Nothing was saved.`);
+      throw new MemoriesFileError(`memories.jsonc couldn't be written: ${errorText(error)} Nothing was saved.`);
     }
   };
 
@@ -263,7 +263,7 @@ export async function openMemoriesStore(options: MemoriesStoreOptions): Promise<
   let settling: NodeJS.Timeout | undefined;
   const readSoon = (): void => {
     clearTimeout(settling);
-    settling = setTimeout(() => void inTurn(read).catch((error: unknown) => warn(`memories.jsonc changed, and reading it failed: ${words(error)}`)), SETTLE_MS);
+    settling = setTimeout(() => void inTurn(read).catch((error: unknown) => warn(`memories.jsonc changed, and reading it failed: ${errorText(error)}`)), SETTLE_MS);
   };
   if (options.watch ?? true) {
     // The folder, not the file: an editor that saves through a new file and a rename leaves a watch on the old one behind.
@@ -271,7 +271,7 @@ export async function openMemoriesStore(options: MemoriesStoreOptions): Promise<
     watcher = watch(options.folder, { persistent: false }, (_event, name) => {
       if (name === null || name === MEMORIES_FILE) readSoon();
     });
-    watcher.on("error", (error) => warn(`sluis is no longer told when memories.jsonc changes (${words(error)}), so a change made in the file counts a few seconds later than it did. One made on the Memories page still counts at once.`));
+    watcher.on("error", (error) => warn(`sluis is no longer told when memories.jsonc changes (${errorText(error)}), so a change made in the file counts a few seconds later than it did. One made on the Memories page still counts at once.`));
     // And a slower look at the file itself: a watch misses what happens while it starts, some file
     // systems tell it nothing, and a file that's a link changes somewhere else.
     watchFile(file, { interval: LOOK_MS, persistent: false }, readSoon);
@@ -296,7 +296,7 @@ export async function openMemoriesStore(options: MemoriesStoreOptions): Promise<
           // A file that's a link to another place: the link goes, and what it points at is left as it is.
           await rm(file, { force: true });
         } catch (error) {
-          throw new MemoriesFileError(`memories.jsonc couldn't be removed: ${words(error)} Every memory is as it was.`);
+          throw new MemoriesFileError(`memories.jsonc couldn't be removed: ${errorText(error)} Every memory is as it was.`);
         }
         await read();
       }),

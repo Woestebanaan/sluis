@@ -7,7 +7,7 @@
  * revision, so a change made in the tool in the meantime fails the write instead of
  * being overwritten. Details are in docs/notes/ado-write-api.md and ado-reorder.md.
  */
-import { externalIdOf, midnightInTimeZone, relationKey, SETTINGS_MAPPING, type DraftTarget, type EditableFields, type Relation, type SyncedItem } from "@planner/core";
+import { errorText, externalIdOf, midnightInTimeZone, relationKey, SETTINGS_MAPPING, type DraftTarget, type EditableFields, type Relation, type SyncedItem } from "@planner/core";
 import { z } from "zod";
 import type { AdoMapping } from "../config";
 import {
@@ -24,7 +24,6 @@ import {
   type RequestParty,
 } from "../http";
 import type { OwnFields } from "../own-fields";
-import { errorText } from "../reader";
 import { PartialWriteError, WriteConflictError, WriteRefusedError, type AttachmentUpload, type MoveTarget, type RankTarget, type ToolWriter, type WriteContext } from "../writing";
 import { typeFieldsSchema } from "./fields";
 import { markdownToHtml } from "./html";

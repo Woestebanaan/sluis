@@ -24,7 +24,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { changeFieldMemory, fieldAgentOf, fieldAskedSchema, fieldMemoryPrompt } from "@planner/core";
+import { errorText, changeFieldMemory, fieldAgentOf, fieldAskedSchema, fieldMemoryPrompt } from "@planner/core";
 import { parse } from "yaml";
 import { z } from "zod";
 import { improveDescription, suggestTitle } from "../../apps/agent/src/writing";
@@ -124,7 +124,7 @@ async function write(field: Field, memory: { id: string; entries: string[] } | n
       kept: field === "title" ? titleKept(text, language) : descriptionKept(input.text, text, language),
     };
   } catch (thrown) {
-    return { ...base, ms: Date.now() - started, error: thrown instanceof Error ? thrown.message : String(thrown) };
+    return { ...base, ms: Date.now() - started, error: errorText(thrown) };
   }
 }
 
@@ -178,7 +178,7 @@ async function askFirst(): Promise<void> {
         const kept = row.got === "text" ? keptOf(row.said) : undefined;
         if (kept) row.kept = kept;
       } catch (thrown) {
-        row.error = thrown instanceof Error ? thrown.message : String(thrown);
+        row.error = errorText(thrown);
       }
       row.ms = Date.now() - started;
       // The same input without the switch, which is what the button sends as sluis comes: the writing to compare with.
@@ -189,7 +189,7 @@ async function askFirst(): Promise<void> {
           const kept = keptOf(said);
           row.without = { said, ...(kept ? { kept } : {}) };
         } catch (thrown) {
-          row.without = { error: thrown instanceof Error ? thrown.message : String(thrown) };
+          row.without = { error: errorText(thrown) };
         }
       }
       asked.push(row);

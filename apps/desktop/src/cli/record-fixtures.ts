@@ -8,7 +8,8 @@
  * titles, descriptions and tags, and refuses to write a file its leak check flags,
  * but only you know which other words in there are sensitive.
  */
-import { errorText, fixturePath, liveConfig, readerEnvSchema, recordAdo, recordJira, type FetchLike } from "@planner/connectors";
+import { errorText } from "@planner/core";
+import { fixturePath, liveConfig, readerEnvSchema, recordAdo, recordJira, type FetchLike } from "@planner/connectors";
 import { readToolAccess, safeErrorText } from "@planner/db";
 import { openDataFolder } from "./data-folder";
 
