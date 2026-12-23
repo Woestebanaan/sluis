@@ -20,11 +20,11 @@ import {
 } from "@planner/core";
 import { z } from "zod";
 import type { JiraMapping } from "../config";
-import { basicAuth, createHttpClient, ToolRequestError, type FetchLike, type HttpClient } from "../http";
-import { checkList, errorText, plainMappingError, sprintStateOf, type Discovery, type FoundInJira, type ToolReader } from "../reader";
+import { basicAuth, createHttpClient, once, ToolRequestError, type FetchLike, type HttpClient } from "../http";
+import { checkList, errorText, plainMappingError, type Discovery, type FoundInJira, type ToolReader } from "../reader";
 import type { OwnFields } from "../own-fields";
 import { createMetaFieldsSchema, createMetaTypesSchema, jiraToolField } from "./fields";
-import { jiraCommentPageSchema, jiraCommentsIncomplete, jiraFieldList, jiraIssueSchema, jiraPerson, jiraTimestamp, kindOf, mapIssue, mapJiraComments, statusCategoryOf } from "./map";
+import { jiraCommentPageSchema, jiraCommentsIncomplete, jiraFieldList, jiraIssueSchema, jiraPerson, kindOf, mapIssue, mapJiraComments, sprintSighting, statusCategoryOf } from "./map";
 
 export interface JiraReaderOptions {
   /** Each project's own fields as the catalog last kept them (PLAN.md M35): asked for with each issue, and mapped by kind. */
@@ -152,21 +152,11 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
   /** The fields asked for with an issue: the mapping's, and the project's own. */
   const withOwn = (own: readonly ToolField[]) => [...new Set([...fields, ...own.map((field) => field.id)])];
 
-  let siteUrl: Promise<string> | undefined;
   /**
    * Scoped tokens call the API gateway, so issue links have to be built from the
    * site's own address, which Jira reports. Atlassian documents no scope for this call.
    */
-  const getSiteUrl = () => {
-    siteUrl ??= http.get("/rest/api/3/serverInfo", serverInfoSchema).then(
-      (info) => info.displayUrl || info.baseUrl,
-      (error: unknown) => {
-        siteUrl = undefined;
-        throw error;
-      },
-    );
-    return siteUrl;
-  };
+  const getSiteUrl = once(() => http.get("/rest/api/3/serverInfo", serverInfoSchema).then((info) => info.displayUrl || info.baseUrl));
 
   /**
    * Which issues changed since `since`. JQL reads dates in the token owner's profile
@@ -208,27 +198,18 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
    */
   async function completeComments(raw: unknown, item: SyncedItem): Promise<void> {
     if (!jiraCommentsIncomplete(raw)) return;
-    const key = item.workItem.source.externalId;
-    const comments: NonNullable<SyncedItem["comments"]> = [];
-    for (let startAt = 0; ; ) {
-      const page = await http.get(`/rest/api/3/issue/${encode(key)}/comment?startAt=${startAt}&maxResults=100&orderBy=created`, jiraCommentPageSchema);
-      comments.push(...mapJiraComments(page.comments, item.workItem.id));
-      startAt += page.comments.length;
-      if (page.comments.length === 0 || startAt >= (page.total ?? 0)) break;
-    }
-    item.comments = comments;
+    const path = `/rest/api/3/issue/${encode(item.workItem.source.externalId)}/comment`;
+    item.comments = mapJiraComments(await allPages(path, jiraCommentPageSchema, (page) => page.comments, "&maxResults=100&orderBy=created"), item.workItem.id);
   }
 
-  /** Every item of a paged list from `startAt`, 200 at a time, the most createmeta gives. */
-  async function allPages<S extends z.ZodType, T>(path: string, schema: S, itemsOf: (page: z.output<S>) => T[]): Promise<T[]> {
+  /** Every item of a list Jira pages by `startAt`, up to its `total`: 200 at a time, the most createmeta gives, unless `size` says otherwise. */
+  async function allPages<S extends z.ZodType, T>(path: string, schema: S, itemsOf: (page: z.output<S>) => T[], size = "&maxResults=200"): Promise<T[]> {
     const all: T[] = [];
-    for (let startAt = 0; ; ) {
-      const page = await http.get(`${path}?startAt=${startAt}&maxResults=200`, schema);
+    for (;;) {
+      const page = await http.get(`${path}?startAt=${all.length}${size}`, schema);
       const items = itemsOf(page);
       all.push(...items);
-      startAt += items.length;
-      const total = (page as { total?: number | null }).total;
-      if (items.length === 0 || total === null || total === undefined || startAt >= total) return all;
+      if (items.length === 0 || all.length >= ((page as { total?: number | null }).total ?? 0)) return all;
     }
   }
 
@@ -309,16 +290,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
       try {
         for (let startAt = 0, done = false; !done; ) {
           const page = await http.get(`/rest/agile/1.0/board/${boardId}/sprint?startAt=${startAt}&maxResults=50`, sprintPageSchema);
-          for (const sprint of page.values) {
-            sprints.push({
-              id: `jira:${sprint.id}`,
-              source: "jira",
-              name: sprint.name,
-              ...(sprint.startDate ? { start: jiraTimestamp(sprint.startDate) } : {}),
-              ...(sprint.endDate ? { end: jiraTimestamp(sprint.endDate) } : {}),
-              ...sprintStateOf(sprint.state),
-            });
-          }
+          sprints.push(...page.values.map(sprintSighting));
           startAt += page.values.length;
           done = page.isLast === true || page.values.length === 0;
         }

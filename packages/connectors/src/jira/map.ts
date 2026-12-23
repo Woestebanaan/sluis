@@ -252,7 +252,7 @@ function pickSprint(sprints: z.output<typeof sprintFieldSchema>) {
   return byState("active")[0] ?? byState("future")[0] ?? byState("closed").at(-1) ?? sprints.at(-1);
 }
 
-function sprintSighting(sprint: z.output<typeof sprintFieldSchema>[number]): SprintSighting {
+export function sprintSighting(sprint: z.output<typeof sprintFieldSchema>[number]): SprintSighting {
   return {
     id: `jira:${sprint.id}`,
     source: "jira",

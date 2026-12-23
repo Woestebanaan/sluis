@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createHttpClient, limitWait, nextLink, parseRetryAfter, ToolRequestError, type FetchLike, type HttpClientOptions } from "./http";
+import { createHttpClient, limitWait, nextLink, once, parseRetryAfter, ToolRequestError, type FetchLike, type HttpClientOptions } from "./http";
 
 const TOKEN_HEADER = "Basic c2VjcmV0LXRva2Vu";
 const schema = z.object({ ok: z.boolean() });
@@ -288,5 +288,31 @@ describe("GitHub's limits", () => {
     const { client, requests } = setup([json({ ok: true })], { headers: { accept: "application/vnd.github+json", "x-github-api-version": "2026-03-10" } });
     await client.get("/x", schema);
     expect(requests[0]?.init.headers).toMatchObject({ authorization: TOKEN_HEADER, accept: "application/vnd.github+json", "x-github-api-version": "2026-03-10" });
+  });
+});
+
+describe("once", () => {
+  it("asks one time for the same arguments, and again for others", async () => {
+    const asked: string[] = [];
+    const read = once(async (project: string, type: string) => {
+      asked.push(`${project}/${type}`);
+      return asked.length;
+    });
+    expect(await Promise.all([read("Phoenix", "Bug"), read("Phoenix", "Bug"), read("Phoenix", "Task")])).toEqual([1, 1, 2]);
+    expect(asked).toEqual(["Phoenix/Bug", "Phoenix/Task"]);
+  });
+
+  it("doesn't keep a read that failed, and asks again after forget", async () => {
+    let calls = 0;
+    const read = once(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("not now");
+      return calls;
+    });
+    await expect(read()).rejects.toThrow("not now");
+    expect(await read()).toBe(2);
+    expect(await read()).toBe(2);
+    read.forget();
+    expect(await read()).toBe(3);
   });
 });

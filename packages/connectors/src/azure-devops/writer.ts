@@ -16,6 +16,7 @@ import {
   createLimiter,
   describeFailure,
   isSuccess,
+  once,
   parseResponse,
   parseRetryAfter,
   ToolRequestError,
@@ -25,7 +26,9 @@ import {
 import type { OwnFields } from "../own-fields";
 import { errorText } from "../reader";
 import { PartialWriteError, WriteConflictError, WriteRefusedError, type AttachmentUpload, type MoveTarget, type RankTarget, type ToolWriter, type WriteContext } from "../writing";
+import { typeFieldsSchema } from "./fields";
 import { markdownToHtml } from "./html";
+import { PARENT_LINK } from "./map";
 import { createAdoReader } from "./reader";
 
 export interface AdoWriterOptions {
@@ -48,7 +51,6 @@ const LONGEST_WAIT_MS = 60_000;
 
 const DESCRIPTION = "System.Description";
 const REPRO_STEPS = "Microsoft.VSTS.TCM.ReproSteps";
-const PARENT_LINK = "System.LinkTypes.Hierarchy-Reverse";
 
 /**
  * The link type to write on a link's `from` end, so the reader maps it back to the
@@ -70,7 +72,6 @@ const COMMENTS_API = "api-version=7.1-preview.4";
 const commentCreatedSchema = z.looseObject({ id: z.number().nullish(), commentId: z.number().nullish() });
 /** POST …/_apis/wit/attachments: the uploaded file, not yet on any item (docs/notes/attachments.md). */
 const attachmentReferenceSchema = z.looseObject({ id: z.string(), url: z.string() });
-const typeFieldsSchema = z.looseObject({ value: z.array(z.looseObject({ referenceName: z.string() })) });
 const reorderSchema = z.looseObject({ value: z.array(z.looseObject({ id: z.number(), order: z.number().nullish() })).nullish() });
 
 interface RawItem {
@@ -171,20 +172,10 @@ export function createAdoWriter(options: AdoWriterOptions): ToolWriter {
     return item;
   }
 
-  const typeFieldCache = new Map<string, Promise<Set<string>>>();
   /** The fields a work item type has, to know where its description and points go. */
-  function typeFields(project: string, type: string): Promise<Set<string>> {
-    const key = `${project}/${type}`;
-    let cached = typeFieldCache.get(key);
-    if (!cached) {
-      cached = http
-        .get(`/${encode(project)}/_apis/wit/workitemtypes/${encode(type)}/fields?${API}`, typeFieldsSchema)
-        .then((list) => new Set(list.value.map((field) => field.referenceName)));
-      cached.catch(() => typeFieldCache.delete(key));
-      typeFieldCache.set(key, cached);
-    }
-    return cached;
-  }
+  const typeFields = once((project: string, type: string) =>
+    http.get(`/${encode(project)}/_apis/wit/workitemtypes/${encode(type)}/fields?${API}`, typeFieldsSchema).then((list) => new Set(list.value.map((field) => field.referenceName))),
+  );
 
   /** Bugs keep their text in Repro Steps, which is what their form shows and what the reader reads first. */
   async function descriptionField(project: string, type: string, raw?: RawItem): Promise<string> {

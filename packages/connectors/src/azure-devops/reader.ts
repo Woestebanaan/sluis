@@ -22,10 +22,10 @@ import type {
 } from "@planner/core";
 import { z } from "zod";
 import type { AdoMapping } from "../config";
-import { basicAuth, createHttpClient, type FetchLike, type HttpClient } from "../http";
+import { basicAuth, createHttpClient, createLimiter, once, type FetchLike, type HttpClient } from "../http";
 import { checkList, errorText, plainMappingError, sprintStateOf, type Discovery, type FoundInAdo, type ToolReader } from "../reader";
 import type { OwnFields } from "../own-fields";
-import { adoToolField, orgFieldsSchema, typeFieldsWithValuesSchema, type AdoOrgField } from "./fields";
+import { adoToolField, orgFieldsSchema, typeFieldsSchema, typeFieldsWithValuesSchema, type AdoOrgField } from "./fields";
 import { ADO_IDENTITY_FIELDS, adoCommentCount, adoCommentListSchema, adoPersonIn, mapAdoComments, mapWorkItem, UnknownStateError, type AdoMapContext, type AdoProjectMeta } from "./map";
 
 export interface AdoBoardRef {
@@ -146,8 +146,6 @@ const iterationsSchema = z.looseObject({
 
 const namedListSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
 
-const typeFieldsSchema = z.looseObject({ value: z.array(z.looseObject({ referenceName: z.string() })) });
-
 const CATEGORY_KINDS: Record<string, Kind> = {
   "Microsoft.EpicCategory": "epic",
   "Microsoft.FeatureCategory": "feature",
@@ -221,8 +219,6 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
     }
   };
 
-  const metaCache = new Map<string, Promise<{ meta: AdoProjectMeta; types: TypeSnapshot[] }>>();
-
   async function loadMeta(project: string): Promise<{ meta: AdoProjectMeta; types: TypeSnapshot[] }> {
     const categories = await http.get(`/${encode(project)}/_apis/wit/workitemtypecategories?${API}`, categoriesSchema);
     const kinds = new Map<string, Kind>();
@@ -279,15 +275,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
   /** The organization's fields by reference name, read once for every project's. */
   const readOrgFields = async () => new Map((await http.get(`/_apis/wit/fields?${API}`, orgFieldsSchema)).value.map((field) => [field.referenceName, field]));
 
-  const getMeta = (project: string) => {
-    let cached = metaCache.get(project);
-    if (!cached) {
-      cached = loadMeta(project);
-      cached.catch(() => metaCache.delete(project));
-      metaCache.set(project, cached);
-    }
-    return cached;
-  };
+  const getMeta = once(loadMeta);
 
   /**
    * Leaves out work items finished more than `doneDays` ago: in a state of the Completed or
@@ -358,14 +346,14 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
    * none. When the fields don't say how many there are, the item keeps what the sync stored.
    */
   async function withComments(project: string, pairs: readonly { raw: unknown; item: SyncedItem }[]): Promise<void> {
-    const queue = pairs.filter(({ raw }) => adoCommentCount(raw) !== undefined);
-    const work = async () => {
-      for (let next = queue.shift(); next; next = queue.shift()) {
-        const { raw, item } = next;
-        item.comments = (adoCommentCount(raw) ?? 0) > 0 ? await readComments(project, Number(item.workItem.source.externalId), item.workItem.id) : [];
-      }
-    };
-    await Promise.all(Array.from({ length: COMMENT_READS }, work));
+    const limit = createLimiter(COMMENT_READS);
+    await Promise.all(
+      pairs.map(async ({ raw, item }) => {
+        const count = adoCommentCount(raw);
+        if (count === undefined) return;
+        item.comments = count > 0 ? await limit(() => readComments(project, Number(item.workItem.source.externalId), item.workItem.id)) : [];
+      }),
+    );
   }
 
   /** Type and state pairs a freshly loaded process still didn't list, so they aren't reloaded for again. */
@@ -385,7 +373,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
       const fields = (raw as { fields: Record<string, unknown> }).fields;
       const key = JSON.stringify([project, fields["System.WorkItemType"], fields["System.State"]]);
       if (!unlisted.has(key)) {
-        metaCache.delete(project);
+        getMeta.forget(project);
         unlisted.add(key);
       }
       return mapWorkItem(raw, { ...(await context()), unlistedState: "in_progress" });
@@ -500,7 +488,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           projects.map(async (project) => {
             try {
               // Fresh on every catalog read, so renamed states and new types are picked up.
-              metaCache.delete(project);
+              getMeta.forget(project);
               return (await getMeta(project)).types;
             } catch (error) {
               errors.push(`Couldn't read the types of Azure DevOps project ${project}: ${errorText(error)}`);
@@ -588,7 +576,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
         const meta = await check(
           `Read project ${project}`,
           async () => {
-            metaCache.delete(project);
+            getMeta.forget(project);
             return getMeta(project);
           },
           ({ types }) => `${types.length} work item types`,

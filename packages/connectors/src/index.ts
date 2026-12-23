@@ -8,7 +8,7 @@
  */
 export { errorText, type Discovery, type ToolReader } from "./reader";
 export { createFixtureReaders, createReaders, type Readers } from "./readers";
-export { findMapping, withStandIns } from "./find-mapping";
+export { findMapping } from "./find-mapping";
 export { placementPlan, placementsForItem } from "./placements";
 export { ToolRequestError, type FetchLike } from "./http";
 export {
@@ -21,7 +21,7 @@ export {
   type WriteOutcome,
 } from "./writing";
 export { createFakeTool, type FakeTool } from "./fake-tool";
-export { liveConfig, missingParts, readerEnvSchema, writerConfig, writerEnvSchema } from "./config";
+export { liveConfig, missingParts, readerEnvSchema, withStandIns, writerConfig, writerEnvSchema } from "./config";
 /** For `pnpm fixtures:record` (apps/desktop/src/cli/record-fixtures.ts), which reads the connections from Settings. */
 export { recordAdo, recordJira } from "./recording";
 export { fixturePath } from "./fixtures";

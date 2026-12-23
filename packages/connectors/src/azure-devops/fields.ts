@@ -27,6 +27,9 @@ export const orgFieldsSchema = z.looseObject({
 });
 export type AdoOrgField = z.infer<typeof orgFieldsSchema>["value"][number];
 
+/** One type's fields by reference name alone: which estimate field it has, and where its description goes. */
+export const typeFieldsSchema = z.looseObject({ value: z.array(z.looseObject({ referenceName: z.string() })) });
+
 /** One type's fields, with the values each allows. An identity field's values are people, not strings. */
 export const typeFieldsWithValuesSchema = z.looseObject({
   value: z.array(

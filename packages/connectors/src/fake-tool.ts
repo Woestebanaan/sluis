@@ -71,6 +71,12 @@ interface PretendWays {
   revision(at: string, before: string | undefined): string;
   /** Why a state that isn't the type's is refused. */
   noSuchState(from: string, state: string, type: string): string;
+  /** Why work can't go from to do straight to done, where the workflow has it start first; `next` is where it can go. */
+  startsBeforeDone: ((from: string, state: string, next: readonly string[]) => string) | undefined;
+  /** Why a type isn't changed, when the new type lacks the state the item would have: Jira keeps its status, Azure DevOps takes the state sent along. */
+  typeNotChanged(type: string, now: string, sent: string | undefined, has: (state: string) => boolean): string | undefined;
+  /** The kinds of link the tool doesn't have, each with what it says. */
+  noLinkOf: Partial<Record<Relation["type"], string>>;
   /** Whether an attachment says its kind of file and who added it. */
   attachmentHasAuthor: boolean;
   /** Whether images for a description are kept in the project. */
@@ -86,6 +92,10 @@ const WAYS: Record<PretendSystem, PretendWays> = {
     url: (_project, externalId) => `https://example.atlassian.net/browse/${externalId}`,
     revision: (at) => at,
     noSuchState: (from, state) => `Jira's workflow has no transition from ${from} to ${state}.`,
+    // A typical Jira workflow: work starts before it can be done.
+    startsBeforeDone: (from, state, next) => `Jira's workflow has no transition from ${from} to ${state}. From ${from} it can go to: ${next.join(", ")}.`,
+    typeNotChanged: (type, now, _sent, has) => (has(now) ? undefined : `Jira didn't change the type: the workflow of ${type} doesn't have the status ${now}.`),
+    noLinkOf: { tests: 'Jira has no "tests" link type. Use "relates", or a link stored in this app.' },
     attachmentHasAuthor: true,
     keepsImages: false,
     linksHaveIds: true,
@@ -96,6 +106,9 @@ const WAYS: Record<PretendSystem, PretendWays> = {
     url: (project, externalId) => `https://dev.azure.com/example/${project}/_workitems/edit/${externalId}`,
     revision: (_at, before) => String(Number(before || "0") + 1),
     noSuchState: (_from, state, type) => `Azure DevOps refused the state ${state}: ${type} has no such state.`,
+    startsBeforeDone: undefined,
+    typeNotChanged: (type, now, sent, has) => (has(sent ?? now) ? undefined : `Azure DevOps refused the state ${sent ?? now}: ${type} has no such state.`),
+    noLinkOf: {},
     attachmentHasAuthor: false,
     keepsImages: true,
     linksHaveIds: false,
@@ -191,10 +204,9 @@ export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeT
     if (info && !target) {
       throw new WriteRefusedError(ways.noSuchState(from, state, item.workItem.source.type));
     }
-    // A typical Jira workflow: work starts before it can be done.
-    if (system === "jira" && known?.category === "todo" && target?.category === "done") {
+    if (ways.startsBeforeDone && known?.category === "todo" && target?.category === "done") {
       const next = info?.states.filter((s) => s.category === "in_progress").map((s) => s.name) ?? [];
-      throw new WriteRefusedError(`Jira's workflow has no transition from ${from} to ${state}. From ${from} it can go to: ${next.join(", ")}.`);
+      throw new WriteRefusedError(ways.startsBeforeDone(from, state, next));
     }
     item.workItem.source.state = state;
     if (target && target.category !== "removed") item.workItem.status = target.category;
@@ -214,8 +226,8 @@ export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeT
     const info = await seed.typeInfo(project, type);
     if (!info) throw new WriteRefusedError(`${project} has no type ${type}.`);
     const has = (name: string) => info.states.length === 0 || info.states.some((s) => s.name === name);
-    if (system === "jira" && !has(now)) throw new WriteRefusedError(`Jira didn't change the type: the workflow of ${type} doesn't have the status ${now}.`);
-    if (system === "azure-devops" && !has(state ?? now)) throw new WriteRefusedError(`Azure DevOps refused the state ${state ?? now}: ${type} has no such state.`);
+    const refused = ways.typeNotChanged(type, now, state, has);
+    if (refused) throw new WriteRefusedError(refused);
     item.workItem.source.type = type;
     item.workItem.kind = info.kind;
   }
@@ -444,7 +456,8 @@ export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeT
     async addLink(current, relation): Promise<WriteOutcome> {
       const item = await existing(current);
       if (relation.type !== "link" && !(await get(relation.to))) throw new WriteRefusedError(`There's no item ${relation.to} in this tool to link to.`);
-      if (system === "jira" && relation.type === "tests") throw new WriteRefusedError('Jira has no "tests" link type. Use "relates", or a link stored in this app.');
+      const noSuchLink = ways.noLinkOf[relation.type];
+      if (noSuchLink) throw new WriteRefusedError(noSuchLink);
       const stored = normalizeRelation({
         ...relation,
         source: {

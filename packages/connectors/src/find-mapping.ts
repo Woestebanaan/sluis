@@ -6,22 +6,14 @@
  *
  * It asks through the readers' own `discover`, which `pnpm sync:check` prints: the same calls,
  * so there's one place that knows where a tool keeps these. A reader can't be built without its
- * part of the mapping, so a tool that has none yet gets a stand-in for the look; nothing is read
- * with it but what `discover` reads.
+ * part of the mapping, so a tool that has none yet gets a stand-in for the look (`withStandIns`
+ * in config.ts); nothing is read with it but what `discover` reads.
  */
-import { adoMappingSchema, jiraMappingSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type Mapping, type MappingFound, type ToolAccess } from "@planner/core";
+import { mappingFoundSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type MappingFound, type ToolAccess } from "@planner/core";
+import { withStandIns } from "./config";
 import type { FetchLike } from "./http";
 import { errorText, type Discovery } from "./reader";
 import { createReaders } from "./readers";
-
-/** Ids that are right on many sites and wrong on others: only ever used to build a reader that looks for the real ones. */
-const STAND_IN = {
-  jira: () => jiraMappingSchema.parse({ storyPointsField: "customfield_10016", sprintField: "customfield_10020" }),
-  azureDevOps: () => adoMappingSchema.parse({ storyPointsField: "Microsoft.VSTS.Scheduling.StoryPoints" }),
-};
-
-/** The mapping with a stand-in for each part it lacks, to look with: here, and in `pnpm sync:check`. */
-export const withStandIns = (mapping: Mapping): Mapping => ({ ...mapping, jira: mapping.jira ?? STAND_IN.jira(), azureDevOps: mapping.azureDevOps ?? STAND_IN.azureDevOps() });
 
 /** A failed check as a sentence. A warning about something the sync doesn't need isn't one. */
 function problemsOf(discovery: Discovery, standIn: boolean): string[] {
@@ -40,11 +32,8 @@ export async function findMapping(access: ToolAccess, env: Record<string, string
   const saved = access.mapping ?? NO_MAPPING;
   const asked = sourceSchema.options.filter((tool) => access[SOURCE_SLOT[tool]]?.token);
   if (asked.length === 0) return {};
-  const nothing = (problem: string): MappingFound => ({
-    ...(asked.includes("jira") ? { jira: { at, problems: [problem], storyPoints: [], sprint: [], rank: [], startDate: [], boards: [] } } : {}),
-    ...(asked.includes("azure-devops") ? { azureDevOps: { at, problems: [problem], storyPoints: [], boards: [] } } : {}),
-    ...(asked.includes("github") ? { github: { at, problems: [problem], statuses: [], types: [] } } : {}),
-  });
+  // Each tool that was asked, with why and nothing found: the lists are empty unless they're given.
+  const nothing = (problem: string): MappingFound => mappingFoundSchema.parse(Object.fromEntries(asked.map((tool) => [SOURCE_SLOT[tool], { at, problems: [problem] }])));
 
   let built;
   try {
@@ -65,10 +54,8 @@ export async function findMapping(access: ToolAccess, env: Record<string, string
       Object.assign(found, { [part]: nothing(errorText(error))[part] });
       continue;
     }
-    const problems = problemsOf(discovery, !saved[part]);
-    if (reader.system === "jira" && discovery.found.jira) found.jira = { at, problems, ...discovery.found.jira };
-    if (reader.system === "azure-devops" && discovery.found.azureDevOps) found.azureDevOps = { at, problems, ...discovery.found.azureDevOps };
-    if (reader.system === "github" && discovery.found.github) found.github = { at, problems, ...discovery.found.github };
+    const offered = discovery.found[part];
+    if (offered) Object.assign(found, { [part]: { at, problems: problemsOf(discovery, !saved[part]), ...offered } });
   }
   return found;
 }

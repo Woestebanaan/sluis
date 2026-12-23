@@ -108,6 +108,18 @@ const NO_IMAGE = /no-such-image/;
 const PROMPT = "/workspace # ";
 
 /** Everything `Clusters` is, in memory. One per process: what's started stays until it's removed. */
+/** Something that's over when the pretend cluster says so: its end as a promise, and what settles it. */
+function ending<End>() {
+  let end: (said: End) => void = () => undefined;
+  const closed = new Promise<End>((resolve) => {
+    end = resolve;
+  });
+  return { closed, end };
+}
+
+/** What a pretend stream takes and does nothing with, unless it says otherwise. */
+const IGNORED = { resize: () => undefined, endInput: () => undefined, pause: () => undefined, resume: () => undefined };
+
 export function pretendClusters(): Clusters {
   const terminals = new Map<string, Pretended>();
   const byPod = (pod: string): Pretended => {
@@ -252,10 +264,7 @@ export function pretendClusters(): Clusters {
     there: async () => [...terminals.keys()],
     attach: (pod): ContainerStream => {
       let listener: ((data: Buffer) => void) | undefined;
-      let done: (end: { code?: number }) => void = () => undefined;
-      const closed = new Promise<{ code?: number }>((resolve) => {
-        done = resolve;
-      });
+      const { closed, end: done } = ending<{ code?: number }>();
       const terminal = [...terminals.values()].find((one) => one.pod === pod);
       const opened: Promise<void> = terminal ? Promise.resolve() : Promise.reject(new ClusterError("missing", `The cluster said: pods "${pod}" not found`, 404));
       opened.catch(() => undefined);
@@ -267,6 +276,7 @@ export function pretendClusters(): Clusters {
       terminal?.closers.add(close);
       if (!terminal) done({});
       return {
+        ...IGNORED,
         opened,
         closed,
         onOutput: (take) => {
@@ -279,9 +289,6 @@ export function pretendClusters(): Clusters {
         resize: (columns, rows) => {
           if (terminal) terminal.size = { columns, rows };
         },
-        endInput: () => undefined,
-        pause: () => undefined,
-        resume: () => undefined,
         close,
       };
     },
@@ -292,10 +299,7 @@ export function pretendClusters(): Clusters {
     holdMcp: (pod, onOpening): McpHold => {
       const terminal = byPod(pod);
       terminal.hold = onOpening;
-      let over: () => void = () => undefined;
-      const ended = new Promise<void>((resolve) => {
-        over = resolve;
-      });
+      const { closed: ended, end: over } = ending<void>();
       const stop = () => {
         if (terminal.hold === onOpening) terminal.hold = undefined;
         terminal.closers.delete(stop);
@@ -307,10 +311,7 @@ export function pretendClusters(): Clusters {
     mcpSession: (pod, session): ContainerStream => {
       const terminal = byPod(pod);
       const waiting = terminal.session?.name === session ? terminal.session : undefined;
-      let done: (end: { code?: number }) => void = () => undefined;
-      const closed = new Promise<{ code?: number }>((resolve) => {
-        done = resolve;
-      });
+      const { closed, end: done } = ending<{ code?: number }>();
       if (!waiting) done({ code: 3 });
       const end = () => {
         if (terminal.session === waiting && waiting) {
@@ -333,6 +334,7 @@ export function pretendClusters(): Clusters {
         };
       }
       return {
+        ...IGNORED,
         opened: Promise.resolve(),
         closed,
         onOutput: (take) => {
@@ -344,20 +346,13 @@ export function pretendClusters(): Clusters {
         write: async (data) => {
           for (const line of data.toString("utf8").split("\n")) if (line.trim()) waiting?.answer?.(line);
         },
-        resize: () => undefined,
-        endInput: () => undefined,
-        pause: () => undefined,
-        resume: () => undefined,
         close: end,
       };
     },
     mcpServe: (pod, server): ContainerStream => {
       const terminal = byPod(pod);
       let take: ((channel: 1 | 2, data: Buffer) => void) | undefined;
-      let done: (end: { code?: number }) => void = () => undefined;
-      const closed = new Promise<{ code?: number }>((resolve) => {
-        done = resolve;
-      });
+      const { closed, end: done } = ending<{ code?: number }>();
       const end = (code: number) => {
         terminal.closers.delete(close);
         done({ code });
@@ -372,6 +367,7 @@ export function pretendClusters(): Clusters {
           end(127);
         }, 0);
       return {
+        ...IGNORED,
         opened: Promise.resolve(),
         closed,
         onOutput: (listener) => void (take = listener),
@@ -385,10 +381,7 @@ export function pretendClusters(): Clusters {
             } else if (answer) setTimeout(() => take?.(1, Buffer.from(`${answer}\n`)), 0);
           }
         },
-        resize: () => undefined,
         endInput: () => end(0),
-        pause: () => undefined,
-        resume: () => undefined,
         close,
       };
     },

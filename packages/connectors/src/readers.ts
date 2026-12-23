@@ -1,7 +1,7 @@
 /** Builds the readers the worker uses, from the connections Settings holds (PLAN.md milestone 24). */
 import { createAdoReader } from "./azure-devops/reader";
-import { mappingSchema, type ToolAccess } from "@planner/core";
-import { liveConfig, mappingSection, readerEnvSchema, type Mapping } from "./config";
+import { githubMappingSchema, mappingSchema, sourceSchema, type Source, type ToolAccess } from "@planner/core";
+import { liveConfig, mappingSection, readerEnvSchema, type LiveConfig, type Mapping } from "./config";
 import { createReplayFetch, loadFixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
 import { createGithubReader } from "./github/reader";
@@ -77,46 +77,35 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
   };
 }
 
+type LiveDeps = { fetch?: FetchLike; toolFields?: ToolFieldsOf };
+
+/** What a live reader takes besides its connection and its mapping: how long finished work is read, and a test's fetch. */
+const forAll = (config: LiveConfig, deps: LiveDeps) => ({ ...(config.doneDays === undefined ? {} : { doneDays: config.doneDays }), ...(deps.fetch ? { fetch: deps.fetch } : {}) });
+
+/** Each tool's reader, from its connection and its part of the mapping. None for a tool that isn't connected. */
+const LIVE_READER: Record<Source, (config: LiveConfig, deps: LiveDeps) => ToolReader | undefined> = {
+  jira: (config, deps) =>
+    config.jira &&
+    createJiraReader({ ...config.jira, mapping: mappingSection(config.mapping, "jira"), boards: config.mapping.jiraBoards, ...forAll(config, deps), ...ownFieldsOf(deps.toolFields, "jira") }),
+  "azure-devops": (config, deps) =>
+    config.azureDevOps && createAdoReader({ ...config.azureDevOps, mapping: mappingSection(config.mapping, "azureDevOps"), ...forAll(config, deps), ...ownFieldsOf(deps.toolFields, "azure-devops") }),
+  // GitHub's part of the mapping has an answer for everything left out, so a Project is read before any of it is set.
+  github: (config, deps) =>
+    config.github && createGithubReader({ ...config.github, mapping: config.mapping.github ?? githubMappingSchema.parse({}), ...(deps.fetch ? { fetch: deps.fetch } : {}) }),
+};
+
 /**
  * Real readers for the tools connected in Settings (`access`, with their read tokens), or the
  * fixture readers when CONNECTORS_MODE says so. No connection is no reader, not an error. Throws
  * a plain message when a connected tool's part of the mapping isn't filled in. With `toolFields`,
  * the readers read each project's own fields' values too (PLAN.md M35).
  */
-export function createReaders(access: ToolAccess, env: Record<string, string | undefined>, deps: { fetch?: FetchLike; toolFields?: ToolFieldsOf } = {}): Readers {
+export function createReaders(access: ToolAccess, env: Record<string, string | undefined>, deps: LiveDeps = {}): Readers {
   const parsed = readerEnvSchema.safeParse(env);
   if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => issue.message).join(" "));
   if (parsed.data.CONNECTORS_MODE === "fixtures") return createFixtureReaders(deps.toolFields ? { toolFields: deps.toolFields } : {});
 
   const config = liveConfig(access, parsed.data);
-  const readers: ToolReader[] = [];
-  if (config.jira) {
-    readers.push(
-      createJiraReader({
-        ...config.jira,
-        mapping: mappingSection(config.mapping, "jira"),
-        boards: config.mapping.jiraBoards,
-        ...(config.doneDays === undefined ? {} : { doneDays: config.doneDays }),
-        ...(deps.fetch ? { fetch: deps.fetch } : {}),
-        ...ownFieldsOf(deps.toolFields, "jira"),
-      }),
-    );
-  }
-  if (config.azureDevOps) {
-    readers.push(
-      createAdoReader({
-        ...config.azureDevOps,
-        mapping: mappingSection(config.mapping, "azureDevOps"),
-        ...(config.doneDays === undefined ? {} : { doneDays: config.doneDays }),
-        ...(deps.fetch ? { fetch: deps.fetch } : {}),
-        ...ownFieldsOf(deps.toolFields, "azure-devops"),
-      }),
-    );
-  }
-  if (config.github) {
-    // GitHub's part of the mapping has an answer for everything left out, so a Project is read before any of it is set.
-    const mapping = config.mapping.github ?? mappingSchema.parse({ github: {} }).github;
-    if (mapping) readers.push(createGithubReader({ ...config.github, mapping, ...(deps.fetch ? { fetch: deps.fetch } : {}) }));
-  }
+  const readers = sourceSchema.options.flatMap((tool) => LIVE_READER[tool](config, deps) ?? []);
   return { readers, mapping: config.mapping, mode: "live", problems: config.problems };
 }

@@ -7,6 +7,8 @@
  * search endpoints a reader lists. Write code lives in writer.ts (CLAUDE.md, hard
  * rule 2), and this keeps a classic Jira token, which can do anything its owner can,
  * from writing through a reader by accident.
+ *
+ * Also `once`, for what's read one time and used many: a site's address, a project's types.
  */
 import { SETTINGS_CONNECTIONS, SETTINGS_MAPPING } from "@planner/core";
 import type { z } from "zod";
@@ -113,6 +115,25 @@ export function createLimiter(max: number) {
       else active--;
     }
   };
+}
+
+/**
+ * Asks `read` once for the same arguments, and gives every caller that answer. A read that
+ * failed isn't kept, so the next caller asks again, and `forget` makes the next caller ask again.
+ */
+export function once<Args extends string[], T>(read: (...args: Args) => Promise<T>) {
+  const asked = new Map<string, Promise<T>>();
+  const ask = (...args: Args): Promise<T> => {
+    const key = JSON.stringify(args);
+    let answer = asked.get(key);
+    if (!answer) {
+      answer = read(...args);
+      asked.set(key, answer);
+      answer.catch(() => asked.delete(key));
+    }
+    return answer;
+  };
+  return Object.assign(ask, { forget: (...args: Args) => void asked.delete(JSON.stringify(args)) });
 }
 
 /** The tool's own explanation from an error body, when it sent one. */

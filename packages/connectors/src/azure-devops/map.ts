@@ -103,7 +103,7 @@ const WORK_LINKS: Record<string, { type: RelationType; from: "this" | "target" }
   "Microsoft.VSTS.Common.TestedBy-Reverse": { type: "tests", from: "this" },
 };
 
-const PARENT_LINK = "System.LinkTypes.Hierarchy-Reverse";
+export const PARENT_LINK = "System.LinkTypes.Hierarchy-Reverse";
 const CHILD_LINK = "System.LinkTypes.Hierarchy-Forward";
 
 /** Remote links point at another organization, whose ids would collide with ours. Test links point at types we don't sync. */
@@ -151,13 +151,12 @@ export function rankString(value: number): string {
   return value.toFixed(6).padStart(24, "0");
 }
 
+/** A long text as Markdown: its own text when Azure DevOps says it was saved so, turned from HTML otherwise. */
+const markdownOf = (text: string | null | undefined, format: string | null | undefined): string | undefined =>
+  format?.toLowerCase() === "markdown" ? text?.trim() || undefined : htmlToMarkdown(text);
+
 function descriptionOf(item: AdoWorkItem): string | undefined {
-  const read = (field: "System.Description" | "Microsoft.VSTS.TCM.ReproSteps") => {
-    const value = item.fields[field];
-    if (!value) return undefined;
-    const isMarkdown = item.multilineFieldsFormat?.[field]?.toLowerCase() === "markdown";
-    return isMarkdown ? value.trim() || undefined : htmlToMarkdown(value);
-  };
+  const read = (field: "System.Description" | "Microsoft.VSTS.TCM.ReproSteps") => markdownOf(item.fields[field], item.multilineFieldsFormat?.[field]);
   // Repro Steps first: it's what a bug's form shows, while its Description is hidden and can hold
   // something old. Other types don't have the field.
   return read("Microsoft.VSTS.TCM.ReproSteps") ?? read("System.Description");
@@ -174,11 +173,8 @@ function adoFieldValue(item: AdoWorkItem): (field: ToolField, raw: unknown) => T
       case "text":
       case "other":
         return typeof raw === "string" || typeof raw === "number" ? String(raw) : undefined;
-      case "longText": {
-        if (typeof raw !== "string") return undefined;
-        const isMarkdown = item.multilineFieldsFormat?.[field.id]?.toLowerCase() === "markdown";
-        return isMarkdown ? raw.trim() || undefined : htmlToMarkdown(raw);
-      }
+      case "longText":
+        return typeof raw === "string" ? markdownOf(raw, item.multilineFieldsFormat?.[field.id]) : undefined;
       case "number":
         return typeof raw === "number" ? raw : undefined;
       case "date":
@@ -429,7 +425,7 @@ export function mapAdoComments(list: z.output<typeof adoCommentListSchema>, item
     const author = comment.createdBy ? personOf(comment.createdBy) : undefined;
     const name = comment.createdBy?.displayName ?? author?.name;
     // A comment is Markdown or HTML, as it says; HTML when it doesn't.
-    const body = comment.format?.toLowerCase() === "markdown" ? (comment.text ?? "").trim() : (htmlToMarkdown(comment.text) ?? "");
+    const body = markdownOf(comment.text, comment.format) ?? "";
     const modified = comment.modifiedDate && comment.modifiedDate !== comment.createdDate ? new Date(comment.modifiedDate).toISOString() : undefined;
     return [
       {

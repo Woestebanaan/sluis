@@ -8,7 +8,7 @@
  */
 import { statusCategoryByName, type BoardSnapshot, type GithubMapping, type ItemComment, type ItemPage, type PersonSighting, type SkippedItem, type StatusCategory, type SyncedItem, type ToolCatalog, type TypeSnapshot } from "@planner/core";
 import { z } from "zod";
-import { createHttpClient, createLimiter, type FetchLike } from "../http";
+import { createHttpClient, createLimiter, once, type FetchLike } from "../http";
 import { checkList, errorText, plainMappingError, type Discovery, type ToolReader } from "../reader";
 import { githubCommentSchema, githubItemId, githubPerson, githubUserSchema, kindOf, mapGithubComments, mapProjectItem, NO_STATUS, NO_TYPE, parseIssueRef, projectFieldSchema, type ProjectField } from "./map";
 
@@ -84,20 +84,13 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
   }
 
   // A Project is an organization's or a person's, and each has paths of its own. Asked once for each owner.
-  const owners = new Map<string, Promise<{ path: string; web: string; organization: boolean }>>();
-  function ownerOf(owner: string) {
-    let found = owners.get(owner);
-    if (!found) {
-      found = client.get(`/users/${encode(owner)}`, githubUserSchema).then((account) => {
-        const organization = account.type === "Organization";
-        const kind = organization ? "orgs" : "users";
-        return { path: `/${kind}/${encode(account.login)}`, web: `https://github.com/${kind}/${account.login}`, organization };
-      });
-      owners.set(owner, found);
-      found.catch(() => owners.delete(owner));
-    }
-    return found;
-  }
+  const ownerOf = once((owner: string) =>
+    client.get(`/users/${encode(owner)}`, githubUserSchema).then((account) => {
+      const organization = account.type === "Organization";
+      const kind = organization ? "orgs" : "users";
+      return { path: `/${kind}/${encode(account.login)}`, web: `https://github.com/${kind}/${account.login}`, organization };
+    }),
+  );
 
   async function projectPath(project: string): Promise<string> {
     const { owner, number } = parseProjectRef(project);
@@ -117,19 +110,13 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
   const statusFieldOf = (fields: readonly ProjectField[]) => fields.find((field) => field.data_type === "single_select" && field.name === "Status");
 
   // People are known by a login alone in an issue. Their name, and their email when it's public, is one read each, once.
-  const people = new Map<string, Promise<PersonSighting | undefined>>();
-  function lookUp(login: string): Promise<PersonSighting | undefined> {
-    let found = people.get(login);
-    if (!found) {
-      // Somebody who can't be looked up keeps their login as their name: no reason to fail a read.
-      found = client
-        .getOrNull(`/users/${encode(login)}`, githubUserSchema)
-        .then((user) => (user ? githubPerson(user) : undefined))
-        .catch(() => undefined);
-      people.set(login, found);
-    }
-    return found;
-  }
+  // Somebody who can't be looked up keeps their login as their name: no reason to fail a read.
+  const lookUp = once((login: string): Promise<PersonSighting | undefined> =>
+    client
+      .getOrNull(`/users/${encode(login)}`, githubUserSchema)
+      .then((user) => (user ? githubPerson(user) : undefined))
+      .catch(() => undefined),
+  );
 
   const loginsIn = (raw: unknown): string[] => {
     const found = z.looseObject({ content: z.looseObject({ assignees: z.array(z.looseObject({ login: z.string() })).nullish() }).nullish() }).safeParse(raw);

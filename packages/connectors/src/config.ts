@@ -4,7 +4,20 @@
  * PLAN.md milestone 24, and core's mapping.ts for the mapping). The environment only says how
  * the process runs: live or on fixtures, how long finished work is kept.
  */
-import { githubConnectionSchema, mappingSchema, missingMapping, NO_MAPPING, SETTINGS_CONNECTIONS, type Mapping, type MappingPart, type ToolAccess } from "@planner/core";
+import {
+  adoMappingSchema,
+  githubConnectionSchema,
+  jiraMappingSchema,
+  mappingSchema,
+  missingMapping,
+  NO_MAPPING,
+  SETTINGS_CONNECTIONS,
+  SOURCE_SLOT,
+  sourceSchema,
+  type Mapping,
+  type MappingPart,
+  type ToolAccess,
+} from "@planner/core";
 import { z } from "zod";
 
 export { mappingSchema, type AdoMapping, type JiraMapping, type Mapping } from "@planner/core";
@@ -51,10 +64,33 @@ export interface LiveConfig {
   problems: string[];
 }
 
+const PARTS: readonly MappingPart[] = sourceSchema.options.map((tool) => SOURCE_SLOT[tool]);
+
+/**
+ * The parts of the mapping a tool can't be read without, each with a stand-in to look with while
+ * it's missing: ids that are right on many sites and wrong on others, only ever used to build a
+ * reader that looks for the real ones. GitHub's part has an answer for everything left out, so
+ * it's never missing and needs none.
+ */
+const STAND_IN: { [Part in MappingPart]: (() => NonNullable<Mapping[Part]>) | undefined } = {
+  jira: () => jiraMappingSchema.parse({ storyPointsField: "customfield_10016", sprintField: "customfield_10020" }),
+  azureDevOps: () => adoMappingSchema.parse({ storyPointsField: "Microsoft.VSTS.Scheduling.StoryPoints" }),
+  github: undefined,
+};
+
 /** The parts of the mapping that tools with a token need and don't have. A tool without a token is left out anyway. */
 export function missingParts(access: ToolAccess): MappingPart[] {
   const mapping = access.mapping ?? NO_MAPPING;
-  return [...(access.jira?.token && !mapping.jira ? ["jira" as const] : []), ...(access.azureDevOps?.token && !mapping.azureDevOps ? ["azureDevOps" as const] : [])];
+  return PARTS.filter((part) => STAND_IN[part] && access[part]?.token && !mapping[part]);
+}
+
+/** The mapping with a stand-in for each part it lacks, to look with: `findMapping`, and `pnpm sync:check`. */
+export function withStandIns(mapping: Mapping): Mapping {
+  const standIns = PARTS.flatMap((part) => {
+    const standIn = STAND_IN[part];
+    return mapping[part] || !standIn ? [] : [[part, standIn()]];
+  });
+  return { ...mapping, ...Object.fromEntries(standIns) };
 }
 
 /**
@@ -67,7 +103,7 @@ export function missingParts(access: ToolAccess): MappingPart[] {
  */
 export function liveConfig(access: ToolAccess, env: ReaderEnv): LiveConfig {
   const doneDays = env.SYNC_DONE_DAYS === "all" ? {} : { doneDays: env.SYNC_DONE_DAYS };
-  if (!access.jira && !access.azureDevOps && !access.github) return { mapping: mappingSchema.parse({}), ...doneDays, problems: [NOTHING_CONNECTED] };
+  if (PARTS.every((part) => !access[part])) return { mapping: mappingSchema.parse({}), ...doneDays, problems: [NOTHING_CONNECTED] };
 
   const problems: string[] = [];
   if (access.jira) {
