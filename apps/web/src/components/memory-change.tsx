@@ -12,12 +12,10 @@
 import { memoryOpTitle, type MemoriesView, type MemoryChange } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, NotebookPen, X } from "lucide-react";
-import { Problem } from "@/components/item-actions";
+import { Decided, ProposalBlock, ProposalButtons, ProposalCard, ProposalFrame } from "@/components/proposal-card";
 import { Button } from "@/components/ui/button";
-import { api, ApiError } from "@/lib/api";
-import { dateTime, errorMessage } from "@/lib/format";
+import { api } from "@/lib/api";
 import { queryKeys, useMemoryChange } from "@/lib/queries";
-import { cn } from "@/lib/utils";
 
 /** What a block of the change is called: a new sentence has no "was", and one taken out no "becomes". */
 const blocksOf = (change: MemoryChange): { label: string; text: string; gone?: boolean }[] => {
@@ -53,48 +51,42 @@ export function MemoryChangeView({ change }: { change: MemoryChange }) {
   const failed = save.isError ? save.error : drop.isError ? drop.error : null;
 
   return (
-    <section aria-label={title} className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
-      <h4 className="flex items-start gap-1.5 font-medium">
-        <NotebookPen className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        {title}
-      </h4>
+    <ProposalFrame
+      label={title}
+      icon={NotebookPen}
+      heading={title}
+      reason={change.reason}
+      failed={failed}
+      footer={
+        change.status === "waiting" ? (
+          <ProposalButtons says="Nothing changes until you save it.">
+            <Button type="button" size="sm" disabled={busy} onClick={() => save.mutate()}>
+              {save.isPending ? "Saving…" : "Save"}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => drop.mutate()}>
+              Don't save
+            </Button>
+          </ProposalButtons>
+        ) : (
+          <Decided icon={change.status === "saved" ? Check : X} at={change.decidedAt}>
+            {change.status === "saved" ? (change.seen ? "Saved" : "Saved without asking: you switched asking off") : "Not saved"}
+          </Decided>
+        )
+      }
+    >
+      {/* Whole, however long: a task scrolls in its own box. */}
       {blocksOf(change).map((block) => (
-        <div key={block.label} className="flex flex-col gap-0.5">
-          <span className="text-[11px] font-medium text-muted-foreground">{block.label}</span>
-          {/* Whole, however long: a task scrolls in its own box. */}
-          <p className={cn("max-h-48 overflow-auto rounded-md bg-muted/60 px-2 py-1.5 whitespace-pre-wrap wrap-anywhere", block.gone && "text-muted-foreground line-through")}>{block.text}</p>
-        </div>
+        <ProposalBlock key={block.label} {...block} className="max-h-48" />
       ))}
-      {change.reason && <p className="text-xs text-muted-foreground">The agent's reason: {change.reason}</p>}
-      <Problem text={failed ? errorMessage(failed) : null} />
-      {change.status === "waiting" ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button type="button" size="sm" disabled={busy} onClick={() => save.mutate()}>
-            {save.isPending ? "Saving…" : "Save"}
-          </Button>
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => drop.mutate()}>
-            Don't save
-          </Button>
-          <span className="text-xs text-muted-foreground">Nothing changes until you save it.</span>
-        </div>
-      ) : (
-        <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground" title={change.decidedAt ? dateTime(change.decidedAt) : undefined}>
-          {change.status === "saved" ? <Check className="size-3.5" aria-hidden /> : <X className="size-3.5" aria-hidden />}
-          {change.status === "saved" ? (change.seen ? "Saved" : "Saved without asking: you switched asking off") : "Not saved"}
-        </p>
-      )}
-    </section>
+    </ProposalFrame>
   );
 }
 
-/** A change in the conversation it was proposed in, read by its id: as it is now, which may be decided elsewhere. */
+/** A change in the conversation it was proposed in. */
 export function MemoryChangeCard({ id }: { id: string }) {
-  const query = useMemoryChange(id);
-  if (query.isPending) return null;
-  if (query.isError) {
-    // Reset took it, or another data folder is open: the conversation is older than what it proposed.
-    const gone = query.error instanceof ApiError && query.error.status === 404;
-    return <p className="text-xs text-muted-foreground">{gone ? "A change to a memory was proposed here. It isn't kept anymore." : errorMessage(query.error, "Couldn't read the change to a memory.")}</p>;
-  }
-  return <MemoryChangeView change={query.data} />;
+  return (
+    <ProposalCard query={useMemoryChange(id)} gone="A change to a memory was proposed here. It isn't kept anymore." unread="Couldn't read the change to a memory.">
+      {(change) => <MemoryChangeView change={change} />}
+    </ProposalCard>
+  );
 }

@@ -17,7 +17,7 @@ import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
-import { SettingsPart } from "@/components/settings-part";
+import { Note, SettingsPart } from "@/components/settings-part";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,10 +25,7 @@ import { api } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
 import { queryKeys, useSettings } from "@/lib/queries";
 import { mappingSettings, valuesOf } from "@/lib/setting-rows";
-
-function Note({ children }: { children: ReactNode }) {
-  return <p className="rounded-lg border bg-muted/50 p-3 text-sm">{children}</p>;
-}
+import { nothingConnected, TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 
 /** When the worker last looked in the tool, what it couldn't read then, and a way to have it look now. */
 function Looked({ tool, at, problems, missing }: { tool: Source; at: string | undefined; problems: string[]; missing: boolean }) {
@@ -77,10 +74,6 @@ function ToolBox({ tool, inUse, children }: { tool: Source; inUse: boolean; chil
   );
 }
 
-const JIRA = mappingSettings("jira");
-const AZURE_DEVOPS = mappingSettings("azureDevOps");
-const GITHUB = mappingSettings("github");
-
 export function MappingSettings() {
   const settings = useSettings();
   const view = settings.data;
@@ -96,31 +89,16 @@ export function MappingSettings() {
   return (
     <div className="flex flex-col gap-6">
       {view.sampleData && <Note>This sluis runs on sample data, which has a mapping of its own. What you set here is kept, and used once it runs on your own tools.</Note>}
-      {!connected.jira && !connected.azureDevOps && !connected.github && <Note>Nothing is connected yet. Connect Jira, Azure DevOps or GitHub under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
-      {connected.azureDevOps && (
-        <ToolBox tool="azure-devops" inUse={mapping.azureDevOps !== undefined}>
-          <Looked tool="azure-devops" at={found.azureDevOps?.at} problems={found.azureDevOps?.problems ?? []} missing={!mapping.azureDevOps} />
-          {AZURE_DEVOPS.map((id) => (
+      {nothingConnected(values) && <Note>Nothing is connected yet. Connect Jira, Azure DevOps or GitHub under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
+      {/* A tool's mapping shows once the tool is connected. GitHub's part is there from then on, so it's never the one that's missing. */}
+      {TOOLS_IN_SETTINGS.filter((tool) => connected[PART[tool]]).map((tool) => (
+        <ToolBox key={tool} tool={tool} inUse={mapping[PART[tool]] !== undefined}>
+          <Looked tool={tool} at={found[PART[tool]]?.at} problems={found[PART[tool]]?.problems ?? []} missing={!mapping[PART[tool]]} />
+          {mappingSettings(PART[tool]).map((id) => (
             <Setting key={id} id={id} />
           ))}
         </ToolBox>
-      )}
-      {connected.github && (
-        <ToolBox tool="github" inUse={mapping.github !== undefined}>
-          <Looked tool="github" at={found.github?.at} problems={found.github?.problems ?? []} missing={false} />
-          {GITHUB.map((id) => (
-            <Setting key={id} id={id} />
-          ))}
-        </ToolBox>
-      )}
-      {connected.jira && (
-        <ToolBox tool="jira" inUse={mapping.jira !== undefined}>
-          <Looked tool="jira" at={found.jira?.at} problems={found.jira?.problems ?? []} missing={!mapping.jira} />
-          {JIRA.map((id) => (
-            <Setting key={id} id={id} />
-          ))}
-        </ToolBox>
-      )}
+      ))}
     </div>
   );
 }

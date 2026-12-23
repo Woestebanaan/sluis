@@ -35,6 +35,7 @@ import {
   BOARD_PAGE,
   compareItems,
   displayId,
+  displayIdOf,
   GROUP_BY_LABELS,
   NO_BOARD,
   LANE_CELL_PAGE,
@@ -55,12 +56,12 @@ import {
 } from "@planner/core";
 import { Link } from "@tanstack/react-router";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import { ExternalLink, LocateFixed } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { draftOf } from "@/components/draft-mark";
 import { useExceptions } from "@/components/work-item-graph/use-exceptions";
 import { RequestProblem } from "@/components/problem-notice";
-import { OptionSwitch, ViewOptions, ViewTools } from "@/components/view-tools";
+import { GoToSelected, OptionSwitch, ViewOptions, ViewTools } from "@/components/view-tools";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
@@ -70,8 +71,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
-import { canWrite, itemRefText, NOT_WRITABLE, statesOf } from "@/lib/editing";
+import { canWrite, NOT_WRITABLE, statesOf } from "@/lib/editing";
 import { errorMessage, safeUrl } from "@/lib/format";
+import { GOAL_PAGES, pageToReach } from "@/lib/go-to";
 import { useMeta } from "@/lib/queries";
 import { showsDrafts, type BoardSpec } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
@@ -125,11 +127,6 @@ interface ScrollGoal {
   column: string;
   at: number;
 }
-
-/** Pages one "Go to" may ask for before it gives up: each is as long as it takes, so a few are plenty. */
-const GOAL_PAGES = 20;
-
-const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
 
 /** The item a cell's row is the card of. */
 const rowItemId = (row: CellRow): string | undefined => (row.kind === "card" ? row.card.item.id : row.kind === "stack" ? row.node.card?.item.id : row.kind === "ghost" ? row.ghost.card.item.id : undefined);
@@ -292,14 +289,14 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
     try {
       const found = await api.boardReveal({ ...request, boards: board.boards.map((b) => b.id), itemId: selected });
       if (found.found) setGoal({ itemId: selected, lane: found.lane, column: found.column, laneIndex: found.laneIndex, index: found.index });
-      else notice(`${itemRefText(selected)} isn't on this board. ${found.reason}`, "info");
+      else notice(`${displayIdOf(selected)} isn't on this board. ${found.reason}`, "info");
     } catch (error) {
-      notice(`Couldn't find where ${itemRefText(selected)} is on the board: ${errorMessage(error)}`, "warning");
+      notice(`Couldn't find where ${displayIdOf(selected)} is on the board: ${errorMessage(error)}`, "warning");
     }
   }, [selected, board, data.cells, request, notice]);
   useEffect(() => {
     if (!goal) return;
-    const name = itemRefText(goal.itemId);
+    const name = displayIdOf(goal.itemId);
     const stop = (message: string) => {
       notice(message, "info");
       setGoal(null);
@@ -315,13 +312,13 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
     // Its lane first: lanes come a page at a time.
     if (!data.lanes.some((lane) => lane.key === goal.lane)) {
       if (!data.laneNext) return stop(`${name} isn't on the board any more: its lane is gone. Try again.`);
-      return ask({ kind: "lanes", after: data.laneNext, size: clamp(goal.laneIndex + 1 - data.lanes.length + LANE_PAGE, LANE_PAGE, LANE_PAGE_LIMIT) });
+      return ask({ kind: "lanes", after: data.laneNext, size: pageToReach(goal.laneIndex, data.lanes.length, LANE_PAGE, LANE_PAGE_LIMIT) });
     }
     // Then its cell, as far as its card in one page.
     const loaded = data.cells.get(cellKey(goal.lane, goal.column));
     const here = loaded && (loaded.cards.some((card) => card.item.id === goal.itemId) || loaded.ghosts.some((ghost) => ghost.item.id === goal.itemId));
     if (!here) {
-      const size = clamp(goal.index + 1 - (loaded?.cards.length ?? 0) + BOARD_PAGE, BOARD_PAGE, BOARD_CELL_LIMIT);
+      const size = pageToReach(goal.index, loaded?.cards.length ?? 0, BOARD_PAGE, BOARD_CELL_LIMIT);
       if (!loaded) return ask({ kind: "cell", lane: goal.lane, column: goal.column, size });
       if (!loaded.next) return stop(`${name} isn't in its column any more. Try again.`);
       return ask({ kind: "cell", lane: goal.lane, column: goal.column, after: loaded.next, size });
@@ -444,9 +441,8 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
       // Reordering within a column, against the nearest cards from the same tool and board, and in the same stack.
       const next = state.order;
       if (!next) return;
-      if (card.placement.boardId === NO_BOARD && card.item.source.system === "azure-devops") {
-        return notice(`${name} is on no board, and Azure DevOps orders work items on a team's board. Drag it to another column to change its state.`);
-      }
+      const orderedOn = card.placement.boardId === NO_BOARD ? ORDERED_ON_A_BOARD[card.item.source.system] : null;
+      if (orderedOn) return notice(`${name} is on no board, and ${orderedOn}. Drag it to another column to change its state.`);
       const { parents } = cellView(target.lane, target.column);
       const stack = stackOf(card, parents);
       const alike = (id: string) => {
@@ -551,18 +547,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
           )}
         </ViewOptions>
         {/* At the line's end, as in every view. */}
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          disabled={!selected || !board || goal !== null}
-          onClick={() => void goToSelected()}
-          aria-label="Go to the selected item"
-          title={selected ? `Go to ${itemRefText(selected)}` : "Go to the selected item: select one first"}
-        >
-          <LocateFixed />
-        </Button>
+        <GoToSelected selected={selected ? displayIdOf(selected) : null} disabled={!board || goal !== null} onClick={() => void goToSelected()} />
       </ViewTools>
 
       {board && board.unplaced > 0 && board.boards.length > 0 && (
@@ -649,6 +634,13 @@ const NO_BOARDS = {
   github: { id: NO_BOARD, system: "github", name: "no board", columns: [] },
 } as const satisfies Record<NativeBoard["system"], NativeBoard>;
 const noBoard = (system: NativeBoard["system"]): NativeBoard => NO_BOARDS[system];
+
+/** Why a card on no board can't be put in order there, for a tool that keeps the order with a board. Null: it orders items without one. */
+const ORDERED_ON_A_BOARD: Record<NativeBoard["system"], string | null> = {
+  jira: null,
+  "azure-devops": "Azure DevOps orders work items on a team's board",
+  github: null,
+};
 
 /** The api's cards as the board's, the same objects for the same cards, so memoized cards skip rendering. */
 function useCardCache(boardById: Map<string, NativeBoard>) {

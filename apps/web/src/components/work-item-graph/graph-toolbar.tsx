@@ -5,11 +5,10 @@
  * screen reader only. Hiding done items is the filter bar's Status.
  */
 import { cn } from "cn";
-import { FoldHorizontal, LocateFixed, UnfoldHorizontal } from "lucide-react";
+import { FoldHorizontal, UnfoldHorizontal } from "lucide-react";
 import { LinksIcon } from "@/components/item-links";
-import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
-import { ViewCount } from "@/components/view-tools";
+import { GoToSelected, ToolButton, ViewCount } from "@/components/view-tools";
 
 interface GraphToolbarProps {
   onExpandLevel: () => void;
@@ -60,24 +59,13 @@ export function GraphToolbar(props: GraphToolbarProps) {
       {/* At the line's end, as in every view: go to the selected item, with collapse and expand before it. */}
       <div className="flex items-center">
         {/* Collapse on the left and expand on the right, the way the tree grows to the right. */}
-        <Button type="button" size="icon" variant="ghost" className="size-8" onClick={props.onCollapseLevel} disabled={!props.canCollapse} aria-label="Collapse one level" title="Collapse one level">
+        <ToolButton label="Collapse one level" onClick={props.onCollapseLevel} disabled={!props.canCollapse}>
           <FoldHorizontal />
-        </Button>
-        <Button type="button" size="icon" variant="ghost" className="size-8" onClick={props.onExpandLevel} disabled={!props.canExpand} aria-label="Expand one level" title="Expand one level">
+        </ToolButton>
+        <ToolButton label="Expand one level" onClick={props.onExpandLevel} disabled={!props.canExpand}>
           <UnfoldHorizontal />
-        </Button>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          onClick={props.onGoToSelected}
-          disabled={props.selected === null || !props.canGo}
-          aria-label="Go to the selected item"
-          title={props.selected === null ? "Go to the selected item: select one first" : `Go to ${props.selected} (or press the middle mouse button twice)`}
-        >
-          <LocateFixed />
-        </Button>
+        </ToolButton>
+        <GoToSelected selected={props.selected} disabled={!props.canGo} onClick={props.onGoToSelected} also=" (or press the middle mouse button twice)" />
       </div>
     </>
   );

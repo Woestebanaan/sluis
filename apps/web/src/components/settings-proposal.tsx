@@ -11,24 +11,15 @@ import { isSettingId, settingValueWords, type SettingsProposal } from "@planner/
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Settings, X } from "lucide-react";
-import { Problem } from "@/components/item-actions";
+import { AGENT_LINK } from "@/components/link-style";
+import { Decided, ProposalBlock, ProposalButtons, ProposalCard, ProposalFrame } from "@/components/proposal-card";
 import { Button } from "@/components/ui/button";
-import { api, ApiError } from "@/lib/api";
-import { dateTime, errorMessage } from "@/lib/format";
+import { api } from "@/lib/api";
 import { queryKeys, useSettingsProposal } from "@/lib/queries";
 import { settingsSearch } from "@/lib/settings-sections";
 
-const LINK = "font-medium text-foreground underline underline-offset-2 hover:no-underline";
-
-/** A value in a box of its own: whole, however long. */
-function Value({ label, value, gone }: { label: string; value: string; gone?: boolean }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-[11px] font-medium text-muted-foreground">{label}</span>
-      <p className={`max-h-32 overflow-auto rounded-md bg-muted/60 px-2 py-1 font-mono text-xs whitespace-pre-wrap wrap-anywhere ${gone ? "text-muted-foreground line-through" : ""}`}>{value}</p>
-    </div>
-  );
-}
+/** A value's box: lower than a text's, and in the letters a value is typed in. */
+const VALUE = "max-h-32 py-1 font-mono text-xs";
 
 function SettingsProposalView({ proposal }: { proposal: SettingsProposal }) {
   const client = useQueryClient();
@@ -51,20 +42,39 @@ function SettingsProposalView({ proposal }: { proposal: SettingsProposal }) {
   const titles = proposal.lines.map((line) => line.title).join(", ");
 
   return (
-    <section aria-label={`A change to the settings the agent proposed: ${titles}`} className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
-      <h4 className="flex items-start gap-1.5 font-medium">
-        <Settings className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        {proposal.lines.length === 1 ? "A change to the settings" : `A change to ${proposal.lines.length} settings`}
-      </h4>
+    <ProposalFrame
+      label={`A change to the settings the agent proposed: ${titles}`}
+      icon={Settings}
+      heading={proposal.lines.length === 1 ? "A change to the settings" : `A change to ${proposal.lines.length} settings`}
+      reason={proposal.reason}
+      failed={failed}
+      footer={
+        open ? (
+          <ProposalButtons says={changed ? "A setting changed since. Ask the agent again, or change it in Settings." : "Nothing changes until you apply it."}>
+            <Button type="button" size="sm" disabled={busy || changed} onClick={() => apply.mutate()}>
+              {apply.isPending ? "Applying…" : "Apply"}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => decline.mutate()}>
+              Don't apply
+            </Button>
+          </ProposalButtons>
+        ) : (
+          <Decided icon={proposal.status === "applied" ? Check : X} at={proposal.decidedAt}>
+            {proposal.status === "applied" ? "Applied" : "Not applied"}
+          </Decided>
+        )
+      }
+    >
       <ul className="flex flex-col gap-2">
         {proposal.lines.map((line) => (
           <li key={line.id} className="flex flex-col gap-1">
-            <Link to="/settings" search={settingsSearch(line.section, isSettingId(line.id) ? line.id : undefined)} className={`${LINK} text-xs`} title={line.id}>
+            <Link to="/settings" search={settingsSearch(line.section, isSettingId(line.id) ? line.id : undefined)} className={`${AGENT_LINK} text-xs`} title={line.id}>
               {line.title}
             </Link>
+            {/* Each value in a box of its own: whole, however long. */}
             <div className="grid grid-cols-2 gap-1.5">
-              <Value label="Was" value={settingValueWords(line.before)} gone={proposal.status === "applied"} />
-              <Value label={line.reset ? "Becomes (its default)" : "Becomes"} value={settingValueWords(line.after)} />
+              <ProposalBlock label="Was" text={settingValueWords(line.before)} gone={proposal.status === "applied"} className={VALUE} />
+              <ProposalBlock label={line.reset ? "Becomes (its default)" : "Becomes"} text={settingValueWords(line.after)} className={VALUE} />
             </div>
             {open && line.changed && (
               <p className="text-xs text-destructive">Changed since the agent proposed this: it's {settingValueWords(line.now)} now.</p>
@@ -72,38 +82,15 @@ function SettingsProposalView({ proposal }: { proposal: SettingsProposal }) {
           </li>
         ))}
       </ul>
-      {proposal.reason && <p className="text-xs text-muted-foreground">The agent's reason: {proposal.reason}</p>}
-      <Problem text={failed ? errorMessage(failed) : null} />
-      {open ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button type="button" size="sm" disabled={busy || changed} onClick={() => apply.mutate()}>
-            {apply.isPending ? "Applying…" : "Apply"}
-          </Button>
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => decline.mutate()}>
-            Don't apply
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            {changed ? "A setting changed since. Ask the agent again, or change it in Settings." : "Nothing changes until you apply it."}
-          </span>
-        </div>
-      ) : (
-        <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground" title={proposal.decidedAt ? dateTime(proposal.decidedAt) : undefined}>
-          {proposal.status === "applied" ? <Check className="size-3.5" aria-hidden /> : <X className="size-3.5" aria-hidden />}
-          {proposal.status === "applied" ? "Applied" : "Not applied"}
-        </p>
-      )}
-    </section>
+    </ProposalFrame>
   );
 }
 
-/** A proposal in the conversation it was made in, read by its id: as it is now, which may be decided elsewhere. */
+/** A proposal in the conversation it was made in. */
 export function SettingsProposalCard({ id }: { id: string }) {
-  const query = useSettingsProposal(id);
-  if (query.isPending) return null;
-  if (query.isError) {
-    // Reset took it, or another data folder is open: the conversation is older than what it proposed.
-    const gone = query.error instanceof ApiError && query.error.status === 404;
-    return <p className="text-xs text-muted-foreground">{gone ? "A change to the settings was proposed here. It isn't kept anymore." : errorMessage(query.error, "Couldn't read the proposed change to the settings.")}</p>;
-  }
-  return <SettingsProposalView proposal={query.data} />;
+  return (
+    <ProposalCard query={useSettingsProposal(id)} gone="A change to the settings was proposed here. It isn't kept anymore." unread="Couldn't read the proposed change to the settings.">
+      {(proposal) => <SettingsProposalView proposal={proposal} />}
+    </ProposalCard>
+  );
 }

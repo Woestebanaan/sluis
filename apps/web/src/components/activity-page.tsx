@@ -6,14 +6,13 @@
  * matching (packages/db/src/activity.ts), so older pages are searched too.
  */
 import { useLocation } from "@tanstack/react-router";
-import { Loader2, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ActivityFeed } from "@/components/activity-feed";
 import { Problem } from "@/components/item-actions";
 import { RequestProblem } from "@/components/problem-notice";
+import { SearchBox } from "@/components/search-box";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActivity } from "@/lib/queries";
 
@@ -29,38 +28,6 @@ function useSearch(): [typed: string, setTyped: (text: string) => void, search: 
     return () => clearTimeout(timer);
   }, [typed]);
   return [typed, setTyped, search];
-}
-
-function SearchBox({ value, onChange, busy }: { value: string; onChange: (text: string) => void; busy: boolean }) {
-  return (
-    <InputGroup className="max-w-md">
-      <InputGroupAddon>{busy ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : <Search aria-hidden />}</InputGroupAddon>
-      <InputGroupInput
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && value) {
-            event.preventDefault();
-            onChange("");
-          }
-        }}
-        placeholder="Filter by id or title"
-        aria-label="Filter the activity by an item's id or title"
-        // The browser's own clear button would sit beside this one.
-        className="[&::-webkit-search-cancel-button]:appearance-none"
-        autoComplete="off"
-        spellCheck={false}
-      />
-      {value && (
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton size="icon-xs" aria-label="Clear the filter" title="Clear the filter" onClick={() => onChange("")}>
-            <X />
-          </InputGroupButton>
-        </InputGroupAddon>
-      )}
-    </InputGroup>
-  );
 }
 
 /** Loads the next page when it scrolls into view, and is a button for when that doesn't happen. */
@@ -121,7 +88,7 @@ export function ActivityPage() {
             What happened to your work items, newest first: changes made here, changes the sync found in Jira, Azure DevOps and GitHub, and drafts.
           </p>
         </header>
-        <SearchBox value={typed} onChange={setTyped} busy={searching} />
+        <SearchBox value={typed} onChange={setTyped} placeholder="Filter by id or title" label="Filter the activity by an item's id or title" clear="Clear the filter" busy={searching} className="max-w-md" />
         <Card className="py-4" aria-busy={searching || undefined}>
           <CardContent className="px-4">
             <ActivityFeed

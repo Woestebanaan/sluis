@@ -4,7 +4,7 @@
  * them and neither depends on the other.
  */
 import { z } from "zod";
-import { daysUntil } from "./dates";
+import { daysUntil, RUNS_OUT_SOON_DAYS } from "./dates";
 import {
   kindSchema,
   SOURCE_SLOT,
@@ -301,7 +301,7 @@ export interface ExpiringToken {
 }
 
 /** The tokens to warn about, soonest first. A token is good through its expiry date. */
-export function expiringTokens(tokenExpiry: Partial<Meta["tokenExpiry"]>, now: Date, withinDays = 14): ExpiringToken[] {
+export function expiringTokens(tokenExpiry: Partial<Meta["tokenExpiry"]>, now: Date, withinDays = RUNS_OUT_SOON_DAYS): ExpiringToken[] {
   const entries = sourceSchema.options.map((tool): [Source, string | null] => [tool, tokenExpiry[SOURCE_SLOT[tool]] ?? null]);
   const found: ExpiringToken[] = [];
   for (const [tool, date] of entries) {

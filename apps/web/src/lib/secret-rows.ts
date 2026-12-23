@@ -3,15 +3,14 @@
  * until the day it runs out, and which secrets want looking at, which is the mark on Secrets in
  * the page's menu. Pure: the page's own clock is handed in.
  */
-import { connectedTools, daysUntil, SOURCE_LABELS, tokenSecretOf, type SecretView, type SettingsValues, type Source } from "@planner/core";
+import { connectedTools, daysUntil, OFFERED_SOURCES, RUNS_OUT_SOON_DAYS, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, type SecretView, type SettingsValues } from "@planner/core";
 
 /** From how many days before its day a secret is said to run out soon: as the banner's and the daily check's (core's expiringTokens). */
-const SOON_DAYS = 14;
 
 /** How near a secret's day is, in a few words, once it's near: "in 9 days", "tomorrow", "today", "3 days ago". Nothing while it's far off. */
 export function soonWords(day: string | null, now: Date): string | undefined {
   const left = day ? daysUntil(day, now) : undefined;
-  if (left === undefined || left > SOON_DAYS) return undefined;
+  if (left === undefined || left > RUNS_OUT_SOON_DAYS) return undefined;
   if (left > 1) return `in ${left} days`;
   if (left === 1) return "tomorrow";
   if (left === 0) return "today";
@@ -24,12 +23,6 @@ export interface SecretToMind {
   about: "missing" | "problem" | "day";
   why: string;
 }
-
-const TOOLS: readonly { tool: Source; connection: "jira" | "azureDevOps" | "github" }[] = [
-  { tool: "azure-devops", connection: "azureDevOps" },
-  { tool: "github", connection: "github" },
-  { tool: "jira", connection: "jira" },
-];
 
 /**
  * The secrets that want looking at, each once with why: a connected tool's read token that isn't
@@ -44,8 +37,8 @@ export function secretsToMind(values: SettingsValues, secrets: readonly SecretVi
     if (!found.has(name)) found.set(name, { name, about, why });
   };
   const connected = connectedTools(values);
-  for (const { tool, connection } of TOOLS) {
-    const name = connected[connection] ? tokenSecretOf(values, tool, "read")?.name : undefined;
+  for (const tool of OFFERED_SOURCES) {
+    const name = connected[SOURCE_SLOT[tool]] ? tokenSecretOf(values, tool, "read")?.name : undefined;
     if (name && !secrets.some((secret) => secret.name === name && secret.saved)) note(name, "missing", `${name} isn't saved, so nothing is read from ${SOURCE_LABELS[tool]}.`);
   }
   for (const secret of secrets) {

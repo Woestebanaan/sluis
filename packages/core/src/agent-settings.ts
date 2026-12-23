@@ -17,7 +17,7 @@
  */
 import { z } from "zod";
 import { SOURCE_LABELS } from "./board";
-import { daysUntil } from "./dates";
+import { daysUntil, RUNS_OUT_SOON_DAYS } from "./dates";
 import type { ClusterNetwork, TerminalProfile } from "./terminals";
 import { JOB_NAMES, type JobKey, type JobRun } from "./jobs";
 import type { SecretView } from "./secrets";
@@ -36,8 +36,6 @@ const sectionSchema = z.enum(AGENT_SETTINGS_SECTIONS as [AgentSettingsSection, .
 export const AGENT_SETTING_TEXT_MAX = 2_000;
 /** How many terminals the Terminals section says how they stand, newest first. */
 const AGENT_SETTINGS_TERMINALS = 10;
-/** A secret that runs out within this many days is said so in the overview. */
-const SOON_DAYS = 14;
 
 // ---------------------------------------------------------------------------
 // What the api gathers
@@ -172,7 +170,7 @@ function secretWrong(secret: SecretView, now: Date): string | undefined {
   const left = secret.expiresAt ? daysUntil(secret.expiresAt, now) : undefined;
   if (left === undefined) return undefined;
   if (left < 0) return `The secret ${secret.name} ran out on ${secret.expiresAt}.`;
-  if (left <= SOON_DAYS) return `The secret ${secret.name} runs out on ${secret.expiresAt}.`;
+  if (left <= RUNS_OUT_SOON_DAYS) return `The secret ${secret.name} runs out on ${secret.expiresAt}.`;
   return undefined;
 }
 

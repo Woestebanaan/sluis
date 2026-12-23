@@ -36,6 +36,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileText, Folder, Loader2, Settings, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { HINT_LINK } from "@/components/link-style";
 import { Code } from "@/components/code";
 import { ItemSearch, PICKER_BUTTON } from "@/components/parent-search";
 import { TypeIcon } from "@/components/tool-style";
@@ -62,7 +63,6 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
   );
 }
 
-const settingsLink = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const amber = "text-xs text-amber-700 dark:text-amber-400";
 
 /** The task's file as the terminal would get it, to read before starting. */
@@ -142,7 +142,7 @@ function Folders({ picked, onChange, large, onLarge }: { picked: Picked[]; onCha
             <p className={amber}>
               {folder.withSignIns ? "Its .git/config goes in with " : "Its .git/config goes in without "}
               {signInWords(folder.signIns)}.{" "}
-              <button type="button" className={settingsLink} onClick={() => onChange(picked.map((one) => (one.path === folder.path ? { ...one, withSignIns: !one.withSignIns } : one)))}>
+              <button type="button" className={HINT_LINK} onClick={() => onChange(picked.map((one) => (one.path === folder.path ? { ...one, withSignIns: !one.withSignIns } : one)))}>
                 {folder.withSignIns ? "Leave them out" : "Copy them too"}
               </button>
             </p>
@@ -156,7 +156,7 @@ function Folders({ picked, onChange, large, onLarge }: { picked: Picked[]; onCha
             Choose a folder…
           </Button>
           {again.map((path) => (
-            <button key={path} type="button" title={path} className={settingsLink} onClick={() => look.mutate(path)}>
+            <button key={path} type="button" title={path} className={HINT_LINK} onClick={() => look.mutate(path)}>
               {path.split(/[\\/]/).filter(Boolean).at(-1) ?? path}
             </button>
           ))}
@@ -196,7 +196,7 @@ function Folders({ picked, onChange, large, onLarge }: { picked: Picked[]; onCha
       {total > COPIES_ASK_BYTES && (
         <p className={amber}>
           {large ? `${sizeText(total)} goes in, which can take a while. ` : `${sizeText(total)} is a lot to copy: it can take a while, and it takes that much of the cluster's disk. `}
-          <button type="button" className={settingsLink} onClick={() => onLarge(!large)}>
+          <button type="button" className={HINT_LINK} onClick={() => onLarge(!large)}>
             {large ? "Don't copy it" : "Copy it anyway"}
           </button>
         </p>
@@ -452,7 +452,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
             ) : (
               <p className="pt-2 text-sm text-muted-foreground">
                 No pod yet. Add one in{" "}
-                <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+                <Link to="/settings" search={{ section: "terminals" }} className={HINT_LINK}>
                   Settings, under Terminals
                 </Link>
                 .
@@ -479,7 +479,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
             ) : (
               <p className="pt-2 text-sm text-muted-foreground">
                 No cluster is switched on. Switch one on in{" "}
-                <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+                <Link to="/settings" search={{ section: "terminals" }} className={HINT_LINK}>
                   Settings, under Terminals
                 </Link>
                 .

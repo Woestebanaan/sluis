@@ -11,6 +11,7 @@
 import type { DraftRow, ItemDetail, WorkItem } from "@planner/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useLayoutEffect, type AnchorHTMLAttributes, type ReactNode } from "react";
+import { z } from "zod";
 
 /** Where the item sits. The graph fills this in from its tree; elsewhere it's the item's own parent and children. */
 export interface HierarchyView {
@@ -60,6 +61,13 @@ export function useDetailsSource(source: DetailsSource): void {
     return () => setSource(null);
   }, [setSource, source]);
 }
+
+/**
+ * `focus` in a page's search params, for its route's schema: the item whose details are open
+ * beside the page. Anything that can't be an id counts as none. The views have theirs in the
+ * view's own schema (core's viewSpecSchema).
+ */
+export const focusSearch = { focus: z.string().min(1).optional().catch(undefined) };
 
 /** The selected item's id, from the URL. */
 export function useFocusId(): string | null {

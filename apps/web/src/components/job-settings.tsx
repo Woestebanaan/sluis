@@ -212,7 +212,7 @@ function ScheduleControls({ job, timeZone }: { job: ScheduledJob; timeZone: stri
   const change = useChangeSettings();
   const onMark = useSettingMark<HTMLSpanElement>(ids.on);
   const whenMark = useSettingMark<HTMLSpanElement>(ids.when);
-  const label = job === "poll" ? "Sync changes" : JOB_WORDS[job].name;
+  const label = JOB_WORDS[job].name;
   // What's being saved shows at once; a change that's refused goes back to what's saved, and says why.
   const sending = change.isPending ? change.variables.set : undefined;
   const sent = <T,>(setting: SettingId, saved: T): T => (sending && Object.hasOwn(sending, setting) ? (sending[setting] as T) : saved);

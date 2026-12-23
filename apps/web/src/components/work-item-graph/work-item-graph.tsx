@@ -35,7 +35,7 @@
  * POST /api/tree/links (relation-lines.ts, relation-edge.tsx), as drafts would leave them when the
  * view shows drafts. The toolbar turns them off and on, remembered in this browser.
  */
-import { checkMove, displayId, isGroupId, itemRef, TOOL_HAS_FEATURES, TREE_LINKS_MAX, TREE_PAGE, type HierarchyOptions, type Meta, type WorkItem } from "@planner/core";
+import { checkMove, displayId, isGroupId, TOOL_HAS_FEATURES, TREE_LINKS_MAX, type HierarchyOptions, type Meta, type WorkItem } from "@planner/core";
 import {
   Background,
   BackgroundVariant,
@@ -62,7 +62,6 @@ import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
 import { useDetailsControls } from "@/lib/details";
 import { canWrite } from "@/lib/editing";
-import { hasException, type Exception } from "@/lib/exceptions";
 import { childChoice } from "@/lib/new-item";
 import { queryKeys, useMeta } from "@/lib/queries";
 import { remember, remembered } from "@/lib/remembered";
@@ -76,9 +75,9 @@ import { ViewTools } from "@/components/view-tools";
 import { findNodeAt, layoutTree, NODE_HEIGHT, NODE_WIDTH, START_ZOOM, startViewport, toFlowNodes, type GraphFlowNode } from "./layout";
 import { RelationEdge } from "./relation-edge";
 import { relationEdges } from "./relation-lines";
-import { buildLoadedGraph, collapseOneLevel, expandOneLevel, expandTop, isGapId, levelKey, moveCard, TOP, visibleIds, type LoadedGraph } from "./loaded-tree";
-import { useExceptions } from "./use-exceptions";
-import { filtersKey, useTreePages, type TreeView } from "./use-tree-pages";
+import { isGapId, levelKey, moveCard, TOP, type LoadedGraph } from "./loaded-tree";
+import { useOpenTree, type OpenTreeWords } from "./use-open-tree";
+import type { TreeView } from "./use-tree-pages";
 import { MoreCardsNode, WorkItemGroupNode, WorkItemNode } from "./work-item-node";
 
 // Outside the component, so React Flow doesn't see new node types on every render.
@@ -97,8 +96,13 @@ const LINKS_KEY = "planner.graph.links";
 
 // maxZoom 1 keeps a few cards (only epics, say) from being blown up to fill the screen.
 const FIT_VIEW_OPTIONS: FitViewOptions = { padding: 0.15, maxZoom: 1 };
-/** "Expand one level" stops here: dagre and the browser slow down well before a million cards. */
-const MAX_LOADED_CARDS = 2_000;
+/** The graph's words for what opening its cards has to say (use-open-tree.ts). */
+const WORDS: OpenTreeWords = {
+  notLoaded: (item) => `Couldn't load where ${item} sits in the graph. Try again.`,
+  gone: (item) => `There's no ${item} in the graph. It may be gone from its tool.`,
+  shownAnyway: (item) => `${item} doesn't match the filters. Showing it anyway.`,
+  stoppedShort: (limit, opened, all) => `The graph shows up to ${limit} cards at once, so it opened ${opened} of the ${all} cards on this level. Open the others one at a time, or filter.`,
+};
 
 /**
  * "overview" is the first look: it fits the whole tree when its cards stay readable, and otherwise starts at its
@@ -154,28 +158,7 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
     const { limit: _limit, ...query } = spec.query;
     return { query: { ...query, includeDrafts: showsDrafts(spec.query) } };
   }, [spec.query]);
-  // What's open stays open under other exceptions: only another filter starts from the top again.
-  const viewKey = useMemo(() => filtersKey(view), [view]);
-  const pages = useTreePages(view);
-
-  // What's expanded, per view: another filter starts from the top again.
-  // `opened`: the top level's cards were opened; `settled`: their children came, and the canvas fitted them.
-  const [expandState, setExpandState] = useState<{ viewKey: string; expanded: ReadonlySet<string>; opened: boolean; settled: boolean }>({
-    viewKey,
-    expanded: new Set(),
-    opened: false,
-    settled: false,
-  });
-  const current = expandState.viewKey === viewKey ? expandState : { viewKey, expanded: new Set<string>(), opened: false, settled: false };
-  if (current !== expandState) setExpandState(current);
-  const { expanded } = current;
-  const setExpanded = useCallback(
-    (update: (prev: ReadonlySet<string>) => ReadonlySet<string>) =>
-      setExpandState((state) => (state.viewKey === viewKey ? { ...state, expanded: update(state.expanded) } : state)),
-    [viewKey],
-  );
-
-  const graph = useMemo(() => buildLoadedGraph(pages.levels, expanded), [pages.levels, expanded]);
+  const { pages, graph, expanded, opened, topLoaded, visible, unread, toggle, loadMore, reveal: revealCard, expandLevel, canExpand, collapseLevel, canCollapse } = useOpenTree({ spec, onChange, view, words: WORDS });
   const { tree } = graph;
   const hierarchy = useMemo(() => hierarchyFor(meta, tree.items.values()), [meta, tree]);
   // With drafts on, a card shows what drafts would make it, so it moves once they're applied or discarded; a draft
@@ -193,68 +176,17 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
   const paneWidth = useStore((state) => state.width);
   const [viewportRequest, setViewportRequest] = useState<ViewportRequest | null>(null);
 
-  // The first look: the top level's first page, then its cards opened.
-  const topLoaded = pages.levels.has(TOP);
-  useEffect(() => {
-    if (!topLoaded && !pages.loading.has(TOP)) void pages.load([{ parent: null }], [TOP]);
-  }, [topLoaded, pages]);
-  useEffect(() => {
-    if (!topLoaded || current.opened) return;
-    setExpandState((state) => (state.viewKey === viewKey ? { ...state, expanded: new Set([...state.expanded, ...expandTop(graph)]), opened: true } : state));
-  }, [topLoaded, current.opened, graph, viewKey]);
-
-  const exceptions = useExceptions(spec, onChange);
-  const addException = exceptions.add;
-
-  const toggle = useCallback(
-    (id: string) => {
-      const card = graph.cards.get(id);
-      // None of its children match the filters ("0/40"): opening it shows them anyway, as exceptions.
-      if (card && card.childCount === 0 && card.childTotal > 0) {
-        if (addException({ kind: "children", id })) setExpanded((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
-        return;
-      }
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      });
-    },
-    [graph, addException, setExpanded],
-  );
-
-  // 1. What's visible, 2. dagre positions (only when that changes), 3. React Flow nodes.
-  const visible = useMemo(() => visibleIds(graph, expanded), [graph, expanded]);
-
-  // Opened cards whose children haven't been read: one request for all of them.
-  const unread = useMemo(() => visible.filter((id) => graph.gaps.get(id)?.unread), [visible, graph]);
-  useEffect(() => {
-    const waiting = unread.filter((id) => !pages.loading.has(id));
-    if (waiting.length > 0) void pages.load(waiting.map((id) => ({ parent: graph.gaps.get(id)!.parent })), waiting);
-  }, [unread, graph, pages]);
-
   // The first look is in once the top level's children are: fit it then, unless an item from the URL is the place to start.
+  // Another filter starts from the top again, with a first look of its own.
+  const [settled, setSettled] = useState(false);
+  if (!opened && settled) setSettled(false);
   useEffect(() => {
-    if (!current.opened || current.settled || unread.length > 0) return;
-    setExpandState((state) => (state.viewKey === viewKey ? { ...state, settled: true } : state));
+    if (!opened || settled || unread.length > 0) return;
+    setSettled(true);
     if (!focusId) setViewportRequest({ kind: "overview" });
-  }, [current.opened, current.settled, unread, viewKey, focusId]);
+  }, [opened, settled, unread, focusId]);
 
-  const loadMore = useCallback(
-    (gapId: string) => {
-      const gap = graph.gaps.get(gapId);
-      if (!gap || pages.loading.has(gapId)) return;
-      // "Show 37 that don't match": the card's other children, as exceptions. They come with its level, read again.
-      if (gap.rest) {
-        if (gap.parent !== null) addException({ kind: "children", id: gap.parent });
-        return;
-      }
-      void pages.load([{ parent: gap.parent, ...(gap.after ? { after: gap.after } : {}) }], [gapId]);
-    },
-    [graph, pages, addException],
-  );
-
+  // 1. What's visible (useOpenTree), 2. dagre positions (only when that changes), 3. React Flow nodes.
   const layout = useMemo(() => layoutTree(graph, visible), [graph, visible]);
 
   // The links between cards: asked for every loaded item, so closing and opening a loaded level asks for nothing new.
@@ -329,43 +261,8 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
     [spec, onChange],
   );
 
-  /**
-   * Loads the levels down to `id`, opens them and pans there. With filters that leave it out,
-   * it becomes an exception and shows anyway (PLAN.md M21): the graph comes back here once the
-   * view has it (below), and a notice says so, with Undo.
-   */
-  const awaited = useRef<Reveal | null>(null);
-  const reveal = useCallback(
-    async (target: Reveal) => {
-      let found;
-      try {
-        found = await pages.reveal(target.id);
-      } catch {
-        return notice(`Couldn't load where ${itemRef(target.id)} sits in the graph. Try again.`);
-      }
-      if (!found) return notice(`There's no ${itemRef(target.id)} in the graph. It may be gone from its tool.`);
-      if (found.hidden) {
-        const exception: Exception = { kind: "item", id: target.id };
-        // An exception shows, so this is an answer from before the view had it.
-        if (exceptions.has(exception)) {
-          return notice(`${itemRef(target.id)} doesn't match these filters, and nothing under it does. Clear the filters to see it.`, "info");
-        }
-        if (!addException(exception)) return;
-        awaited.current = target;
-        return notice(`${itemRef(target.id)} doesn't match the filters. Showing it anyway.`, "info", { label: "Undo", onClick: () => exceptions.remove(exception) });
-      }
-      setExpanded((prev) => (found.path.every((id) => prev.has(id)) ? prev : new Set([...prev, ...found.path])));
-      setViewportRequest({ kind: "focus", ...target });
-    },
-    [pages, notice, setExpanded, addException, exceptions],
-  );
-  // Once the view has the exception, open the graph down to the item it was made for.
-  useEffect(() => {
-    const target = awaited.current;
-    if (!target || !hasException(spec.query, { kind: "item", id: target.id })) return;
-    awaited.current = null;
-    void reveal(target);
-  }, [spec.query, reveal]);
+  /** Loads the levels down to an item, opens them and pans there (use-open-tree.ts). */
+  const reveal = useCallback((target: Reveal) => revealCard(target.id, () => setViewportRequest({ kind: "focus", ...target })), [revealCard]);
 
   // A selection from outside the canvas (a link, back and forward, the details): open the graph down to it.
   const revealedFocus = useRef<string | null>(null);
@@ -423,17 +320,6 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
     },
     [select],
   );
-
-  // A sync or a change elsewhere: read the levels on the canvas again, in one request.
-  const epoch = useQuery({ queryKey: [...queryKeys.views, "graph"], queryFn: () => Date.now(), staleTime: Infinity });
-  const seenEpoch = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (epoch.data === undefined) return;
-    const before = seenEpoch.current;
-    seenEpoch.current = epoch.data;
-    if (before === undefined || before === epoch.data) return;
-    void pages.reload([TOP, ...visible.filter((id) => expanded.has(id) && pages.levels.has(id))], { dropOthers: true });
-  }, [epoch.data, visible, expanded, pages]);
 
   /**
    * Drafts moving `id` under `target` (null, or its own group, removes the parent). `parent`: the
@@ -560,30 +446,6 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
     [toggle, open, loadMore],
   );
 
-  const expandedOneMore = expandOneLevel(graph, expanded);
-  const collapsedOneLess = collapseOneLevel(graph, expanded);
-
-  /** Opens the next level, as far as MAX_LOADED_CARDS allows, and says when it stopped short. The canvas stays where it is. */
-  const onExpandLevel = () => {
-    const toOpen = [...expandedOneMore].filter((id) => !expanded.has(id));
-    let room = MAX_LOADED_CARDS - graph.loadedCount;
-    const opening: string[] = [];
-    for (const id of toOpen) {
-      const cost = pages.levels.has(id) ? 0 : Math.min(TREE_PAGE, graph.cards.get(id)?.childCount ?? 0);
-      if (cost > room) break;
-      room -= cost;
-      opening.push(id);
-    }
-    if (opening.length < toOpen.length) {
-      notice(
-        `The graph shows up to ${MAX_LOADED_CARDS.toLocaleString()} cards at once, so it opened ${opening.length.toLocaleString()} of the ${toOpen.length.toLocaleString()} cards on this level. Open the others one at a time, or filter.`,
-        "info",
-      );
-    }
-    if (opening.length === 0) return;
-    setExpanded((prev) => new Set([...prev, ...opening]));
-  };
-
   const top = pages.levels.get(TOP);
   // On the filter bar's line, not the canvas (components/view-tools.tsx), and outside the canvas's element, so its
   // own mouse and keys don't hear the buttons. It's there while the graph loads and with nothing to show too, first
@@ -592,10 +454,10 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
   const tools = (
     <ViewTools>
       <GraphToolbar
-        onExpandLevel={onExpandLevel}
-        onCollapseLevel={() => setExpanded(() => collapsedOneLess)}
-        canExpand={expandedOneMore !== expanded}
-        canCollapse={collapsedOneLess !== expanded}
+        onExpandLevel={expandLevel}
+        onCollapseLevel={collapseLevel}
+        canExpand={canExpand}
+        canCollapse={canCollapse}
         onGoToSelected={goToSelected}
         canGo={top !== undefined && top.total > 0}
         selected={focusId === null ? null : tree.items.has(focusId) ? displayId(tree.items.get(focusId)!) : focusId}

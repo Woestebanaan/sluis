@@ -157,7 +157,7 @@ import {
 import { z } from "zod";
 
 /** A request that got no answer: the backend is on this machine, so it has stopped (PLAN.md M27). */
-export const BACKEND_GONE = "sluis doesn't answer: its backend has stopped. Start sluis again, then try once more.";
+const BACKEND_GONE = "sluis doesn't answer: its backend has stopped. Start sluis again, then try once more.";
 
 export class ApiError extends Error {
   constructor(
@@ -174,7 +174,19 @@ export class ApiError extends Error {
 
 const errorBodySchema = z.object({ error: z.string(), fields: z.record(z.string(), z.string()).optional() });
 
-async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
+/** What's said of an answer that isn't one: a refusal without words of its own, and an answer this page can't read. */
+interface Unanswered {
+  refused: (status: number) => string;
+  unreadable: (path: string) => string;
+}
+
+const BY_THE_API: Unanswered = {
+  refused: (status) => `The api answered ${status}. Check its logs.`,
+  unreadable: (path) => `The api's answer to ${path} isn't in the shape this page expects. Reload the page; it may be newer than this tab.`,
+};
+
+/** One request, with its answer validated. `says`: the agent's own words where it's the agent that's asked (agent-writing.ts). */
+export async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit, says: Unanswered = BY_THE_API): Promise<T> {
   // A change that gets no answer isn't kept to go out later (hard rule 1): it fails and says why.
   let response: Response;
   try {
@@ -186,12 +198,10 @@ async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
   const body: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
     const message = errorBodySchema.safeParse(body);
-    throw new ApiError(message.success ? message.data.error : `The api answered ${response.status}. Check its logs.`, response.status, message.success ? message.data.fields : undefined);
+    throw new ApiError(message.success ? message.data.error : says.refused(response.status), response.status, message.success ? message.data.fields : undefined);
   }
   const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    throw new ApiError(`The api's answer to ${path} isn't in the shape this page expects. Reload the page; it may be newer than this tab.`, response.status);
-  }
+  if (!parsed.success) throw new ApiError(says.unreadable(path), response.status);
   return parsed.data;
 }
 
@@ -201,7 +211,7 @@ interface McpServersInput {
   secrets: { name: string; value: string }[];
 }
 
-const postJson = (body: unknown, method = "POST"): RequestInit => ({
+export const postJson = (body: unknown, method = "POST"): RequestInit => ({
   method,
   headers: { "content-type": "application/json" },
   body: JSON.stringify(body),

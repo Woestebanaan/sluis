@@ -40,8 +40,12 @@ export const queryKeys = {
   version: ["version"] as const,
 };
 
+/** What the sync knows, and every field with its agent and its memory: each asked in one way, whoever reads a part of it. */
+const META = { queryKey: queryKeys.meta, queryFn: api.meta };
+const MEMORIES = { queryKey: queryKeys.memories, queryFn: api.memories };
+
 export function useMeta() {
-  return useQuery({ queryKey: queryKeys.meta, queryFn: api.meta });
+  return useQuery(META);
 }
 
 /** What the api last said about AI, kept in this window for a load that's still asking. */
@@ -53,7 +57,7 @@ const AI_KEY = "planner.ai";
  * this window, so a load doesn't show the agent a moment later; off when it never said.
  */
 export function useAiOn(): boolean {
-  const said = useQuery({ queryKey: queryKeys.meta, queryFn: api.meta, select: (meta) => meta.ai }).data;
+  const said = useQuery({ ...META, select: (meta) => meta.ai }).data;
   useEffect(() => {
     if (said !== undefined) remember(AI_KEY, said ? "on" : "off");
   }, [said]);
@@ -66,7 +70,7 @@ const FIELDS_WITH_A_MEMORY = AGENT_NAMES.filter((field) => FIELD_AGENTS[field].f
 
 /** Every field with its agent and its memory, for the Memories page. Read again when one changes, here or in another window (live-updates.ts). */
 export function useMemories() {
-  return useQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
+  return useQuery(MEMORIES);
 }
 
 /** A terminal the chat agent proposed, as it is now (the card in its conversation, and New terminal from it). Not asked again when it's gone. */
@@ -113,8 +117,7 @@ export function useSkillChange(id: string) {
 export function useFieldAgentOn(field: AgentName): boolean {
   const ai = useAiOn();
   const said = useQuery({
-    queryKey: queryKeys.memories,
-    queryFn: api.memories,
+    ...MEMORIES,
     enabled: ai,
     staleTime: Infinity,
     select: (view) => (view.agentsOn ? view.fields.filter((one) => one.memory?.on).map((one) => one.field).join(",") : ""),
@@ -133,7 +136,7 @@ export function useFieldAgentOn(field: AgentName): boolean {
  */
 export function useFieldAgent(field: AgentName): FieldAgent | null {
   const ai = useAiOn();
-  const view = useQuery({ queryKey: queryKeys.memories, queryFn: api.memories, enabled: ai, staleTime: Infinity }).data;
+  const view = useQuery({ ...MEMORIES, enabled: ai, staleTime: Infinity }).data;
   if (!ai || !view?.agentsOn) return null;
   return view.fields.find((one) => one.field === field) ?? null;
 }
@@ -269,29 +272,25 @@ async function showSettings(client: QueryClient, view: SettingsView): Promise<vo
   void client.invalidateQueries({ queryKey: queryKeys.memories });
 }
 
-/**
- * Says yes to lines of settings.jsonc that were changed outside sluis and wait for it: each by
- * its id, with what the line said when the page showed it. Refused when a line says something
- * else by now; the page then reads what it says now, so the next yes is to that.
- */
-export function useConfirmSettings() {
+/** A change to lines of settings.jsonc as they stand in the file: the page shows what the file says after, and after a refusal reads what it says now. */
+function useChangeLines<Lines>(send: (lines: Lines) => Promise<SettingsView>) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: api.confirmSettings,
+    mutationFn: send,
     onSuccess: (view) => showSettings(client, view),
     onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
   });
 }
 
+/**
+ * Says yes to lines of settings.jsonc that were changed outside sluis and wait for it: each by
+ * its id, with what the line said when the page showed it. Refused when a line says something
+ * else by now; the page then reads what it says now, so the next yes is to that.
+ */
+export const useConfirmSettings = () => useChangeLines(api.confirmSettings);
+
 /** Rename them (M36): the lines of settings.jsonc under an earlier id get their ids of today, and the page shows what the file says after. */
-export function useRenameSettingLines() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: api.renameSettingLines,
-    onSuccess: (view) => showSettings(client, view),
-    onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
-  });
-}
+export const useRenameSettingLines = () => useChangeLines(api.renameSettingLines);
 
 /** How often kubectl's files are read again while a context is waited for: the one Make it ready's second line adds. */
 const WAITING_FOR_A_CONTEXT_MS = 3000;

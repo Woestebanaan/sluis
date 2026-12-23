@@ -6,6 +6,7 @@
 import { cleanQuery, querySchema, viewSpecSchema, type Query, type ShortcutPage, type ViewSpec } from "@planner/core";
 import { ChartGantt, List, Network, SquareKanban, type LucideIcon } from "lucide-react";
 import { z } from "zod";
+import { remember, rememberedAs } from "./remembered";
 
 export const VIEW_TYPES = ["graph", "board", "list", "plan"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
@@ -91,11 +92,7 @@ const keptFiltersSchema = z.object({ search: z.object({ query: querySchema.optio
 
 /** Remembers the filters of the view I'm on (`rememberedFilters`). Only a convenience: storage can be blocked, and then a view opens without any. */
 export function rememberFilters(query: Query): void {
-  try {
-    localStorage.setItem(FILTERS_KEY, JSON.stringify({ search: { query: cleanQuery(query) } }));
-  } catch {
-    // Nothing to do. See above.
-  }
+  remember(FILTERS_KEY, JSON.stringify({ search: { query: cleanQuery(query) } }));
 }
 
 /**
@@ -105,14 +102,8 @@ export function rememberFilters(query: Query): void {
  * can't be used.
  */
 export function rememberedFilters(): Query {
-  try {
-    const kept = keptFiltersSchema.safeParse(JSON.parse(localStorage.getItem(FILTERS_KEY) ?? "null"));
-    if (!kept.success) return {};
-    const { text: _text, around: _around, limit: _limit, also: _also, ...filters } = kept.data.search.query ?? {};
-    return filters;
-  } catch {
-    return {};
-  }
+  const { text: _text, around: _around, limit: _limit, also: _also, ...filters } = rememberedAs(FILTERS_KEY, keptFiltersSchema)?.search.query ?? {};
+  return filters;
 }
 
 const TOOLS_KEY = "planner.viewTools";
@@ -125,22 +116,11 @@ export function toolsIn(search: ViewSearch): ViewSearch {
   return tools;
 }
 
-function allTools(): z.infer<typeof toolsSchema> {
-  try {
-    const parsed = toolsSchema.safeParse(JSON.parse(localStorage.getItem(TOOLS_KEY) ?? "{}"));
-    return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
-  }
-}
+const allTools = (): z.infer<typeof toolsSchema> => rememberedAs(TOOLS_KEY, toolsSchema) ?? {};
 
 /** Keeps a view's tools as they are in `search`: none, too, when I set the last of them back. */
 export function rememberTools(type: ViewType, search: ViewSearch): void {
-  try {
-    localStorage.setItem(TOOLS_KEY, JSON.stringify({ ...allTools(), [type]: toolsIn(search) }));
-  } catch {
-    // Only a convenience, as the filters are.
-  }
+  remember(TOOLS_KEY, JSON.stringify({ ...allTools(), [type]: toolsIn(search) }));
 }
 
 /** A view's tools as I left them on it: what it opens with from the menu, the command menu or another page. */

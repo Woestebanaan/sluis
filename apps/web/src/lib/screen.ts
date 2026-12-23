@@ -3,13 +3,12 @@
  * view's filters and the item selected in the details. The agent's sidebar sends it with each
  * question when sharing is on.
  */
-import { cleanQuery, type ScreenContext, type ScreenPage } from "@planner/core";
+import { cleanQuery, displayIdOf, type ScreenContext, type ScreenPage } from "@planner/core";
 import { useRouterState } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useFocusId } from "./details";
 import { useItem } from "./queries";
 import { parseViewSearch, VIEW_TYPES, VIEWS, viewTypeSchema } from "./view-spec";
-import { shortId } from "./format";
 
 const PAGE_LABELS = { ...Object.fromEntries(VIEW_TYPES.map((view) => [view, VIEWS[view].label])), activity: "Activity" } as Record<ScreenPage, string>;
 
@@ -53,5 +52,5 @@ export function screenLabel(screen: ScreenContext): string {
   const filtered = screen.query && Object.keys(screen.query).length > 0 ? ", filtered" : "";
   const page = `${PAGE_LABELS[screen.page]}${filtered}`;
   if (!screen.focus) return page;
-  return `${page} · ${shortId(screen.focus.id)}${screen.focus.title ? ` ${screen.focus.title}` : ""}`;
+  return `${page} · ${displayIdOf(screen.focus.id)}${screen.focus.title ? ` ${screen.focus.title}` : ""}`;
 }

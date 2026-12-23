@@ -53,26 +53,24 @@ export function useList(request: ListRequest) {
   /** Asks for pages; they go out together at the next frame. */
   const load = usePageQueue<ListPageRequest>(
     useCallback(
-      (pages, done) => {
+      async (pages) => {
         const forView = latest.current.view;
         if (!latest.current.list) return;
-        void send(pages).then(({ rows, groups }) => {
-          done();
-          setExtra((state) => {
-            if (state.view !== forView) return state;
-            const next = new Map(state.rows);
-            for (const page of rows) {
-              const key = groupId(page.group);
-              const loaded = [...(latest.current.list?.pages.filter((p) => groupId(p.group) === key) ?? []), ...(next.get(key) ?? [])];
-              // A page joins only where it continues what's loaded: a late answer after a reload is dropped.
-              if (page.start === null ? loaded.length === 0 : loaded.at(-1)?.next === page.start) next.set(key, [...(next.get(key) ?? []), page]);
-            }
-            const groupPages = [...state.groups];
-            for (const page of groups) if (!groupPages.some((p) => p.offset === page.offset)) groupPages.push(page);
-            groupPages.sort((a, b) => a.offset - b.offset);
-            return { ...state, rows: next, groups: groupPages };
-          });
-        }, done);
+        const { rows, groups } = await send(pages);
+        setExtra((state) => {
+          if (state.view !== forView) return state;
+          const next = new Map(state.rows);
+          for (const page of rows) {
+            const key = groupId(page.group);
+            const loaded = [...(latest.current.list?.pages.filter((p) => groupId(p.group) === key) ?? []), ...(next.get(key) ?? [])];
+            // A page joins only where it continues what's loaded: a late answer after a reload is dropped.
+            if (page.start === null ? loaded.length === 0 : loaded.at(-1)?.next === page.start) next.set(key, [...(next.get(key) ?? []), page]);
+          }
+          const groupPages = [...state.groups];
+          for (const page of groups) if (!groupPages.some((p) => p.offset === page.offset)) groupPages.push(page);
+          groupPages.sort((a, b) => a.offset - b.offset);
+          return { ...state, rows: next, groups: groupPages };
+        });
       },
       [send],
     ),

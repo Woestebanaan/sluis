@@ -29,11 +29,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { dateTime, errorMessage, timeOfDay } from "@/lib/format";
+import { numberText, dateTime, errorMessage, timeOfDay } from "@/lib/format";
 import { useChatContext } from "@/lib/model-server";
 import { queryKeys, useMcpServers } from "@/lib/queries";
 
-const number = (value: number) => value.toLocaleString("en-US");
 const tokensOf = (tools: readonly Pick<McpToolView, "size">[]) => aboutTokens(tools.reduce((sum, tool) => sum + tool.size, 0));
 
 /** The servers' answer in place of what the page had, and the settings read again: the two settings changed with it. */
@@ -108,7 +107,7 @@ function ToolRows({ server, on, busy, onSwitch }: { server: McpServerView; on: r
                 ))}
               </span>
             )}
-            <span className="min-w-8 pl-1.5 text-right text-xs leading-5 tabular-nums text-muted-foreground">{tool.size > 0 ? number(aboutTokens(tool.size)) : ""}</span>
+            <span className="min-w-8 pl-1.5 text-right text-xs leading-5 tabular-nums text-muted-foreground">{tool.size > 0 ? numberText(aboutTokens(tool.size)) : ""}</span>
           </label>
         );
       })}
@@ -196,7 +195,7 @@ function ServerRows({ server, names }: { server: McpServerView; names: readonly 
           <StateWords server={server} />
         </TableCell>
         <TableCell className={cn("align-top leading-5 whitespace-normal", (count === 0 || ticked.length === 0) && "text-muted-foreground")}>
-          {count === 0 ? "Not looked at yet" : ticked.length === 0 ? `Off: none of ${count} tools` : `${ticked.length} of ${count} tools, about ${number(tokensOf(ticked))} tokens`}
+          {count === 0 ? "Not looked at yet" : ticked.length === 0 ? `Off: none of ${count} tools` : `${ticked.length} of ${count} tools, about ${numberText(tokensOf(ticked))} tokens`}
         </TableCell>
         <TableCell className="py-1.5 pr-3 align-top">
           <div className="flex items-center justify-end gap-1">
@@ -417,19 +416,19 @@ export function McpToolsControl({ controlId }: SettingControlProps) {
             <span className="text-muted-foreground">None is on: the agents have only their own tools.</span>
           ) : (
             <>
-              On for the chat and the fields&apos; agents: <span className="font-medium">{on.length === 1 ? "1 tool" : `${on.length} tools`}</span>, about {number(total)} tokens of every question
+              On for the chat and the fields&apos; agents: <span className="font-medium">{on.length === 1 ? "1 tool" : `${on.length} tools`}</span>, about {numberText(total)} tokens of every question
             </>
           )}
         </span>
         <span className={cn("text-xs text-muted-foreground", over && "text-amber-700 dark:text-amber-400")}>
-          {number(total)} of {number(budget)}, a sixteenth of the model&apos;s context of {number(context.tokens)}
+          {numberText(total)} of {numberText(budget)}, a sixteenth of the model&apos;s context of {numberText(context.tokens)}
           {context.said ? "" : ", which the agent counts while its server doesn't say"}
         </span>
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted">
         <div className={cn("h-full rounded-full", over ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.min(100, (total / budget) * 100)}%` }} />
       </div>
-      {over && <p className="text-xs text-amber-700 dark:text-amber-400">That&apos;s more than the {number(budget)} proposed: every question carries them, and leaves less room for the conversation and what the tools find.</p>}
+      {over && <p className="text-xs text-amber-700 dark:text-amber-400">That&apos;s more than the {numberText(budget)} proposed: every question carries them, and leaves less room for the conversation and what the tools find.</p>}
       <p className="text-xs text-muted-foreground">Switch a server&apos;s tools under MCP servers, above. For a terminal, a server&apos;s tools are ticked when it&apos;s started, in New terminal: none is on there until then.</p>
     </div>
   );
@@ -480,7 +479,7 @@ export function McpCalls() {
                       </Badge>
                     ) : (
                       <span className="text-muted-foreground">
-                        {number(call.answerChars ?? 0)} characters, {callTaken(call)}
+                        {numberText(call.answerChars ?? 0)} characters, {callTaken(call)}
                       </span>
                     )}
                   </TableCell>

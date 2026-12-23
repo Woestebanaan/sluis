@@ -6,10 +6,11 @@
 import { useCallback, useRef } from "react";
 
 /**
- * Returns `load(pages)`. `send` gets a frame's pages and `done`, to call when their answer came
- * or failed: until then, asking for the same page again does nothing.
+ * Returns `load(pages)`. `send` gets a frame's pages. Until what it returns has settled, with
+ * their answer or without one, asking for the same page again does nothing; after that it can be
+ * asked for again, also when `send` had nothing to ask yet.
  */
-export function usePageQueue<Page>(send: (pages: Page[], done: () => void) => void): (pages: Page[]) => void {
+export function usePageQueue<Page>(send: (pages: Page[]) => Promise<unknown>): (pages: Page[]) => void {
   const inFlight = useRef(new Set<string>());
   const queue = useRef<Page[]>([]);
   const frame = useRef<number | null>(null);
@@ -19,9 +20,10 @@ export function usePageQueue<Page>(send: (pages: Page[], done: () => void) => vo
     const pages = queue.current;
     queue.current = [];
     if (pages.length === 0) return;
-    send(pages, () => {
+    const release = () => {
       for (const page of pages) inFlight.current.delete(JSON.stringify(page));
-    });
+    };
+    void send(pages).then(release, release);
   }, [send]);
 
   return useCallback(

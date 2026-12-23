@@ -13,17 +13,18 @@
  * another. Its secrets stay saved.
  */
 import { connectedTools, connectionNeeds, hasTokenSetting, listWords, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
 import { SecretsLink } from "@/components/setting-row";
-import { SettingsPart } from "@/components/settings-part";
+import { Note, SettingsPart } from "@/components/settings-part";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/format";
 import { useChangeSettings, useSecrets, useSettings } from "@/lib/queries";
 import { connectionSettings, mappingSettings, valuesOf } from "@/lib/setting-rows";
+import { nothingConnected, TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 
 /** A tool as its settings' ids start. */
 const PREFIX = SOURCE_SLOT;
@@ -103,10 +104,6 @@ function Tool({ tool, values, changed }: { tool: Source; values: SettingsValues;
   );
 }
 
-function Note({ children }: { children: ReactNode }) {
-  return <p className="rounded-lg border bg-muted/50 p-3 text-sm">{children}</p>;
-}
-
 export function ConnectionSettings() {
   const settings = useSettings();
   const view = settings.data;
@@ -115,15 +112,14 @@ export function ConnectionSettings() {
     return <Skeleton className="h-72" aria-label="Loading the connections" />;
   }
   const values = valuesOf(view);
-  const connected = connectedTools(values);
   const changed = (id: string) => view.from[id] === "file";
   return (
     <div className="flex flex-col gap-6">
       {view.sampleData && <Note>This sluis runs on sample data, so nothing here is read from or sent to a real tool. Connections you set are kept, and used once it runs on your own.</Note>}
-      {!view.sampleData && !connected.jira && !connected.azureDevOps && !connected.github && <Note>Nothing is connected yet. Connect Jira, Azure DevOps, GitHub or several of them, and the first read starts by itself.</Note>}
-      <Tool tool="azure-devops" values={values} changed={changed} />
-      <Tool tool="github" values={values} changed={changed} />
-      <Tool tool="jira" values={values} changed={changed} />
+      {!view.sampleData && nothingConnected(values) && <Note>Nothing is connected yet. Connect Jira, Azure DevOps, GitHub or several of them, and the first read starts by itself.</Note>}
+      {TOOLS_IN_SETTINGS.map((tool) => (
+        <Tool key={tool} tool={tool} values={values} changed={changed} />
+      ))}
     </div>
   );
 }

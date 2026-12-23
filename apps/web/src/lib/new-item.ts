@@ -13,7 +13,7 @@
 import { allowedChildKinds, allowedParentKinds, sourceSchema, type DraftTarget, type EditableFields, type Kind, type Meta, type Source, type WorkItem } from "@planner/core";
 import { z } from "zod";
 import { hierarchyOptions, statesOf, typesOf } from "./editing";
-import { remember, remembered } from "./remembered";
+import { remember, rememberedAs } from "./remembered";
 
 export interface NewItemChoice {
   system: Source | "";
@@ -24,20 +24,7 @@ export interface NewItemChoice {
 const KEY = "planner.newItem.last";
 const choiceSchema = z.object({ system: sourceSchema, project: z.string(), type: z.string() });
 
-export function readLastChoice(): Partial<NewItemChoice> | undefined {
-  return remembered(
-    KEY,
-    (text) => {
-      try {
-        const parsed = choiceSchema.safeParse(JSON.parse(text));
-        return parsed.success ? parsed.data : undefined;
-      } catch {
-        return undefined;
-      }
-    },
-    undefined,
-  );
-}
+export const readLastChoice = (): Partial<NewItemChoice> | undefined => rememberedAs(KEY, choiceSchema);
 
 /** After a draft item's tool, project or type is chosen: the next one starts from here. */
 export function rememberChoice(choice: NewItemChoice): void {

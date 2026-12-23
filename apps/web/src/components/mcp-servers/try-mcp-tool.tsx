@@ -21,10 +21,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { errorMessage } from "@/lib/format";
+import { numberText, errorMessage } from "@/lib/format";
 import { queryKeys } from "@/lib/queries";
 
-const number = (value: number) => value.toLocaleString("en-US");
 const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
 /** What's written for the tool, read as its input: an object, or why it isn't one. */
@@ -148,8 +147,8 @@ export function TryMcpTool({ server, open, onOpenChange }: { server: McpServerVi
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   {answer.answer.failed ? <Badge variant="destructive">It says it failed</Badge> : <Badge variant="secondary">It answered</Badge>}
                   <span className="text-muted-foreground">
-                    {number(answer.answer.chars)} characters in {seconds(answer.ms)}
-                    {answer.answer.chars > MCP_TRY_SHOWN_CHARS ? `, the first ${number(MCP_TRY_SHOWN_CHARS)} shown` : ""}
+                    {numberText(answer.answer.chars)} characters in {seconds(answer.ms)}
+                    {answer.answer.chars > MCP_TRY_SHOWN_CHARS ? `, the first ${numberText(MCP_TRY_SHOWN_CHARS)} shown` : ""}
                   </span>
                 </div>
                 {answer.answer.hint && (

@@ -31,6 +31,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Braces, Copy, FileJson, RotateCcw, Settings } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { HINT_LINK } from "@/components/link-style";
 import { SecretSlot } from "@/components/secret-slot";
 import type { TokenHelp } from "@/components/token-help";
 import { Badge } from "@/components/ui/badge";
@@ -222,7 +223,7 @@ export function SettingRow({ id, control, whole = false, compact = false, help }
                 type="button"
                 aria-expanded={more}
                 aria-label={`${more ? "Hide the steps" : "How to get it"}: ${setting.title}`}
-                className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className={HINT_LINK}
                 onClick={() => setMore(!more)}
               >
                 {more ? "Hide the steps" : "How to get it"}
@@ -244,7 +245,7 @@ export function SettingRow({ id, control, whole = false, compact = false, help }
                 type="button"
                 aria-expanded={more}
                 aria-label={`${more ? "Less" : "More"} about ${setting.title}`}
-                className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className={HINT_LINK}
                 onClick={() => setMore(!more)}
               >
                 {more ? "Less" : "More"}
@@ -481,12 +482,10 @@ export function TextControl({ id, value, changed, controlId, describedBy, invali
   );
 }
 
-const linkClass = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
-
 /** Settings, Secrets: where a token or a key itself is saved. `secret`: one not saved yet, whose Add opens there, ready for its value. */
 export function SecretsLink({ children, secret }: { children: ReactNode; secret?: string }) {
   return (
-    <Link to="/settings" search={secret ? { section: "secrets", secret } : { section: "secrets" }} className={linkClass}>
+    <Link to="/settings" search={secret ? { section: "secrets", secret } : { section: "secrets" }} className={HINT_LINK}>
       {children}
     </Link>
   );

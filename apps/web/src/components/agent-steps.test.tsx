@@ -2,7 +2,7 @@ import { mcpCallProblemText, mcpNotOnText, mcpResultText } from "@planner/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { takeFieldRunProgress, useFieldRunProgress } from "@/lib/field-run-progress";
-import { settingsProposalIdsOf, StepLine, stepOf, terminalProposalIdsOf, type ToolCall } from "./agent-steps";
+import { proposalIdsOf, StepLine, stepOf, type ToolCall } from "./agent-steps";
 
 /** A run of a field's agent as the conversation holds it: running, or ended with what it answered. */
 const runCall = (output?: unknown): ToolCall =>
@@ -47,6 +47,13 @@ describe("the step of a change to a memory (PLAN.md M30)", () => {
     expect(proposed.link).toEqual({ to: "/memories", search: { memory: "title" }, label: "Memories" });
     expect(stepOf(rememberCall({ action: "switch_off", field: "title" }, { id: "mch_2", field: "title", label: "Title", change: "…", waits: false, note: "" })).text).toBe("Changed Title's memory");
     expect(stepOf(rememberCall({ action: "add", field: "title" })).text).toBe("Proposing a change to a memory…");
+  });
+
+  it("shows whole what a call proposed, and nothing for a look at the memories or a call that still runs", () => {
+    const proposed = rememberCall({ action: "add", field: "title", text: "Titles are in Dutch." }, { id: "mch_1", field: "title", label: "Title", change: "…", waits: true, note: "" });
+    expect(proposalIdsOf([proposed, rememberCall({ action: "show" }, { memories: [{ label: "Title" }] }), rememberCall({ action: "add", field: "title" })], "remember")).toEqual(["mch_1"]);
+    // Another tool's proposals aren't this one's.
+    expect(proposalIdsOf([proposed], "propose_skill")).toEqual([]);
   });
 
   it("says what the agent knows itself as its own, not as a field's", () => {
@@ -119,7 +126,7 @@ describe("the step of a terminal the agent proposed (PLAN.md M31)", () => {
     expect(stepOf(proposeCall()).text).toBe("Proposing a terminal…");
     const proposed = proposeCall({ id: "tpr_1", kind: "Claude Code", item: "jira:SHOP-14", note: "" });
     expect(stepOf(proposed).text).toBe("Proposed a Claude Code terminal for SHOP-14: it waits for your Start");
-    expect(terminalProposalIdsOf([proposed, proposeCall({ error: "Terminals are switched off." })])).toEqual(["tpr_1"]);
+    expect(proposalIdsOf([proposed, proposeCall({ error: "Terminals are switched off." })], "propose_terminal")).toEqual(["tpr_1"]);
   });
 });
 
@@ -141,7 +148,7 @@ describe("the step of a change to the settings the agent proposed (PLAN.md M33)"
     const refused = proposeCall({ error: "Nothing was proposed. terminals.removeAfterHours is 48 already." });
     // A refusal shows in its own words, as every tool's does.
     expect(stepOf(refused)).toMatchObject({ text: "Nothing was proposed. terminals.removeAfterHours is 48 already.", tone: "problem" });
-    expect(settingsProposalIdsOf([proposed, refused])).toEqual(["spr_1"]);
+    expect(proposalIdsOf([proposed, refused], "propose_settings")).toEqual(["spr_1"]);
   });
 });
 

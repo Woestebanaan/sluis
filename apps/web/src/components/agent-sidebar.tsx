@@ -42,7 +42,7 @@
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
  * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { isSettingId, KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, settingPlace, showSettingInputSchema, showSettingOutputSchema, type FieldQuestion, type SettingId, type ShowSettingInput, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
+import { errorText, isSettingId, KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, settingPlace, showSettingInputSchema, showSettingOutputSchema, type FieldQuestion, type SettingId, type ShowSettingInput, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -63,7 +63,7 @@ import { SidebarContent, SidebarFooter, SidebarHeader } from "@/components/ui/si
 import { Textarea } from "@/components/ui/textarea";
 import { agentCommand, isCommand, offersFor, skillNamedIn, type Offer } from "@/lib/agent-commands";
 import { agentExamples } from "@/lib/agent-examples";
-import { errorText, fresh, fromStored, startingConversation, THREAD_KEY, useSavedConversation, type Conversation } from "@/lib/agent-conversations";
+import { fresh, fromStored, startingConversation, THREAD_KEY, useSavedConversation, type Conversation } from "@/lib/agent-conversations";
 import { messageContent, nextToSend, withText, without, type QueuedMessage } from "@/lib/agent-queue";
 import { lookBackAt, stopAgentTurn } from "@/lib/agent-writing";
 import { api, ApiError } from "@/lib/api";

@@ -6,7 +6,7 @@
  * without its read token, that token; and then the pages, the command menu, and what isn't set up
  * yet (a board to switch on, the agent).
  */
-import { connectedTools, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, type Shortcut, type Source } from "@planner/core";
+import { connectedTools, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, type SettingsValues, type Shortcut, type Source } from "@planner/core";
 import { useNavigate } from "@tanstack/react-router";
 import { Bot, KeyRound, Plug, Search, Shuffle, type LucideIcon } from "lucide-react";
 import { openCommandMenu } from "@/components/command-menu";
@@ -17,14 +17,18 @@ import { usePageShortcuts } from "@/lib/page-shortcuts";
 import { useAiOn, useMeta, useSecrets, useSettings } from "@/lib/queries";
 import { valuesOf } from "@/lib/setting-rows";
 import { partSearch, settingsSearch } from "@/lib/settings-sections";
+import { TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 import { rememberedFilters, rememberedTools, VIEW_TYPES, VIEWS, type ViewType } from "@/lib/view-spec";
 
-/** The tools in Settings' order, each with what connecting it takes. */
-const TOOLS: { tool: Source; needs: string }[] = [
-  { tool: "azure-devops", needs: "Organization, project, token" },
-  { tool: "github", needs: "Project, token" },
-  { tool: "jira", needs: "Address, email, project, token" },
-];
+/** What connecting each tool takes, in a few words. */
+const NEEDS: Record<Source, string> = { "azure-devops": "Organization, project, token", github: "Project, token", jira: "Address, email, project, token" };
+
+/** Whether a board of the tool is read: Jira's and Azure DevOps's are each switched on, a GitHub Project's is read with it. */
+const BOARD_READ: Record<Source, (values: SettingsValues) => boolean> = {
+  jira: (values) => values["mapping.jira.boards"].length > 0,
+  "azure-devops": (values) => values["mapping.azureDevOps.boards"].length > 0,
+  github: (values) => connectedTools(values).github !== null,
+};
 
 /** The command menu's own keys, which aren't a setting. */
 const COMMANDS: Shortcut = { modifiers: ["mod"], key: "k" };
@@ -52,14 +56,14 @@ function useNextSteps(): { words: string; rows: Row[] } | undefined {
 
   const values = valuesOf(settings);
   const connections = connectedTools(values);
-  const connected = TOOLS.map(({ tool }) => tool).filter((tool) => connections[SOURCE_SLOT[tool]]);
+  const connected = TOOLS_IN_SETTINGS.filter((tool) => connections[SOURCE_SLOT[tool]]);
   const toConnection = (tool: Source) => void navigate({ to: "/settings", search: partSearch("connections", SOURCE_SLOT[tool]) });
   const commands: Row = { id: "commands", icon: Search, label: "Search or run a command", shortcut: COMMANDS, run: openCommandMenu };
 
   if (!settings.sampleData && connected.length === 0) {
     return {
       words: "Connect a tool to see its work here. Name a project and save a token that can read it: the first read starts by itself.",
-      rows: [...TOOLS.map(({ tool, needs }): Row => ({ id: tool, icon: Plug, label: `Connect ${SOURCE_LABELS[tool]}`, note: needs, run: () => toConnection(tool) })), commands],
+      rows: [...TOOLS_IN_SETTINGS.map((tool): Row => ({ id: tool, icon: Plug, label: `Connect ${SOURCE_LABELS[tool]}`, note: NEEDS[tool], run: () => toConnection(tool) })), commands],
     };
   }
 
@@ -67,8 +71,7 @@ function useNextSteps(): { words: string; rows: Row[] } | undefined {
   const tokens = withoutToken.map((tool): Row => ({ id: `token-${tool}`, icon: KeyRound, label: `Save ${SOURCE_LABELS[tool]}'s read token`, note: "To read its items", run: () => toConnection(tool) }));
   if (tokens.length > 0 && tokens.length === connected.length) return { words: "One step left: sluis reads nothing until it has a token.", rows: [...tokens, commands] };
 
-  // Jira's and Azure DevOps's boards are each switched on; a GitHub Project's is read with it.
-  const noBoard = !connections.github && values["mapping.jira.boards"].length === 0 && values["mapping.azureDevOps.boards"].length === 0;
+  const noBoard = !TOOLS_IN_SETTINGS.some((tool) => BOARD_READ[tool](values));
   const view = (type: ViewType): Row => ({
     id: type,
     icon: VIEWS[type].icon,

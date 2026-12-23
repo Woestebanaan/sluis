@@ -160,3 +160,6 @@ export function midnightInTimeZone(day: string, timeZone: string): string {
   // A day whose midnight a clock change skips: its first moment is close enough, and reads back as that day.
   return new Date(utcMidnight).toISOString();
 }
+
+/** A token or a secret that runs out within this many days is said so: on the page, in a notification and to the agent. */
+export const RUNS_OUT_SOON_DAYS = 14;

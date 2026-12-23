@@ -28,7 +28,7 @@
  * memory says they may ask first, the question they ask goes to the agent's sidebar, and what
  * the chat agent writes from my answer opens in the same places (lib/ask-agent.tsx).
  */
-import { END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
+import { displayIdOf, END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
 import { Loader2, Pencil, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -45,7 +45,7 @@ import { toast } from "@/components/ui/toast";
 import { improveDescription, suggestTitle } from "@/lib/agent-writing";
 import { hasFiles, imagesOf, imagesRefusal, useDescriptionImages } from "@/lib/description-images";
 import { TagEditor } from "@/components/tag-editor";
-import { assignablePeople, itemRefText, sprintsFor, statesOf, typesOf } from "@/lib/editing";
+import { assignablePeople, sprintsFor, statesOf, typesOf } from "@/lib/editing";
 import type { ItemDraftRow, ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, dayDate, errorMessage, shortDate } from "@/lib/format";
 import { useMe } from "@/lib/me";
@@ -85,7 +85,7 @@ function toolText(item: WorkItem, field: FieldName): string {
     case "points":
       return item.estimate?.points !== undefined ? String(item.estimate.points) : "None";
     case "parentId":
-      return item.parentId ? itemRefText(item.parentId) : "No parent";
+      return item.parentId ? displayIdOf(item.parentId) : "No parent";
     case "startDate":
       return item.startDate ? dayDate(item.startDate) : "None";
     case "endDate":

@@ -14,6 +14,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, FileText, FolderOpen, Plus, Server, ShieldCheck, Square, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { HINT_LINK } from "@/components/link-style";
 import { Code } from "@/components/code";
 import { FilesPanel } from "@/components/terminals/files-panel";
 import { NewTerminalDialog } from "@/components/terminals/new-terminal-dialog";
@@ -26,8 +27,6 @@ import { api } from "@/lib/api";
 import { FocusLink } from "@/lib/details";
 import { dateTime, errorMessage, timeAgo } from "@/lib/format";
 import { queryKeys, useItem, useTerminalClusters, useTerminalProposal, useTerminals, useTerminalsOn } from "@/lib/queries";
-
-const settingsLink = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 /** Keeps "3 min ago" honest. */
 function useNow(): number {
@@ -417,7 +416,7 @@ export function TerminalsPage() {
       <Message>
         <p>
           Terminals are off. Switch a cluster on in{" "}
-          <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+          <Link to="/settings" search={{ section: "terminals" }} className={HINT_LINK}>
             Settings, under Terminals
           </Link>
           .
@@ -473,7 +472,7 @@ export function TerminalsPage() {
           {!anyCluster ? (
             <p>
               No cluster is switched on. Switch one on in{" "}
-              <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+              <Link to="/settings" search={{ section: "terminals" }} className={HINT_LINK}>
                 Settings, under Terminals
               </Link>
               .

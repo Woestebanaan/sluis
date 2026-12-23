@@ -11,6 +11,7 @@
  */
 import {
   displayId,
+  displayIdOf,
   KIND_LABELS,
   LIST_FIELDS,
   LIST_GROUP_FIELDS,
@@ -46,13 +47,13 @@ import {
   type Updater,
 } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, FoldVertical, LocateFixed, UnfoldVertical } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, FoldVertical, UnfoldVertical } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DraftBadge, draftOf, shownId } from "@/components/draft-mark";
 import { AssigneeCell, ListEditingProvider, PointsCell, StateCell, TitleCell } from "@/components/list/list-cells";
 import { RequestProblem } from "@/components/problem-notice";
 import { TagChips } from "@/components/tag-chips";
-import { ViewCount, ViewTools } from "@/components/view-tools";
+import { GoToSelected, ToolButton, ViewCount, ViewTools } from "@/components/view-tools";
 import { ItemTypeIcon } from "@/components/tool-style";
 import { useList } from "@/components/list/use-list";
 import { Button } from "@/components/ui/button";
@@ -68,8 +69,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
-import { itemRefText } from "@/lib/editing";
 import { dayDate, errorMessage, shortDate } from "@/lib/format";
+import { GOAL_PAGES, pageToReach } from "@/lib/go-to";
 import { TagPickContext, withTagFilter } from "@/lib/tags";
 import { SOURCE_DOT } from "@/lib/tools";
 import { showsDrafts, type ListSpec } from "@/lib/view-spec";
@@ -196,11 +197,6 @@ const GROUP_COLUMNS = ["kind", "type", "state", "status", "assignee", "priority"
 
 const ROW_HEIGHT = 37;
 const NO_GROUP = "none";
-/** Pages "Go to the selected item" asks for at most, before it says the row is too far. */
-const GOAL_PAGES = 20;
-
-const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
-
 /**
  * Which groups are open: all but the ones flipped, or none but those. Collapsing or expanding
  * all groups reaches the ones not loaded yet too. It lasts while the page does, and while the
@@ -381,14 +377,14 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
     try {
       const found = await api.listReveal({ ...request, itemId: selected });
       if (found.found) setGoal({ itemId: selected, group: found.group, index: found.index });
-      else notice(`${itemRefText(selected)} isn't in this list. ${found.reason}`, "info");
+      else notice(`${displayIdOf(selected)} isn't in this list. ${found.reason}`, "info");
     } catch (error) {
-      notice(`Couldn't find where ${itemRefText(selected)} is in the list: ${errorMessage(error)}`, "warning");
+      notice(`Couldn't find where ${displayIdOf(selected)} is in the list: ${errorMessage(error)}`, "warning");
     }
   }, [selected, list, data.rows, request, notice]);
   useEffect(() => {
     if (!goal) return;
-    const name = itemRefText(goal.itemId);
+    const name = displayIdOf(goal.itemId);
     const stop = (message: string) => {
       notice(message, "info");
       setGoal(null);
@@ -413,7 +409,7 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
     // Then its rows, as far as its row in one page.
     const loaded = data.rowsOf(goal.group);
     if (!loaded?.rows.some((row) => row.id === goal.itemId)) {
-      const size = clamp(goal.index + 1 - (loaded?.rows.length ?? 0) + LIST_PAGE, LIST_PAGE, LIST_ROW_LIMIT);
+      const size = pageToReach(goal.index, loaded?.rows.length ?? 0, LIST_PAGE, LIST_ROW_LIMIT);
       if (!loaded) return ask({ kind: "rows", group: goal.group, size });
       if (!loaded.next) return stop(`${name} isn't where the list had it any more. Try again.`);
       return ask({ kind: "rows", group: goal.group, after: loaded.next, size });
@@ -499,44 +495,15 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
       <div className="flex items-center">
         {groupBy && (
           <>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-8"
-              onClick={() => setFolds((current) => ({ ...current, closed: true, flipped: new Set() }))}
-              disabled={!list || (folds.closed && folds.flipped.size === 0)}
-              aria-label="Collapse all groups"
-              title="Collapse all groups"
-            >
+            <ToolButton label="Collapse all groups" onClick={() => setFolds((current) => ({ ...current, closed: true, flipped: new Set() }))} disabled={!list || (folds.closed && folds.flipped.size === 0)}>
               <FoldVertical />
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-8"
-              onClick={() => setFolds((current) => ({ ...current, closed: false, flipped: new Set() }))}
-              disabled={!list || (!folds.closed && folds.flipped.size === 0)}
-              aria-label="Expand all groups"
-              title="Expand all groups"
-            >
+            </ToolButton>
+            <ToolButton label="Expand all groups" onClick={() => setFolds((current) => ({ ...current, closed: false, flipped: new Set() }))} disabled={!list || (!folds.closed && folds.flipped.size === 0)}>
               <UnfoldVertical />
-            </Button>
+            </ToolButton>
           </>
         )}
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          onClick={() => void goToSelected()}
-          disabled={!selected || !list || list.total === 0}
-          aria-label="Go to the selected item"
-          title={selected ? `Go to ${itemRefText(selected)}` : "Go to the selected item: select one first"}
-        >
-          <LocateFixed />
-        </Button>
+        <GoToSelected selected={selected ? displayIdOf(selected) : null} disabled={!list || list.total === 0} onClick={() => void goToSelected()} />
       </div>
     </ViewTools>
   );

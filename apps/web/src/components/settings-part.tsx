@@ -4,11 +4,16 @@
  * doing beside it, and the page's menu lists it under its section and brings it into view
  * (settings-page.tsx, lib/settings-sections.ts). Its key is the second part of the ids of the
  * settings in it, and its title is core's (SETTING_PARTS, M36): the same words as the command
- * bar's and settings.jsonc's headings.
+ * bar's and settings.jsonc's headings. A note above a section's parts is here too (Note).
  */
 import { partTitle, type SettingSection } from "@planner/core";
 import type { ReactNode } from "react";
 import { ANCHOR, partAnchor } from "@/lib/settings-sections";
+
+/** A note above a section's parts: that it runs on sample data, or that nothing is connected yet. */
+export function Note({ children }: { children: ReactNode }) {
+  return <p className="rounded-lg border bg-muted/50 p-3 text-sm">{children}</p>;
+}
 
 export function SettingsPart({
   section,

@@ -5,13 +5,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { StartPage } from "@/components/start-page";
-
-const searchSchema = z.object({
-  /** The item whose details are open beside the page. */
-  focus: z.string().min(1).optional().catch(undefined),
-});
+import { focusSearch } from "@/lib/details";
 
 export const Route = createFileRoute("/_site/")({
-  validateSearch: searchSchema,
+  validateSearch: z.object(focusSearch),
   component: StartPage,
 });

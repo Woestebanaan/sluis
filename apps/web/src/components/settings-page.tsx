@@ -65,7 +65,7 @@
 import { connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -74,6 +74,7 @@ import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
 import { NotificationSettings } from "@/components/notification-settings";
 import { ResetDone, ResetRow } from "@/components/reset-settings";
+import { SearchBox } from "@/components/search-box";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
 import { ShortcutSettings } from "@/components/shortcut-settings";
@@ -84,7 +85,6 @@ import { VariableActions, VariableSettings } from "@/components/variable-setting
 import { WaitingSettings } from "@/components/waiting-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { dateTime, errorMessage } from "@/lib/format";
@@ -383,7 +383,7 @@ export function SettingsPage() {
           {...{ [BAR]: "" }}
           className="sticky top-0 z-20 -mx-4 -my-2 flex items-center gap-2 bg-background px-4 py-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-background after:to-transparent"
         >
-          <SearchBox value={typed} onChange={setTyped} />
+          <SearchBox value={typed} onChange={setTyped} placeholder="Search settings" label="Search settings" clear="Clear the search" className="flex-1" />
           <Toggle
             variant="outline"
             size="sm"
@@ -559,40 +559,6 @@ function SectionBlock({ section }: { section: SettingsSection }) {
     <Block id={sectionAnchor(section)} title={title} action={action?.()} {...(description ? { description } : {})}>
       {content()}
     </Block>
-  );
-}
-
-function SearchBox({ value, onChange }: { value: string; onChange: (text: string) => void }) {
-  return (
-    <InputGroup className="flex-1">
-      <InputGroupAddon>
-        <Search aria-hidden />
-      </InputGroupAddon>
-      <InputGroupInput
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && value) {
-            event.preventDefault();
-            onChange("");
-          }
-        }}
-        placeholder="Search settings"
-        aria-label="Search settings"
-        // The browser's own clear button would sit beside this one.
-        className="[&::-webkit-search-cancel-button]:appearance-none"
-        autoComplete="off"
-        spellCheck={false}
-      />
-      {value && (
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton size="icon-xs" aria-label="Clear the search" title="Clear the search" onClick={() => onChange("")}>
-            <X />
-          </InputGroupButton>
-        </InputGroupAddon>
-      )}
-    </InputGroup>
   );
 }
 

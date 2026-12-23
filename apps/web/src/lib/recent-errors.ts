@@ -4,7 +4,7 @@
  * caches, main.tsx), and what the page itself threw and nobody caught. Only in memory, only the
  * last few, and only their words and when: the report shows them before anything leaves.
  */
-import { errorMessage } from "./format";
+import { errorText } from "@planner/core";
 
 export interface RecentError {
   /** When it happened last, as an ISO time. */
@@ -23,7 +23,7 @@ let kept: RecentError[] = [];
 
 /** Notes an error. The same words again right after count up instead of taking another place. */
 export function noteError(error: unknown, now: Date = new Date()): void {
-  const words = errorMessage(error, String(error)).trim() || "An error with no words.";
+  const words = errorText(error).trim() || "An error with no words.";
   const message = words.length > LONGEST ? `${words.slice(0, LONGEST - 1)}…` : words;
   const at = now.toISOString();
   const last = kept.at(-1);

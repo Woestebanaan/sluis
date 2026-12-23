@@ -3,7 +3,7 @@
  * Each can be closed for now. That's only remembered until the page reloads, so a problem
  * that's still there shows again, and so does one whose message changes in the meantime.
  */
-import { connectedTools, expiringTokens, SOURCE_LABELS, type ExpiringToken } from "@planner/core";
+import { expiringTokens, SOURCE_LABELS, type ExpiringToken } from "@planner/core";
 import { useLocation } from "@tanstack/react-router";
 import { AlertTriangle, X } from "lucide-react";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useMeta, useSettings } from "@/lib/queries";
 import { valuesOf } from "@/lib/setting-rows";
+import { nothingConnected } from "@/lib/tools-in-settings";
 
 function tokenMessage({ tool, date, daysLeft }: ExpiringToken): string {
   const name = SOURCE_LABELS[tool];
@@ -34,10 +35,9 @@ export function StatusBanners() {
   if (!meta) return null;
 
   // A new installation: nothing to show until a tool is connected, which is done on the settings page (PLAN.md milestone 24).
-  const connected = connectedTools(valuesOf(settings));
-  const nothingConnected = settings !== undefined && !settings.sampleData && !connected.jira && !connected.azureDevOps && !connected.github;
+  const nothing = settings !== undefined && !settings.sampleData && nothingConnected(valuesOf(settings));
   const banners: Banner[] = [
-    ...(nothingConnected && !onStart ? [{ message: "Nothing is connected yet, so there's no work to show. Connect Jira, Azure DevOps or GitHub in Settings, at the bottom of the menu.", destructive: false }] : []),
+    ...(nothing && !onStart ? [{ message: "Nothing is connected yet, so there's no work to show. Connect Jira, Azure DevOps or GitHub in Settings, at the bottom of the menu.", destructive: false }] : []),
     ...expiringTokens(meta.tokenExpiry, new Date()).map((token) => ({ message: tokenMessage(token), destructive: token.daysLeft <= 0 })),
     ...meta.projects
       .filter((project) => project.lastError)

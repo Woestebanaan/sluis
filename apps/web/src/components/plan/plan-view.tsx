@@ -28,26 +28,25 @@
  * where every view's own tools are (components/view-tools.tsx). What's expanded and where it's
  * scrolled to are local to the page.
  */
-import { dayNumber, itemRef, planSpan, roomBetween, sprintGroupKeyOf, type EditableFields, TREE_LINKS_MAX, TREE_PAGE, type CriticalPathResult, type DayCount, type PlanSpan, type TreeCard, type ViewItem } from "@planner/core";
+import { dayNumber, planSpan, roomBetween, sprintGroupKeyOf, type EditableFields, TREE_LINKS_MAX, TREE_PAGE, type CriticalPathResult, type DayCount, type PlanSpan, type TreeCard, type ViewItem } from "@planner/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn } from "cn";
-import { CalendarDays, ChevronDown, ChevronRight, Eye, FoldVertical, LocateFixed, UnfoldVertical } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, Eye, FoldVertical, UnfoldVertical } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { DraftBadge, draftOf, shownId } from "@/components/draft-mark";
 import { RequestProblem } from "@/components/problem-notice";
-import { ViewCount, ViewTools } from "@/components/view-tools";
+import { GoToSelected, ToolButton, ViewCount, ViewTools } from "@/components/view-tools";
 import { ItemTypeIcon, itemTypeStyle, StateBadge, TypeIcon } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { buildLoadedGraph, collapseOneLevel, expandOneLevel, expandTop, TOP, visibleIds, type Gap, type Levels } from "@/components/work-item-graph/loaded-tree";
-import { useExceptions } from "@/components/work-item-graph/use-exceptions";
-import { filtersKey, useTreePages, type TreeView } from "@/components/work-item-graph/use-tree-pages";
+import { TOP, type Gap, type Levels } from "@/components/work-item-graph/loaded-tree";
+import { useOpenTree, type OpenTreeWords } from "@/components/work-item-graph/use-open-tree";
+import type { TreeView } from "@/components/work-item-graph/use-tree-pages";
 import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
 import { useDetailsControls } from "@/lib/details";
 import { canWrite } from "@/lib/editing";
-import type { Exception } from "@/lib/exceptions";
 import { dayKey } from "@/lib/format";
 import { DAY_COUNT_LABELS, usePlanDays } from "@/lib/plan-settings";
 import { queryKeys, useMeta } from "@/lib/queries";
@@ -60,8 +59,6 @@ import { dayWords, headerTicks, timeScale, xOfDay, type Tick, type TimeScale } f
 const LEFT_WIDTH = 420;
 /** One row of the header: the axis has two, and each strip of sprints one. */
 const HEADER_ROW = 22;
-/** As the graph: opening levels stops here. */
-const MAX_LOADED_ROWS = 2_000;
 
 export interface PlanViewProps {
   spec: PlanSpec;
@@ -346,9 +343,6 @@ function TickRow({ ticks, top, edge }: { ticks: Tick[]; top: number; edge?: numb
 // The view
 // ---------------------------------------------------------------------------
 
-/** Counts the times the views were told to read again: a number that's new each time, whatever the clock says. */
-let reads = 0;
-
 /** Today as a day number, in this browser's time zone. */
 const todayNumber = () => dayNumber(dayKey(Date.now()));
 
@@ -366,90 +360,24 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
     const { limit: _limit, planned: _planned, ...query } = spec.query;
     return { query: { ...query, includeDrafts: showsDrafts(spec.query), ...(spec.allItems ? {} : { planned: true }) }, spans: true };
   }, [spec.query, spec.allItems]);
-  // What's open stays open under other exceptions (PLAN.md M21): only another filter starts from the top again.
-  const viewKey = useMemo(() => filtersKey(view), [view]);
-  const pages = useTreePages(view);
-  const exceptions = useExceptions(spec, onChange);
+  // The chart's words for what opening its rows has to say (use-open-tree.ts).
+  const words = useMemo<OpenTreeWords>(
+    () => ({
+      notLoaded: (item) => `Couldn't load where ${item} sits. Try again.`,
+      gone: (item) => `There's no ${item} here. It may be gone from its tool.`,
+      shownAnyway: (item) => (spec.allItems ? `${item} doesn't match the filters. Showing it anyway.` : `${item} isn't planned, or doesn't match the filters. Showing it anyway.`),
+      stoppedShort: (limit, opened, all) => `The chart shows up to ${limit} rows at once, so it opened ${opened} of the ${all} rows on this level. Open the others one at a time, or filter.`,
+    }),
+    [spec.allItems],
+  );
+  const { pages, graph, expanded, setExpanded, topLoaded, visible, toggle, loadMore, reveal: revealRow, expandLevel, canExpand, collapseLevel, canCollapse } = useOpenTree({ spec, onChange, view, words });
+  const { tree } = graph;
+  const rowOf = useMemo(() => new Map(visible.map((id, index) => [id, index])), [visible]);
   // Whether "Only planned items" is all that leaves rows out: no filter of the filter bar is on.
   const onlyPlanned = useMemo(() => {
     const { limit: _limit, planned: _planned, includeDrafts: _drafts, also: _also, ...filters } = spec.query;
     return !spec.allItems && Object.keys(cleanQuery(filters)).length === 0;
   }, [spec.query, spec.allItems]);
-
-  // What's open, per view: another filter starts from the top again, as on the graph.
-  const [expandState, setExpandState] = useState<{ viewKey: string; expanded: ReadonlySet<string>; opened: boolean }>({ viewKey, expanded: new Set(), opened: false });
-  const current = expandState.viewKey === viewKey ? expandState : { viewKey, expanded: new Set<string>(), opened: false };
-  if (current !== expandState) setExpandState(current);
-  const { expanded } = current;
-  const setExpanded = useCallback(
-    (update: (prev: ReadonlySet<string>) => ReadonlySet<string>) => setExpandState((state) => (state.viewKey === viewKey ? { ...state, expanded: update(state.expanded) } : state)),
-    [viewKey],
-  );
-
-  const graph = useMemo(() => buildLoadedGraph(pages.levels, expanded), [pages.levels, expanded]);
-  const { tree } = graph;
-
-  // The first look: the top level's first page, then its rows opened.
-  const topLoaded = pages.levels.has(TOP);
-  useEffect(() => {
-    if (!topLoaded && !pages.loading.has(TOP)) void pages.load([{ parent: null }], [TOP]);
-  }, [topLoaded, pages]);
-  useEffect(() => {
-    if (!topLoaded || current.opened) return;
-    setExpandState((state) => (state.viewKey === viewKey ? { ...state, expanded: new Set([...state.expanded, ...expandTop(graph)]), opened: true } : state));
-  }, [topLoaded, current.opened, graph, viewKey]);
-
-  const visible = useMemo(() => visibleIds(graph, expanded), [graph, expanded]);
-  const rowOf = useMemo(() => new Map(visible.map((id, index) => [id, index])), [visible]);
-
-  // Opened rows whose children haven't been read: one request for all of them.
-  const unread = useMemo(() => visible.filter((id) => graph.gaps.get(id)?.unread), [visible, graph]);
-  useEffect(() => {
-    const waiting = unread.filter((id) => !pages.loading.has(id));
-    if (waiting.length > 0) void pages.load(waiting.map((id) => ({ parent: graph.gaps.get(id)!.parent })), waiting);
-  }, [unread, graph, pages]);
-
-  const toggle = useCallback(
-    (id: string) => {
-      const card = graph.cards.get(id);
-      // None of what's under it matches the filters: opening it shows them anyway, as exceptions.
-      if (card && card.childCount === 0 && card.childTotal > 0) {
-        if (exceptions.add({ kind: "children", id })) setExpanded((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
-        return;
-      }
-      setExpanded((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      });
-    },
-    [graph, exceptions, setExpanded],
-  );
-  const loadMore = useCallback(
-    (gapId: string) => {
-      const gap = graph.gaps.get(gapId);
-      if (!gap || pages.loading.has(gapId)) return;
-      // "Show 37 that don't match": the row's other children, as exceptions. They come with its level, read again.
-      if (gap.rest) {
-        if (gap.parent !== null) exceptions.add({ kind: "children", id: gap.parent });
-        return;
-      }
-      void pages.load([{ parent: gap.parent, ...(gap.after ? { after: gap.after } : {}) }], [gapId]);
-    },
-    [graph, pages, exceptions],
-  );
-
-  // A sync or a change elsewhere: read the levels on the chart again, in one request.
-  const epoch = useQuery({ queryKey: [...queryKeys.views, "plan"], queryFn: () => ++reads, staleTime: Infinity });
-  const seenEpoch = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (epoch.data === undefined) return;
-    const before = seenEpoch.current;
-    seenEpoch.current = epoch.data;
-    if (before === undefined || before === epoch.data) return;
-    void pages.reload([TOP, ...visible.filter((id) => expanded.has(id) && pages.levels.has(id))], { dropOthers: true });
-  }, [epoch.data, visible, expanded, pages]);
 
   // --- Scrolling: one box scrolls both ways; the header and the outline stick to its edges. ---
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -600,42 +528,11 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
 
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   /**
-   * Loads the levels down to `id` and opens them; the chart then scrolls to its row and bar. An item
+   * Loads the levels down to `id` and opens them (use-open-tree.ts); the chart then scrolls to its row and bar. An item
    * the filters or "Only planned items" leave out becomes an exception and shows anyway (PLAN.md
-   * M21), without a bar when it has no dates: the chart comes back here once the view has it (below).
+   * M21), without a bar when it has no dates.
    */
-  const awaited = useRef<string | null>(null);
-  const reveal = useCallback(
-    async (id: string) => {
-      let found;
-      try {
-        found = await pages.reveal(id);
-      } catch {
-        return notice(`Couldn't load where ${itemRef(id)} sits. Try again.`);
-      }
-      if (!found) return notice(`There's no ${itemRef(id)} here. It may be gone from its tool.`);
-      if (found.hidden) {
-        const exception: Exception = { kind: "item", id };
-        if (exceptions.has(exception)) return notice(`${itemRef(id)} doesn't match these filters, and nothing under it does. Clear the filters to see it.`, "info");
-        if (!exceptions.add(exception)) return;
-        awaited.current = id;
-        return notice(spec.allItems ? `${itemRef(id)} doesn't match the filters. Showing it anyway.` : `${itemRef(id)} isn't planned, or doesn't match the filters. Showing it anyway.`, "info", {
-          label: "Undo",
-          onClick: () => exceptions.remove(exception),
-        });
-      }
-      setExpanded((prev) => (found.path.every((step) => prev.has(step)) ? prev : new Set([...prev, ...found.path])));
-      setScrollTarget(id);
-    },
-    [pages, notice, setExpanded, spec.allItems, exceptions],
-  );
-  // Once the view has the exception, open the outline down to the item it was made for.
-  useEffect(() => {
-    const id = awaited.current;
-    if (!id || !exceptions.has({ kind: "item", id })) return;
-    awaited.current = null;
-    void reveal(id);
-  }, [spec.query, reveal, exceptions]);
+  const reveal = useCallback((id: string) => revealRow(id, () => setScrollTarget(id)), [revealRow]);
   // A selection from outside the chart (a link, back and forward, the details): open the outline down to it.
   useEffect(() => {
     if (!focusId) revealedFocus.current = null;
@@ -742,27 +639,6 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
   }, [links.data, rowOf, firstRow, lastRow, tree, scale, criticalLinks]);
 
   // --- Levels ---
-  const expandedOneMore = expandOneLevel(graph, expanded);
-  const collapsedOneLess = collapseOneLevel(graph, expanded);
-  const onExpandLevel = () => {
-    const toOpen = [...expandedOneMore].filter((id) => !expanded.has(id));
-    let room = MAX_LOADED_ROWS - graph.loadedCount;
-    const opening: string[] = [];
-    for (const id of toOpen) {
-      const cost = pages.levels.has(id) ? 0 : Math.min(TREE_PAGE, graph.cards.get(id)?.childCount ?? 0);
-      if (cost > room) break;
-      room -= cost;
-      opening.push(id);
-    }
-    if (opening.length < toOpen.length) {
-      notice(
-        `The chart shows up to ${MAX_LOADED_ROWS.toLocaleString()} rows at once, so it opened ${opening.length.toLocaleString()} of the ${toOpen.length.toLocaleString()} rows on this level. Open the others one at a time, or filter.`,
-        "info",
-      );
-    }
-    if (opening.length > 0) setExpanded((prev) => new Set([...prev, ...opening]));
-  };
-
   const top = pages.levels.get(TOP);
   const selectedName = focusId === null ? null : tree.items.has(focusId) ? shownId(tree.items.get(focusId)!) : focusId;
   // The chart's toolbar, on the filter bar's line (components/view-tools.tsx). It's there while the chart loads and
@@ -779,24 +655,13 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
       <PlanSwitches spec={spec} onChange={onChange} />
       {/* At the line's end, as in every view: go to the selected item, with collapse and expand before it. */}
       <div className="flex items-center">
-        <Button type="button" size="icon" variant="ghost" className="size-8" onClick={() => setExpanded(() => collapsedOneLess)} disabled={collapsedOneLess === expanded} aria-label="Collapse one level" title="Collapse one level">
+        <ToolButton label="Collapse one level" onClick={collapseLevel} disabled={!canCollapse}>
           <FoldVertical />
-        </Button>
-        <Button type="button" size="icon" variant="ghost" className="size-8" onClick={onExpandLevel} disabled={expandedOneMore === expanded} aria-label="Expand one level" title="Expand one level">
+        </ToolButton>
+        <ToolButton label="Expand one level" onClick={expandLevel} disabled={!canExpand}>
           <UnfoldVertical />
-        </Button>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          onClick={goToSelected}
-          disabled={focusId === null || !top || top.total === 0}
-          aria-label="Go to the selected item"
-          title={selectedName === null ? "Go to the selected item: select one first" : `Go to ${selectedName}`}
-        >
-          <LocateFixed />
-        </Button>
+        </ToolButton>
+        <GoToSelected selected={selectedName} disabled={!top || top.total === 0} onClick={goToSelected} />
       </div>
     </ViewTools>
   );

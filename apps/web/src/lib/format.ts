@@ -96,8 +96,8 @@ export function fileSize(bytes: number | undefined): string | undefined {
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
 }
 
-/** "SHOP-14" for jira:SHOP-14 and "#1207" for ado:1207: an item's id the way its tool writes it, when only the id is at hand. */
-export const shortId = (id: string): string => id.replace(/^jira:/, "").replace(/^ado:/, "#");
-
 /** What an error says, or `fallback` for something thrown that isn't an Error. */
 export const errorMessage = (error: unknown, fallback = "Something went wrong. Try again."): string => (error instanceof Error ? error.message : fallback);
+
+/** A count as it is written: 12,345. */
+export const numberText = (value: number): string => value.toLocaleString("en-US");

@@ -47,14 +47,14 @@ import { sectionOf, settingsSearch } from "@/lib/settings-sections";
 export const NO_KEY = "Can't be saved here: sluis has no key to seal it with. Start sluis again.";
 const USES: readonly SecretUse[] = ["read", "write"];
 
-/** The table's head: a tint that nothing shows through, since its last cell stays put while the others scroll under it. */
-const HEAD = "bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]";
+/** The table's head, the variables' too: a tint that nothing shows through, since its last cell stays put while the others scroll under it. */
+export const HEAD = "bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]";
 
 /** The colour of a key, as in the settings' list (secret-slot.tsx). */
 const KEY = "text-amber-700 dark:text-amber-400";
 
-/** "Jira: read token" and "Chat model: key" as one phrase. */
-const titles = (secret: SecretView): string => new Intl.ListFormat("en", { type: "conjunction" }).format(secret.usedBy.map((by) => by.title));
+/** "Jira: read token" and "Chat model: key" as one phrase: the settings that name a secret, or a variable. */
+export const titles = (named: { usedBy: readonly { title: string }[] }): string => new Intl.ListFormat("en", { type: "conjunction" }).format(named.usedBy.map((by) => by.title));
 
 /** Shows the list the api answered with, and lets what depends on a secret follow: the settings that name one, what the app can change, and the banner about a token's day. */
 export function useShowSecrets(): (view: SecretsView) => void {

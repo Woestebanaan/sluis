@@ -31,7 +31,7 @@
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { isPressed, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { displayIdOf, isPressed, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Bot, Bug, CircleFadingArrowUp, FileJson, Filter, History, House, Loader2, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -49,7 +49,6 @@ import { useAskAgent } from "@/lib/ask-agent";
 import { RESULTS, useCommandSearch, type MenuCommand } from "@/lib/command-search";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId, useSelectItem } from "@/lib/details";
-import { itemRefText } from "@/lib/editing";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
 import { useAiOn, useMemories, useMeta, useSettings, useTerminalsOn } from "@/lib/queries";
@@ -369,7 +368,7 @@ export function CommandMenu() {
                 <CommandGroup heading="Item">
                   <CommandItem value={`open-${typedId}`} onSelect={run(() => select(typedId))}>
                     <Search />
-                    Open {itemRefText(typedId)}
+                    Open {displayIdOf(typedId)}
                   </CommandItem>
                 </CommandGroup>
               )}

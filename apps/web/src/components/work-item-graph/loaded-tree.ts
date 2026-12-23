@@ -9,7 +9,7 @@
  *
  * Pure: the graph keeps the pages in state and builds the tree from them on every change.
  */
-import type { Source, TreeCard, TreeGroup, TreeLevel, ViewItem, WorkTree } from "@planner/core";
+import { TREE_PAGE, type Source, type TreeCard, type TreeGroup, type TreeLevel, type ViewItem, type WorkTree } from "@planner/core";
 
 /** The top level's key. Any other level's is its parent's id. */
 export const TOP = "";
@@ -248,6 +248,25 @@ export const expandTop = (graph: LoadedGraph): Set<string> => new Set(graph.tree
 export function expandOneLevel(graph: LoadedGraph, expanded: ReadonlySet<string>): ReadonlySet<string> {
   const toOpen = visibleIds(graph, expanded).filter((id) => !expanded.has(id) && hasChildren(graph, id));
   return toOpen.length === 0 ? expanded : new Set([...expanded, ...toOpen]);
+}
+
+/** "Expand one level" stops here: dagre and the browser slow down well before a million cards. */
+export const MAX_LOADED = 2_000;
+
+/**
+ * Which of `ids`, in their order, "Expand one level" opens: as many as keep what's loaded within
+ * MAX_LOADED. A card whose level is loaded costs nothing, another the first page of its children.
+ */
+export function openWithinLimit(graph: LoadedGraph, levels: Levels, ids: readonly string[]): string[] {
+  let room = MAX_LOADED - graph.loadedCount;
+  const opening: string[] = [];
+  for (const id of ids) {
+    const cost = levels.has(id) ? 0 : Math.min(TREE_PAGE, graph.cards.get(id)?.childCount ?? 0);
+    if (cost > room) break;
+    room -= cost;
+    opening.push(id);
+  }
+  return opening;
 }
 
 /** "Collapse one level": closes the deepest open level on the canvas. Same set when only the top level shows. */

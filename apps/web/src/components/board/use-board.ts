@@ -86,32 +86,27 @@ export function useBoard(request: BoardRequest) {
   /** Asks for pages; they go out together at the next frame, and a cell scrolled past twice loads once. */
   const load = usePageQueue<BoardPageRequest>(
     useCallback(
-      (pages, done) => {
+      async (pages) => {
         const { board: current, view: currentView } = latest.current;
         if (!current) return;
-        void send(pages, currentView, current).then(
-            ({ cells, lanes, forView }) => {
-              done();
-              setExtra((state) => {
-                if (state.view !== forView) return state;
-                const next = new Map(state.cells);
-                for (const cell of cells) {
-                  const key = cellKey(cell.lane, cell.column);
-                  const pagesOfCell = next.get(key) ?? [];
-                  // A page joins only where it continues what's loaded: a late answer after a reload is dropped.
-                  const firstLook = latest.current.board?.cells.find((c) => c.lane === cell.lane && c.column === cell.column);
-                  const loaded = [...(firstLook ? [firstLook] : []), ...pagesOfCell];
-                  const continues = cell.start === null ? loaded.length === 0 : loaded.at(-1)?.next === cell.start;
-                  if (continues) next.set(key, [...pagesOfCell, cell]);
-                }
-                const lanePages = [...state.lanes];
-                for (const page of lanes) if (!lanePages.some((p) => p.offset === page.offset)) lanePages.push(page);
-                lanePages.sort((a, b) => a.offset - b.offset);
-                return { ...state, cells: next, lanes: lanePages };
-              });
-            },
-            done,
-          );
+        const { cells, lanes, forView } = await send(pages, currentView, current);
+        setExtra((state) => {
+          if (state.view !== forView) return state;
+          const next = new Map(state.cells);
+          for (const cell of cells) {
+            const key = cellKey(cell.lane, cell.column);
+            const pagesOfCell = next.get(key) ?? [];
+            // A page joins only where it continues what's loaded: a late answer after a reload is dropped.
+            const firstLook = latest.current.board?.cells.find((c) => c.lane === cell.lane && c.column === cell.column);
+            const loaded = [...(firstLook ? [firstLook] : []), ...pagesOfCell];
+            const continues = cell.start === null ? loaded.length === 0 : loaded.at(-1)?.next === cell.start;
+            if (continues) next.set(key, [...pagesOfCell, cell]);
+          }
+          const lanePages = [...state.lanes];
+          for (const page of lanes) if (!lanePages.some((p) => p.offset === page.offset)) lanePages.push(page);
+          lanePages.sort((a, b) => a.offset - b.offset);
+          return { ...state, cells: next, lanes: lanePages };
+        });
       },
       [send],
     ),

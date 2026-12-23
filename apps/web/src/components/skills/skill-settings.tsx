@@ -23,13 +23,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { errorMessage, timeAgo } from "@/lib/format";
+import { numberText, errorMessage, timeAgo } from "@/lib/format";
 import { useChatContext } from "@/lib/model-server";
 import { queryKeys, useSkills } from "@/lib/queries";
 import { sectionOf, settingsSearch } from "@/lib/settings-sections";
 import { cn } from "@/lib/utils";
 
-const number = (value: number) => value.toLocaleString("en-US");
 
 /** What the chat agent wrote, or saved without asking, until I've looked. Nothing when there's none. */
 export function SkillsFromAgent() {
@@ -219,9 +218,9 @@ export function SkillsControl({ controlId, value, pending, save, reset }: Settin
                         </span>
                       </label>
                     </TableCell>
-                    <TableCell className="align-top text-xs leading-5 text-muted-foreground">{skill.problem ? "" : `About ${number(skillCost(skill))} tokens`}</TableCell>
+                    <TableCell className="align-top text-xs leading-5 text-muted-foreground">{skill.problem ? "" : `About ${numberText(skillCost(skill))} tokens`}</TableCell>
                     <TableCell className="align-top text-xs leading-5 text-muted-foreground">
-                      {skill.loadedAt ? `${skill.loads === 1 ? "Once" : `${number(skill.loads)} times`}, ${timeAgo(skill.loadedAt, now)}` : "Not yet"}
+                      {skill.loadedAt ? `${skill.loads === 1 ? "Once" : `${numberText(skill.loads)} times`}, ${timeAgo(skill.loadedAt, now)}` : "Not yet"}
                     </TableCell>
                     <TableCell className="py-1.5 pr-3 align-top">
                       <div className="flex items-center justify-end gap-1">
@@ -261,7 +260,7 @@ export function SkillsControl({ controlId, value, pending, save, reset }: Settin
           <p className={cn("text-xs text-muted-foreground", left > 0 && "text-amber-700 dark:text-amber-400")}>
             {told.length === 0
               ? "None is on: the agent has no skills."
-              : `${told.length === 1 ? "The one that's on takes" : `The ${told.length} that are on take`} about ${number(total)} tokens of every question, of the ${number(skillsBudget(context.tokens))} there's room for: a thirty-second of the model's context of ${number(context.tokens)}.`}
+              : `${told.length === 1 ? "The one that's on takes" : `The ${told.length} that are on take`} about ${numberText(total)} tokens of every question, of the ${numberText(skillsBudget(context.tokens))} there's room for: a thirty-second of the model's context of ${numberText(context.tokens)}.`}
             {left > 0 && ` ${left === 1 ? "The last one doesn't" : `The last ${left} don't`} fit, so the agent isn't told of ${left === 1 ? "it" : "them"}. You can still name one with /. Switch one off, or shorten a description.`}
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2">

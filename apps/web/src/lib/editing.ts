@@ -1,5 +1,5 @@
 /** What the edit forms need to know: which values a tool accepts, and what changed. */
-import { displayIdOf, hasTokenSetting, SOURCE_LABELS, SOURCE_PREFIX, SOURCE_SLOT, sprintIsFor, systemOfItemId, type HierarchyOptions, type Meta, type Source, type WorkflowState } from "@planner/core";
+import { hasTokenSetting, SOURCE_LABELS, SOURCE_PREFIX, SOURCE_SLOT, sprintIsFor, systemOfItemId, type HierarchyOptions, type Meta, type Source, type WorkflowState } from "@planner/core";
 
 /** The item id as typed: "SHOP-14", "#1207", "1207", or already "jira:SHOP-14". Null when it can't be one. */
 export function parseItemRef(text: string): string | null {
@@ -9,11 +9,6 @@ export function parseItemRef(text: string): string | null {
   if (/^#?\d+$/.test(value)) return `${SOURCE_PREFIX["azure-devops"]}:${value.replace(/^#/, "")}`;
   if (/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(value)) return `${SOURCE_PREFIX.jira}:${value.toUpperCase()}`;
   return null;
-}
-
-/** "SHOP-14" or "#1207", for showing an item id in an input. */
-export function itemRefText(itemId: string | undefined): string {
-  return itemId ? displayIdOf(itemId) : "";
 }
 
 export function canWrite(meta: Meta | undefined, system: Source): boolean {
