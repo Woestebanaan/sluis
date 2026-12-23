@@ -24,6 +24,7 @@
  *   database. A setting that needs one names it, `${secret:name}` (secrets.ts), and takes nothing
  *   else; any other line that looks like a token is refused where the file is read.
  */
+import { ALL_TOOLS } from "./board";
 import { z } from "zod";
 import { DEFAULT_FIELD_AGENT_CALLS, FIELD_AGENT_CALLS } from "./field-agents";
 import { DEFAULT_JOB_SCHEDULES, JOB_NAMES, jobSchedulesSchema } from "./jobs";
@@ -686,7 +687,7 @@ export const SETTINGS = {
   "jobs.syncChanges.enabled": setting({
     was: ["sync.changes.enabled"],
     title: "Sync changes",
-    description: "Reads what changed in Jira, Azure DevOps and GitHub since the last read, every few minutes.",
+    description: `Reads what changed in ${ALL_TOOLS} since the last read, every few minutes.`,
     schema: schedules.poll.shape.on.default(DEFAULT_JOB_SCHEDULES.poll.on),
     follows: "schedules",
   }),

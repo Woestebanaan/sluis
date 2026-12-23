@@ -5,6 +5,7 @@
  * the process runs: live or on fixtures, how long finished work is kept.
  */
 import {
+  ANY_TOOL,
   adoMappingSchema,
   githubConnectionSchema,
   jiraMappingSchema,
@@ -50,7 +51,7 @@ export type ReaderEnv = z.output<typeof readerEnvSchema>;
 const JIRA_PROJECT_KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 /** What the sync says when no tool is connected. Not an error: a new installation starts like this. */
-const NOTHING_CONNECTED = `Nothing is connected yet, so there's nothing to read. Add Jira, Azure DevOps or GitHub in ${SETTINGS_CONNECTIONS}.`;
+const NOTHING_CONNECTED = `Nothing is connected yet, so there's nothing to read. Add ${ANY_TOOL} in ${SETTINGS_CONNECTIONS}.`;
 
 export interface LiveConfig {
   jira?: { baseUrl: string; email: string; token: string; projects: string[] };

@@ -14,6 +14,7 @@
  * it, for the list's "Go to the selected item"; a page of rows can be as long as reaching it needs.
  */
 import {
+  ANY_TOOL,
   draftedItemIds,
   externalIdInText,
   isTempId,
@@ -556,7 +557,7 @@ export async function revealInList(db: Db, input: ListRevealRequest): Promise<Li
   if (!row) {
     if (isTempId(itemId)) return missing(view.plan.includeDrafts ? "It's a drafted item the filters leave out." : "It's a drafted item, and drafts are hidden: show them in the Filter menu.");
     const [stored] = await db.select({ status: w.status }).from(w).where(eq(w.id, itemId));
-    return missing(!stored || stored.status === "removed" ? "It isn't in Jira, Azure DevOps or GitHub any more, as of the last sync." : filtered);
+    return missing(!stored || stored.status === "removed" ? `It isn't in ${ANY_TOOL} any more, as of the last sync.` : filtered);
   }
   const at = group ?? (view.groupBy ? groupKeyOf(row.group) : ALL);
   const values = view.keys.map((_, index) => String((row as Record<string, unknown>)[`s${index}`]));

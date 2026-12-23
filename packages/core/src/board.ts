@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import { SOURCE_PREFIX, sourceSchema, statusCategorySchema, systemOfItemId, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
+import { listWords } from "./words";
 
 // ---------------------------------------------------------------------------
 // Native boards and placements (read models, rebuilt from each tool)
@@ -295,6 +296,12 @@ function compareRank(a: string, b: string): number {
 
 /** The order the tools come in wherever they're shown side by side: Jira's first. */
 export const SOURCE_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1, github: 2 };
+
+const TOOLS_IN_ORDER = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]).map((tool) => SOURCE_LABELS[tool]);
+/** The tools in a sentence that's about every one: "Jira, Azure DevOps and GitHub". */
+export const ALL_TOOLS = listWords(TOOLS_IN_ORDER, "and");
+/** The tools in a sentence that's about whichever: "Jira, Azure DevOps or GitHub". */
+export const ANY_TOOL = listWords(TOOLS_IN_ORDER, "or");
 
 /**
  * Each tool's items together, in the tool's own order, which is its rank. Ranks from

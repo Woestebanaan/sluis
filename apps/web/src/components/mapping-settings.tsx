@@ -11,7 +11,7 @@
  * or Azure DevOps; it starts a full sync, since every item is read differently with another
  * mapping.
  */
-import { connectedTools, mappingOf, SOURCE_LABELS, SOURCE_SLOT, type Source } from "@planner/core";
+import { ANY_TOOL, connectedTools, mappingOf, SOURCE_LABELS, SOURCE_SLOT, type Source } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
@@ -89,7 +89,7 @@ export function MappingSettings() {
   return (
     <div className="flex flex-col gap-6">
       {view.sampleData && <Note>This sluis runs on sample data, which has a mapping of its own. What you set here is kept, and used once it runs on your own tools.</Note>}
-      {nothingConnected(values) && <Note>Nothing is connected yet. Connect Jira, Azure DevOps or GitHub under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
+      {nothingConnected(values) && <Note>Nothing is connected yet. Connect {ANY_TOOL} under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
       {/* A tool's mapping shows once the tool is connected. GitHub's part is there from then on, so it's never the one that's missing. */}
       {TOOLS_IN_SETTINGS.filter((tool) => connected[PART[tool]]).map((tool) => (
         <ToolBox key={tool} tool={tool} inUse={mapping[PART[tool]] !== undefined}>

@@ -3,7 +3,7 @@
  * Each can be closed for now. That's only remembered until the page reloads, so a problem
  * that's still there shows again, and so does one whose message changes in the meantime.
  */
-import { expiringTokens, SOURCE_LABELS, type ExpiringToken } from "@planner/core";
+import { ANY_TOOL, expiringTokens, SOURCE_LABELS, type ExpiringToken } from "@planner/core";
 import { useLocation } from "@tanstack/react-router";
 import { AlertTriangle, X } from "lucide-react";
 import { useState } from "react";
@@ -37,7 +37,7 @@ export function StatusBanners() {
   // A new installation: nothing to show until a tool is connected, which is done on the settings page (PLAN.md milestone 24).
   const nothing = settings !== undefined && !settings.sampleData && nothingConnected(valuesOf(settings));
   const banners: Banner[] = [
-    ...(nothing && !onStart ? [{ message: "Nothing is connected yet, so there's no work to show. Connect Jira, Azure DevOps or GitHub in Settings, at the bottom of the menu.", destructive: false }] : []),
+    ...(nothing && !onStart ? [{ message: `Nothing is connected yet, so there's no work to show. Connect ${ANY_TOOL} in Settings, at the bottom of the menu.`, destructive: false }] : []),
     ...expiringTokens(meta.tokenExpiry, new Date()).map((token) => ({ message: tokenMessage(token), destructive: token.daysLeft <= 0 })),
     ...meta.projects
       .filter((project) => project.lastError)

@@ -14,6 +14,7 @@
  * without the item itself and the items it already has that link with.
  */
 import {
+  ANY_TOOL,
   connectionsOf,
   overlayDrafts,
   relationKey,
@@ -365,7 +366,7 @@ function LinkForm({ drafts, links, onDone }: { drafts: ItemDrafts; links: LinksS
             }}
             trigger={
               <Button id={`${formId}-item`} type="button" variant="outline" role="combobox" className={PICKER_BUTTON} autoFocus>
-                <PickedItem item={target} placeholder="Find an item in Jira, Azure DevOps or GitHub" />
+                <PickedItem item={target} placeholder={`Find an item in ${ANY_TOOL}`} />
               </Button>
             }
           />

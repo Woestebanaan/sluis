@@ -2,7 +2,7 @@
  * The worker's jobs in the words the settings page and the activity use (PLAN.md section 12):
  * each one's name, what it does and when it runs. The icons are in components/job-icon.tsx.
  */
-import { JOB_NAMES, type JobKey, type JobSchedules, type JobStatus, type VersionJob } from "@planner/core";
+import { ALL_TOOLS, JOB_NAMES, type JobKey, type JobSchedules, type JobStatus, type VersionJob } from "@planner/core";
 
 export interface JobWords {
   name: string;
@@ -11,7 +11,7 @@ export interface JobWords {
 }
 
 export const JOB_WORDS: Record<JobKey, JobWords> = {
-  poll: { name: JOB_NAMES.poll, does: "Reads what changed in Jira, Azure DevOps and GitHub since the last read." },
+  poll: { name: JOB_NAMES.poll, does: `Reads what changed in ${ALL_TOOLS} since the last read.` },
   full: {
     name: JOB_NAMES.full,
     does: "Reads everything again: marks what's gone from the tools as removed, forgets work that finished long ago, and refreshes boards, sprints, people and types.",

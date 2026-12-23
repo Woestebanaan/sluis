@@ -5,6 +5,7 @@
  * search keeps what happened to the items whose id or title it matches; the api does the
  * matching (packages/db/src/activity.ts), so older pages are searched too.
  */
+import { ALL_TOOLS } from "@planner/core";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityFeed } from "@/components/activity-feed";
@@ -85,7 +86,7 @@ export function ActivityPage() {
         <header className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">Activity</h1>
           <p className="text-sm text-muted-foreground">
-            What happened to your work items, newest first: changes made here, changes the sync found in Jira, Azure DevOps and GitHub, and drafts.
+            What happened to your work items, newest first: changes made here, changes the sync found in {ALL_TOOLS}, and drafts.
           </p>
         </header>
         <SearchBox value={typed} onChange={setTyped} placeholder="Filter by id or title" label="Filter the activity by an item's id or title" clear="Clear the filter" busy={searching} className="max-w-md" />

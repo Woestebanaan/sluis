@@ -19,6 +19,7 @@
  * cards and lanes come before it, and a page can be as long as it takes to reach it (`size`).
  */
 import {
+  ANY_TOOL,
   BOARD_CELL_LIMIT,
   BOARD_FIRST_LANES,
   BOARD_PAGE,
@@ -895,7 +896,7 @@ export async function revealOnBoard(db: Db, input: BoardRevealRequest): Promise<
   if (!row) {
     if (isTempId(itemId)) return missing("It's a draft item that isn't on this board.");
     const [stored] = await db.select({ status: w.status }).from(w).where(eq(w.id, itemId));
-    return missing(!stored || stored.status === "removed" ? "It isn't in Jira, Azure DevOps or GitHub any more, as of the last sync." : filtered);
+    return missing(!stored || stored.status === "removed" ? `It isn't in ${ANY_TOOL} any more, as of the last sync.` : filtered);
   }
   const placement = placementOf(row, view.stacks);
   if (!placement) return missing(onNoBoard);

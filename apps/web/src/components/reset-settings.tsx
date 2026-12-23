@@ -16,7 +16,7 @@
  * after it, sluis no longer knows them. kubectl's files aren't touched.
  */
 import { Link } from "@tanstack/react-router";
-import { RESET_PART_WORDS, RESET_PARTS, terminalIsThere, type ResetPart, type ResetPlace, type ResetRequest, type Terminal } from "@planner/core";
+import { ANY_TOOL, RESET_PART_WORDS, RESET_PARTS, terminalIsThere, type ResetPart, type ResetPlace, type ResetRequest, type Terminal } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -54,7 +54,7 @@ const labelsOf = (asked: Asked): string[] =>
 
 /** What the page that opens after the reset says, and where to go next. */
 function doneText(asked: Asked): string {
-  if (asked.kind === "factory") return "sluis is as on its first start. Connect Jira, Azure DevOps or GitHub under Connections to begin.";
+  if (asked.kind === "factory") return `sluis is as on its first start. Connect ${ANY_TOOL} under Connections to begin.`;
   const next = [
     ...(asked.parts.includes("settings") ? ["Connect your tools again under Connections."] : []),
     ...(asked.parts.includes("variables") && !asked.parts.includes("settings") ? ["Add the variables your settings name again under Variables."] : []),
@@ -195,7 +195,7 @@ function ResetDialog({ onClose }: { onClose: () => void }) {
       >
         <DialogHeader>
           <DialogTitle>Reset sluis</DialogTitle>
-          <DialogDescription>What you switch on goes, and sluis starts again without it. Nothing of it comes back. Nothing changes in Jira, Azure DevOps or GitHub.</DialogDescription>
+          <DialogDescription>What you switch on goes, and sluis starts again without it. Nothing of it comes back. Nothing changes in {ANY_TOOL}.</DialogDescription>
         </DialogHeader>
         {/* The switches scroll; what's asked stays in sight under them. */}
         <div className="-mx-6 flex min-h-24 flex-col gap-4 overflow-y-auto border-y px-6 py-4">

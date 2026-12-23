@@ -62,7 +62,7 @@
  *   button that opens a dialog to clear what sluis keeps, the parts I pick or all of it
  *   (reset-settings.tsx), only in the desktop app, whose api has the reset route.
  */
-import { connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
+import { ALL_TOOLS, connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
@@ -180,7 +180,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.jobs,
     icon: Timer,
     title: "Background jobs",
-    description: "What sluis does on its own, and when. A job only reads from Jira, Azure DevOps and GitHub.",
+    description: `What sluis does on its own, and when. A job only reads from ${ALL_TOOLS}.`,
     content: () => <JobSettings />,
   },
   variables: {
