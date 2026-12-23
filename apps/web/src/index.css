@@ -212,7 +212,7 @@
   z-index: 100;
 }
 
-/* A toast's message is a link stretched over the whole toast (lib/changes.tsx); Undo and Close stay clickable above it. */
+/* A toast's message is a link stretched over the whole toast (lib/changes.tsx); Apply and Close stay clickable above it. */
 [data-slot="toast"] [data-slot="toast-action"],
 [data-slot="toast"] [data-slot="toast-close"] {
   position: relative;

@@ -7,7 +7,7 @@
  * its reasoning text is never shown.
  *
  * Conversations are stored through the api after each answer, so a reload or another
- * device picks up the last one, and earlier ones are a click away. Each question can
+ * window picks up the last one, and earlier ones are a click away. Each question can
  * carry what's on screen (the page, its filters, the selected item), so the agent knows
  * what "this" is. That's off until the round eye before the message box turns it on.
  *
@@ -56,7 +56,6 @@ import { CommandOffers, offerId } from "@/components/command-offers";
 import { FieldQuestionLine, FieldQuestionOpening } from "@/components/field-question";
 import { LookBackMessage } from "@/components/look-back";
 import { MemoryOpeningMessage, MemoryTalkLine } from "@/components/memory-talk";
-import { FieldPill } from "@/components/pill";
 import { CollapseButton, CollapsedRail, ResizableSidebar, ResizableSidebarProvider, type SidebarWidths } from "@/components/resizable-sidebar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -136,7 +135,7 @@ function useAgentConversation() {
   const [problem, setProblem] = useState<string | null>(null);
   const [holding, setHolding] = useState(false);
   const [saving, setSaving] = useState(0);
-  // The newest save of any conversation this device has seen, by the api's clock.
+  // The newest save of any conversation this window has seen, by the api's clock.
   const seen = useRef("");
   const queryClient = useQueryClient();
   const chats = useQuery({ queryKey: queryKeys.chats, queryFn: api.chats, enabled: conversation !== null });
@@ -180,7 +179,7 @@ function useAgentConversation() {
     [sawUpTo],
   );
 
-  // Another device saved a conversation after anything seen here: show it.
+  // Another window saved a conversation after anything seen here: show it.
   const threadId = conversation?.threadId;
   useEffect(() => {
     if (!newest || !threadId || holding || saving > 0 || newest.updatedAt <= seen.current) return;
@@ -331,7 +330,7 @@ export function AgentSidebar() {
 function AgentHeader({ children }: { children?: ReactNode }) {
   return (
     <SidebarHeader className="flex-row items-center gap-1.5 border-b px-3 py-2">
-      <CollapseButton className="-ml-1" />
+      <CollapseButton />
       <Bot className="size-4 text-muted-foreground" />
       <h2 className="text-sm font-medium">Agent</h2>
       <span className="truncate text-xs text-muted-foreground">drafts, you apply</span>
@@ -626,7 +625,7 @@ function ChatConversation({
   const busy = isLoading || fetching || learning || next !== null;
   // A message I sent is open to change only while the agent is free.
   const editingSent = !busy && messages.some((message) => message.id === editingId) ? editingId : null;
-  // The stored copy this conversation matches, by the api's clock: loaded, saved here, or taken from another device.
+  // The stored copy this conversation matches, by the api's clock: loaded, saved here, or taken from another window.
   const known = useRef(conversation.updatedAt ?? null);
   const onSaved = useCallback((updatedAt: string) => {
     if (!known.current || updatedAt > known.current) known.current = updatedAt;
@@ -636,7 +635,7 @@ function ChatConversation({
   const holding = busy || input.trim() !== "" || queue.length > 0 || editingSent !== null;
   useEffect(() => onHold(holding), [holding, onHold]);
 
-  // Another device saved this conversation (the api announces it): show what it has, once this one
+  // Another window saved this conversation (the api announces it): show what it has, once this one
   // isn't answering or saving. Deleted there: a new conversation here too.
   const stored = useQuery({ queryKey: [...queryKeys.chats, threadId], queryFn: () => api.chat(threadId), retry: false });
   useEffect(() => {
@@ -890,8 +889,8 @@ function ChatConversation({
             send(input);
           }}
         >
-          {/* One box: the message, and under it, inside, the eye and Send or Stop. */}
-          <FieldPill className="relative min-w-0 flex-1 flex-col rounded-xl pr-0">
+          {/* One box, ringed while the message has focus: the message, and under it, inside, the eye and Send or Stop. */}
+          <div className="relative flex min-h-12 min-w-0 flex-1 flex-col rounded-xl border bg-background shadow-xs has-[:is(input,textarea):focus]:border-ring has-[:is(input,textarea):focus]:ring-[3px] has-[:is(input,textarea):focus]:ring-ring/50 dark:bg-input/30">
             <MessageBox
               value={input}
               onChange={setInput}
@@ -922,7 +921,7 @@ function ChatConversation({
                 </Button>
               )}
             </div>
-          </FieldPill>
+          </div>
         </form>
       </SidebarFooter>
     </>

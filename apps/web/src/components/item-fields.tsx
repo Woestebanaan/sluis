@@ -235,23 +235,19 @@ function TextField({
   label,
   value,
   numeric,
-  placeholder = "None",
   check,
   onSave,
   offer,
-  className,
   inputClassName,
   children,
 }: {
   label: string;
   value: string;
   numeric?: boolean;
-  placeholder?: string;
   check?: (text: string) => string | null;
   onSave: (text: string) => Promise<boolean>;
   /** A text the field opens with, such as its agent's: changed, kept or dropped as one I typed. */
   offer?: TextOffer | null;
-  className?: string;
   inputClassName?: string;
   /** What shows while it isn't edited. Default: the value. */
   children?: ReactNode;
@@ -341,16 +337,15 @@ function TextField({
   return (
     <button
       type="button"
-      aria-label={`${label}: ${current || placeholder}`}
+      aria-label={`${label}: ${current || "None"}`}
       title={`Click to change ${label.toLowerCase()}`}
       onClick={begin}
       className={cn(
         "-mx-1 block w-[calc(100%+0.5rem)] min-w-0 rounded-sm px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
         saving !== null && "opacity-60",
-        className,
       )}
     >
-      {saving !== null ? saving || placeholder : (children ?? (current || placeholder))}
+      {saving !== null ? saving || "None" : (children ?? (current || "None"))}
     </button>
   );
 }
@@ -419,7 +414,7 @@ function useWrittenQuestion(field: "title" | "description", fields: ItemDrafts):
 }
 
 /** The title in the header, in place, with Keep at its end while a draft changes it. */
-export function TitleField({ fields, heading: H = "h2", id, className }: { fields: ItemDrafts; heading?: "h1" | "h2"; id?: string; className?: string }) {
+export function TitleField({ fields }: { fields: ItemDrafts }) {
   const drafted = fields.byField.has("title");
   // The title's agent: AI is on, and so is its memory (PLAN.md M30).
   const ai = useFieldAgentOn("title");
@@ -475,17 +470,16 @@ export function TitleField({ fields, heading: H = "h2", id, className }: { field
 
   return (
     <div data-field="title" data-drafted={drafted ? "" : undefined} className="group/field flex items-start gap-1">
-      <H id={id} className={cn("min-w-0 flex-1 rounded-sm text-base leading-snug font-semibold text-balance", className, drafted && DRAFT_OUTLINE)} title={draftedTitle(fields, "title")}>
+      <h2 className={cn("min-w-0 flex-1 rounded-sm text-base leading-snug font-semibold text-balance", drafted && DRAFT_OUTLINE)} title={draftedTitle(fields, "title")}>
         <TextField
           label="Title"
           value={fields.drafted.title}
           check={(text) => (text ? null : "An item needs a title.")}
           onSave={(title) => fields.set({ title })}
           offer={offer}
-          className={className}
-          inputClassName={cn("h-auto py-0.5 text-base leading-snug font-semibold", className)}
+          inputClassName="h-auto py-0.5 text-base leading-snug font-semibold"
         />
-      </H>
+      </h2>
       {drafted && <KeepButton fields={fields} field="title" label="Title" className="my-0.5 ml-1" />}
       {/* Its agent's button, and right of it the + or the balloon, as a field in Fields has them. */}
       <span className="my-0.5 flex shrink-0 items-center">
@@ -522,7 +516,7 @@ export function PlanningDates({ item }: { item: WorkItem }) {
 }
 
 /** The Fields category: every field in place. */
-export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; className?: string }) {
+export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
   const { data: meta } = useMeta();
   const me = useMe();
   const { item, drafted } = fields;
@@ -573,7 +567,7 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
   const keepWithType: FieldName[] = fields.byField.has("state") && toolStates.length > 0 && !toolStates.some((s) => s.name === drafted.source.state) ? ["state"] : [];
 
   return (
-    <dl className={cn("grid grid-cols-2 gap-x-3 gap-y-2.5", className)}>
+    <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5">
       {setTarget ? (
         <>
           <Field label="Tool">

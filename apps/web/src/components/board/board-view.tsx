@@ -312,7 +312,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
       asked.current.add(key);
       data.load([page]);
     };
-    // Its lane first: lanes by assignee or parent come a page at a time.
+    // Its lane first: lanes come a page at a time.
     if (!data.lanes.some((lane) => lane.key === goal.lane)) {
       if (!data.laneNext) return stop(`${name} isn't on the board any more: its lane is gone. Try again.`);
       return ask({ kind: "lanes", after: data.laneNext, size: clamp(goal.laneIndex + 1 - data.lanes.length + LANE_PAGE, LANE_PAGE, LANE_PAGE_LIMIT) });

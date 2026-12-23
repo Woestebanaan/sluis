@@ -102,7 +102,7 @@ export function useFilterFields(query: Query): Field[] {
     for (const project of meta?.projects ?? []) projects.set(project.key, SOURCE_LABELS[project.source]);
     const projectOptions = [...projects].map(([value, tool]) => ({ value, label: value, group: tool })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
 
-    // Me (from the settings page, or whom I picked in this window) by my name, and Unassigned, at
+    // Me (from the settings page) by my name, and Unassigned, at
     // the top. I can be a person in each tool, under a name of each: one choice picks them all.
     const people = meta?.people ?? [];
     const assignees = query.assigneeIds ?? [];

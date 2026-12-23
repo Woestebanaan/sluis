@@ -103,7 +103,7 @@ export function DetailsSidebar() {
       ) : (
         <>
           <SidebarHeader className="flex-row items-center gap-1.5 border-b px-3 py-2">
-            <CollapseButton className="-ml-1" />
+            <CollapseButton />
             <span className="text-sm font-medium">Details</span>
             {/* Where the item's own header has it, so an item that's slow or won't load can be let go of too. */}
             <Button type="button" variant="ghost" size="icon" className="ml-auto size-7" aria-label="Clear selection" title="Clear selection" onClick={() => select(null)}>

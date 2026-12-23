@@ -12,16 +12,14 @@ import { useMeta } from "./queries";
 export function useQueryNames(): QueryNames | undefined {
   const { data: meta } = useMeta();
   const me = useMe().ids;
-  // `me` is a new list on every render: its ids say whether it changed.
-  const mine = me.join(" ");
   return useMemo(
     () =>
       meta && {
         projects: [...new Set(meta.projects.map((project) => project.key))],
         people: meta.people.map((person) => ({ id: person.id, name: person.name })),
         sprints: meta.sprints.map((sprint) => ({ id: sprint.id, name: sprint.name })),
-        me: mine ? mine.split(" ") : [],
+        me,
       },
-    [meta, mine],
+    [meta, me],
   );
 }

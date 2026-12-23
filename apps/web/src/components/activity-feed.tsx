@@ -105,7 +105,7 @@ const highlightClass = (highlighted: boolean) => highlighted && "rounded-md bg-a
  * with Apply and Discard, in an item's details and on the activity page alike. On the
  * activity page its line also opens the item.
  */
-function WaitingDraft({ draft, when = dateTime }: { draft: DraftRow & { item?: ActivityItem }; when?: When }) {
+function WaitingDraft({ draft }: { draft: DraftRow & { item?: ActivityItem } }) {
   const failed = draft.state === "failed";
   const anchor = `draft-${draft.id}`;
   const highlighted = useHighlighted(anchor);
@@ -119,7 +119,7 @@ function WaitingDraft({ draft, when = dateTime }: { draft: DraftRow & { item?: A
           {failed && <Badge variant="destructive">Failed</Badge>}
         </ItemTitle>
         <ItemDescription className="text-xs">
-          {draft.author === "agent" ? "Drafted by the agent" : "Drafted here"}, <Time at={draft.createdAt} when={when} />
+          {draft.author === "agent" ? "Drafted by the agent" : "Drafted here"}, <Time at={draft.createdAt} when={dateTime} />
         </ItemDescription>
         <Note>{why(draft)}</Note>
         <Note tone="destructive">{draft.error}</Note>

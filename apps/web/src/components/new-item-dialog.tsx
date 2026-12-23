@@ -164,18 +164,15 @@ function ParentField({
 /**
  * `parent`: the item it goes under to start with (a graph card's +). It's drafted in that item's
  * tool and project, as a type that can sit under it.
- * `onSaved`: opens the draft item, in place of closing the dialog and selecting it.
  */
 export function NewItemDialog({
   open,
   onOpenChange: setOpen,
   parent: startParent,
-  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   parent?: WorkItem | undefined;
-  onSaved?: (id: string) => void;
 }) {
   const { data: meta } = useMeta();
   // The agent writes the title only while AI is on (Settings, under AI) and this dialog's title agent is (PLAN.md M30).
@@ -252,7 +249,6 @@ export function NewItemDialog({
       }
       const draftId = outcome.draftIds[0];
       const id = draftId ? newItemId(draftId) : undefined;
-      if (id && onSaved) return onSaved(id);
       setOpen(false);
       if (id) select(id);
     },

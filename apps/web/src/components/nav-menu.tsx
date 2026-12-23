@@ -112,7 +112,7 @@ export function NavMenu() {
       <Separator className="my-1 w-6!" />
       <TerminalsItem focus={focus} current={pathname === "/terminals"} />
       <MemoriesItem focus={focus} current={pathname === "/memories"} />
-      {/* At the bottom. Install only while the browser offers it. */}
+      {/* At the bottom. */}
       <div className="mt-auto flex flex-col items-center gap-1">
         <SettingsItem current={pathname === "/settings"} />
       </div>

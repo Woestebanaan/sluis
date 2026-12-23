@@ -351,7 +351,7 @@ export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; 
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex flex-col gap-2 border-b px-3 pt-2 pb-3">
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <CollapseButton className="-ml-1" />
+          <CollapseButton />
           <ItemTypeIcon item={shown} />
           <span className="font-medium text-foreground tabular-nums">{shownId(item)}</span>
           <span className="truncate">

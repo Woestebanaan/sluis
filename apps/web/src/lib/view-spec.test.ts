@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch, lastView, nextShowMode, parseViewSearch, rememberedTools, rememberTools, rememberView, showsDrafts, toolsIn, toSearch } from "./view-spec";
+import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch, nextShowMode, parseViewSearch, rememberedFilters, rememberedTools, rememberFilters, rememberTools, showsDrafts, toolsIn, toSearch } from "./view-spec";
 
 describe("parseViewSearch", () => {
   it("opens an old link that grouped the board by the tools' swimlanes without lanes", () => {
@@ -107,7 +107,7 @@ describe("what a view does with possible duplicates", () => {
   });
 });
 
-describe("the last view", () => {
+describe("what the views remember", () => {
   const store = new Map<string, string>();
 
   beforeEach(() => {
@@ -118,19 +118,28 @@ describe("the last view", () => {
     });
   });
 
-  it("defaults to the graph", () => {
-    expect(lastView()).toEqual({ type: "graph", search: {} });
+  it("opens a view without filters when none were left", () => {
+    expect(rememberedFilters()).toEqual({});
   });
 
-  it("comes back as it was left", () => {
-    rememberView("list", { query: { kinds: ["bug"] } });
-    expect(lastView()).toEqual({ type: "list", search: { query: { kinds: ["bug"] } } });
+  it("gives the filters back as they were left, without what's of the moment", () => {
+    rememberFilters({ kinds: ["bug"], sources: [], text: "login", limit: 50, includeDrafts: false, also: { ids: ["ado:1"] } });
+    expect(rememberedFilters()).toEqual({ kinds: ["bug"], includeDrafts: false });
+    rememberFilters({});
+    expect(rememberedFilters()).toEqual({});
   });
 
-  it("falls back to the graph when what's stored can't be used", () => {
-    for (const stored of ["not json", '{"type":"gantt","search":{}}', '{"type":"list","search":{"merge":true}}']) {
+  it("still reads the filters of the whole view an older build kept", () => {
+    store.set("planner.lastView", '{"type":"list","search":{"query":{"kinds":["bug"],"text":"login"},"groupBy":"project","focus":"ado:1"}}');
+    expect(rememberedFilters()).toEqual({ kinds: ["bug"] });
+    store.set("planner.lastView", '{"type":"graph","search":{}}');
+    expect(rememberedFilters()).toEqual({});
+  });
+
+  it("opens a view without filters when the ones kept can't be used", () => {
+    for (const stored of ["not json", "null", "[]", '{"type":"list"}', '{"search":{"query":{"kinds":["moon"]}}}', '{"search":{"query":{"merge":true}}}']) {
       store.set("planner.lastView", stored);
-      expect(lastView()).toEqual({ type: "graph", search: {} });
+      expect(rememberedFilters(), stored).toEqual({});
     }
   });
 
@@ -162,9 +171,9 @@ describe("the last view", () => {
         throw new Error("blocked");
       },
     });
-    expect(() => rememberView("list", {})).not.toThrow();
+    expect(() => rememberFilters({})).not.toThrow();
     expect(() => rememberTools("list", {})).not.toThrow();
     expect(rememberedTools("list")).toEqual({});
-    expect(lastView()).toEqual({ type: "graph", search: {} });
+    expect(rememberedFilters()).toEqual({});
   });
 });

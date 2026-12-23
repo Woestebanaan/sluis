@@ -13,7 +13,7 @@ function parseEvent(data: string): PlannerEvent | undefined {
 }
 
 function refresh(client: QueryClient, event: PlannerEvent): void {
-  // A conversation with the agent saved or deleted, here or on another device: the agent catches up (agent-sidebar.tsx).
+  // A conversation with the agent saved or deleted, here or in another window: the agent catches up (agent-sidebar.tsx).
   if (event.type === "chats.changed") {
     void client.invalidateQueries({ queryKey: queryKeys.chats });
     return;

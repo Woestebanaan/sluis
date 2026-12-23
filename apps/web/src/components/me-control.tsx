@@ -1,8 +1,8 @@
 /**
  * "This is me", a connection's row on the Settings page (PLAN.md milestones 24 and 28): who I
- * am in a tool, for Mine, the agent's "me" and what I'm notified about. The sync asks the tool
- * whose read token it is, so usually there's nothing to do: that person counts while the
- * setting has no line of its own. The list is for a token that isn't my own, and holds the
+ * am in a tool, for my own choice in the Assignee filter, the agent's "me" and what I'm
+ * notified about. The sync asks the tool whose read token it is, so usually there's nothing to
+ * do: that person counts while the setting has no line of its own. The list is for a token that isn't my own, and holds the
  * people the sync has seen in this tool, so it fills once the connection has been read. A
  * choice is saved as it's made, and "the read token's owner" takes the line out again. It
  * changes nothing in the tool.
@@ -34,10 +34,10 @@ export function MeControl({ id, controlId, describedBy, invalid, pending, save, 
   const hint = nothingYet
     ? "Fills in once this connection has been read: the first sync finds whose read token it is, and the people to pick from."
     : chosen
-      ? `You picked this yourself.${owner ? ` The read token belongs to ${owner}.` : ""} It decides what Mine shows, who "me" is for the agent, and what you're notified about.`
+      ? `You picked this yourself.${owner ? ` The read token belongs to ${owner}.` : ""} It decides which items are yours in the Assignee filter, who "me" is for the agent, and what you're notified about.`
       : owner
-        ? `Found from the read token. It decides what Mine shows, who "me" is for the agent, and what you're notified about. Pick someone else if the token isn't your own.`
-        : `${SOURCE_LABELS[tool]} didn't say whose read token this is. Pick yourself, so Mine, the agent's "me" and your notifications know who you are.`;
+        ? `Found from the read token. It decides which items are yours in the Assignee filter, who "me" is for the agent, and what you're notified about. Pick someone else if the token isn't your own.`
+        : `${SOURCE_LABELS[tool]} didn't say whose read token this is. Pick yourself, so the Assignee filter, the agent's "me" and your notifications know who you are.`;
 
   return (
     <div className="flex flex-col gap-1.5">

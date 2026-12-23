@@ -430,7 +430,7 @@ export function draftKeys(commit: () => void, giveUp: () => void) {
  * Enter, if it's another value than what's saved; Escape puts back what was there. Emptied, the
  * setting's line is taken out, so it's the default again, what sluis found, or not set.
  */
-export function TextControl({ id, value, changed, controlId, describedBy, invalid, save, reset, touched, placeholder, className }: SettingControlProps & { placeholder?: string; className?: string }) {
+export function TextControl({ id, value, changed, controlId, describedBy, invalid, save, reset, touched, placeholder }: SettingControlProps & { placeholder?: string }) {
   const kind = controlOf(id).kind;
   const stored = textOf(value);
   const draft = useDraftText(stored);
@@ -469,7 +469,7 @@ export function TextControl({ id, value, changed, controlId, describedBy, invali
       aria-invalid={invalid ? true : undefined}
       autoComplete="off"
       spellCheck={false}
-      className={cn("md:text-sm", kind === "time" && "w-32", className)}
+      className={cn("md:text-sm", kind === "time" && "w-32")}
       onChange={(event) => {
         if (!draft.dirty) touched();
         setRefusedText(null);

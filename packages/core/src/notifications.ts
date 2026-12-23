@@ -136,9 +136,10 @@ export const unseenTurnResponseSchema = z.object({ notified: z.boolean() });
 // ---------------------------------------------------------------------------
 
 /**
- * Where a click goes: `/?item=<id>`, `/?open=drafts` or `/` (apps/web/src/routes/_site/index.tsx),
- * or a terminal, `/terminals?terminal=<id>` (routes/_site/terminals.tsx).
- * The shell hands it to the page in a `sluis:open` event (apps/web/src/lib/shell-open.ts).
+ * Where a click goes: an item, selected in the list; the drafts, on the activity; the app, which
+ * only comes forward; or a terminal, `/terminals?terminal=<id>` (routes/_site/terminals.tsx).
+ * The shell hands it to the page in a `sluis:open` event (apps/web/src/lib/shell-open.ts), and
+ * the page goes there (apps/web/src/main.tsx).
  */
 export const notificationTargetSchema = z.discriminatedUnion("to", [
   z.strictObject({ to: z.literal("item"), id: z.string().min(1).max(200) }),

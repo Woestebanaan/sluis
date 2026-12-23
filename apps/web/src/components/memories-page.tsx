@@ -775,7 +775,6 @@ function MenuEntry({
   picked,
   icon,
   label,
-  shown,
   holds,
   waiting,
   dim,
@@ -784,8 +783,6 @@ function MenuEntry({
   picked: boolean;
   icon: ReactNode;
   label: string;
-  /** What the entry says, when its heading says the rest ("Title" under New item). */
-  shown?: string;
   holds?: string | undefined;
   waiting: number;
   dim?: boolean;
@@ -805,7 +802,7 @@ function MenuEntry({
         onClick={onPick}
       >
         {icon}
-        <span className="min-w-0 flex-1 truncate">{shown ?? label}</span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
         {waiting > 0 && (
           <span aria-hidden className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-medium text-white tabular-nums">
             {waiting}

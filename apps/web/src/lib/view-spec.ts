@@ -3,7 +3,7 @@
  * comes from the path. packages/core's schema is the one definition, shared with the
  * api and the agent's show_view tool.
  */
-import { viewSpecSchema, type Query, type ViewSpec } from "@planner/core";
+import { cleanQuery, querySchema, viewSpecSchema, type Query, type ViewSpec } from "@planner/core";
 import { z } from "zod";
 
 export const VIEW_TYPES = ["graph", "board", "list", "plan"] as const;
@@ -72,39 +72,36 @@ export const duplicatesPatch = (mode: DuplicatesMode): Pick<Query, "duplicates">
 /** Enter on a row goes round: Show, Only, Hide. */
 export const nextShowMode = (mode: ShowMode): ShowMode => (mode === "show" ? "only" : mode === "only" ? "hide" : "show");
 
-const LAST_VIEW_KEY = "planner.lastView";
+/** Named for the whole view that was kept here until 2026-12-23; what's read of it was always the filters. */
+const FILTERS_KEY = "planner.lastView";
 
-const lastViewSchema = z.object({ type: viewTypeSchema, search: z.record(z.string(), z.unknown()) });
+/** The filters sit under `search.query`, where a build that kept the whole view put them, so what it kept is still read. */
+const keptFiltersSchema = z.object({ search: z.object({ query: querySchema.optional() }) });
 
-/** Remembers the last view, for its filters (`rememberedFilters`). Only a convenience: storage can be blocked, and then a view opens without any. */
-export function rememberView(type: ViewType, search: ViewSearch): void {
+/** Remembers the filters of the view I'm on (`rememberedFilters`). Only a convenience: storage can be blocked, and then a view opens without any. */
+export function rememberFilters(query: Query): void {
   try {
-    localStorage.setItem(LAST_VIEW_KEY, JSON.stringify({ type, search }));
+    localStorage.setItem(FILTERS_KEY, JSON.stringify({ search: { query: cleanQuery(query) } }));
   } catch {
     // Nothing to do. See above.
   }
 }
 
-export function lastView(): { type: ViewType; search: ViewSearch } {
-  try {
-    const parsed = lastViewSchema.safeParse(JSON.parse(localStorage.getItem(LAST_VIEW_KEY) ?? "null"));
-    if (parsed.success && parseViewSearch(parsed.data.type, parsed.data.search).ok) return parsed.data;
-  } catch {
-    // Falls through to the default.
-  }
-  return { type: "graph", search: {} };
-}
-
 /**
  * The filter bar's filters as I left them, on whichever view: what a view opens with when it's
  * opened without any (the menu from another page, a bookmark). Words searched for, the
- * agent's neighborhood and exceptions (PLAN.md M21) are of the moment.
+ * agent's neighborhood and exceptions (PLAN.md M21) are of the moment. None when what's kept
+ * can't be used.
  */
 export function rememberedFilters(): Query {
-  const { query } = lastView().search as { query?: Query };
-  if (typeof query !== "object" || query === null) return {};
-  const { text: _text, around: _around, limit: _limit, also: _also, ...filters } = query;
-  return filters;
+  try {
+    const kept = keptFiltersSchema.safeParse(JSON.parse(localStorage.getItem(FILTERS_KEY) ?? "null"));
+    if (!kept.success) return {};
+    const { text: _text, around: _around, limit: _limit, also: _also, ...filters } = kept.data.search.query ?? {};
+    return filters;
+  } catch {
+    return {};
+  }
 }
 
 const TOOLS_KEY = "planner.viewTools";
@@ -131,7 +128,7 @@ export function rememberTools(type: ViewType, search: ViewSearch): void {
   try {
     localStorage.setItem(TOOLS_KEY, JSON.stringify({ ...allTools(), [type]: toolsIn(search) }));
   } catch {
-    // Only a convenience, as the last view is.
+    // Only a convenience, as the filters are.
   }
 }
 

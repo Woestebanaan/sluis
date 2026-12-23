@@ -245,14 +245,14 @@ function ResizeHandle() {
 const withShortcut = (text: string, shortcut: boolean) => (shortcut ? `${text} (${SHORTCUT})` : text);
 
 /** The button at the left of a sidebar's header that collapses it to its strip. */
-export function CollapseButton({ className }: { className?: string }) {
+export function CollapseButton() {
   const { name, setOpen, shortcut } = useResizableSidebar();
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      className={cn("size-7 shrink-0", className)}
+      className="-ml-1 size-7 shrink-0"
       aria-label={`Collapse the ${name}`}
       title={withShortcut(`Collapse the ${name}`, shortcut)}
       onClick={() => setOpen(false)}

@@ -103,14 +103,12 @@ export interface ReportFacts {
 }
 
 const SYSTEMS: Record<TitleBar, string> = { mac: "macOS", windows: "Windows", linux: "Linux" };
-const TOOLS = OFFERED_SOURCES;
-const WRITABLE: Record<Source, keyof Meta["writable"]> = SOURCE_SLOT;
 const onOff = (on: boolean) => (on ? "on" : "off");
 
 /** One tool's line: how many projects it reads and whether changes can be applied, never their names. */
 function toolLine(meta: Meta, tool: Source): string {
   const projects = meta.projects.filter((project) => project.source === tool).length;
-  const writes = meta.writable[WRITABLE[tool]];
+  const writes = meta.writable[SOURCE_SLOT[tool]];
   if (projects === 0 && !writes) return `${SOURCE_LABELS[tool]}: not connected`;
   return `${SOURCE_LABELS[tool]}: ${projects} ${projects === 1 ? "project" : "projects"}, ${writes ? "with" : "no"} write token`;
 }
@@ -134,7 +132,7 @@ export function technicalDetails(facts: ReportFacts): string {
     `- Time zone: ${facts.timeZone}`,
   ];
   if (meta) {
-    lines.push(`- ${TOOLS.map((tool) => toolLine(meta, tool)).join("; ")}`);
+    lines.push(`- ${OFFERED_SOURCES.map((tool) => toolLine(meta, tool)).join("; ")}`);
     lines.push(`- AI: ${onOff(meta.ai)}; duplicate detection: ${onOff(meta.duplicates)}`);
     lines.push(`- Last sync: ${lastSyncAt(meta) ?? "none yet"}`);
   } else {

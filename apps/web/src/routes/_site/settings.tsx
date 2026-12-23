@@ -1,3 +1,7 @@
+/**
+ * `/settings`: the settings page (components/settings-page.tsx; PLAN.md section 15 and M28), and
+ * what its address says: the section, part, setting or secret to bring into view.
+ */
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { SettingsPage } from "@/components/settings-page";

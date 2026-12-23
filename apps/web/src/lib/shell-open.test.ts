@@ -12,7 +12,7 @@ describe("a click on a notification, as the shell hands it to the page", () => {
     open(target, { to: "drafts" });
     open(target, { to: "app" });
     open(target, { to: "terminal", id: "ab12cd34ef" });
-    expect(went).toEqual([{ item: "jira:SHOP-14" }, { open: "drafts" }, { terminal: "ab12cd34ef" }]);
+    expect(went).toEqual([{ to: "item", id: "jira:SHOP-14" }, { to: "drafts" }, { to: "terminal", id: "ab12cd34ef" }]);
   });
 
   it("goes nowhere for what isn't one of those, and stops listening when asked", () => {

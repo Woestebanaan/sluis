@@ -442,14 +442,14 @@ export function FieldPressAnswer({ press, className }: { press: FieldPress; clas
  * goes back to its agent, which writes from it. Shown only while the field's memory says its
  * agent may ask first.
  */
-export function WrittenQuestion({ field, question, onAnswer, onClose, className }: { field: "title" | "description"; question: string; onAnswer: (text: string) => void; onClose: () => void; className?: string }) {
+export function WrittenQuestion({ field, question, onAnswer, onClose }: { field: "title" | "description"; question: string; onAnswer: (text: string) => void; onClose: () => void }) {
   const { label } = FIELD_AGENTS[field];
   const [text, setText] = useState("");
   const send = () => {
     if (text.trim()) onAnswer(text.trim().slice(0, ASKED_LIMIT));
   };
   return (
-    <section className={cn("mt-1 flex flex-col gap-1.5 rounded-md border bg-card p-2 text-xs", className)} data-written-question={field} aria-label={`${label}'s agent`} role="status">
+    <section className="mt-1 flex flex-col gap-1.5 rounded-md border bg-card p-2 text-xs" data-written-question={field} aria-label={`${label}'s agent`} role="status">
       <p className="flex items-start gap-1.5">
         <AgentIcon className="mt-px" />
         <span className="min-w-0 wrap-anywhere">

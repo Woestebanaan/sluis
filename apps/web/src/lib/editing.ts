@@ -2,13 +2,12 @@
 import { displayIdOf, hasTokenSetting, SOURCE_LABELS, SOURCE_PREFIX, SOURCE_SLOT, sprintIsFor, systemOfItemId, type HierarchyOptions, type Meta, type Source, type WorkflowState } from "@planner/core";
 
 /** The item id as typed: "SHOP-14", "#1207", "1207", or already "jira:SHOP-14". Null when it can't be one. */
-export function parseItemRef(text: string, system?: Source): string | null {
+export function parseItemRef(text: string): string | null {
   const value = text.trim();
   if (/^\S+$/.test(value) && systemOfItemId(value)) return value;
-  // An id as its tool writes it, unless the place it's typed in is another tool's.
-  const typed = (tool: Source, externalId: string) => (system === undefined || system === tool ? `${SOURCE_PREFIX[tool]}:${externalId}` : null);
-  if (/^#?\d+$/.test(value)) return typed("azure-devops", value.replace(/^#/, ""));
-  if (/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(value)) return typed("jira", value.toUpperCase());
+  // An id as its tool writes it.
+  if (/^#?\d+$/.test(value)) return `${SOURCE_PREFIX["azure-devops"]}:${value.replace(/^#/, "")}`;
+  if (/^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(value)) return `${SOURCE_PREFIX.jira}:${value.toUpperCase()}`;
   return null;
 }
 

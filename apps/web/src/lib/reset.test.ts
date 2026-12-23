@@ -18,7 +18,7 @@ function memoryStorage(entries: Record<string, string> = {}): Storage {
 
 describe("forgetWindowChoices", () => {
   it("forgets every choice of ours, in both storages, and the menu's cookie, and leaves what isn't ours", () => {
-    const local = memoryStorage({ "planner.lastView": "{}", "planner.plan.days": "working", "someone.else": "kept" });
+    const local = memoryStorage({ "planner.lastView": "{}", "planner.viewTools": "{}", "someone.else": "kept" });
     const session = memoryStorage({ "planner.lastConversation": "x" });
     const page = { cookie: "" };
     expect(forgetWindowChoices([local, session], page)).toBe(3);
@@ -30,7 +30,7 @@ describe("forgetWindowChoices", () => {
     const blocked = { get length(): number {
       throw new Error("SecurityError");
     } } as unknown as Storage;
-    const local = memoryStorage({ "planner.me": "x" });
+    const local = memoryStorage({ "planner.detailsWidth": "420" });
     expect(forgetWindowChoices([blocked, local], { cookie: "" })).toBe(1);
   });
 });

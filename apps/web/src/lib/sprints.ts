@@ -14,11 +14,6 @@ const GROUPS: { state: SprintState | null; label: string }[] = [
   { state: null, label: "Unknown" },
 ];
 
-type Sprint = Meta["sprints"][number];
-
-/** Where a sprint belongs. An Azure DevOps sprint id is its path, which starts with the project. */
-const whereFrom = (sprint: Sprint): string => sprintGroup(sprint).label;
-
 /**
  * What's running first, then what's next, then what's finished, newest first. Every
  * Azure DevOps project starts with the same sprint names, so a name that's taken
@@ -34,7 +29,7 @@ export function sprintOptions(sprints: Meta["sprints"]): SprintOption[] {
       .sort((a, b) => (state === "closed" ? (b.end ?? "").localeCompare(a.end ?? "") : (a.start ?? "").localeCompare(b.start ?? "")) || a.name.localeCompare(b.name))
       .map((sprint) => ({
         value: sprint.id,
-        label: (uses.get(sprint.name) ?? 0) > 1 ? `${sprint.name} (${whereFrom(sprint)})` : sprint.name,
+        label: (uses.get(sprint.name) ?? 0) > 1 ? `${sprint.name} (${sprintGroup(sprint).label})` : sprint.name,
         group: label,
       })),
   );

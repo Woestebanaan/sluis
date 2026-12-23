@@ -22,6 +22,7 @@ import { AddMcpServers, howText } from "@/components/mcp-servers/add-mcp-servers
 import { SluisServerRows } from "@/components/mcp-servers/sluis-server";
 import { TryMcpTool } from "@/components/mcp-servers/try-mcp-tool";
 import type { SettingControlProps } from "@/components/setting-row";
+import { PARTLY, stateOf } from "@/components/terminals/mcp-tree";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -34,8 +35,6 @@ import { queryKeys, useMcpServers } from "@/lib/queries";
 
 const number = (value: number) => value.toLocaleString("en-US");
 const tokensOf = (tools: readonly Pick<McpToolView, "size">[]) => aboutTokens(tools.reduce((sum, tool) => sum + tool.size, 0));
-const stateOf = (on: number, of: number): boolean | "indeterminate" => (on === 0 ? false : on === of ? true : "indeterminate");
-const PARTLY = "data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary/45 data-[state=indeterminate]:text-primary-foreground";
 
 /** The servers' answer in place of what the page had, and the settings read again: the two settings changed with it. */
 function useAnswered() {

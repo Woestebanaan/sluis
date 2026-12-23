@@ -10,8 +10,8 @@ const PREFIX = "planner.";
 const SIDEBAR_COOKIE = "sidebar_state";
 
 /**
- * Forgets what this window remembers by itself: the last view, panel widths, the Planning count,
- * the chat panel and the rest. The cookie that carries the app's key isn't a script's to touch,
+ * Forgets what this window remembers by itself: the filters used last, each view's tools, panel
+ * widths, the chat panel and the rest. The cookie that carries the app's key isn't a script's to touch,
  * and stays. Returns how many were forgotten.
  */
 export function forgetWindowChoices(storages: readonly Storage[] = [localStorage, sessionStorage], page: { cookie: string } = document): number {

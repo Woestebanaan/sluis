@@ -40,16 +40,15 @@ const tokensText = (tools: TerminalMcpTool[]) => aboutTokens(tools.reduce((sum, 
 export const stateOf = (on: number, of: number): boolean | "indeterminate" => (on === 0 ? false : on === of ? true : "indeterminate");
 export const PARTLY = "data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary/45 data-[state=indeterminate]:text-primary-foreground";
 
-export function McpTree({ server, tools, onChange, label = "" }: { server: TreeServer; tools: string[]; onChange: (tools: string[]) => void; label?: string }) {
+export function McpTree({ server, tools, onChange }: { server: TreeServer; tools: string[]; onChange: (tools: string[]) => void }) {
   const [open, setOpen] = useState(false);
   const every = server.groups.flatMap((group) => group.tools);
   const on = every.filter((tool) => tools.includes(tool.name));
   const words = server.label;
-  const named = (what: string) => (label ? `${label}: ${what}` : what);
   const keep = (names: string[]) => onChange(every.map((tool) => tool.name).filter((name) => names.includes(name)));
   const toolRow = (tool: TerminalMcpTool) => (
     <label key={tool.name} className="ml-6 flex min-w-0 items-center gap-2 py-0.5">
-      <Checkbox aria-label={named(tool.name)} checked={tools.includes(tool.name)} onCheckedChange={(checked) => keep(checked === true ? [...tools, tool.name] : tools.filter((name) => name !== tool.name))} />
+      <Checkbox aria-label={tool.name} checked={tools.includes(tool.name)} onCheckedChange={(checked) => keep(checked === true ? [...tools, tool.name] : tools.filter((name) => name !== tool.name))} />
       <span className="font-mono text-xs">{tool.name}</span>
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={tool.words}>
         {tool.words}
@@ -58,13 +57,13 @@ export function McpTree({ server, tools, onChange, label = "" }: { server: TreeS
     </label>
   );
   return (
-    <div role="group" aria-label={named(words)} className="flex flex-col text-sm">
+    <div role="group" aria-label={words} className="flex flex-col text-sm">
       <div className="flex items-center gap-1.5 py-1">
         <button type="button" aria-expanded={open} aria-label={`Tools of ${words}`} className="rounded p-0.5 text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => setOpen(!open)}>
           <ChevronRight aria-hidden className={cn("size-4 transition-transform", open && "rotate-90")} />
         </button>
         <Checkbox
-          aria-label={named(words)}
+          aria-label={words}
           className={PARTLY}
           checked={stateOf(on.length, every.length)}
           // Off: on with what it has to start with. Partly or all: off.
@@ -84,7 +83,7 @@ export function McpTree({ server, tools, onChange, label = "" }: { server: TreeS
             <div key={group.label} role="group" aria-label={group.label} className="ml-6 flex flex-col">
               <div className="flex items-center gap-1.5 py-0.5">
                 <Checkbox
-                  aria-label={named(`${words}, ${group.label}`)}
+                  aria-label={`${words}, ${group.label}`}
                   className={PARTLY}
                   checked={stateOf(groupOn.length, group.tools.length)}
                   // All on: off. Partly or none: all on.

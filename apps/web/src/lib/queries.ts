@@ -74,7 +74,6 @@ export function useTerminalProposal(id: string | undefined) {
   return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined, retry: false });
 }
 
-/** A change to the settings the chat agent proposed, as it is now (the card in its conversation). Not asked again when it's gone. */
 /**
  * The reads of a terminal's screen the agent asked for (PLAN.md M33), for their cards: read again
  * when the terminals change, which a read that starts waiting says, and every two seconds while a
@@ -84,6 +83,7 @@ export function useTerminalReads(waiting: boolean) {
   return useQuery({ queryKey: queryKeys.terminalReads, queryFn: api.terminalReads, refetchInterval: waiting ? 2000 : false, retry: false });
 }
 
+/** A change to the settings the chat agent proposed, as it is now (the card in its conversation). Not asked again when it's gone. */
 export function useSettingsProposal(id: string) {
   return useQuery({ queryKey: queryKeys.settingsProposal(id), queryFn: () => api.settingsProposal(id), retry: false });
 }
@@ -350,8 +350,10 @@ export function useChangeVariable() {
   });
 }
 
-/** Settings › AI › MCP servers: each server with how it is now and its tools, and the calls the agents made. */
-/** The MCP servers I added (M32). `enabled`: the chat's panel asks only when a step is a server's call. */
+/**
+ * The MCP servers I added (M32), for Settings › AI › MCP servers: each server with how it is now and its
+ * tools, and the calls the agents made. `enabled`: the chat's panel asks only when a step is a server's call.
+ */
 export function useMcpServers(options: { enabled?: boolean } = {}) {
   return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers, enabled: options.enabled ?? true });
 }

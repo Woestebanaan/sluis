@@ -269,7 +269,6 @@ export function skillChangeIdsOf(calls: readonly ToolCall[]): string[] {
   });
 }
 
-/** The terminals these calls proposed, by the ids the api gave them, in the order they were made. */
 /** The changes to the settings the agent proposed in these steps (PLAN.md M33), by the ids the tool answered with. */
 export function settingsProposalIdsOf(calls: readonly ToolCall[]): string[] {
   return calls.flatMap((call) => {
@@ -278,6 +277,7 @@ export function settingsProposalIdsOf(calls: readonly ToolCall[]): string[] {
   });
 }
 
+/** The terminals these calls proposed, by the ids the api gave them, in the order they were made. */
 export function terminalProposalIdsOf(calls: readonly ToolCall[]): string[] {
   return calls.flatMap((call) => {
     const output = call.name === "propose_terminal" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};

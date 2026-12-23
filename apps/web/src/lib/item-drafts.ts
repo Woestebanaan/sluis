@@ -1,5 +1,5 @@
 /**
- * Editing an item in the full site's details, draft first (PLAN.md, M14). Every change goes into
+ * Editing an item in its details, draft first (PLAN.md, M14). Every change goes into
  * a draft that waits, and nothing reaches the tool until I apply them from the details' header.
  *
  * - The item's fields, its description and its parent go into the drafts that wait for the item
@@ -67,7 +67,7 @@ export interface ItemDrafts {
   /** Every draft that waits in the details: the item's own, its children's parents and its links. */
   waiting: readonly ItemDraftRow[];
   /** Sets fields in the drafts. Resolves false when it wasn't saved; a toast says why. */
-  set: (fields: EditableFields, reason?: string) => Promise<boolean>;
+  set: (fields: EditableFields) => Promise<boolean>;
   /** Takes fields out of every draft, so the item keeps what the tool has. */
   keep: (...fields: FieldName[]) => Promise<boolean>;
   /** The same for another item, such as a child's parent, in that item's drafts. */
@@ -139,7 +139,7 @@ export function useItemDrafts(detail: ItemDetail): ItemDrafts {
   );
 
   const edit = useCallback(
-    (target: WorkItem, body: { fields?: EditableFields; keep?: FieldName[]; reason?: string }) =>
+    (target: WorkItem, body: { fields?: EditableFields; keep?: FieldName[] }) =>
       run(() => api.editItemFields(target.id, { ...body, baseRevision: target.source.revision })),
     [run],
   );
@@ -191,8 +191,7 @@ export function useItemDrafts(detail: ItemDetail): ItemDrafts {
     byField,
     waiting,
     set: useCallback(
-      (fields, reason) =>
-        create ? editCreate((op) => ({ ...op, fields: withCreateFields(op.fields, fields) })) : edit(item, { fields, ...(reason?.trim() ? { reason: reason.trim() } : {}) }),
+      (fields) => (create ? editCreate((op) => ({ ...op, fields: withCreateFields(op.fields, fields) })) : edit(item, { fields })),
       [create, editCreate, edit, item],
     ),
     keep: useCallback(

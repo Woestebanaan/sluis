@@ -7,7 +7,6 @@
 import type { JobKey, VersionJob } from "@planner/core";
 import { BellRing, BrainCircuit, ClipboardCheck, ListChecks, RefreshCw, ScanSearch, SquareKanban, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils";
 
 const PLAIN: Partial<Record<JobKey, LucideIcon>> = {
   placements: SquareKanban,
@@ -36,34 +35,27 @@ function Sun() {
   );
 }
 
-/** The sync's arrows with a small sign at the top right. `halo` is the colour behind the icon, so the sign stands apart from the arrows. */
-function WithSign({ sign, className, halo }: { sign: ReactNode; className?: string | undefined; halo: string }) {
+/** The sync's arrows with a small sign at the top right, on a disc in the colour behind the icon, so the sign stands apart from the arrows. */
+function WithSign({ sign }: { sign: ReactNode }) {
   return (
     <span className="relative inline-flex">
-      <RefreshCw className={className} aria-hidden />
+      <RefreshCw aria-hidden />
       <svg viewBox="0 0 12 12" aria-hidden className="pointer-events-none absolute -top-1.5 -right-1.5 size-[0.7rem]">
-        <circle cx="6" cy="6" r="6" className={halo} />
+        <circle cx="6" cy="6" r="6" className="fill-muted" />
         {sign}
       </svg>
     </span>
   );
 }
 
-export interface JobIconProps {
-  job: JobKey;
-  className?: string;
-  /** The fill of the disc behind the moon or the sun: the background the icon sits on. */
-  halo?: string;
-}
-
-export function JobIcon({ job, className, halo = "fill-muted" }: JobIconProps) {
-  if (job === "full") return <WithSign sign={<Moon />} className={className} halo={halo} />;
-  if (job === "notifyDaily") return <WithSign sign={<Sun />} className={className} halo={halo} />;
+export function JobIcon({ job }: { job: JobKey }) {
+  if (job === "full") return <WithSign sign={<Moon />} />;
+  if (job === "notifyDaily") return <WithSign sign={<Sun />} />;
   const Icon = PLAIN[job] ?? RefreshCw;
-  return <Icon className={cn(className)} aria-hidden />;
+  return <Icon aria-hidden />;
 }
 
 /** The icon of the job that stored a version: the sync of changes, the nightly full sync, or the sync's own after a change from here. */
-export function VersionJobIcon({ job, className, halo }: { job: VersionJob | undefined; className?: string; halo?: string }) {
-  return <JobIcon job={job === "full" ? "full" : "poll"} {...(className ? { className } : {})} {...(halo ? { halo } : {})} />;
+export function VersionJobIcon({ job }: { job: VersionJob | undefined }) {
+  return <JobIcon job={job === "full" ? "full" : "poll"} />;
 }
