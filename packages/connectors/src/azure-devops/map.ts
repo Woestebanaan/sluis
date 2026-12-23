@@ -1,7 +1,7 @@
 /** Turns Azure DevOps work item responses into the domain model (PLAN.md section 8), with a project's own fields' values (M35). */
 import {
   dayInTimeZone,
-  emailFromPersonId,
+  personById,
   normalizeRelation,
   type ItemAttachment,
   type ItemComment,
@@ -342,15 +342,7 @@ export function mapWorkItem(raw: unknown, context: AdoMapContext): SyncedItem | 
     ...(description ? { description } : {}),
     status,
     ...(parentId ? { parentId } : {}),
-    ...(assignee
-      ? {
-          assignee: {
-            id: assignee.id,
-            name: assignee.name,
-            ...(emailFromPersonId(assignee.id) ? { email: assignee.id } : {}),
-          },
-        }
-      : {}),
+    ...(assignee ? { assignee: personById(assignee.id, assignee.name) } : {}),
     ...(priority === 1 || priority === 2 || priority === 3 || priority === 4 ? { priority: priority satisfies Priority } : {}),
     ...(sprint ? { sprint: sprint.ref } : {}),
     ...(typeof rank === "number" ? { rank: rankString(rank) } : {}),

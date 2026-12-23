@@ -4,7 +4,7 @@
  * answers, and what wasn't seen yet, is in docs/notes/github-api.md.
  */
 import {
-  emailFromPersonId,
+  personById,
   kindSchema,
   SOURCE_PREFIX,
   statusCategoryByName,
@@ -13,7 +13,6 @@ import {
   type ItemComment,
   type ItemStatus,
   type Kind,
-  type Person,
   type PersonSighting,
   type SyncedItem,
 } from "@planner/core";
@@ -181,8 +180,7 @@ export function mapProjectItem(raw: unknown, context: GithubMapContext): MappedI
   const logins = (issue.assignees ?? []).map((assignee) => assignee.login);
   const people = logins.map((login) => context.person(login) ?? { id: githubPersonId(login), name: login, githubLogin: login });
   const first = people[0];
-  const email = first ? emailFromPersonId(first.id) : undefined;
-  const assignee: Person | undefined = first ? { id: first.id, name: first.name, ...(email ? { email } : {}) } : undefined;
+  const assignee = first ? personById(first.id, first.name) : undefined;
 
   // The item's own change time moves with its issue and with a field, a moment after the issue's. The later of the two is the whole item's.
   const updatedAt = new Date(Math.max(Date.parse(item.updated_at), Date.parse(issue.updated_at))).toISOString();

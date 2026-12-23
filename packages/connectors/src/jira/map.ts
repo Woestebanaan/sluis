@@ -1,6 +1,6 @@
 /** Turns Jira's issue responses into the domain model (PLAN.md section 8), with a project's own fields' values (M35). */
 import {
-  emailFromPersonId,
+  personById,
   isDay,
   normalizeRelation,
   SETTINGS_MAPPING,
@@ -394,15 +394,7 @@ export function mapIssue(raw: unknown, context: JiraMapContext): SyncedItem {
     ...(description ? { description } : {}),
     status: statusCategoryOf(fields.status.statusCategory.key),
     ...(fields.parent ? { parentId: `jira:${fields.parent.key}` } : {}),
-    ...(assignee
-      ? {
-          assignee: {
-            id: assignee.id,
-            name: assignee.name,
-            ...(emailFromPersonId(assignee.id) ? { email: assignee.id } : {}),
-          },
-        }
-      : {}),
+    ...(assignee ? { assignee: personById(assignee.id, assignee.name) } : {}),
     ...(priority ? { priority } : {}),
     ...(sprint ? { sprint } : {}),
     ...(typeof rank === "string" && rank ? { rank } : {}),

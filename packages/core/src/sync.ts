@@ -14,6 +14,7 @@ import {
   type ItemAttachment,
   type ItemComment,
   type Kind,
+  type Person,
   type Relation,
   type Source,
   type ItemStatus,
@@ -45,6 +46,12 @@ export interface PersonSighting {
  */
 export function emailFromPersonId(id: string): string | undefined {
   return /^[^\s@:#]+@[^\s@:#]+$/.test(id) ? id : undefined;
+}
+
+/** A person by id and name, with the email when the id is one. */
+export function personById(id: string, name: string): Person {
+  const email = emailFromPersonId(id);
+  return { id, name, ...(email ? { email } : {}) };
 }
 
 /** One set of sprint states for both tools. Jira's words, because they read best. */

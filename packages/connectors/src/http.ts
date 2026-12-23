@@ -10,12 +10,13 @@
  *
  * Also `once`, for what's read one time and used many: a site's address, a project's types.
  */
-import { SETTINGS_CONNECTIONS, SETTINGS_MAPPING } from "@planner/core";
+import { SETTINGS_CONNECTIONS, SETTINGS_MAPPING, type Source, type SOURCE_LABELS } from "@planner/core";
 import type { z } from "zod";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-export type ToolName = "Jira" | "Azure DevOps" | "GitHub";
+/** A tool as the messages name it: "Jira", "Azure DevOps". */
+export type ToolName = (typeof SOURCE_LABELS)[Source];
 
 export interface HttpClientOptions {
   tool: ToolName;

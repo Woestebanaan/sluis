@@ -92,11 +92,11 @@ export function unifiedConfigFor(boards: readonly NativeBoard[], options: { stat
   };
 }
 
-export const SOURCE_LABELS: Record<Source, string> = {
+export const SOURCE_LABELS = {
   jira: "Jira",
   "azure-devops": "Azure DevOps",
   github: "GitHub",
-};
+} as const satisfies Record<Source, string>;
 
 export const KIND_LABELS: Record<Kind, string> = {
   epic: "Epic",
