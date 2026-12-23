@@ -33,7 +33,7 @@
  */
 import { isPressed, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Bot, Bug, ChartGantt, CircleFadingArrowUp, FileJson, Filter, History, House, List, Loader2, Network, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Bug, CircleFadingArrowUp, FileJson, Filter, History, House, Loader2, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shownId } from "@/components/draft-mark";
 import { useCanGoForward } from "@/components/nav-history";
@@ -55,12 +55,10 @@ import { api } from "@/lib/api";
 import { useAiOn, useMemories, useMeta, useSettings, useTerminalsOn } from "@/lib/queries";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
-import { cleanQuery, rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
+import { cleanQuery, rememberedTools, VIEW_TYPES, VIEWS } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
-import { pageOfView, usePageShortcuts } from "@/lib/page-shortcuts";
+import { usePageShortcuts } from "@/lib/page-shortcuts";
 import { partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
-
-const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
 
 /** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
 const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Memories", "Updates", "Help"] as const;
@@ -161,12 +159,12 @@ export function CommandMenu() {
     ...VIEW_TYPES.map(
       (type): MenuCommand => ({
         id: `view-${type}`,
-        label: VIEW_LABELS[type],
+        label: VIEWS[type].label,
         group: "Go to",
-        icon: VIEW_ICONS[type],
-        keywords: ["view", "open", type === "graph" ? "tree" : type === "board" ? "kanban" : "table"],
+        icon: VIEWS[type].icon,
+        keywords: ["view", "open", VIEWS[type].alsoFoundBy],
         // Filters and the selected item carry over, as in the menu on the left.
-        page: pageOfView(type),
+        page: VIEWS[type].page,
         run: () => void navigate({ to: "/views/$type", params: { type }, search: { ...rememberedTools(type), ...(Object.keys(query).length > 0 ? { query } : {}), ...focus } }),
       }),
     ),
@@ -409,7 +407,7 @@ export function CommandMenu() {
                 <CommandGroup heading="Search">
                   <CommandItem value="filter-view" onSelect={run(filterView)}>
                     <Filter />
-                    <Quoted before={`Filter the ${VIEW_LABELS[viewType].toLowerCase()} by`} text={words} />
+                    <Quoted before={`Filter the ${VIEWS[viewType].label.toLowerCase()} by`} text={words} />
                   </CommandItem>
                   {ai && (
                     <CommandItem value="ask-agent" onSelect={run(() => ask(words))}>

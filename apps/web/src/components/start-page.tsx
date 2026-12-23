@@ -8,29 +8,22 @@
  */
 import { connectedTools, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, type Shortcut, type Source } from "@planner/core";
 import { useNavigate } from "@tanstack/react-router";
-import { Bot, ChartGantt, KeyRound, List, Network, Plug, Search, Shuffle, SquareKanban, type LucideIcon } from "lucide-react";
+import { Bot, KeyRound, Plug, Search, Shuffle, type LucideIcon } from "lucide-react";
 import { openCommandMenu } from "@/components/command-menu";
 import { KeyCaps } from "@/components/key-caps";
 import { MarkLine } from "@/components/logo";
 import { useAskAgent } from "@/lib/ask-agent";
-import { pageOfView, usePageShortcuts } from "@/lib/page-shortcuts";
+import { usePageShortcuts } from "@/lib/page-shortcuts";
 import { useAiOn, useMeta, useSecrets, useSettings } from "@/lib/queries";
 import { valuesOf } from "@/lib/setting-rows";
 import { partSearch, settingsSearch } from "@/lib/settings-sections";
-import { rememberedFilters, rememberedTools, VIEW_LABELS, type ViewType } from "@/lib/view-spec";
+import { rememberedFilters, rememberedTools, VIEW_TYPES, VIEWS, type ViewType } from "@/lib/view-spec";
 
 /** The tools in Settings' order, each with what connecting it takes. */
 const TOOLS: { tool: Source; needs: string }[] = [
   { tool: "azure-devops", needs: "Organization, project, token" },
   { tool: "github", needs: "Project, token" },
   { tool: "jira", needs: "Address, email, project, token" },
-];
-
-const VIEWS: { view: ViewType; icon: LucideIcon }[] = [
-  { view: "graph", icon: Network },
-  { view: "board", icon: SquareKanban },
-  { view: "list", icon: List },
-  { view: "plan", icon: ChartGantt },
 ];
 
 /** The command menu's own keys, which aren't a setting. */
@@ -76,11 +69,11 @@ function useNextSteps(): { words: string; rows: Row[] } | undefined {
 
   // Jira's and Azure DevOps's boards are each switched on; a GitHub Project's is read with it.
   const noBoard = !connections.github && values["mapping.jira.boards"].length === 0 && values["mapping.azureDevOps.boards"].length === 0;
-  const view = ({ view: type, icon }: (typeof VIEWS)[number]): Row => ({
+  const view = (type: ViewType): Row => ({
     id: type,
-    icon,
-    label: `Open ${type === "plan" ? VIEW_LABELS[type] : `the ${VIEW_LABELS[type].toLowerCase()}`}`,
-    shortcut: shortcuts[pageOfView(type)],
+    icon: VIEWS[type].icon,
+    label: `Open ${type === "plan" ? VIEWS[type].label : `the ${VIEWS[type].label.toLowerCase()}`}`,
+    shortcut: shortcuts[VIEWS[type].page],
     // As the menu opens it: with my filters, and the view's own tools as I left them.
     run: () => {
       const query = rememberedFilters();
@@ -91,7 +84,7 @@ function useNextSteps(): { words: string; rows: Row[] } | undefined {
     words: meta.projects.length === 0 ? "The first read is under way. Your items show up as they come in." : "",
     rows: [
       ...tokens,
-      ...VIEWS.map(view),
+      ...VIEW_TYPES.map(view),
       commands,
       ...(noBoard ? [{ id: "boards", icon: Shuffle, label: "Switch on a board", note: "For the Board view", run: () => void navigate({ to: "/settings", search: settingsSearch("mapping") }) }] : []),
       ai

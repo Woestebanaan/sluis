@@ -38,7 +38,7 @@ import type { ReactNode } from "react";
 import { FocusLink } from "@/lib/details";
 import { shortId as shortItemId } from "@/lib/format";
 import { isListSection, partSearch, sectionOf, settingsSearch, type SettingsSection } from "@/lib/settings-sections";
-import { toSearch, VIEW_LABELS } from "@/lib/view-spec";
+import { toSearch, VIEWS } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
 
 export type Part = UIMessage["parts"][number];
@@ -124,7 +124,7 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       } catch {
         spec = undefined;
       }
-      const label = spec ? VIEW_LABELS[spec.view].toLowerCase() : "view";
+      const label = spec ? VIEWS[spec.view].label.toLowerCase() : "view";
       return {
         icon: <Eye />,
         text: running ? `Opening the ${label}…` : `Opened the ${label}`,

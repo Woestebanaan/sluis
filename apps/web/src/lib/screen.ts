@@ -8,10 +8,10 @@ import { useRouterState } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useFocusId } from "./details";
 import { useItem } from "./queries";
-import { parseViewSearch, VIEW_LABELS, viewTypeSchema } from "./view-spec";
+import { parseViewSearch, VIEW_TYPES, VIEWS, viewTypeSchema } from "./view-spec";
 import { shortId } from "./format";
 
-const PAGE_LABELS: Record<ScreenPage, string> = { ...VIEW_LABELS, activity: "Activity" };
+const PAGE_LABELS = { ...Object.fromEntries(VIEW_TYPES.map((view) => [view, VIEWS[view].label])), activity: "Activity" } as Record<ScreenPage, string>;
 
 function pageOf(pathname: string): ScreenPage | null {
   const view = /^\/views\/([^/]+)\/?$/.exec(pathname)?.[1];

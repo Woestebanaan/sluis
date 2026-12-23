@@ -3,14 +3,25 @@
  * comes from the path. packages/core's schema is the one definition, shared with the
  * api and the agent's show_view tool.
  */
-import { cleanQuery, querySchema, viewSpecSchema, type Query, type ViewSpec } from "@planner/core";
+import { cleanQuery, querySchema, viewSpecSchema, type Query, type ShortcutPage, type ViewSpec } from "@planner/core";
+import { ChartGantt, List, Network, SquareKanban, type LucideIcon } from "lucide-react";
 import { z } from "zod";
 
 export const VIEW_TYPES = ["graph", "board", "list", "plan"] as const;
 export type ViewType = (typeof VIEW_TYPES)[number];
 export const viewTypeSchema = z.enum(VIEW_TYPES);
 
-export const VIEW_LABELS: Record<ViewType, string> = { graph: "Graph", board: "Board", list: "List", plan: "Planning" };
+/**
+ * What each view is called and drawn with, which page of the shortcuts it is, and a word the
+ * command menu also finds it by. The menu, the command menu and the start page read this, so a
+ * new view is a line here and its component in routes/_site/views.$type.tsx.
+ */
+export const VIEWS: Record<ViewType, { label: string; icon: LucideIcon; page: ShortcutPage; alsoFoundBy: string }> = {
+  graph: { label: "Graph", icon: Network, page: "graph", alsoFoundBy: "tree" },
+  board: { label: "Board", icon: SquareKanban, page: "board", alsoFoundBy: "kanban" },
+  list: { label: "List", icon: List, page: "list", alsoFoundBy: "table" },
+  plan: { label: "Planning", icon: ChartGantt, page: "planning", alsoFoundBy: "gantt" },
+};
 
 export type GraphSpec = Extract<ViewSpec, { view: "graph" }>;
 export type BoardSpec = Extract<ViewSpec, { view: "board" }>;

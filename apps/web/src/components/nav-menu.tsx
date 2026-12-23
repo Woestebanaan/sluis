@@ -11,7 +11,7 @@
  */
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { isWaitingDraft, shortcutAria, shortcutWords, terminalsWantingMe, type ShortcutPage } from "@planner/core";
-import { ChartGantt, History, List, Network, NotebookPen, Settings, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
+import { History, NotebookPen, Settings, SquareTerminal } from "lucide-react";
 import { useMemo, type MouseEvent, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -19,12 +19,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
 import { isMac } from "@/lib/keys";
-import { pageOfView, usePageShortcuts } from "@/lib/page-shortcuts";
+import { usePageShortcuts } from "@/lib/page-shortcuts";
 import { useAiOn, useDrafts, useMemories, useSkills, useTerminals, useTerminalsOn } from "@/lib/queries";
 import { partSearch } from "@/lib/settings-sections";
-import { rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
-
-const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
+import { rememberedTools, VIEW_TYPES, VIEWS } from "@/lib/view-spec";
 
 /** One icon in the menu. `link` is the page's Link, with its icon. `stays`: a click on it while its page is open still follows the link. */
 function MenuItem({ page, label, current, stays = false, link }: { page: ShortcutPage; label: string; current: boolean; stays?: boolean; link: ReactElement }) {
@@ -85,12 +83,12 @@ export function NavMenu() {
   return (
     <nav aria-label="Menu" className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-sidebar py-2">
       {VIEW_TYPES.map((type) => {
-        const Icon = VIEW_ICONS[type];
+        const { icon: Icon, label, page } = VIEWS[type];
         return (
           <MenuItem
             key={type}
-            page={pageOfView(type)}
-            label={VIEW_LABELS[type]}
+            page={page}
+            label={label}
             current={current === type}
             link={
               <Link
@@ -98,7 +96,7 @@ export function NavMenu() {
                 params={{ type }}
                 // Filters and the selected item carry over. Everything else belongs to the view it was set on, which opens with it as I left it.
                 search={{ ...rememberedTools(type), ...(Object.keys(query).length > 0 ? { query } : {}), ...focus }}
-                aria-label={VIEW_LABELS[type]}
+                aria-label={label}
                 aria-current={current === type ? "page" : undefined}
               >
                 <Icon />

@@ -3035,7 +3035,7 @@ own parts together, `database.ts` is the database in a folder, `folder.ts` the d
   PGlite").
 - [x] **The agent as a second process**, as in the cluster: the internal token and nothing else,
   no database, no key of the settings. It's started with an environment of its own and never
-  imported. Its routes want the token (`AGENT_AUTH=internal-token`), which the desktop adds when
+  imported. Its routes want the token (the `AGENT_AUTH` variable that chose this is gone: they always do), which the desktop adds when
   it passes `/agent` on; it listens on 127.0.0.1 (`AGENT_HOST`, removed on 2026-12-23: 127.0.0.1 alone) and stops when the desktop goes,
   however it goes (`AGENT_STOP_WITH_STDIN`). `apps/desktop` has its own dependency rules, and
   none was loosened: it may reach no writer (until M26, which gives it the api's apply path)
@@ -7164,7 +7164,8 @@ closing when its Status becomes Done, which is tried from the app's window.
   GitHub's: the connections (`connectedTools`, where it's never connected: no setting names a
   Project yet), the tokens, `Meta.writable` and `Meta.tokenExpiry`, the mapping's part and what
   was found for it, "me", `PersonSighting` and `people`. eslint refuses a choice between two
-  answers on one tool's name (`eitherOrOnATool` in `eslint.config.mjs`); a rule for one tool
+  answers on one tool's name (`eitherOrOnATool` in `eslint.config.mjs`: `? :`, and since 2026-12-23 an
+  `if` with an `else` too); a rule for one tool
   alone (`system === "azure-devops" && …`) stays as it is. GitHub shows nowhere: only the tools
   that can be connected are offered (`OFFERED_SOURCES`), in the filter's Tool, the query line's
   `tool =` and a problem report, and GitHub joins that list with its reader. Checks: typecheck,
