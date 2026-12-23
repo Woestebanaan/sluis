@@ -23,7 +23,7 @@ Each type has a `color` and an `icon.id`; each state has a `color` and a `catego
 These are newer than the colors often quoted (Epic `#FF7B00`, User Story `#009CCC`, Task
 `#F2CB1D`), which the example in `example-graph-page` used. Agile's Issue (`#B4009E`,
 `icon_traffic_cone`) and Test Case aren't in a backlog category, so the sync skips them unless
-`mapping.yaml` gives them a kind (`packages/connectors/src/azure-devops/map.ts`). Product Backlog
+the mapping gives them a kind (`packages/connectors/src/azure-devops/map.ts`). Product Backlog
 Item and Requirement (Scrum and CMMI) weren't checked; there's no project on those processes.
 
 State dots by category: Proposed `#b2b2b2`, In Progress `#007acc`, Resolved `#ff9d00`, Completed

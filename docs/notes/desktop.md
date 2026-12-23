@@ -1,4 +1,8 @@
-# The desktop spike: sluis in one process, on a database in a folder
+# The desktop app: sluis in one process, on a database in a folder
+
+This began as the spike of milestone 25 and went on as the record of the desktop app, which is all sluis
+is since 2026-12-08. It's in the order things were tried and built; `docs/code-map.md` says where each
+part is now.
 
 Built and measured 2026-11-28 for milestone 25 (PLAN.md). The question: does the whole backend
 hold in one process with no cluster, no Postgres server and no sign-in in front, and what does the one
@@ -38,11 +42,11 @@ The data folder (`SLUIS_DATA_DIR`, else `~/.local/share/sluis`) holds:
 | `settings.key` | the key the read tokens and the models' keys are sealed with, readable by me only |
 | `write.key` | the key the write tokens are sealed with, readable by me only (since 2026-12-04) |
 | `version.json` | the version of sluis that last opened it, and the newest migration its database ran (since 2026-12-09, `docs/notes/updates.md`) |
-| `mapping.yaml` | only from before 2026-12-04, when the mapping was a file: one I put there (else `MAPPING_CONFIG`) is saved to the settings page once, when no mapping is saved, and not read again |
+| `mapping.yaml` | only from before 2026-12-04, when the mapping was a file. Nothing reads it any more: the mapping is set in Settings, and a factory reset removes the file |
 
 What it takes from the environment is in `apps/desktop/src/env.ts`: `PORT`, `INTERNAL_PORT`,
-`AGENT_PORT`, `SLUIS_AGENT=off`, `SLUIS_HOSTS`, `SLUIS_WEB_DIR`,
-`MAPPING_CONFIG`, and `CONNECTORS_MODE` and `SYNC_DONE_DAYS` as the worker reads them. It reads no
+`AGENT_PORT`, `SLUIS_AGENT=off`, `SLUIS_KEY`, `SLUIS_STOP_WITH_STDIN` and `SLUIS_WEB_DIR`, and beside those
+`CONNECTORS_MODE` and `SYNC_DONE_DAYS` as the worker reads them. It reads no
 `.env` file. The jobs' schedules are in this machine's time zone (`PUSH_TIME_ZONE` set another until
 M27, step 4).
 
@@ -226,10 +230,10 @@ nothing else.
 
 - It's started with an environment of its own (`PATH`, `HOME` and what logging needs; nothing
   else of the desktop's) and its code is never imported (`desktop-no-agent-code`).
-- Nobody signs in to an app on 127.0.0.1, so `AGENT_AUTH=internal-token` makes every route of the
-  agent want the token, and the desktop adds it when it passes `/agent` on. Its own port answers
+- Nobody signs in to an app on 127.0.0.1, so every route of the
+  agent wants the token (`requireAppToken`; a setting for it, `AGENT_AUTH`, is gone), and the desktop adds it when it passes `/agent` on. Its own port answers
   401 to anything else on the machine. The token is made at each start.
-- `AGENT_HOST=127.0.0.1` keeps it off the network.
+- It listens on 127.0.0.1 alone, which keeps it off the network.
 - `AGENT_STOP_WITH_STDIN`: the agent's standard input is a pipe the desktop holds. When the
   desktop goes, however it goes, the agent stops. Before this, `kill -9` of the desktop left the
   agent running with its port taken.
@@ -244,7 +248,7 @@ system's keychain (after the spike) doesn't change that for a process of the sam
 
 - Everything listens on 127.0.0.1 only.
 - A request that names another host is refused (421), so a page elsewhere can't point a name of
-  its own at 127.0.0.1 and read the answers. `SLUIS_HOSTS` adds a name, for a tunnel.
+  its own at 127.0.0.1 and read the answers.
 - A change another site starts in my browser is refused, as in the cluster (`requireSameOrigin`),
   on `/agent` too.
 - **Only what carries this run's key gets an answer** (2026-12-01, `key.ts`). A port on 127.0.0.1
@@ -1219,7 +1223,7 @@ inside the App Sandbox (the store's shape).
 macos title bar? and remove the logo".
 
 **What there was to build on.** The web app installed on the desktop already puts its top bar
-in the window's title bar (Window Controls Overlay, `docs/notes/pwa.md`, which went in M27): a `wco` variant makes
+in the window's title bar (Window Controls Overlay; that web app went in M27): a `wco` variant makes
 the search field and the sync button small, and CSS keeps the bar clear of the window's buttons
 and makes it drag the window. A Tauri window on a Mac has neither that display mode nor
 `app-region`, so three things are the shell's instead.

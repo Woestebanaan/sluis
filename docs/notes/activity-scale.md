@@ -2,7 +2,7 @@
 
 Measured on 2026-11-15, PostgreSQL 17 on the dev machine, warm cache.
 
-**Data:** 300,001 generated items (`pnpm db:seed:scale --items 300000`), three stored versions
+**Data:** 300,001 generated items (`pnpm db:seed:scale --items 300000`, the generator as it was run then on a Postgres server (`graph-scale.md`, Data)), three stored versions
 each (900,003 rows in `work_item_versions`, about 1.5 kB of JSON a row, 1.4 GB), 2,000 applied
 changes and 3,000 drafts. The scale seed doesn't make versions; they were inserted by hand with
 `generate_series`.

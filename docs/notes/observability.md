@@ -45,8 +45,8 @@ cluster's stack it sent to until then went with the cluster.
   request, a job or a chat would otherwise start a trace of its own.
 - **Runtime.** `@opentelemetry/instrumentation-runtime-node`: `nodejs.eventloop.*` and `v8js.*`.
 - **Logs.** Every line is an OpenTelemetry log record (`log.info` and friends in
-  `packages/telemetry`, through the Logs API and SDK). With `LOG_FORMAT=json`, the default under
-  `NODE_ENV=production`, the console exporter writes one JSON object per line: `time`, `level`
+  `packages/telemetry`, through the Logs API and SDK). With `LOG_FORMAT=json`, and only
+  then (it's plain text unless that's set), the console exporter writes one JSON object per line: `time`, `level`
   (the severity text), `msg`, the attributes, and the trace context with the field names the
   specification gives for logs outside OTLP: `trace_id`, `span_id`, `trace_flags`
   ([Trace Context in non-OTLP Log Formats](https://opentelemetry.io/docs/specs/otel/compatibility/logging_trace_context/)).
@@ -64,12 +64,12 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set (in `.env` for `pnpm dev`, in the shell f
 `pnpm desktop`), traces and metrics go over OTLP/HTTP to that collector, from the backend and from
 the agent, which is given `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_LOG_LEVEL` and no other `OTEL_*`
 variable (`apps/desktop/src/agent-process.ts`).
-Logs stay on the console, which the Mac's app writes to `backend.log`, unless
-`OTEL_LOGS_EXPORTER=otlp`. Until M27 the cluster sent traces through its OpenTelemetry Collector
-to Tempo, metrics to Prometheus's OTLP receiver, and its pods' logs to Loki, with a Grafana
-dashboard in the cluster's configuration.
+Logs stay on the console, which the app writes to `backend.log`, unless
+`OTEL_LOGS_EXPORTER=otlp`. sluis brings no collector and no dashboard of its own: the stack the
+cluster had for this (Tempo, Prometheus, Loki and a Grafana dashboard) went with it in M27.
 
-Prometheus's OTLP receiver translates names its own way by default: dots become underscores, the
+If the collector hands the metrics to Prometheus, this is what they're called there, as seen in the
+cluster's. Prometheus's OTLP receiver translates names its own way by default: dots become underscores, the
 unit and `_total` are appended, `service.namespace/service.name` becomes `job`
 (`sluis/sluis-desktop`), `service.instance.id` becomes `instance`, and the other resource
 attributes land only on `target_info`.

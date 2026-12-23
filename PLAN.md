@@ -177,7 +177,7 @@ common ones; the README's Getting Started says where each value comes from.
 | `SLUIS_KEY` | the backend | the run's key, when whatever starts sluis makes it (the shell does); 32 characters or more. Without it sluis makes one and prints the address with it |
 | `SLUIS_AGENT` | the backend | `off` leaves the agent out |
 | `SLUIS_STOP_WITH_STDIN` | the backend | `true`: stop when standard input closes, for an app that starts it and holds the other end |
-| `SLUIS_HOSTS` | the backend | another name the requests may give as their host, for a tunnel |
+| `SLUIS_HOSTS` | the backend | removed on 2026-12-23: it added a name the requests may give as their host, for a tunnel. sluis answers to 127.0.0.1 and localhost on its port only |
 | `SYNC_DONE_DAYS` | the jobs | `90` (the default), or `all`: how long a finished item keeps being synced |
 | `TZ` | the backend | the jobs' times are in the machine's time zone; this overrides it |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | the backend, the agent | optional: traces and metrics over OTLP/HTTP. Without it nothing leaves the machine |
@@ -185,9 +185,11 @@ common ones; the README's Getting Started says where each value comes from.
 | `LOG_FORMAT` | the backend, the agent | `json` or `text` |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `EMBED_BASE_URL`, `JUDGE_REASONING_EFFORT` | `pnpm eval:agent`, `pnpm eval:duplicates` | the models to measure with; the app itself takes its models from Settings |
 
-The agent's own variables (`API_INTERNAL_URL`, `AGENT_INTERNAL_TOKEN`, `AGENT_HOST`, `AGENT_PORT`,
+The agent's own variables (`API_INTERNAL_URL`, `AGENT_INTERNAL_TOKEN`, `AGENT_PORT`,
 `APP_URL`, `AGENT_STOP_WITH_STDIN`) are set by the backend when it starts it, with the token made
-at that start; nobody types them. Until M27 the cluster's services also took `DATABASE_URL`,
+at that start; nobody types them. The agent has no port of its own to fall back on: without
+`AGENT_PORT` it doesn't start. `AGENT_HOST` was removed on 2026-12-23: it listens on 127.0.0.1
+alone. Until M27 the cluster's services also took `DATABASE_URL`,
 `SETTINGS_KEY`, `SETTINGS_WRITE_KEY` and the sign-in and push variables.
 
 Not variables any more (M24): which tools are read (Jira's address, account and projects; Azure
@@ -204,8 +206,9 @@ fills that tool's part in; no board is switched on for me. What I save on the pa
 a part that's there is never filled in again. A tool whose part couldn't be filled in (no field
 named like story points, a token that can't read the field list) isn't read until I fill it in,
 and its jobs say so with where. Saving the mapping starts a full sync. A tool's part goes with
-its connection. `config/mapping.example.yaml` shows the shape. The model is
-`packages/core/src/mapping.ts`. Since M28 each part of the mapping is a setting, a line of
+its connection. The model is
+`packages/core/src/mapping.ts` (`config/mapping.example.yaml`, which showed the shape, was removed
+on 2026-12-23: `pnpm sync:check` prints what each tool offers by the lines of the settings page). Since M28 each part of the mapping is a setting, a line of
 `settings.jsonc`: what the worker found counts for a field until I choose another (it's the layer
 under the file, and nothing is "filled in" and saved any more), and a `mapping.yaml` from before
 M25 is no longer read at all.
@@ -546,7 +549,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 
 | Method and path | What it does |
 |---|---|
-| `POST /api/query` | Run a `Query`, return items and relations (with drafts overlaid when asked) |
+| `POST /api/query` | Removed on 2026-12-23: nothing asked it. It ran a `Query` and returned items and relations; every view reads through its own routes below |
 | `POST /api/count` | How many items a `Query` finds and how many there are in all: what the browser tells the agent about a view it opened (section 14) |
 | `GET /api/items/:id` | One item with links, history, drafts and duplicate candidates. A draft item's tempId (`new:<draft id>`) gets the item its draft makes, with its draft mark; once applied, the item it became |
 | `GET /api/activity?before=&search=` | What happened to every item, newest first, a page at a time: changes made from here, versions the sync stored (with the job that stored each and who changed it in the tool), drafts that went nowhere; drafts waiting for me on the first page. `search` keeps the entries about items whose id starts with it or whose title has all its words, and new items' drafts by their title |
@@ -573,7 +576,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /api/skills/open`, `POST /api/skills/:name/open`, `DELETE /api/skills/:name` | Opens the folder, or a skill's `SKILL.md`, as the store names them and never by a path from the request; takes a skill's folder away, 409 while it's on |
 | `GET /api/skills/changes/:id`, `POST …/:id/save`, `…/:id/drop`, `POST /api/skills/changes/seen` | What the agent wrote (`propose_skill`): as for a memory's changes above. Save checks again that the skill still says what the change replaces |
 | `POST /api/views/resolve` | A graph or list `ViewSpec`'s items in one piece, for the command menu's search and the parent pickers. The board answers 400 |
-| `POST /api/tree/level`, `/levels`, `/reveal`, `/search` | The graph, one level at a time (section 15, "Views"); with `spans`, the Planning view's outline |
+| `POST /api/tree/levels`, `/reveal`, `/links` | The graph, one level at a time, what to load to show one item, and the links between the cards on the canvas (section 15, "Views"); with `spans`, the Planning view's outline. `/level` and `/search` were removed on 2026-12-23: `/levels` is how a level is read, and the command menu finds items |
 | `POST /api/plan/critical-path` | The Planning view's critical path over every planned item the filters match (M20) |
 | `POST /api/board`, `/api/board/pages` | The board, a cell at a time |
 | `POST /api/board/reveal` | Where the selected item's card is on the board (lane, column, cards and lanes before it), or why it isn't there |
@@ -582,7 +585,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST`, `GET /api/items/:id/duplicates/scan` | Queue a scan of one item for duplicates, and how it's going (section 13) |
 | `GET /api/meta` | Projects, issue types, workflow states per type, boards, sprints, people, token expiry dates, which tools are writable, which people are me (`me`: whom the settings page names under each connection, M24), and the push public key (`push`, null when notifications aren't set up) |
 | `GET /api/tags` | The tags in use (M17): each project's tags with how many items have them (open ones apart) and the color most boards give them, most used first |
-| `GET /api/drafts`, `GET /api/drafts/:id` | Drafts with filters (state, batch, author), or one, with their words, a diff and the items they name |
+| `GET /api/drafts` | Drafts by state (the ones that wait, unless `state` says otherwise), with their words, a diff and the items they name. The filters by batch and author and `GET /api/drafts/:id` for one draft were removed on 2026-12-23: nothing asked for them |
 | `POST /api/drafts` | Drafts I make by hand ("Save as draft"), checked like the agent's, stored as one batch |
 | `PATCH /api/drafts/:id` | Change a draft that waits; a failed or out-of-date one opens again. The web app uses it for a draft item, edited in its details (the form that edited any draft went after v0.49.3) |
 | `POST /api/attachments` | Store one file I add (multipart, field `file`, at most 25 MB) until a draft sends it; says how drafts name it. No tool changes |
@@ -1171,8 +1174,9 @@ process serves the build (`apps/desktop/src/web.ts`); `pnpm dev` serves it throu
 
 The routes sit under a layout route without a path (`routes/_site.tsx`); the root holds the
 changes flow and questions for the agent. The phone's routes under `/m` went in M27, step 4.
-`/?item=<id>` opens an item in the list and `/?open=drafts` the activity, for step 8's
-notification clicks.
+A click on a notification (M27, step 8) goes straight to the list with the item selected, to the
+activity, or to a terminal (`main.tsx`); the addresses `/?item=<id>` and `/?open=drafts` it went
+through were removed on 2026-12-23.
 
 There's no page per item, and no drafts page. The page's title is "sluis", and its icon is the
 desktop app's icon, the one drawing everywhere since 2026-12-18 ("use the desktop icon
@@ -1278,7 +1282,7 @@ activity page.
 - **Graph.** Each tool's own tree of parents (Epic, Feature, Story, Task), Jira's and Azure
   DevOps' side by side, on React Flow with dagre for the layout (`components/work-item-graph`). Cards look like their tool's own: Azure Boards' type colors, icons
   and state dots, and Jira's square type icons and status lozenges. It loads one level at a time
-  from the api (milestone 9: `POST /api/tree/levels`, `/reveal`, `/search`; the tree is stored
+  from the api (milestone 9: `POST /api/tree/levels` and `/reveal`; `/search` was removed on 2026-12-23; the tree is stored
   with each item by triggers, migration 0009): the top level's first 50 cards, and each card's
   children as it opens, 50 at a time, in the tools' backlog order. A level with more ends in a
   "Show 50 more" card. It opens two levels deep; each card opens or closes its children, and the
@@ -1290,7 +1294,7 @@ activity page.
   canvas does the same. Done items show unless the filter bar's Status
   leaves them out; the toolbar's own "Hide done" is gone, and a link with `hideDone` opens
   without it. It has no search box: the command menu finds items, and opening one opens the
-  graph down to it (`POST /api/tree/reveal`; `/api/tree/search` stays in the api, unused). Filters show matches under their real parents: a card holds
+  graph down to it (`POST /api/tree/reveal`; `/api/tree/search`, which stayed in the api unused, was removed on 2026-12-23). Filters show matches under their real parents: a card holds
   only children that match or have a match below, the chip says "3/40" (3 of 40 match), and a
   card that's only there for what's below it is dimmed. Exceptions (M21): an item the filters
   hide becomes one when it's opened here (the command menu, a link, the details) and shows
@@ -1878,8 +1882,8 @@ Install and the badge, with vite-plugin-pwa and Workbox. sluis is the desktop ap
 section 16), whose window the shell opens. What's left: a request that gets no answer says the
 backend has stopped (`BACKEND_GONE` in `lib/api.ts`), and nothing else watches the network; the
 top bar sits in the window's title bar (the `title-bar:` variant, which only the shell's window
-turns on); and `/?item=<id>` and `/?open=drafts` open an item or the drafts, for the
-system's notifications to open (M27, step 8). How it was: M15 (section 19), and
+turns on); and a click on one of the system's notifications opens an item or the activity (M27,
+step 8; through `/?item=<id>` and `/?open=drafts` until those were removed on 2026-12-23). How it was: M15 (section 19), and
 `docs/progress-log.md`.
 
 ### Notifications
@@ -1894,7 +1898,9 @@ queued as a `notify` job (section 12). The job leaves out a kind Settings, Notif
 and hands the rest to the desktop process, where the shell waits for them on `GET
 /api/notifications` with the run's key and shows them through Tauri's notification plugin, while
 sluis runs, on a Mac, Windows and Linux (`apps/desktop/shell/src-tauri/src/notifications.rs`). A
-click brings the window forward and opens the item, or the drafts (`/?item=<id>`, `/?open=drafts`).
+click brings the window forward and opens the item in the list, the activity where drafts wait, or
+the terminal (the page goes there itself; the addresses `/?item=<id>` and `/?open=drafts` were
+removed on 2026-12-23).
 A notification only reads and points into the app: no buttons, no token, and a comment's first
 words only when I turn that on. Settings, Notifications has the four kinds, the words and Send a
 test, kept once for the app (the settings `notifications.*` since M28); Web Push's section was per
@@ -2304,7 +2310,8 @@ Measurements and indexes: `docs/notes/graph-scale.md`.
 
 ### M10. Dropped
 Duplicates at a million items, dropped on 2026-11-14 when M7 became a scan of one item. What was
-measured for it: `docs/notes/duplicates-scale.md`.
+measured for it about a vector index: `docs/notes/duplicate-scan.md`, "A vector index, should one come
+back" (the note of its own, `duplicates-scale.md`, was folded into it on 2026-12-23).
 
 ### M11. A board for a million items
 The board loads a cell at a time (section 15, "Views"). Each item's card is stored with it
@@ -3025,7 +3032,7 @@ own parts together, `database.ts` is the database in a folder, `folder.ts` the d
 - [x] **The agent as a second process**, as in the cluster: the internal token and nothing else,
   no database, no key of the settings. It's started with an environment of its own and never
   imported. Its routes want the token (`AGENT_AUTH=internal-token`), which the desktop adds when
-  it passes `/agent` on; it listens on 127.0.0.1 (`AGENT_HOST`) and stops when the desktop goes,
+  it passes `/agent` on; it listens on 127.0.0.1 (`AGENT_HOST`, removed on 2026-12-23: 127.0.0.1 alone) and stops when the desktop goes,
   however it goes (`AGENT_STOP_WITH_STDIN`). `apps/desktop` has its own dependency rules, and
   none was loosened: it may reach no writer (until M26, which gives it the api's apply path)
   and none of the agent's code, and nothing imports it. Tried in the browser with the scripted
@@ -3285,7 +3292,7 @@ puts right the docs it makes untrue, and stops for my review.
   core's `pushPayload` is `notificationOf`, without the badge, the test kind or the device; the
   reads notifications use moved to `packages/db/src/notifications.ts`; the `wco:` variant is
   `title-bar:` and answers only the Mac shell; `/?item=` and `/?open=drafts` stay for step 8's
-  clicks; "Tap again" is "Click again"; the jobs' words in Settings no longer name devices.
+  clicks (removed 2026-12-23: a click goes there without them); "Tap again" is "Click again"; the jobs' words in Settings no longer name devices.
 - [x] **5. Code nothing uses** (2026-12-08). From the dead-code check: `stillAddingImage`, `SCHEDULED_JOBS`,
   eleven types in `packages/core`, `ToolName`, `WriterEnv`, re-exports nobody imports and fifteen
   names of the connectors' index. Production code only tests call: `buildBoard` and its helpers,

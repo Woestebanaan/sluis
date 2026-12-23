@@ -41,7 +41,7 @@ holds these dates for every Azure DevOps item in the snapshot.
 
 - `duedate` is a system field: a plain `2026-11-19`, no time zone.
 - A start date is a custom field ("Start date", which the timeline uses with the due date); its id
-  differs per site, so it belongs in `mapping.yaml`. Premium's Plans add "Target start" and "Target end".
+  differs per site, so it belongs in the mapping (the setting `mapping.jira.startDateField`). Premium's Plans add "Target start" and "Target end".
 - Custom fields are a Date Picker (a day) or a Date Time Picker (a moment).
 - Sprints carry `startDate`, `endDate` and `completeDate`; releases `startDate` and `releaseDate` (days).
 - Moments come with the token owner's offset (`jira-read-api.md`).

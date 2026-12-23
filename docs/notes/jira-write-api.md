@@ -50,8 +50,8 @@ same two kinds and works.
 - **Fields**: one `PUT /issue/{key}` with `fields`: `summary`, `description` (ADF, from Markdown by
   `markdownToAdf` in `jira/adf.ts`), `assignee: { accountId }` or `null`, `priority: { name }`, `labels`, the
   story points field, the sprint field (the sprint's number, or `null`), and `parent: { key }` or `null`.
-- **Priority** goes by name. Our 1 to 4 become Highest, High, Medium, Low, unless `jira.priorities` in
-  `mapping.yaml` names another for that number. A site with its own scheme answers with Jira's reason.
+- **Priority** goes by name. Our 1 to 4 become Highest, High, Medium, Low, unless the mapping (the setting
+  `mapping.jira.priorities`) names another for that number. A site with its own scheme answers with Jira's reason.
 - **Assignee** needs the person's Jira account id, which the sync stores. Someone the sync has only seen in Azure
   DevOps can't be assigned in Jira, and the app says so before sending anything.
 - **Status**: Jira has no "set status". `GET .../transitions` lists what the workflow allows from here; the writer

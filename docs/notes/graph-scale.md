@@ -6,7 +6,9 @@ they need from the database.
 
 ## Setup
 
-- **Data:** `pnpm db:seed:scale` (`packages/db/src/seed-scale.ts`), 1,000,002 items: Jira 7,500
+- **Data:** the generator in `packages/db/src/seed-scale.ts`, run then as `pnpm db:seed:scale` on a
+  Postgres server. That command went with the server in M27; `pnpm --filter @planner/desktop seed:scale
+  --items N` runs the same generator on a data folder, always with boards and 250 drafts. 1,000,002 items: Jira 7,500
   epics, 225,001 stories, 149,998 sub-tasks and 117,501 bugs over 20 projects; Azure DevOps 2,000
   epics, 18,000 features, 200,001 user stories, 180,001 tasks and 100,000 bugs over 20 projects.
   Projects differ in size up to 15 times; parents are picked with a skew (the biggest Jira epic
@@ -185,7 +187,7 @@ unless it says otherwise):
 | Filtered top level: open items / all of Azure DevOps / the word "checkout" | 288 / 462 / 697 ms | 32 KB |
 | A filtered branch, any of these filters | 4–5 ms | |
 | `POST /api/tree/reveal`: a deep item (4 levels) / a bug 69,666 cards into its group | 131 / 254 ms | 56–65 KB |
-| `POST /api/tree/search`: "checkout" with each match's place / a key | 13 / 3 ms | 6 KB |
+| A search for "checkout" with each match's place / for a key (a route of its own then, `POST /api/tree/search`, since removed) | 13 / 3 ms | 6 KB |
 
 The milestone's targets (top level under 1 s, a branch under 300 ms, search under 500 ms, a
 filtered top level under 1 s) hold for all of them. Still warm-cache numbers: the chart now gives

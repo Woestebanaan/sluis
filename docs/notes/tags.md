@@ -93,7 +93,7 @@ are case sensitive. Jira has no label colors.
 
 ## Measured at a million items
 
-2026-11-15, on the million generated items of `docs/notes/graph-scale.md` (`pnpm db:seed:scale --items 1000000
+2026-11-15, on the million generated items of `docs/notes/graph-scale.md` (the generator, run then as `pnpm db:seed:scale --items 1000000
 --boards --raw-bytes 2000 --drafts 50`: half the items have two tags, 800 names per project, 32,000 tag rows over 40
 projects), PostgreSQL 17 on the dev machine with production's memory settings, warm caches. Median of three after
 a warm-up, over HTTP to the api, JSON included, as in `board-list-scale.md`.

@@ -1,7 +1,8 @@
 # Refactor backlog
 
-Found in the audit of 2026-11-14 and still open after the pass of 2026-11-15, each with why it
-was left. Each says where to start and what would prove it. Take one at a time, and delete its
+Known slow or tangled spots that are still open, each with why it was left. The first are from the
+audit of 2026-11-14; later ones say when they were added. Each says where to start and what would
+prove it. Take one at a time, and delete its
 entry when it's done.
 
 ## Performance
@@ -21,9 +22,9 @@ entry when it's done.
   (`cancelRefetch: false`) can show old data when that request started before the change was
   stored, and skipping the event for a moment loses another tab's change. A clean fix needs the
   event to say which change it is about, so the tab that made it can ignore it.
-- **Both tools sync one after the other.** `syncPoll` and `syncFull` in `apps/worker/src/jobs.ts`
-  could run the readers together. No gain while only Azure DevOps is on, and two tools storing
-  at once both match people by email in `people`, which would need a look first.
+- **The tools sync one after the other.** `syncPoll` and `syncFull` in `apps/worker/src/jobs.ts`
+  could run the readers together. No gain while one tool is connected, and tools storing at
+  once all match people by email in `people`, which would need a look first.
 - **An apply reads the item's discussion twice** (`applier.ts`, the conflict check and then the
   writer's own read), and all boards up to three times. Left: it's one request and two small
   queries a click, in the apply path and the writers, where a change needs the most care.
@@ -31,7 +32,7 @@ entry when it's done.
   `placementsForItem` exists for one item. Left: the placements queue holds one waiting job, so
   the changed ids can't ride on it, and doing it inside the poll changes the order of what
   follows a sync (reconcile, embeddings, the announcement). Measure a rebuild on the real data
-  first (the job logs its counts, not its time). On the desktop spike (M25) the cost is everyone's, not only the worker's: one connection, so at a million items every page waits its turn for the 25 s this takes, and each rebuild grows the folder (`docs/notes/desktop.md`).
+  first (the job logs its counts, not its time). In the desktop app the cost is everyone's, not only the job's: one connection, so at a million items every page waits its turn for the 25 s this takes, and each rebuild grows the folder (`docs/notes/desktop.md`).
 - **A reveal under a broad filter groups the top level's matches twice.** Measured on 2026-11-23
   at a million items (`docs/notes/graph-scale.md`, "Exceptions and conditions"): opening the graph
   at an item takes 842 ms with "all bugs" on and 1.7 s with a word, against 74 and 80 ms without

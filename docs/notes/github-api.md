@@ -1,9 +1,11 @@
 # GitHub's API, for GitHub Projects as a third tool
 
-The spike of PLAN.md M34 (issue #7). **Not done yet**: what an issue is and offers was read on
+The spike of PLAN.md M34 (issue #7). **Built from it**: reading a Project, which is in the code and
+not in a release yet (`packages/connectors/src/github/reader.ts`; `docs/code-map.md`, "GitHub Projects,
+read"). Nothing changes GitHub from the app. What an issue is and offers was read on
 2026-12-13, and a project's items and fields over REST on 2026-12-19, on a public Project of
-GitHub's own, because I had no Project yet. I have one since that evening (below), and what it
-still has to show is listed there. No issue was changed for any of this. One thing was written
+GitHub's own, because I had no Project yet. I have one since that evening ("A Project of my own"), the
+connection was tried against it end to end, and what's still to read is in the last section. No issue was changed for any of this. One thing was written
 to GitHub, at my word: that Project was made and 94 open issues were added to it.
 
 How it was read: `gh api` with my own login, against an organization of mine (three

@@ -5,7 +5,8 @@ stay within the graph's (milestone 9), and does a chart of 2,000 rows scroll smo
 
 ## Setup
 
-- **Data:** `pnpm db:seed:scale` with dates (`packages/db/src/seed-scale.ts`): 1,000,002 items as in
+- **Data:** the generator with dates (`packages/db/src/seed-scale.ts`; run then as `pnpm db:seed:scale`,
+  `graph-scale.md`, Data): 1,000,002 items as in
   `graph-scale.md`. Six in ten epics and features and one in ten of the rest have dates of their own
   (116,947 items), within 200 days of today. All 800 sprints have dates, two weeks each, and half the
   stories, tasks and bugs are in one. So **548,155 items are planned**, more than half the table.

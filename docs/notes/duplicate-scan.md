@@ -2,7 +2,8 @@
 
 Milestone 7, rebuilt on 2026-11-14 at my request: the most accurate answer for one item, within 10
 seconds, in a set of about 20,000 open items. It replaced the background search and its daily judge
-budget; milestone 10 (a million items, `duplicates-scale.md`) was dropped with it. The design is in
+budget; milestone 10 (a million items) was dropped with it, and what was measured for it about a vector
+index is at the end of this note. The design is in
 `PLAN.md`, section 13; this note has the measurements behind it.
 
 ## The time budget
@@ -21,7 +22,7 @@ The page reads the scan's state every half second and gets the pairs through liv
 ## The search, at 20,000 open items, on PostgreSQL (2026-11-14)
 
 PostgreSQL 17.11 with pgvector 0.8.0 on the dev machine (`shared_buffers` 128 MB, warm cache),
-42,002 items from `pnpm db:seed:scale`, 19,972 of them open, each with a random 1024-dimension vector
+42,002 items from the generator (`pnpm db:seed:scale` then; `graph-scale.md`, Data), 19,972 of them open, each with a random 1024-dimension vector
 (108 MB with its table). Three runs each, for one item:
 
 | Query | Time |
@@ -31,13 +32,13 @@ PostgreSQL 17.11 with pgvector 0.8.0 on the dev machine (`shared_buffers` 128 MB
 | Title letters: `title % $1` on the trigram index, by `similarity` | 15–16 ms |
 
 Exact search scans every vector, so it never misses a neighbour the way an index can (the HNSW
-index returned at most 40 rows before the tool filter, `duplicates-scale.md`), and at this size it's
+index returned at most 40 rows before the tool filter: "A vector index, should one come back", below), and at this size it's
 fast enough that the index isn't worth its memory. Migration 0016 drops it. The whole search phase of
 `scanItem` (with a stand-in for the embedding call, both meaning lists, both word searches, the title
 similarities, the rules' facts and storing ten pairs) took 180 to 280 ms for each of 12 items.
 
 At about 100,000 open items exact search would take on the order of a second; past that, an index
-(per tool, `halfvec`, as measured in `duplicates-scale.md`) would come back.
+(per tool, `halfvec`: "A vector index, should one come back", below) would come back.
 
 ## On PGlite, the desktop app's database (2026-12-09)
 
@@ -153,7 +154,7 @@ misses its budget without this filter (`desktop.md`).
   `pnpm eval:duplicates -- --data sample` met 2 of 2 expectations, SHOP-14's duplicate in Azure
   DevOps judged `duplicate` at 95% in 2.1 s (one candidate), and a pair the rules forbid never found.
 - **Still to measure:** the test projects' 14 expectations (`duplicate-test-data.md`) with the real
-  embeddings model, which needs it running: it's off in the cluster (`ai.duplicates.enabled`). The two
+  embeddings model, which needs one running: the cluster's was off, and went with the cluster in M27. The two
   rewordings word matching never found (#74 and #78) are what the meaning search is for.
 
 ## Checked here, and not
@@ -162,5 +163,43 @@ Unit tests for the scan (`apps/worker/src/duplicates.test.ts`), the internal `an
 (`apps/api/src/internal.test.ts`) and the judge's prompt and answer (`packages/core`), on PGlite and
 PostgreSQL 17; Playwright for the details showing the closest first and the verdict after.
 
-Not yet on the cluster: a scan with the deployed embeddings server and the judge together, and the
-first fill of the production project's vectors (about 1,250 items, a couple of minutes).
+Never tried on the cluster, which went in M27: a scan with a real embeddings server and the judge together,
+and the first fill of the real project's vectors (about 1,250 items, a couple of minutes). Both are still to
+try in the desktop app.
+
+## A vector index, should one come back (measured 2026-11-10)
+
+Milestone 10 asked whether the first duplicate detection, a search in the background for every open item,
+held at a million items. It didn't, and it was dropped on 2026-11-14 for the scan this note is about; the
+background search, the daily judge budget and the agent's tool that read every pair are gone. What it
+found out about pgvector still holds, and matters again when a scan has to search more open items than
+an exact search can (about 100,000, above). Measured on PostgreSQL 17.11 with pgvector 0.8.0
+(`shared_buffers` 128 MB, `work_mem` 4 MB, warm cache), on 491,462 open items of a generated million, each
+with a synthetic 1024-dimension vector that shares parts with items of the same words, tool and project:
+
+- **An HNSW scan returns at most `hnsw.ef_search` rows (40) before any filter.** Asked for the nearest
+  items and filtered to the other tool afterwards, none of 100 items probed got a single neighbour from
+  the other tool, where 40 of their own were closer. Iterative scans (`hnsw.iterative_scan =
+  relaxed_order`) took 12.7 s per 100 items instead of 0.27 s, and still left 36 empty, stopping at
+  `hnsw.max_scan_tuples` (20,000).
+- **One partial index per tool finds them**, with nothing filtered after the index, and half-precision
+  vectors halve the size:
+
+  | | `vector(1024)`, one index | `halfvec(1024)`, an index per tool |
+  |---|---:|---:|
+  | Table | 2,658 MB | 1,346 MB |
+  | Index | 3,840 MB | 1,280 MB (both) |
+  | Index build, 7 parallel workers | 40 s | 22 s + 19 s |
+  | 100 items' neighbours | 0.27 s, the other tool's lists empty | 0.37 s, both lists full for all 100 |
+
+  Against an exact search for 20 of those items, the index found every neighbour with a similarity of 0.6
+  or more (19 of 19); the ones it missed were all below 0.6. Qwen3-Embedding allows shorter vectors (down
+  to 32 dimensions); 512 would halve the size again, and needs measuring for quality first.
+- **HNSW is only fast while its index is in memory**: `vector(1024)` is 4 KB a row, so the table and index
+  above are 6.5 GB together.
+- **Building an HNSW index with parallel workers needs dynamic shared memory** the size of
+  `maintenance_work_mem`. With 64 MB in `/dev/shm` the build failed until Postgres used files instead
+  (`dynamic_shared_memory_type = mmap`). Not tried on PGlite.
+- **Embedding a first fill is slow**: 2,420 texts in 195 s on 8 CPU threads, about 12 a second
+  (`embeddings.md`), so 491,462 texts take about 11 hours, longer than pg-boss's default 15-minute expiry
+  of a job.

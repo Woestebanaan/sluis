@@ -7,8 +7,9 @@ and what they need from the database.
 ## Setup
 
 - **Data:** the million items of `docs/notes/graph-scale.md` (1,000,002 items over 40 projects),
-  with boards from `pnpm db:seed:scale --boards-only --raw-bytes 2000 --drafts 50`
-  (`seedScaleBoards` in `packages/db/src/seed-scale.ts`): 83 boards (one per Jira project and a
+  with boards from `pnpm db:seed:scale --boards-only --raw-bytes 2000 --drafts 50`, the generator as it
+  was run then (`graph-scale.md`, Data; `seedScaleBoards` in `packages/db/src/seed-scale.ts`, with 2,000
+  bytes of raw response an item and 50 drafts of each kind): 83 boards (one per Jira project and a
   second "program" board on the three biggest; a Stories board with lanes and a split Resolved
   column, a Features board and an Epics board per Azure DevOps project), 954,328 placements,
   806,946 items with a card and 183,206 on no board (Azure DevOps tasks, and 1% of Jira items in
@@ -210,7 +211,7 @@ With `stacks: true` each cell page also reads its cards' parents (by primary key
 cell's cards under each (`parentsOf`, on `work_items_card_parent_idx`: tree parent, board, column).
 With filters, two more queries: which of those parents pass the filters themselves, and how many
 of each one's cards in the column the filters hide ("Show 3 that don't match").
-Measured on a fresh million (`pnpm db:seed:scale --boards --raw-bytes 2000 --drafts 50`: 806,931
+Measured on a fresh million (the same generator, as `pnpm db:seed:scale --boards --raw-bytes 2000 --drafts 50` then: 806,931
 cards, 83 boards, 250 drafts), PostgreSQL 17.12 with the settings above, at the db functions
 (`readBoard`, `readBoardPages`), median of three after a warm-up. The biggest cell (To do, no lanes)
 holds 393,346 cards; its 10th page names 19 parents, the biggest with 304 cards there.

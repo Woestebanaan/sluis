@@ -37,7 +37,7 @@ permanently delete items regardless of permissions granted".
   project's own name for no sprint), `System.Tags` (`"a; b"`) and the story points field. Except tags: by
   Microsoft's examples `add` on `System.Tags` appends, so since 2026-11-15 an item that has tags gets `replace` and
   clearing them `remove` (`tags.md`).
-- **Story points** go to the first field in `mapping.yaml`'s `storyPointsField` that the item has, or else its type
+- **Story points** go to the first field of the setting `mapping.azureDevOps.storyPointsField` that the item has, or else its type
   has, read from `/{project}/_apis/wit/workitemtypes/{type}/fields`. Clearing removes the field.
 - **Descriptions**: a bug's text goes to Repro Steps, which is what its form shows and what the reader reads first
   (`ado-read-api.md`). Others go to `System.Description`. Markdown is written as HTML, with raw HTML shown as text and
@@ -80,7 +80,7 @@ Checked 2026-11-18 against Microsoft's docs (M19); not yet tried against a real 
   doesn't use.
 - **Not allowed**: "You can't change type or move work items whose work item types support test management or
   that belong to the Hidden Types Category": test cases, shared steps and parameters, code reviews, feedback.
-  The types the app offers come from the Epic, Feature, Requirement, Task and Bug categories and `mapping.yaml`
+  The types the app offers come from the Epic, Feature, Requirement, Task and Bug categories and the mapping's kinds
   (`loadMeta` in `azure-devops/reader.ts`), so none of those is offered as a new type; changing an item of one
   of them is refused by Azure DevOps, and its words show in the draft.
 - **The description and points**: the form shows the fields the new type has. The writer writes a drafted

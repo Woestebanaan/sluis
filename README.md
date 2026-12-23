@@ -10,30 +10,8 @@ sluis is a desktop app since 2026-12-08 (PLAN.md M27): it runs on your machine, 
 database in a folder. Until then it ran in a Kubernetes cluster behind a sign-in, with a phone version and
 notifications through Web Push; those are gone from this repository.
 
-| Milestone | State |
-|---|---|
-| M0 to M2: workspace, core, database, read connectors and sync | Done |
-| M3: the read-only web app | Done |
-| M4: editing and the apply path | Done. The app edits, moves, reorders, creates, links and deletes items in both tools |
-| M5: drafts | Done. Drafts by hand, drafts in every view, and reconcile after each sync. (The drafts page with rewind, redo and copy was removed in v0.12.0.) |
-| M6: the agent | Done: step 12 |
-| M7: duplicates | Rebuilt on 2026-11-14 as a scan of one item, about 8 s, in v0.36.0; off until you give it an embeddings model: step 13 |
-| M8: hardening | Tracing and the runbook done. The cluster's network rules and backups went with it; a backup of the data folder comes after M27 |
-| M9: a graph for a million items | Done. The graph loads a level at a time; measured on a million generated items |
-| M13, M15, M16: the phone version, the installed web app, notifications | The phone version and the installed web app were removed in M27 (2026-12-08). Notifications are back as your system's own, in the desktop app, while it runs: **Settings**, **Notifications** (M27, step 8) |
-| M20: planning | Done, in v0.48.0: a Gantt chart at Planning in the menu, with sprints, blocking links, the critical path, and dates you change in an item's details or by dragging a bar, draft first |
-| M21: exceptions to the filters | Done, in v0.49.0. Open an item the filters hide and it shows anyway, under "Also showing" in the filter bar; on the graph a card says how many children it has ("0/40"), and opening the ones that don't match shows them too |
-| M22: the query line | Done, in v0.49.0. "Query" in the filter bar shows the filters as one line of text to read and type, with `or`, `not` and brackets: `status = todo and (assignee = me or tag = urgent)`. The "?" beside it says how |
-| M23: counting, for the agent | Done, in v0.49.0. Ask "who has the most items assigned?" or "how many open bugs per project?": the agent counts every item instead of reading the first 50 |
-| M24: connections and models on the Settings page | Done: your tools, tokens and models are entered in the app (step 5) |
-| M25 and M26: the desktop app | Built on a Mac, not released: one process on a database in a folder, in a window of its own, that reads your projects and applies your changes (steps 14 and 15). A duplicate scan on 20,000 open items finds the closest in under a second (`docs/notes/duplicate-scan.md`) |
-| M27: desktop only, on macOS, Linux and Windows | Under way. Gone: the cluster's deployment, the sign-in in front of it, the Postgres server, the phone version, the installed web app, Web Push and code nothing used. Built: Windows' installer and Linux's packages (step 15), a copy of the data folder before a new version changes it, the app updating itself as VS Code does, with What's new, a release with apt and dnf repositories (steps 16 to 18), and the system's notifications. Still to do: trying the updates and the notifications on each system |
-| M29: skills for the agent | In v0.68.0: how a kind of task is done, written down once, which the agent reads when a question fits and can write itself when you ask; and `/learn`, which looks back at a conversation for what to keep (step 12). Measured on one model (`docs/notes/agent-evals.md`, "Skills, and a look back at a conversation") |
-| M30: an agent for every field | Built, not released: a field of a work item can have an agent of its own, a button at the field that writes it or suggests its value, from a task and what you told it to keep in mind, and the agent in the sidebar has a memory of its own, what it knows about you and your work (step 12). The memories are a file, `memories.jsonc`, which you can edit. Still to come: a memory for the duplicate judge |
-| M34: GitHub Projects as a third tool | Being built, not released, on the branch `github`: a Project's issues are read and show in every view, and can't be changed from the app yet: step 21 |
-| M31: terminals | Being built, not released: a shell in a short-lived container on a Kubernetes cluster you switched on, for a task, with copies of your folders in and your files out as downloads, and the agent proposing one for you to start: step 19 |
-
-`docs/progress-log.md` has the details of each milestone and what's still open.
+What each version brought is in `CHANGELOG.md`, which the app shows as What's new. What's still open of each
+milestone is in `PLAN.md`, section 19. `docs/progress-log.md` has what changed and why, by date.
 
 ## Getting Started
 
@@ -84,7 +62,7 @@ running one; it says so if you didn't.
 Fixture items stay in the folder until you clear it. Before connecting real tools, start with an empty one so they
 don't sit next to your real items: stop `pnpm dev` and remove `.sluis-dev`, or use **Settings**, **About**, **Reset…**.
 
-### 3. Set up Jira
+### 3. Create a Jira token
 
 You create the token here, in Jira. You enter everything in step 5, on the app's Settings page, where **How to get
 it** at a token's row has these steps in short. Have these four values ready:
@@ -190,8 +168,8 @@ a look at the mapping sluis made for them, and who you are in each tool.
 clear. It makes the two keys itself, the first time it starts on a data folder: `settings.key` seals the read tokens
 and the models' keys, and `write.key` seals the write tokens (step 11). The background jobs get the first alone,
 so they can never open a write token; the agent gets neither. Both are files in the data folder, readable by you
-only. If one is lost, nothing is lost but the tokens it sealed: the app says a token "was sealed with another
-key", and you save it again.
+only. If one is lost, nothing is lost but the tokens it sealed, which you save again (`docs/runbook.md`, "The keys
+are lost or changed").
 
 **b. Start the app on live data.** Set `CONNECTORS_MODE=live` in `.env`, then:
 
@@ -244,12 +222,11 @@ Setting a connection starts the tool's first read by itself, and changes nothing
 needs a restart: the background jobs use the connection from their next run.
 
 You can also change `settings.jsonc` in an editor while sluis runs: it follows the file, and `settings.schema.json`
-beside it names every setting for the editor. To set one there, take the `//` off its line and change its value. One thing differs from changing it in the app: a line that decides where
-a token is sent, what a change of yours writes, what the agent may do without asking, or what a terminal runs and
-reaches (a tool's address, its
-projects, which secret is a token, the mapping, a model's address, whether the agent asks before it saves a field's
-memory) isn't used until you say yes to it in Settings, which asks at the top, shows what
-differs, and has **Use it** and **Put it back**. A mistake in the file is said there too, with its line.
+beside it names every setting for the editor. To set one there, take the `//` off its line and change its value. One thing differs from changing it in the app:
+a line that decides where a token is sent, what a change of yours writes, what the agent may do without asking, or
+what a terminal runs and reaches isn't used until you say yes to it in Settings, which asks at the top.
+`docs/runbook.md`, "settings.jsonc", says which lines those are, and what to do when a line isn't used or the file
+has a mistake.
 
 The Azure DevOps organization can't be changed while work items of another organization are stored, because
 item ids are numbers per organization. Switching needs an empty one: **Settings**, **About**, **Reset…**, or a new data folder.
@@ -266,7 +243,7 @@ There is one block per connected tool:
 - **Azure DevOps:** the Story points field (several when your projects use different processes), what Resolved
   counts as, the date fields with their time zone, the work item types that count as another kind, and the boards.
 - **GitHub:** the issue types and labels that count as a kind, and what a Status means (step 21).
-- **Boards to read**, for Jira and Azure DevOps, starts with every board switched off. Switch on the ones you want in
+- **Jira: boards** and **Azure DevOps: boards** start with every board switched off. Switch on the ones you want in
   the board view. Items are synced from the whole project either way. A GitHub Project's board is read with the Project.
 
 A change here changes nothing in Jira, Azure DevOps or GitHub. It starts a full sync, because every item is read differently
@@ -282,7 +259,7 @@ For Jira, the **start date field** is the timeline's "Start date"; without it is
 
 You enter the AI models on the same page, in steps 12 and 13.
 
-**e. Who you are.** **Mine** in the filters and the agent's "me" go by which person you are in each tool. You don't
+**e. Who you are.** Your own name at the top of the **Assignee** filter, the agent's "me" and what you're notified about go by which person you are in each tool. You don't
 have to say: the sync asks each tool whose read token it is, and takes that person as you. Under each connected
 tool on **Settings**, **Connections**, **This is me** shows who was found, as "Your Name (the read token's owner)".
 It appears once the connection has been read, so give a new connection a couple of minutes, or start the sync from
@@ -308,24 +285,30 @@ the same ones **Settings**, **Mapping** offers:
 ```
 Jira:
   ok   Reach the site: https://example.atlassian.net
-  ok   Read the field list: 412 fields
+  ok   Read the field list: 7 fields
   ok   Read the fields of SHOP: 12 fields of its own on 4 issue types
   ...
 
 For the mapping, on Settings, under Mapping. The worker fills these in by itself at a tool's first read; the boards are yours to pick there:
 
-  jira:
-    storyPointsField: customfield_10016   # "Story point estimate"
-    sprintField: customfield_10020
-    rankField: customfield_10019
-    startDateField: customfield_10015   # "Start date"
-  jiraBoards: []   # pick from these:
-    # 42: "SHOP board" (scrum, SHOP)
-  azureDevOps:
-    storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints   # used by User Story in Phoenix
-    boards:   # pick from these:
-      # - { project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }
+  Jira:
+    Story points field: customfield_10016 ("Story point estimate"), customfield_10028 ("Story Points")
+    Sprint field: customfield_10020 ("Sprint")
+    Rank field: customfield_10019 ("Rank")
+    Start date field: customfield_10015 ("Start date")
+    Boards, by id:
+      42: "SHOP board" (scrum, SHOP)
+      43: "SHOP support" (kanban, SHOP)
+  Azure DevOps:
+    Story points field: Microsoft.VSTS.Scheduling.StoryPoints
+    Boards, by project, team and backlog:
+      "Phoenix", "Phoenix Team", "Stories"
+      ...
+
+Everything could be read. Next: start sluis, and run the full sync from Settings, Background jobs.
 ```
+
+That's what it prints on the sample data (`CONNECTORS_MODE=fixtures`); on your tools the names and numbers are yours.
 
 Fix what a line says on the Settings page and run it again until every line says `ok`. It only reads: the tools,
 and the settings from the data folder.
@@ -366,6 +349,12 @@ curl http://localhost:5173/api/meta
 `lastError` per project in that response says what went wrong in the latest sync, if anything. If a port is taken,
 set `PORT`, `INTERNAL_PORT` or `AGENT_PORT` in `.env`: the backend uses 8780, 8781 and 8790 on 127.0.0.1.
 
+**Tracing:** set `OTEL_EXPORTER_OTLP_ENDPOINT` to an OpenTelemetry collector's address, in `.env` for `pnpm dev` or
+in the shell for `pnpm desktop`. sluis then sends its traces and metrics there, and the agent its own
+(`docs/notes/observability.md`). Without it nothing leaves the machine, and the log goes to the console.
+
+`docs/runbook.md` has rotating tokens, re-syncing, lost keys, the log, and Reset.
+
 ### 9. Record real fixtures
 
 The connector tests run on fixtures written by hand from the documentation. Once your tokens work,
@@ -388,13 +377,7 @@ fields once you record again.
 
 ### 10. Open the app
 
-With `pnpm dev` running:
-
-```bash
-pnpm dev
-```
-
-Then open <http://localhost:5173>. Every view is its URL, so you can bookmark or send any of them. No tokens yet?
+With `pnpm dev` running (step 2, or step 5b on your own tools), open <http://localhost:5173>. Every view is its URL, so you can bookmark or send any of them. No tokens yet?
 `CONNECTORS_MODE=fixtures` syncs the recorded fixtures (step 2).
 
 Editing needs the write tokens from step 11, pasted into Settings. With `CONNECTORS_MODE=fixtures`, edits go to a pretend
@@ -410,7 +393,7 @@ the desktop app's window on a Mac and Linux, runs `e2e/webkit.spec.ts`.
 Editing, dragging cards, creating, linking and deleting items need a second token per tool, one that can write.
 That's Jira and Azure DevOps: GitHub's items can't be changed from the app yet (step 21). Only
 the app's window can have it used, and only when you click: Save, a drop on the board, Create, Delete, or Apply. The
-background jobs keep the read-only token, and the agent (milestone 6) never gets either.
+background jobs keep the read-only token, and the agent (step 12) never gets either.
 
 **Try it on a test project first**: an Azure DevOps organization and a Jira site of your own, with nothing in them that matters, are
 fine for this. A delete in Jira is permanent.
@@ -468,9 +451,9 @@ editing, moving, reordering, and deleting, which sends an item to the Recycle Bi
 ([Microsoft](https://learn.microsoft.com/en-us/azure/devops/boards/backlogs/remove-delete-work-items)). The app
 never destroys an item for good.
 
-**c. Paste them into Settings.** Open **Settings**, then **Secrets**. Select **Add** beside `jira.write` or
-`azure-devops.write`, paste the token, set the day it runs out, and save. This works the same in `pnpm dev` and in
-the app, and needs no restart: the writers follow at once. Under **Connections** the block's badge changes from
+**c. Paste them into Settings**, as the start of this step says: at the tool's **write token** row, or under
+**Settings**, **Secrets**, with **Add** beside `jira.write` or `azure-devops.write`. This works the same in
+`pnpm dev` and in the app, and needs no restart: the writers follow at once. Under **Connections** the block's badge changes from
 Read-only to Connected.
 
 Without a tool's write token, editing an item of that tool says so, and everything else keeps working.
@@ -484,9 +467,7 @@ and up or down within one, create an item, link two items, then delete one. Each
 seconds, and in the app in the item's details under **Activity** (click the item to open them), where a field change
 has a **Revert** button.
 
-**To rotate a token:** create a new one the same way, select **Replace** beside its name under **Settings**,
-**Secrets**, paste it, set the new day it runs out, save, and revoke the old one. Nothing restarts.
-`docs/runbook.md` has the same steps.
+**To rotate a token:** `docs/runbook.md`, "Rotate a token". Nothing restarts.
 
 ### 12. Turn on the agent
 
@@ -561,9 +542,9 @@ Its drafts wait for you in each item's details, where you apply or discard them.
    A memory is said to the model at every press of that field's button, so keep it short: a task of at most 2,000
    characters and, in all, 1,000 characters to keep in mind. It isn't a setting and isn't in `settings.jsonc`: the
    agent may propose a change to a memory and can never change a setting. The settings that go with it are under
-   **Settings**, **AI**, **Memories**: **General knowledge** (section 5), **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
+   **Settings**, **AI**, **Memories**: **General knowledge** (item 5 below), **Field agents** (off, no field shows a button and the memories wait as they are), **Ask before
    saving a memory** (off, a change the agent proposes is saved at once, and Memories says what it changed; turning
-   it off in the file wants your yes in the app first, as section 5 says), and **Model calls at a field** (how often
+   it off in the file wants your yes in the app first, as step 5c says), and **Model calls at a field** (how often
    a press may call the model: by itself 3, or 5 while a tool of an MCP server is on; fewer is quicker, more lets it
    read more items first).
 
@@ -653,7 +634,7 @@ what was measured.
 **AI**, **MCP servers**, where sluis is the first row, built in. Open it and untick a tool or a group (Read, Draft,
 Show); another client and a terminal's program no longer get it from their next message, and the chat keeps its own.
 
-### 13. Duplicates and tracing
+### 13. Duplicates
 
 **Duplicates** are found one item at a time: **Scan for duplicates** in an item's details (or ask the agent
 whether an item is tracked twice) compares it with every open item, by meaning and by words, shows the ten
@@ -686,12 +667,6 @@ or `.env`, not from Settings:
 ```bash
 EMBED_BASE_URL=http://127.0.0.1:8080/v1 LLM_BASE_URL=http://127.0.0.1:8080/v1 LLM_API_KEY=… pnpm eval:duplicates -- --data live
 ```
-
-**Tracing:** set `OTEL_EXPORTER_OTLP_ENDPOINT` to an OpenTelemetry collector's address, in `.env` for `pnpm dev` or
-in the shell for `pnpm desktop`. sluis then sends its traces and metrics there, and the agent its own
-(`docs/notes/observability.md`). Without it nothing leaves the machine, and the log goes to the console.
-
-`docs/runbook.md` has rotating tokens, re-syncing, lost keys, the log, and Reset.
 
 ### 14. Run it as one process on this machine
 
@@ -792,9 +767,10 @@ PLAN.md M27, step 7). Step 18 puts all three in a release.
 4. **Open it**: `open apps/desktop/shell/src-tauri/target/release/bundle/macos/sluis.app`. It starts its own
    backend and opens one window on it; quitting stops everything it started. If the backend can't start, the
    window says why, with its last lines.
-   - The store's shape keeps its data in the app's own container, `~/Library/Containers/cloud.smeding.sluis`: the
-     database, the two keys and `backend.log`. It can't read or write anywhere else.
-   - The cask's shape isn't sandboxed and keeps it in `~/Library/Application Support/cloud.smeding.sluis`. Its first
+   - The store's shape keeps its data in the app's own container, `~/Library/Containers/cloud.smeding.sluis`, and
+     can't read or write anywhere else. In it are the data folder, `data`, with the database and the two keys, and
+     `backend.log` beside it. `docs/runbook.md`, "Where things are", has the whole path for each system.
+   - The cask's shape isn't sandboxed and keeps both in `~/Library/Application Support/cloud.smeding.sluis`. Its first
      start moves the store's data there from the container, once (PLAN.md M27, step 9e); macOS may ask whether sluis
      may use another app's data first. If the move fails, the window says why and what to move by hand, and sluis
      starts nothing until it's done.
@@ -817,7 +793,7 @@ gh run download --name sluis-windows-installer
 That gives `sluis_<version>_x64-setup.exe` and its update signature (`.sig`), kept with the run for 30 days. The
 build needs the update key in the repository's Actions secrets (step 16) and stops at its start without it. The
 installer isn't signed for Windows, so Windows warns before it runs it the first time (**More info**, **Run anyway**). It installs for you alone, without asking for an
-administrator, and keeps its data in `%APPDATA%\cloud.smeding.sluis`: the database, the two keys and `backend.log`.
+administrator, and keeps its data in `%APPDATA%\cloud.smeding.sluis`: the data folder, `data`, with the database and the two keys, and `backend.log` beside it.
 WebView2, which draws the window, is part of Windows 11; on Windows 10 the installer fetches it.
 
 Building it means accepting Microsoft's license terms for the C runtime and Windows SDK that cargo-xwin fetches (accepted
@@ -864,8 +840,8 @@ date the way VS Code's do: the app itself only says a new version is out.
   Mac's and Windows' copies do, when it's somewhere you can write.
 
 The packages put `sluis` in the desktop's app list. Built on Ubuntu 24.04, they need a system as new: glibc 2.39 or
-newer, so Ubuntu 24.04, Debian 13, Fedora 40 and later. Data goes in `~/.local/share/cloud.smeding.sluis`: the database,
-the two keys and `backend.log`. On a Linux machine of your own, x86_64, the same build is `pnpm desktop:app linux`, with
+newer, so Ubuntu 24.04, Debian 13, Fedora 40 and later. Data goes in `~/.local/share/cloud.smeding.sluis`: the data folder,
+`data`, with the database and the two keys, and `backend.log` beside it. On a Linux machine of your own, x86_64, the same build is `pnpm desktop:app linux`, with
 Rust, `cargo install tauri-cli --version 2.12.6 --locked`, on Ubuntu or Debian
 `sudo apt-get install build-essential pkg-config file libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev`, and the update
 key as in step 16.
@@ -883,7 +859,7 @@ which holds the record to rule 5's AppImage list (CLAUDE.md).
 
 ### 16. The update key
 
-The app will update itself (PLAN.md M27, step 9), and it takes an update only when it's signed with this key: an
+The app updates itself (PLAN.md M27, step 9), and it takes an update only when it's signed with this key: an
 installed app trusts this key and no other, and the check can't be turned off. So it's made once, and kept. **If it's
 lost, every installed copy has to be installed again by hand**, with a new key. Make it on the Mac, which has Tauri's
 command line (step 15):
@@ -1019,7 +995,7 @@ nothing of yours is mounted, and files come out only as downloads when you ask. 
    `brew install minikube kubectl vfkit`, then `minikube start --driver=vfkit --cni=calico`. Calico is what makes
    a pod's network limit hold; without it Minikube accepts the limit and does nothing with it, and a terminal
    started there says so above its screen. `kubectl config get-contexts` then lists `minikube`.
-2. **Find the cluster**: **Settings**, **Terminals**. **kubectl's files** is
+2. **Find the cluster**: **Settings**, **Terminals**. **kubectl's file** is
    `~/.kube/config` to start with, written as `KUBECONFIG` is, so several files go with `:` between them
    (`;` on Windows, where `~` is your user folder, `C:\Users\<you>`). The
    clusters of those files are listed below it, each with what it signs in with, never the sign-in itself.
@@ -1107,7 +1083,7 @@ An MCP server you add gives the chat and the fields' agents its tools beside the
 hard rules 3 and 8). It isn't sluis: a tool you switch on does what its server does, at once, when an agent calls
 it, with no draft and without asking you. With a browser signed in to Jira, Azure DevOps or GitHub, that includes
 changing them. sluis adds no server and switches on no tool by itself. A terminal gets them too, at your tick
-(step 6 below).
+(item 6 below).
 
 1. **Add it**: **Settings**, **AI**, **MCP servers**, **Add servers**, and paste a config as other programs write it.
    Playwright MCP, a browser, with a version in place of `@latest` so an update doesn't change its tools under
@@ -1217,6 +1193,8 @@ first column.
 
 ### Troubleshooting
 
+**Connecting a tool, and `pnpm sync:check`**
+
 | What you see | What to do |
 |---|---|
 | `Jira has nothing at /rest/api/3/serverInfo` | The cloud id in the Jira Address on the Settings page is wrong. Check it against `_edge/tenant_info` |
@@ -1230,18 +1208,43 @@ first column.
 | `Azure DevOps has nothing at ...` | Check the Organization on the Settings page, then the spelling of the project name |
 | `doesn't hold sprints` | Jira's **Sprint field** on **Settings**, **Mapping** points at the wrong field. The right one is under **Found** there |
 | `Jira's fields aren't known yet`, or `Azure DevOps's fields aren't known yet` | sluis looked in the tool and couldn't fill in its part of the mapping; the message says why. Fill the fields in on **Settings**, **Mapping**, or fix what it couldn't read and select **Look again** |
+| A token "was sealed with another key" | `settings.key` or `write.key` in the data folder changed or was lost. Nothing else is lost: `docs/runbook.md`, "The keys are lost or changed" |
+
+**If scoped Jira tokens don't work out:** a classic token works everywhere. Select plain **Create API
+token** in step 3 and set the Jira Address on the Settings page to `https://<your-site>.atlassian.net`. The catch is that it
+isn't read-only: Jira lets it do anything your account can. The sync's HTTP client still refuses to
+send anything but reads, but the token itself is no longer the safeguard, so treat it as a stopgap.
+
+**Syncing, and what shows**
+
+| What you see | What to do |
+|---|---|
+| Nothing syncs, and the app says "Nothing is connected yet" | No connection is saved. Open Settings and connect a tool: step 5c |
 | `The read of X found nothing, but we hold items for it` | The token lost access to that project. Nothing was marked removed. Fix the access; the next sync recovers |
 | A person shows up twice | Their email is hidden in one tool, so nothing joins the two. In Jira that's their profile's visibility setting |
+| The board says items aren't on a board | No boards switched on yet. **Settings**, **Mapping** lists them at **Jira: boards** and **Azure DevOps: boards**. Saving reads everything again |
+
+**Starting sluis**
+
+| What you see | What to do |
+|---|---|
 | `relation "..." does not exist` | sluis runs its migrations when it starts: start it again. If it says the same, its log says which migration failed |
 | A page says "sluis only answers its own window" | It was opened without this run's key, or with an earlier run's. Open the address the last start printed, or the app itself |
 | A tool says `sluis is already running on` the folder | `pnpm dev`, `pnpm desktop` or the app has it open. Stop that one first: two can't share a data folder |
 | sluis won't start: the data `was last opened by sluis X, which changed its database` | You started an older sluis on data a newer one changed. Install X or newer again, or put back the copy it kept beside the data folder (`data-before-X`): `docs/runbook.md`, "After an update" |
 | `Couldn't keep a copy of … so nothing in it was changed` | A new version copies the data folder before it changes the database, and there was no room for the copy beside it, or no right to write there. Make room and start again: `docs/runbook.md`, "After an update" |
-| The board says items aren't on a board | No boards switched on yet. **Settings**, **Mapping** lists them under **Boards to read**. Saving reads everything again |
-| Nothing syncs, and the app says "Nothing is connected yet" | No connection is saved. Open Settings and connect a tool: step 5c |
-| A token "was sealed with another key" | `settings.key` or `write.key` in the data folder changed or was lost. Nothing else is lost: paste the token again on the Settings page. To keep the old ones, put the old file back with sluis stopped |
+
+**The agent**
+
+| What you see | What to do |
+|---|---|
 | There's no agent: no sidebar, no Ask the agent | AI is off, which it is until a chat model is set, its address and its name: Settings, AI (step 12) |
 | The agent says "AI is off" | The chat model was taken out on the Settings page meanwhile. Set it again there, in AI (step 12) |
+
+**Changing items**
+
+| What you see | What to do |
+|---|---|
 | Saving says the app can't change items in Jira or Azure DevOps | That tool's write token isn't set. See step 11 |
 | Saving says the app can't change GitHub items yet | That isn't built yet: GitHub's items are only read. Change the issue on GitHub (step 21) |
 | `Jira rejected the write token` | It expired or was copied wrong, or it's a classic token. With the `api.atlassian.com` address, both Jira tokens have to be scoped |
@@ -1249,20 +1252,10 @@ first column.
 | `Jira's workflow has no transition from X to Y` | The workflow doesn't allow that move in one step. Move it in Jira through a status in between, or change the workflow |
 | `the account behind ... has no permission for this` | The token is fine, but the account lacks a project permission. Step 11a shows how to see which |
 | A dialog says someone changed the item since you opened it | Someone edited it in the tool, or the sync brought in a newer version. It shows both versions: apply yours anyway, or discard it |
-| Settings, Terminals: a cluster "Doesn't answer" | The cluster isn't running (`minikube status`; `minikube start` again), or kubectl's file now has another address for it: switch it on again |
-| Settings, Terminals: "isn't made ready for terminals" | Make it ready's first command wasn't run on that cluster, or ran on another one: step 19, part 3 |
-| A terminal, or a cluster's line in Settings, says its cluster "doesn't hold a terminal to its network" | The cluster accepts a NetworkPolicy and does nothing with it: a container reached the cluster's own API, which no pod's network allows, the internet included. Until it has a network plugin that enforces them, a terminal there can only have the internet. On Minikube, make it again with `--cni=calico` (that removes what's on it), then **Test again** under the cluster |
-| Settings, Terminals: "Couldn't test its network" | The test container didn't run or didn't finish: the cluster couldn't fetch `busybox`'s image, or had no room. What was known before stays. **Test again** once the cluster is ready |
-| "sluis ended …, since this terminal was close to its … of memory" | One command in it used the most as its memory ran out, so sluis ended that one, and the terminal goes on. If it needs that much, give the pod more under **Memory** in Settings, Terminals, and start a new terminal; or have the command do less at once, such as a test run with fewer workers |
-| A terminal "ran out of memory, and the cluster ended it" | Its programs needed more than its pod may use. Give the pod more under **Memory** in Settings, Terminals, and start it again: one that runs keeps what it started with |
-| A terminal doesn't start: "has no room for it" | The namespace's quota is given out. Remove a terminal you're done with, also one that ended, give its pod less memory, or raise the quota: step 19, part 4 |
-| A terminal stays at "Fetching the image" | The cluster is pulling the image, which can take minutes the first time. A wrong name ends it as failed, in the cluster's words |
-| An Azure DevOps save fails on the item's revision | Same as above: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |
+| An Azure DevOps save fails on the item's revision | The same, a moment later: the item changed in the tool in the second between the app's check and its write. Reload the item and try again |
 
-**If scoped Jira tokens don't work out:** a classic token works everywhere. Select plain **Create API
-token** in step 3 and set the Jira Address on the Settings page to `https://<your-site>.atlassian.net`. The catch is that it
-isn't read-only: Jira lets it do anything your account can. The sync's HTTP client still refuses to
-send anything but reads, but the token itself is no longer the safeguard, so treat it as a stopgap.
+**Terminals**: a cluster that doesn't answer or isn't made ready, a network it doesn't hold a terminal to, a terminal
+that doesn't start or ran out of memory, and sluis's MCP server in one: `docs/runbook.md`, "Terminals".
 
 ### Commands
 
@@ -1276,6 +1269,7 @@ pnpm lint              # eslint + dependency-cruiser + knip (unused files, expor
 pnpm test              # vitest in every package, on PGlite in memory
 pnpm test:e2e          # Playwright against the web app, on the sample data
 pnpm license:check     # fails on any dependency outside the allowed licenses
+pnpm license:rust      # lists the shell's Rust packages with their licenses for that check, after a change to Cargo.toml or Cargo.lock (step 15)
 pnpm db:generate       # drizzle-kit: a migration from schema changes; sluis applies it when it starts
 pnpm sync:check        # try every read, and print what the mapping can take (reads pnpm dev's folder: stop pnpm dev first)
 pnpm sync:verify       # compare counts with the tools (same)
@@ -1283,5 +1277,6 @@ pnpm fixtures:record   # record scrubbed real responses for the tests (same)
 pnpm eval:agent        # ask the agent evals/agent/cases.yaml against LLM_BASE_URL and LLM_MODEL from the shell; prints a pass rate
 pnpm eval:memories     # whether a field's memory changes what its agent writes, and (`-- --ask`) whether it asks first; the same model from the shell
 pnpm eval:fields       # press the agent's button at the fields in evals/agent/fields.yaml on the sample data; the same model from the shell
+pnpm eval:learning     # whether `/learn` keeps what's worth keeping from the conversations in evals/agent/learning.yaml, and only that; the same model from the shell
 pnpm eval:duplicates   # duplicate detection on sample or live data (EMBED_*, LLM_*, JUDGE_REASONING_EFFORT from the shell or .env), checked against docs/notes/duplicate-test-data.md
 ```

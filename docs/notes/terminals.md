@@ -7,11 +7,13 @@ qwen-code and or other tools to start tasks", with "I was thinking to use contai
 button with a terminal icon between Planning and Activity that opens "a terminalpage where you
 can manage multiple (running) terminals".
 
-Nothing is built but a prototype of the page (sample terminals, a drawn screen). This is what
-was read and checked for the plan, `PLAN.md` M31. **Kubernetes only since 2026-12-13**
-("Kubernetes only", below): what's said here about Docker's API, Podman and remotes of three
-kinds is how the plan read before, kept for the record. It follows on "Handing a task to another
-harness" in `docs/notes/skills.md`, which was left for a milestone of its own.
+**Built**: terminals are in every release since 0.64.0 (`PLAN.md` M31). The code that talks to a cluster is
+`packages/clusters`, the terminals' part of the api is `apps/api/src/terminals`, and `docs/code-map.md` has
+the rest under Terminals. This note is what was read, tried and measured for it, in the order it happened,
+so its first sections are from before anything ran: from "The first box, on Minikube" on, it's what was
+tried. **Kubernetes only since 2026-12-13** ("Kubernetes only", below): what's said before that about
+Docker's API, Podman and remotes of three kinds is how the plan read then. It follows on "Handing a task to
+another harness" in `docs/notes/skills.md`.
 
 ## What changed since that note
 
@@ -32,93 +34,51 @@ What stays true from it: a work item's text is other people's and ends up in fro
 with a shell; sluis sees nothing of what a program in a terminal does; and a sign-in I give a
 container myself (a git remote, `az login`) is in its reach.
 
-## ContainerSSH (checked 2026-12-12)
+## Considered and dropped: ContainerSSH, Docker's own API, a shell on the machine (2026-12-12)
 
-An SSH server that starts a container for every connection: who signs in gets a shell in a
-container of their own, on Docker or Kubernetes. Version 0.6.1 of 2026-10-29, Apache-2.0, a
-CNCF sandbox project, its repository pushed to on 2026-12-11. Its releases carry binaries for
-Linux, macOS (amd64 and arm64), Windows and FreeBSD. The manual at the `v0.6` address is still
-the 0.5.0 one.
+Three ways to a terminal in the window were weighed first, from their documentation alone: the Mac had no
+`docker`, `podman` or cluster then, so none of this was tried.
 
-What its manual says, that matters here:
+- **A. The runtime's own API**: Docker's Engine API on a socket, or what serves it (Podman, Colima, Rancher
+  Desktop). sluis starts nothing, and a terminal is still there after sluis restarts, since the container
+  is the runtime's. Proposed first; dropped on 2026-12-13 for Kubernetes alone ("Kubernetes only", below),
+  whose API gives the same.
+- **B. Over SSH, with ContainerSSH behind it**: an SSH server that starts a container for every connection.
+  Dropped on 2026-12-13 ("On a cluster", below): its container ends with its connection, where a terminal
+  should go on when sluis quits and keep its files until I fetched them.
+- **C. A shell on the machine**, on a pseudo-terminal of sluis's own (`node-pty`, or Rust's `portable-pty`
+  in the shell). Out from the start: it's a program with my rights, with the data folder's keys in reach.
+  Hard rule 9 says so since.
 
-- **It has no users of its own.** "ContainerSSH does not have a built-in user database. It
-  needs to use external services to verify user credentials, such as a webhook, OAuth2, or
-  Kerberos." A password or a public key is checked by a webhook; there's no list of keys in
-  its configuration. So a second server answers for every sign-in. The quick start's one
-  accepts any password and says "Only use it for testing".
-- **What a connection gets comes from a second webhook**, the configuration server: the image,
-  the mounts and the environment, per connection.
+What was read about ContainerSSH (0.6.1 of 2026-10-29, Apache-2.0, a CNCF sandbox project; the manual at the
+`v0.6` address was still the 0.5.0 one):
+
+- **It has no users of its own.** "ContainerSSH does not have a built-in user database. It needs to use
+  external services to verify user credentials, such as a webhook, OAuth2, or Kerberos." So a second server
+  answers for every sign-in, and a third call, the configuration server, says what a connection gets: the
+  image, the mounts and the environment.
 - **Backends: `docker`, `kubernetes`, `sshproxy`.** Podman isn't named.
-- **A container lasts as long as its connection.** `execution.mode` is `connection` (a
-  container per SSH connection, programs run in it as `docker exec` would) or `session` (one
-  per session). The manual describes no way for a container to go on after its connection
-  ends, or to come back to one.
-- **Its agent belongs in the image** (`agentPath`): files and environment from the webhooks and
-  port forwarding depend on it, and switching it off is "not recommended".
-- **It can record a session** (the audit log: its own binary format, or asciinema "for
-  entertainment purposes only"), to S3 or a folder.
+- **A container lasts as long as its connection.** `execution.mode` is `connection` or `session`; the manual
+  describes no way for a container to go on after its connection ends, or to come back to one.
+- **Its agent belongs in the image** (`agentPath`): files and environment from the webhooks and port
+  forwarding depend on it.
+- **It can record a session** (the audit log), to S3 or a folder.
 
-What it would take in sluis: the ContainerSSH binary for each system (carried in the app and
-signed, or installed by me), a host key, the two webhooks served by sluis's backend, an SSH
-client in the backend (`ssh2`), and the terminal in the page. Behind all of it ContainerSSH
-calls the same Docker API sluis can call itself.
+What it's good at is what sluis doesn't need: many users, each kept to their own container, behind a
+sign-in.
 
-What it's good at is what sluis doesn't need on one machine, many users, each kept to their own
-container, behind a sign-in. Where it does fit is **another machine**: a server or a cluster
-that runs the containers, with sluis as an SSH client and nothing else. Then sluis starts
-nothing here and needs no container runtime here.
+What was read in Docker's Engine API reference (version 1.57):
 
-## On this machine (2026-12-12)
-
-No `docker`, `podman`, `orb`, `colima` or `devcontainer`. `claude` and `qwen` are installed on
-the Mac itself, and `ssh` is the system's. So nothing below was tried: not a container, not an
-attach. The plan's first box is the trying.
-
-## Three ways to a terminal in the window
-
-| | A. The runtime's own API | B. Over SSH, ContainerSSH behind it | C. A shell on the machine |
-|---|---|---|---|
-| What sluis talks to | Docker's Engine API on a socket of this machine (Docker, or what serves its API: Podman, Colima, Rancher Desktop) | An SSH server I named; ContainerSSH starts the container | A pseudo-terminal of its own (`node-pty`, or Rust's `portable-pty` in the shell) |
-| What sluis starts here | Nothing: a call on a socket | Nothing, when the server is elsewhere; ContainerSSH itself, when it's here | A shell with my rights |
-| New parts | A small client for nine calls | ContainerSSH, its two webhooks, a host key, an SSH client | A native module per system |
-| A terminal after sluis restarts | Still there: the container is the runtime's, and attaching replays what it wrote | Gone: the container ends with its connection | Gone |
-| Where it can run | This machine | This machine or any other | This machine |
-| The data folder's keys | Out of reach: not mounted | Out of reach | In reach |
-| Needs here | A container runtime | An SSH server somewhere, and a runtime there | Nothing |
-
-C is out: it's the program with my rights that the earlier note stopped at. A and B don't
-exclude each other. Both give the page the same thing, bytes both ways and a size, so "where
-terminals run" can be one seam with two kinds behind it.
-
-**Proposed at first** (see "Refined the same day" below for what became of it): A first, and B
-as a later step for terminals on another machine. On one machine
-ContainerSSH adds three parts in front of an API sluis can call directly, and takes away what
-"manage multiple running terminals" most needs: a terminal that's still there after the
-window, or sluis, went away. Mine to decide, and the plan says what changes if it's B.
-
-## The Docker Engine API (read 2026-12-12, version 1.57; nothing tried)
-
-No longer planned: Kubernetes only, since 2026-12-13.
-
-Confirmed in its reference:
-
-- `POST /containers/create` takes `Tty`, `OpenStdin`, `Labels`, `Env`, `Cmd`, and
-  `HostConfig.Binds` and `Mounts`.
-- `POST /containers/{id}/attach` "hijacks the HTTP connection to transport stdin, stdout, and
-  stderr on the same socket"; with a TTY the stream is the terminal's own bytes, not
-  multiplexed; `logs` replays what was written before.
-- `POST /containers/{id}/resize` takes `h` and `w`.
-- `GET /containers/json` filters by `label`.
-- `POST /exec/{id}/resize` exists. Nothing was found that attaches a second time to a program
-  started with `exec`, which is why a terminal is its container's own first program here, not
-  an `exec` in a container that idles.
-
-Not confirmed from the pages read, so for the first box to try: `PUT
-/containers/{id}/archive` (a file put into a container), whether `host.docker.internal`
-reaches what listens on this machine's 127.0.0.1 only (sluis's own ports do), and the same
-calls against Podman, whose service offers "a compatibility layer offering support for the
-Docker v1.40 API" on a socket.
+- `POST /containers/create` takes `Tty`, `OpenStdin`, `Labels`, `Env`, `Cmd`, and `HostConfig.Binds` and
+  `Mounts`.
+- `POST /containers/{id}/attach` "hijacks the HTTP connection to transport stdin, stdout, and stderr on the
+  same socket"; with a TTY the stream is the terminal's own bytes, not multiplexed; `logs` replays what was
+  written before.
+- `POST /containers/{id}/resize` takes `h` and `w`; `GET /containers/json` filters by `label`.
+- `POST /exec/{id}/resize` exists. Nothing was found that attaches a second time to a program started with
+  `exec`, which is why a terminal is its container's own first program, on Kubernetes too, and not an
+  `exec` in a container that idles.
+- Podman's service offers "a compatibility layer offering support for the Docker v1.40 API" on a socket.
 
 ## Refined the same day: remotes, copies, tokens
 
@@ -283,29 +243,20 @@ any website, and nothing runs on it.
   same program again; it's also a reason to send something at intervals.
 - A request's body is at most 100 MB on the Free and Pro plans. The copies go over a
   WebSocket, and whether that limit counts there isn't said: to try.
-- My own cluster does this with a client certificate at Cloudflare's edge, not with Access
-  ("My cluster's sign-in", below). What follows is the other way, as it was read first.
-- In front of it, Cloudflare Access with a service token, so the API isn't open to the
-  internet behind its own tokens alone: a client sends `CF-Access-Client-Id` and
-  `CF-Access-Client-Secret`, and the policy's action is Service Auth. For sluis that's two
-  more headers on every call, from two secrets: a small addition to what a remote is.
 - Not from the docs, but from how it works: the connection is encrypted to Cloudflare and
   again from the tunnel to the cluster, not end to end. So sluis checks Cloudflare's
-  certificate and not the cluster's, Cloudflare can read what passes (the task, the copies,
-  the shared secrets), and signing in with a client certificate can't work. A service
-  account's token, which is a header, does.
+  certificate and not the cluster's, and Cloudflare can read what passes (the task, the copies,
+  the shared secrets). A service account's token, which is a header, passes.
+- My own cluster does this, with a client certificate at Cloudflare's edge ("My cluster's sign-in",
+  below).
 
-**As Cloudflare's own tutorial for `kubectl` has it**: the tunnel's rule is
-`service: tcp://…:6443` with `proxyType: socks`, and on the client
-`cloudflared access tcp --hostname … --url 127.0.0.1:1234`, with `kubectl` sent through
-`HTTPS_PROXY=socks5://127.0.0.1:1234`. That is end to end, and it needs `cloudflared` running
-on my PC ("`cloudflared` will need to be installed on each user device that will connect")
-and sluis calling through a SOCKS proxy. Whether `cloudflared` runs on Windows without admin
-rights isn't said.
-
-**ContainerSSH through the tunnel** is the second kind: SSH isn't HTTP, so it needs
-`cloudflared` on my PC too. The cluster's API as a published hostname is the only one of
-these that needs nothing there.
+**Read and not taken:** Cloudflare Access with a service token in front of it (a client sends
+`CF-Access-Client-Id` and `CF-Access-Client-Secret`, and the policy's action is Service Auth), which sluis
+has no setting for; and Cloudflare's own tutorial for `kubectl`, where the tunnel's rule is
+`service: tcp://…:6443` with `proxyType: socks` and `kubectl` goes through
+`cloudflared access tcp --hostname … --url 127.0.0.1:1234` as `HTTPS_PROXY=socks5://127.0.0.1:1234`. That
+one is end to end, and needs `cloudflared` running on my PC ("`cloudflared` will need to be installed on
+each user device that will connect") and sluis calling through a SOCKS proxy.
 
 Sources: <https://developers.cloudflare.com/cloudflare-one/tutorials/kubectl/>,
 <https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/>,
@@ -1090,8 +1041,9 @@ For M33's kind test (taken out again on 2026-12-19), a `busybox:1.37.0` pod on M
   X: NXDOMAIN`, and gives no line.
 - `host.minikube.internal` is 192.168.64.1, the Mac as Minikube's machine sees it: the address a
   kind's config file names for a server on the Mac, and the one to list.
-- Then sluis's own `testKind` on the `sluis-minikube` context, through `sluis`'s namespace file,
-  took 5 seconds with the image there, and left no Job and no NetworkPolicy.
+- Then sluis's own test of a kind (`testKind`, gone with that test) on the `sluis-minikube` context,
+  through `sluis`'s namespace file, took 5 seconds with the image there, and left no Job and no
+  NetworkPolicy.
 
 ## This computer's address, as a cluster sees it (2026-12-19)
 

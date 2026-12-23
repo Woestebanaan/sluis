@@ -2,8 +2,12 @@
 
 Looked up 2026-12-09, for PLAN.md M27, step 9, after "Can you create a plan to process/function
 to upgrade the sluis application when a new version is available? take vscode as an example".
-Quotes are from the pages linked, read that day. Built so far: step 9a, the data folder across
-versions (the end of this note).
+Quotes are from the pages linked, read that day. **Built**: steps 9a to 9e (the data folder across
+versions, the plugin and its key, the shell looking, downloading and restarting, the page's part, and
+the release), and an update was taken on Windows on 2026-12-11. Step 9f, trying it on each system, is
+still open in `PLAN.md`. The code is in `docs/code-map.md`, in the
+rows for the desktop app's shell and Updates on the page; what each step found is at the end of this
+note.
 
 ## What VS Code does
 

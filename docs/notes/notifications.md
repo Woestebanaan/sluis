@@ -1,16 +1,14 @@
 # Notifications: where they come from and how they're sent
 
-**Web Push went on 2026-12-08** (PLAN.md M27, step 4): its keys, the devices and the service
-worker's side are gone from the repository. **Since 2026-12-09 the desktop app's shell shows them**
-as the system's own notifications, while sluis runs (M27, step 8; "The system's own", below). What
-this note says about the kinds, where each is spotted and the rules still holds: the worker queues
-them as before. The words are `notificationOf` in `packages/core/src/notifications.ts` (it was
-`pushPayload`). The sections on sending, devices and push services are how it was, kept as
-history, and so are the tests and files they name.
+**Built: the desktop app's shell shows them as the system's own notifications, while sluis runs**
+(since 2026-12-09; PLAN.md M27, step 8; "The system's own", below; the code is in `docs/code-map.md`, "A
+notification"). What this note says about the kinds, where each is spotted and the rules holds: the
+worker queues them as it did. The words are `notificationOf` in `packages/core/src/notifications.ts`.
+**Web Push went on 2026-12-08** (M27, step 4); a short section below says how it was.
 
-Milestone 16. What browsers and push services did was in `docs/notes/pwa.md`, which went in M27
-and is in the git history; this note is about sluis's side. Decided with me on 2026-11-13: all four kinds, all on for a new
-device, and a comment's first words only on a device where I turn that on.
+Milestone 16. What browsers and push services did was in a note of its own, `pwa.md`, which went in M27
+and is in the git history; this note is about sluis's side. Decided with me on 2026-11-13: all four kinds,
+all on, and a comment's first words only where I turn that on.
 
 A notification only reads and points into the app. It has no buttons (an Apply there wouldn't be a
 click in the app, hard rule 1) and carries no token. The lock screen gets the item's id, its title
@@ -59,7 +57,7 @@ suspending it, cancels the response's stream, and TanStack AI then aborts the ru
 Now (`apps/agent/src/turns.ts`): the chat runs on a controller of its own, and the response only
 reads from it. When the page stops reading, the turn goes on to its end, still at most
 `MAX_ITERATIONS` model calls, and stops after 10 minutes without a page. Stop is a request of its
-own, `POST /agent/chat/stop` (behind Access, on the tunnel's `/agent/chat` route), because to the
+own, `POST /agent/chat/stop`, because to the
 agent a page that stops reading looks the same as one that's gone; the web app sends it before it
 closes the stream. A new question in the same conversation stops a turn still running there.
 
@@ -73,71 +71,33 @@ forbids push, device and notify routes. One notification per turn.
 What isn't kept: the answer of a turn nobody saw. The page saves conversations, and it wasn't there.
 The drafts are in the drafts, as always.
 
-## Sending
+## How they were sent until M27: Web Push (history)
 
-The worker's `notify` job (`apps/worker/src/notify.ts`), one job per notification:
+Until 2026-12-08 the worker's `notify` job sent each notification through Web Push to every device that had
+its kind on. All of it is gone from the repository: the table of devices (`push_subscriptions`, dropped by migration 0025), the push
+keys, the api's routes for a device, the service worker's handlers, and the tests of each. How it was built
+is in this file's history (`git log -- docs/notes/notifications.md`). What was learned about push services
+still holds:
 
-- **Who gets it:** each device with the kind on (`push_subscriptions.kinds`); a test, or a retry,
-  goes to its one device. Each device gets its own payload, encrypted for it, so the comment preview
-  can differ per device.
-- **The request:** web-push 4.0.0 (MPL-2.0) encrypts the payload with the device's keys
-  (aes128gcm, RFC 8291) and builds the headers; `fetch` sends it, with a 10-second timeout. The
-  VAPID JWT (RFC 8292) is signed once per push service and reused for 6 hours, valid for 12
-  (`VapidSigner`): Apple asks not to make a new one more often than once an hour, and web-push alone
-  would sign one per send. `TTL` 24 hours (5 minutes for a test), `Urgency` normal (high for a test).
-- **The payload** (`pushPayload`): `{ v, kind, title, body, tag, open, badge }`. The tag is
-  `item:<id>` for an item, so a second notification about it replaces the first. `open` is where a
-  tap goes: an item, the drafts, or just the app. `badge` is the drafts waiting. Titles and bodies
-  are clipped, so a payload stays under 3,000 bytes; push services take 4 KB.
-- **What the answer means:**
-  - 2xx: sent; the device's failures are cleared.
-  - 404 or 410: the subscription is gone, so the device is dropped.
-  - 429, 5xx, a timeout or no connection: that device alone is tried again later, after
-    `Retry-After` (between 30 seconds and 6 hours) or 1, 5, 30, 120 and 360 minutes, six tries in
-    all.
-  - Anything else (400, 401, 403, 413): the request is wrong, so it isn't tried again; the device's
-    last error says so. A 403 usually means the push key changed: turn notifications off and on
-    again on that device.
-  - A device that has only failed for a week goes, at its next failure or in the daily check.
-- **Only push services are called.** A subscription's address must be https on a host under
-  `push.apple.com`, `fcm.googleapis.com`, `push.services.mozilla.com` or `notify.windows.com`
-  (`pushServiceOf`): the api refuses others, and the worker drops any it finds instead of calling it.
-- **Off without keys.** Without `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY` and `PUSH_SUBJECT`
-  the worker says so once and queues nothing; keys in the wrong shape stop it, with a message that
-  doesn't repeat them.
-- **Logs** name the kind, the device's id and the push service's status, never an address or a key.
+- A payload is encrypted for one device (aes128gcm, RFC 8291), and push services take 4 KB. sluis kept its
+  own under 3,000 bytes by clipping titles and bodies.
+- The VAPID JWT (RFC 8292) can be signed once per push service and used again. Apple asks not to make a new
+  one more often than once an hour; sluis used one for 6 hours, valid for 12.
+- What a push service's answer means: 2xx, sent; 404 or 410, the subscription is gone; 429, 5xx, a timeout
+  or no connection, try that device again later, after `Retry-After`; 400, 401, 403 or 413, the request is
+  wrong and trying again doesn't help. A 403 usually means the push key changed.
+- A subscription's address is https on a host under `push.apple.com`, `fcm.googleapis.com`,
+  `push.services.mozilla.com` or `notify.windows.com`. sluis called no other.
+- When a browser replaces a subscription (`pushsubscriptionchange`), the service worker has to subscribe
+  again and send the new one, or the device stops getting anything.
+- Never tried: a real push service. That needed the push keys and a device, and Web Push went before either
+  was done.
 
-## Devices
-
-`push_subscriptions` (migration 0015, app data): the address, its keys, a name from the browser's
-user agent ("iPhone", "Mac · Chrome · app"), the kinds, the comment preview, when it was made, last
-sent, failures in a row and since when, and the last error. A device's id is `push_` and the first
-32 hex digits of its address's SHA-256, so the page finds itself in the list without the api ever
-handing an address back. The same browser subscribing again keeps its id and its kinds.
-
-When the browser replaces a subscription (`pushsubscriptionchange`), the service worker subscribes
-again with the same key and posts the new one with `replaces`, so the device keeps its name and
-kinds. If Access's sign-in has expired by then, that fails, and the device turns them on again in
-the app.
-
-## Checked here, and not
-
-Unit tests: spotting each kind (`packages/core/src/notifications.test.ts`, through a real sync in
-`apps/worker/src/notify.test.ts`), the sender against a pretend push service (201, 404, 410, 429
-with `Retry-After`, 503, no connection, 403, a week of failures, a test, an address that isn't a push
-service, the JWT's claims), the api's routes (`apps/api/src/push-routes.test.ts`, and
-`/internal/turns/unseen` in `internal.test.ts`), the agent going on after its page and stopping on
-Stop (`apps/agent/src/app.test.ts`, `turns.test.ts`), and the service worker's handlers
-(`apps/web/src/sw/notifications.test.ts`). The db, api and worker suites also ran on PostgreSQL 17.
-
-Playwright (`apps/web/e2e/notifications.spec.ts`, `notifications-push.spec.ts`): the settings on
-the full site and the phone with a stand-in PushManager; a push delivered to the real service worker
-through the DevTools protocol, shown with its tag and target; and a `notificationclick` on that
-notification opening the item in the open window. Nothing can click a real notification there, so
-the event is dispatched in the worker.
-
-Never tried: a real push service. That needed the push keys and a device, and Web Push went
-before either was done (M27, step 4).
+What's still checked of the parts that stayed: spotting each kind (`packages/core/src/notifications.test.ts`,
+and through a real sync in `apps/worker/src/notify.test.ts`), `/internal/turns/unseen`
+(`apps/api/src/internal.test.ts`), and the agent going on after its page and stopping on Stop
+(`apps/agent/src/app.test.ts`, `turns.test.ts`). What's checked of the system's notifications is at the end
+of the next section.
 
 ## The system's own (M27, step 8, 2026-12-09)
 
@@ -150,8 +110,10 @@ puts the words together, and hands `{ title, body, open }` to the desktop proces
 (`apps/desktop/src/notifications.ts`). The shell asks `GET /api/notifications?after=<n>` with this
 run's key and waits there up to 25 s for one (a long poll), shows each, and asks again after the
 last number it got (`apps/desktop/shell/src-tauri/src/notifications.rs`). A click brings the window
-forward and sends the page a `sluis:open` event with where it goes, which the page follows through
-`/?item=<id>` or `/?open=drafts` without loading again (`apps/web/src/lib/shell-open.ts`).
+forward and sends the page a `sluis:open` event with where it goes, which the page follows as a link
+would, without loading again (`apps/web/src/lib/shell-open.ts` checks it, and `apps/web/src/main.tsx`
+goes there): the list with the item selected, the activity, or a terminal. Until 2026-12-23 it went
+through two addresses of their own, `/?item=<id>` and `/?open=drafts`, which are gone.
 
 Why the shell asks, and not the page: the shell runs as long as the app does, whatever the page is
 doing (loading again after a reset, say), and only the shell can show one: in the app's window the

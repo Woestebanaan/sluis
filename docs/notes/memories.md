@@ -4,7 +4,11 @@ Read on 2026-12-12 for `PLAN.md` M30 ("make another milestone for memories (simi
 hermes-agent)"). Hermes Agent is Nous Research's agent (`NousResearch/hermes-agent` on GitHub,
 "The agent that grows with you"). Its documentation moved: `hermes-agent.nousresearch.com`
 answers with a redirect to `hermesagent.com`, which the repository names as its homepage.
-Nothing of this is built in sluis.
+
+**Built**: a field's agents and the memories are in sluis since 0.62.0 (`PLAN.md` M30; `packages/memories`
+holds the store, and `docs/code-map.md` has the rest under "A field's agent and its memory" and "General
+knowledge"). The first sections are what was read before it; the ones marked built, from "`remember`" on,
+are how it went.
 
 ## What Hermes Agent does
 

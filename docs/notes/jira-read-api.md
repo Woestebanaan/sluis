@@ -123,7 +123,7 @@ burst limits, not the points-based quota.
 - Team-managed boards are `type: simple`. Status ids in the columns match those on the issues.
 - A team-managed project's issue types are Epic (1), Story (0), Task (0) and Subtask (-1). Jira's **Task
   is at the same level as Story**, so by the plan's hierarchy rule it comes through as kind `story`, while
-  its type still reads Task. `kinds: { Task: task }` in `mapping.yaml` changes that.
+  its type still reads Task. `{ Task: task }` in the mapping's kinds (the setting `mapping.jira.kinds`) changes that.
 - `priority` can be null on an issue, even with the field there.
 - A title changed in Jira reached the snapshot through a cron poll as a new version, with the old one
   closed. A deleted issue stays out of search results, so polls don't notice; the full sync marked it
