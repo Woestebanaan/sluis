@@ -22,8 +22,6 @@ export const TREE_PAGE = 50;
 const viewOptions = {
   /** The view's filters. Its limit doesn't apply: levels come a page at a time. */
   query: querySchema.default({}),
-  /** Leave out done items, and everything under them. */
-  hideDone: z.boolean().default(false),
   /**
    * For the Planning view (PLAN.md M20): each item card also says when the work below it starts
    * and ends (`below`). The graph leaves it out, and pays nothing for it.
@@ -32,9 +30,9 @@ const viewOptions = {
 };
 
 const countsSchema = {
-  /** Children that show with this view's filters and "Hide done". */
+  /** Children that show with this view's filters. */
   childCount: z.number().int(),
-  /** Children that show with "Hide done" but no filters: with filters, "3 of 40 match". */
+  /** Children without the filters: with filters, "3 of 40 match". */
   childTotal: z.number().int(),
   /** How many of all its children are done. Null when it has none. */
   rollup: z.object({ done: z.number().int(), total: z.number().int() }).nullable(),
@@ -107,11 +105,10 @@ export type TreeRevealRequest = z.input<typeof treeRevealRequestSchema>;
 export const treeRevealSchema = z.object({
   id: z.string(),
   /**
-   * Why it can't show in this view, if it can't: "done" when "Hide done" hides it (it or
-   * something above is done), "filters" when neither it nor anything below it matches.
-   * `levels` is empty then.
+   * Why it can't show in this view, if it can't: "filters" when neither it nor anything below
+   * it matches. `levels` is empty then.
    */
-  hidden: z.enum(["done", "filters"]).nullable(),
+  hidden: z.literal("filters").nullable(),
   /** Ancestors in the graph, top first, the group included. */
   path: z.array(z.string()),
   levels: z.array(treeLevelSchema),

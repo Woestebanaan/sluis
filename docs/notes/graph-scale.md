@@ -152,9 +152,10 @@ items (generator v2, 491,462 open):
 
 - **The tree is kept by triggers, not by the sync's code.** Migration 0009 adds `tree_parent`
   (the card's parent in the graph: a stored live parent, a group, or null at the top), `path`,
-  `top_id`, `done_above` (something above is done, for "Hide done" with filters) and a generated
+  `top_id`, `done_above` (something above is done, for "Hide done" with filters; dropped by
+  migration 0045 on 2026-12-23, long after "Hide done" went) and a generated
   `rank_key`. Statement-level triggers on `work_items` call `work_items_tree_refresh` for the
-  items whose parent, status, kind or tool changed, new ones, and the children of deleted ones,
+  items whose parent, kind or tool changed, that were removed or came back, new ones, and the children of deleted ones,
   with their subtrees, top down from a stored parent's own path. So every writer keeps the tree:
   a sync, the re-sync after an apply, the seeds and the tests. A loop of parents is cut at the
   item with the lowest id in it (buildTree cuts at the first in backlog order). The first fill on

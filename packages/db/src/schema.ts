@@ -113,8 +113,6 @@ export const workItems = pgTable(
     path: text("path").array().notNull().default(sql`'{}'::text[]`),
     /** The top-level card it sits under: path[1], or itself at the top. */
     topId: text("top_id"),
-    /** Something above it in the graph is done, so "Hide done" hides it. */
-    doneAbove: boolean("done_above").notNull().default(false),
     /*
      * Where the item's card sits on the board (PLAN.md milestone 11): its first placement by
      * board (source, name, id), as buildBoard picks it. Kept by triggers on placements and boards

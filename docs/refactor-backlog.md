@@ -74,6 +74,4 @@ entry when it's done.
 - **Leave alone**: `sendWrite` is nearly the same in both writers, but sharing it would put write
   code in a third file, against hard rule 2.
 
-- The tree routes (`/api/tree/*`, `packages/db/src/graph.ts`, `treeLevelsRequestSchema`) still take `hideDone`, and `work_items.done_above` is still kept by triggers, though nothing sends it since the graph's "Hide done" went (2026-11-16). Remove both together, with a migration for the column.
-
 - The index `work_items_card_parent_idx` (`packages/db/src/schema.ts`) only served the board's lanes by parent, taken out on 2026-11-26; the stacks read `tree_parent` through other indexes. Drop it with a migration, after checking with EXPLAIN that the stacks' queries (`ancestorsOf`) don't use it.

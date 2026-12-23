@@ -616,7 +616,7 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
       if (!found) return notice(`There's no ${itemRef(id)} here. It may be gone from its tool.`);
       if (found.hidden) {
         const exception: Exception = { kind: "item", id };
-        if (found.hidden !== "filters" || exceptions.has(exception)) return notice(`${itemRef(id)} doesn't match these filters, and nothing under it does. Clear the filters to see it.`, "info");
+        if (exceptions.has(exception)) return notice(`${itemRef(id)} doesn't match these filters, and nothing under it does. Clear the filters to see it.`, "info");
         if (!exceptions.add(exception)) return;
         awaited.current = id;
         return notice(spec.allItems ? `${itemRef(id)} doesn't match the filters. Showing it anyway.` : `${itemRef(id)} isn't planned, or doesn't match the filters. Showing it anyway.`, "info", {

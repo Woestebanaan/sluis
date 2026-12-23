@@ -364,7 +364,7 @@ export type ViewSpec =
 
 An item shows when it passes the filters (the flat fields and `where`) or is an exception
 (`also`), and it isn't removed. An exception beats every filter, the words, `around`, `drafted`
-and `planned`; it doesn't beat `parentId`, `limit` or the tree's `hideDone`. `where` is at most 50
+and `planned`; it doesn't beat `parentId` or `limit`. `where` is at most 50
 conditions, 4 deep; a condition is a field (`tool`, `project`, `kind`, `status`, `assignee`,
 `sprint`, `tag`, `id`, `parent`, `text`, `updated`, `start`, `end`, `drafted`, `planned`,
 `blocked`, `blocking`) with values, or without a value (`empty`). `start` and `end` are the first
@@ -1293,7 +1293,8 @@ activity page.
   graph down to it when its level is closed); pressing the middle mouse button twice on the
   canvas does the same. Done items show unless the filter bar's Status
   leaves them out; the toolbar's own "Hide done" is gone, and a link with `hideDone` opens
-  without it. It has no search box: the command menu finds items, and opening one opens the
+  without it (the tree routes' `hideDone` and the `done_above` column it read went on 2026-12-23,
+  migration 0045). It has no search box: the command menu finds items, and opening one opens the
   graph down to it (`POST /api/tree/reveal`; `/api/tree/search`, which stayed in the api unused, was removed on 2026-12-23). Filters show matches under their real parents: a card holds
   only children that match or have a match below, the chip says "3/40" (3 of 40 match), and a
   card that's only there for what's below it is dimmed. Exceptions (M21): an item the filters
@@ -2612,7 +2613,7 @@ when a filter changes and aren't remembered with the filters. What it does is in
   children, so a card with 400 children costs one id in the URL, and a child a sync adds shows too.
 - [x] What an exception beats: every filter of the filter bar, the words, `around`, `drafted` and
   the Planning view's "Only planned items" (the row shows without a bar). What it doesn't: an item
-  that's removed, `parentId`, the api's `hideDone`, and `limit`. Without filters, exceptions change
+  that's removed, `parentId`, the api's `hideDone` (removed on 2026-12-23), and `limit`. Without filters, exceptions change
   nothing and the views read as they did (`isFiltered` stays false).
 - [x] One place in SQL: `filtersOf` (`packages/db/src/query.ts`) gives "the filters, or an
   exception", so the graph, the board, the list, the agent's search and its counts follow.

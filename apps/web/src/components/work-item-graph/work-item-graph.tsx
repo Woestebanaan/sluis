@@ -346,8 +346,8 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
       if (!found) return notice(`There's no ${itemRef(target.id)} in the graph. It may be gone from its tool.`);
       if (found.hidden) {
         const exception: Exception = { kind: "item", id: target.id };
-        // An exception shows, so this is "Hide done", or an answer from before the view had it.
-        if (found.hidden !== "filters" || exceptions.has(exception)) {
+        // An exception shows, so this is an answer from before the view had it.
+        if (exceptions.has(exception)) {
           return notice(`${itemRef(target.id)} doesn't match these filters, and nothing under it does. Clear the filters to see it.`, "info");
         }
         if (!addException(exception)) return;

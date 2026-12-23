@@ -1,7 +1,7 @@
 /**
  * The graph a level at a time (PLAN.md milestone 9; the query shapes and their timings at a
  * million items are in docs/notes/graph-scale.md). The tree itself is stored with each item
- * (tree_parent, path, top_id, done_above; migration 0009), so a level is one index range in
+ * (tree_parent, path, top_id; migration 0009), so a level is one index range in
  * the tree's order, and a filtered level is the matches grouped by the card they sit under.
  * The links between the cards on the canvas come separately (readTreeLinks), for its dashed lines.
  *
@@ -89,16 +89,15 @@ function readCursor(text: string): Cursor {
 }
 
 // ---------------------------------------------------------------------------
-// The view: filters and "Hide done"
+// The view: its filters
 // ---------------------------------------------------------------------------
 
 interface View {
   plan: CompiledQuery;
   aroundIds?: ReadonlySet<string> | undefined;
-  hideDone: boolean;
   /** Anything beyond the default statuses. Without filters a level is a plain index range. */
   filtered: boolean;
-  /** What shows: the items that pass the filters or are exceptions, and with "Hide done" nothing done at or above them. Live items only. */
+  /** What shows: the items that pass the filters or are exceptions. Live items only. */
   match: SQL;
   /** With exceptions: whether an item passes the filters itself, to tell it from an exception. Absent without exceptions, when every match does. */
   passes?: SQL;
@@ -109,7 +108,7 @@ interface View {
 }
 
 /** A request's filters as SQL over the tree. The Planning view's critical path reads its items with the same (plan.ts). */
-export async function viewOf(db: Db, query: unknown, hideDone: boolean, spans = false): Promise<View> {
+export async function viewOf(db: Db, query: unknown, spans = false): Promise<View> {
   const plan = compileQuery(query as Parameters<typeof compileQuery>[0]);
   let loaded: Promise<readonly Draft[]> | undefined;
   const open = () => (loaded ??= loadOpenDrafts(db));
@@ -118,14 +117,9 @@ export async function viewOf(db: Db, query: unknown, hideDone: boolean, spans = 
   const draftedIds = plan.usesDrafted ? draftedItemIds(await open()) : undefined;
   const ids = { around: aroundIds, drafted: draftedIds, duplicates: await possibleDuplicateIds(db, plan) };
   const filtered = isFiltered(plan);
-  const match = and(
-    sql`${w.status} <> 'removed'`,
-    sql`${w.topId} IS NOT NULL`,
-    filtersOf(plan, ids),
-    hideDone ? sql`${w.status} <> 'done' AND NOT ${w.doneAbove}` : undefined,
-  )!;
+  const match = and(sql`${w.status} <> 'removed'`, sql`${w.topId} IS NOT NULL`, filtersOf(plan, ids))!;
   const passes = filtered && plan.also ? (ownFiltersOf(plan, ids) ?? sql`true`) : undefined;
-  return { plan, aroundIds, hideDone, filtered, match, ...(passes ? { passes } : {}), open, spans };
+  return { plan, aroundIds, filtered, match, ...(passes ? { passes } : {}), open, spans };
 }
 
 /**
@@ -134,9 +128,8 @@ export async function viewOf(db: Db, query: unknown, hideDone: boolean, spans = 
  */
 const showsAllUnder = (view: View, parent: string | null): boolean => view.filtered && parent !== null && view.plan.also?.childrenOf.includes(parent) === true;
 
-/** A level without filters: the live cards under `parent` (null: the top level), not done with "Hide done". */
-const plainLevelOf = (view: View, parent: string | null) =>
-  and(sql`${w.status} <> 'removed'`, parent === null ? isNull(w.treeParent) : eq(w.treeParent, parent), view.hideDone ? sql`${w.status} <> 'done'` : undefined)!;
+/** A level without filters: the live cards under `parent` (null: the top level). */
+const plainLevelOf = (parent: string | null) => and(sql`${w.status} <> 'removed'`, parent === null ? isNull(w.treeParent) : eq(w.treeParent, parent))!;
 
 const idList = (ids: readonly string[]) =>
   sql.join(
@@ -225,8 +218,7 @@ async function spansBelow(db: Db, view: View, ids: readonly string[]): Promise<M
 const countsOf = (view: View, counts: ChildCounts | undefined, matching: number | undefined) => {
   const total = counts?.total ?? 0;
   const done = counts?.done ?? 0;
-  const childTotal = view.hideDone ? total - done : total;
-  return { childCount: view.filtered ? (matching ?? 0) : childTotal, childTotal, rollup: total > 0 ? { done, total } : null };
+  return { childCount: view.filtered ? (matching ?? 0) : total, childTotal: total, rollup: total > 0 ? { done, total } : null };
 };
 
 /** Why a card shows, with filters: it passes them, it's an exception (`shows` without `passes`), or neither: something below it shows. */
@@ -290,10 +282,8 @@ async function groupCards(db: Db, view: View): Promise<TreeCard[]> {
 }
 
 /** How many groups have anything to show without filters: one index probe each. */
-async function shownGroupCount(db: Db, view: View): Promise<number> {
-  const probes = TREE_GROUP_IDS.map(
-    (id) => sql`(SELECT EXISTS (SELECT 1 FROM ${w} WHERE ${w.treeParent} = ${id} AND ${w.status} <> 'removed' ${view.hideDone ? sql`AND ${w.status} <> 'done'` : sql``}))::int`,
-  );
+async function shownGroupCount(db: Db): Promise<number> {
+  const probes = TREE_GROUP_IDS.map((id) => sql`(SELECT EXISTS (SELECT 1 FROM ${w} WHERE ${w.treeParent} = ${id} AND ${w.status} <> 'removed'))::int`);
   const [row] = await rowsOf<{ n: number }>(db, sql`SELECT ${sql.join(probes, sql` + `)} AS n`);
   return Number(row?.n ?? 0);
 }
@@ -350,7 +340,7 @@ interface Start {
 
 /** A level without filters, or one whose cards all show as exceptions (showsAllUnder): an index range in the tree's order. */
 async function plainLevel(db: Db, view: View, parent: string | null, start: Start): Promise<TreeLevel> {
-  const level = plainLevelOf(view, parent);
+  const level = plainLevelOf(parent);
   const rows = await selectCards(db)
     .where(and(level, start.key ? fromKey(start.key, start.inclusive) : undefined))
     .orderBy(...LEVEL_ORDER)
@@ -364,7 +354,7 @@ async function plainLevel(db: Db, view: View, parent: string | null, start: Star
   if (parent === null) {
     const groups = showsGroups(page, hasMore, start) ? await groupCards(db, view) : [];
     cards = topLevelPage(items, hasMore, groups, startTool(start));
-    total ??= (await countRows(db, level)) + (await shownGroupCount(db, view));
+    total ??= (await countRows(db, level)) + (await shownGroupCount(db));
   } else {
     total ??= await countRows(db, level);
   }
@@ -499,7 +489,7 @@ async function draftedTree(db: Db, view: View): Promise<DraftedTree | undefined>
 
 /** Whether a drafted item shows in this view, as the database would decide for a stored one. */
 const draftShows = (view: View, item: OverlaidItem, facts: ItemFacts | undefined) =>
-  item.status !== "removed" && (!view.hideDone || item.status !== "done") && (!view.filtered || matchesQuery(item, view.plan, view.aroundIds, facts));
+  item.status !== "removed" && (!view.filtered || matchesQuery(item, view.plan, view.aroundIds, facts));
 
 /**
  * A page with drafts applied: items drafts move away leave it, drafted values show on the
@@ -594,8 +584,8 @@ export async function readTreeLinks(db: Db, request: TreeLinksRequest): Promise<
 
 /** POST /api/tree/levels: several pages at once. Throws a ZodError for a bad request and TreeCursorError for a bad `after`. */
 export async function readTreeLevels(db: Db, request: TreeLevelsRequest): Promise<TreeLevel[]> {
-  const { query, hideDone, spans, pages } = treeLevelsRequestSchema.parse(request);
-  const view = await viewOf(db, query, hideDone, spans);
+  const { query, spans, pages } = treeLevelsRequestSchema.parse(request);
+  const view = await viewOf(db, query, spans);
   const [drafted, levels] = await Promise.all([draftedTree(db, view), Promise.all(pages.map((page) => pageOf(db, view, page.parent, page.after)))]);
   return drafted ? levels.map((level) => withDrafts(view, level, drafted)) : levels;
 }
@@ -608,7 +598,6 @@ interface Placed {
   id: string;
   path: string[];
   status: string;
-  doneAbove: boolean;
   source: Source;
   rankKey: string | null;
   priority: number | null;
@@ -626,7 +615,7 @@ async function positionOf(db: Db, view: View, parent: string | null, key: Key): 
 /** The level's item cards before `key` (all of them without one). */
 async function countLevelBefore(db: Db, view: View, parent: string | null, key: Key | undefined): Promise<number> {
   const before = key ? beforeKey(key) : sql`true`;
-  if (!view.filtered || showsAllUnder(view, parent)) return countRows(db, and(plainLevelOf(view, parent), before)!);
+  if (!view.filtered || showsAllUnder(view, parent)) return countRows(db, and(plainLevelOf(parent), before)!);
   const [row] = await rowsOf<{ n: number }>(
     db,
     sql`WITH hits AS MATERIALIZED (${hitsOf(view, parent)})
@@ -637,7 +626,7 @@ async function countLevelBefore(db: Db, view: View, parent: string | null, key: 
 
 async function readPlaced(db: Db, id: string): Promise<Placed | undefined> {
   const [row] = await db
-    .select({ id: w.id, path: w.path, status: w.status, doneAbove: w.doneAbove, source: w.source, rankKey: w.rankKey, priority: w.priority, title: w.title, topId: w.topId })
+    .select({ id: w.id, path: w.path, status: w.status, source: w.source, rankKey: w.rankKey, priority: w.priority, title: w.title, topId: w.topId })
     .from(w)
     .where(eq(w.id, id));
   return row && row.status !== "removed" && row.topId !== null ? row : undefined;
@@ -648,8 +637,8 @@ async function readPlaced(db: Db, id: string): Promise<Placed | undefined> {
  * Undefined when there's no such item in the tree (removed, or never synced).
  */
 export async function revealInTree(db: Db, request: TreeRevealRequest): Promise<TreeReveal | undefined> {
-  const { query, hideDone, spans, id } = treeRevealRequestSchema.parse(request);
-  const view = await viewOf(db, query, hideDone, spans);
+  const { query, spans, id } = treeRevealRequestSchema.parse(request);
+  const view = await viewOf(db, query, spans);
   const drafted = await draftedTree(db, view);
   // With "Show drafts", the pages are as drafts would make them, as every other page is.
   const shown = (levels: TreeLevel[]) => (drafted ? levels.map((level) => withDrafts(view, level, drafted)) : levels);
@@ -675,8 +664,7 @@ export async function revealInTree(db: Db, request: TreeRevealRequest): Promise<
 
   const target = await readPlaced(db, id);
   if (!target) return undefined;
-  const empty = (hidden: "done" | "filters"): TreeReveal => ({ id, hidden, path: target.path, levels: [] });
-  if (hideDone && (target.status === "done" || target.doneAbove)) return empty("done");
+  const empty = (hidden: "filters"): TreeReveal => ({ id, hidden, path: target.path, levels: [] });
   if (view.filtered) {
     const [row] = await rowsOf<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM ${w} WHERE (${w.id} = ${id} OR ${w.path} @> ARRAY[${id}::text]) AND ${view.match}`);
     if (Number(row?.n ?? 0) === 0) return empty("filters");
@@ -715,7 +703,7 @@ async function lastTopKey(db: Db, view: View, groupId: string): Promise<Key | un
   const toolCondition = sql`${toolOrder(w.source)} <= ${SOURCE_ORDER[group.system]}`;
   if (!view.filtered) {
     const [row] = await selectCards(db)
-      .where(and(plainLevelOf(view, null), toolCondition))
+      .where(and(plainLevelOf(null), toolCondition))
       .orderBy(...LEVEL_ORDER.map((expression) => sql`${expression} DESC`))
       .limit(1);
     return row ? keyOf(row) : undefined;

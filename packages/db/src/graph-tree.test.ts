@@ -41,10 +41,10 @@ function row(id: string, kind: Kind, parentId: string | null, extra: { status?: 
 
 async function places(ids?: string[]) {
   const rows = await db
-    .select({ id: workItems.id, treeParent: workItems.treeParent, path: workItems.path, topId: workItems.topId, doneAbove: workItems.doneAbove })
+    .select({ id: workItems.id, treeParent: workItems.treeParent, path: workItems.path, topId: workItems.topId })
     .from(workItems)
     .where(ids ? inArray(workItems.id, ids) : undefined);
-  return Object.fromEntries(rows.map((r) => [r.id, { treeParent: r.treeParent, path: r.path, topId: r.topId, doneAbove: r.doneAbove }]));
+  return Object.fromEntries(rows.map((r) => [r.id, { treeParent: r.treeParent, path: r.path, topId: r.topId }]));
 }
 
 describe("the graph's tree, kept with each item", () => {
@@ -54,7 +54,7 @@ describe("the graph's tree, kept with each item", () => {
     const stored = await places();
     for (const item of sampleItems) {
       if (item.status === "removed") {
-        expect(stored[item.id]).toEqual({ treeParent: null, path: [], topId: null, doneAbove: false });
+        expect(stored[item.id]).toEqual({ treeParent: null, path: [], topId: null });
         continue;
       }
       const ancestors: string[] = [];
@@ -66,10 +66,10 @@ describe("the graph's tree, kept with each item", () => {
   it("puts items without a parent in their tool's group, and items whose parent isn't stored at the top", async () => {
     await db.insert(workItems).values([row("jira:E1", "epic", null), row("jira:B1", "bug", null), row("ado:3", "story", null, { source: "azure-devops" }), row("jira:S1", "story", "jira:MISSING")]);
     expect(await places()).toEqual({
-      "jira:E1": { treeParent: null, path: [], topId: "jira:E1", doneAbove: false },
-      "jira:B1": { treeParent: "group:jira:bug", path: ["group:jira:bug"], topId: "group:jira:bug", doneAbove: false },
-      "ado:3": { treeParent: "group:azure-devops:story", path: ["group:azure-devops:story"], topId: "group:azure-devops:story", doneAbove: false },
-      "jira:S1": { treeParent: null, path: [], topId: "jira:S1", doneAbove: false },
+      "jira:E1": { treeParent: null, path: [], topId: "jira:E1" },
+      "jira:B1": { treeParent: "group:jira:bug", path: ["group:jira:bug"], topId: "group:jira:bug" },
+      "ado:3": { treeParent: "group:azure-devops:story", path: ["group:azure-devops:story"], topId: "group:azure-devops:story" },
+      "jira:S1": { treeParent: null, path: [], topId: "jira:S1" },
     });
   });
 
@@ -82,42 +82,34 @@ describe("the graph's tree, kept with each item", () => {
     // A move takes the task along.
     await db.update(workItems).set({ parentId: "jira:E2" }).where(eq(workItems.id, "jira:S1"));
     expect(await places(["jira:S1", "jira:T1"])).toEqual({
-      "jira:S1": { treeParent: "jira:E2", path: ["jira:E2"], topId: "jira:E2", doneAbove: false },
-      "jira:T1": { treeParent: "jira:S1", path: ["jira:E2", "jira:S1"], topId: "jira:E2", doneAbove: false },
+      "jira:S1": { treeParent: "jira:E2", path: ["jira:E2"], topId: "jira:E2" },
+      "jira:T1": { treeParent: "jira:S1", path: ["jira:E2", "jira:S1"], topId: "jira:E2" },
     });
-  });
-
-  it("knows when something above is done, and forgets it when it's open again", async () => {
-    await db.insert(workItems).values([row("jira:E1", "epic", null), row("jira:S1", "story", "jira:E1"), row("jira:T1", "task", "jira:S1")]);
-    await db.update(workItems).set({ status: "done" }).where(eq(workItems.id, "jira:E1"));
-    expect(await places(["jira:E1", "jira:S1", "jira:T1"])).toMatchObject({ "jira:E1": { doneAbove: false }, "jira:S1": { doneAbove: true }, "jira:T1": { doneAbove: true } });
-    await db.update(workItems).set({ status: "in_progress" }).where(eq(workItems.id, "jira:E1"));
-    expect(await places(["jira:S1", "jira:T1"])).toMatchObject({ "jira:S1": { doneAbove: false }, "jira:T1": { doneAbove: false } });
   });
 
   it("puts the children of a removed or deleted item at the top", async () => {
     await db.insert(workItems).values([row("jira:E1", "epic", null), row("jira:S1", "story", "jira:E1"), row("jira:T1", "task", "jira:S1"), row("jira:E2", "epic", null), row("jira:S2", "story", "jira:E2")]);
     await db.update(workItems).set({ status: "removed" }).where(eq(workItems.id, "jira:E1"));
     expect(await places(["jira:E1", "jira:S1", "jira:T1"])).toEqual({
-      "jira:E1": { treeParent: null, path: [], topId: null, doneAbove: false },
-      "jira:S1": { treeParent: null, path: [], topId: "jira:S1", doneAbove: false },
-      "jira:T1": { treeParent: "jira:S1", path: ["jira:S1"], topId: "jira:S1", doneAbove: false },
+      "jira:E1": { treeParent: null, path: [], topId: null },
+      "jira:S1": { treeParent: null, path: [], topId: "jira:S1" },
+      "jira:T1": { treeParent: "jira:S1", path: ["jira:S1"], topId: "jira:S1" },
     });
     await db.delete(workItems).where(eq(workItems.id, "jira:E2"));
-    expect((await places(["jira:S2"]))["jira:S2"]).toEqual({ treeParent: null, path: [], topId: "jira:S2", doneAbove: false });
+    expect((await places(["jira:S2"]))["jira:S2"]).toEqual({ treeParent: null, path: [], topId: "jira:S2" });
   });
 
   it("cuts a loop of parents once, at its lowest id, and places what hangs under it", async () => {
     await db.insert(workItems).values([row("jira:S2", "story", "jira:S1"), row("jira:S1", "story", "jira:S3"), row("jira:S3", "story", "jira:S2"), row("jira:T1", "task", "jira:S3")]);
     expect(await places()).toEqual({
-      "jira:S1": { treeParent: null, path: [], topId: "jira:S1", doneAbove: false },
-      "jira:S2": { treeParent: "jira:S1", path: ["jira:S1"], topId: "jira:S1", doneAbove: false },
-      "jira:S3": { treeParent: "jira:S2", path: ["jira:S1", "jira:S2"], topId: "jira:S1", doneAbove: false },
-      "jira:T1": { treeParent: "jira:S3", path: ["jira:S1", "jira:S2", "jira:S3"], topId: "jira:S1", doneAbove: false },
+      "jira:S1": { treeParent: null, path: [], topId: "jira:S1" },
+      "jira:S2": { treeParent: "jira:S1", path: ["jira:S1"], topId: "jira:S1" },
+      "jira:S3": { treeParent: "jira:S2", path: ["jira:S1", "jira:S2"], topId: "jira:S1" },
+      "jira:T1": { treeParent: "jira:S3", path: ["jira:S1", "jira:S2", "jira:S3"], topId: "jira:S1" },
     });
     // An item that is its own parent is a top-level card, as in buildTree.
     await db.insert(workItems).values(row("jira:S9", "story", "jira:S9"));
-    expect((await places(["jira:S9"]))["jira:S9"]).toEqual({ treeParent: null, path: [], topId: "jira:S9", doneAbove: false });
+    expect((await places(["jira:S9"]))["jira:S9"]).toEqual({ treeParent: null, path: [], topId: "jira:S9" });
   });
 
   it("leaves a sync's upsert of unchanged parents alone", async () => {
@@ -130,6 +122,6 @@ describe("the graph's tree, kept with each item", () => {
       .insert(workItems)
       .values({ ...row("jira:S1", "story", null) })
       .onConflictDoUpdate({ target: workItems.id, set: { parentId: null } });
-    expect((await places(["jira:S1"]))["jira:S1"]).toEqual({ treeParent: "group:jira:story", path: ["group:jira:story"], topId: "group:jira:story", doneAbove: false });
+    expect((await places(["jira:S1"]))["jira:S1"]).toEqual({ treeParent: "group:jira:story", path: ["group:jira:story"], topId: "group:jira:story" });
   });
 });

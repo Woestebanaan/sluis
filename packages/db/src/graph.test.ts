@@ -106,14 +106,6 @@ describe("the graph a level at a time", () => {
     expect(epic).toMatchObject({ kind: "item", matches: true, childCount: children.length, childTotal: children.length, rollup: { done: children.filter((c) => c.status === "done").length, total: children.length } });
   });
 
-  it("leaves done items and what's under them out with Hide done", async () => {
-    const cards = await wholeLevel({ parent: "jira:SHOP-1", hideDone: true });
-    expect(cards.map(cardId)).not.toContain("jira:SHOP-9");
-    expect(cards.every((card) => card.kind === "item" && card.item.status !== "done")).toBe(true);
-    const [epic] = (await wholeLevel({ parent: null, hideDone: true })).filter((card) => cardId(card) === "jira:SHOP-1");
-    expect(epic?.childCount).toBe(cards.length);
-  });
-
   it("pages through a level with offsets, totals and a cursor that ends", async () => {
     await addJira(120, "bug");
     const first = await readTreeLevel(db, { parent: "group:jira:bug" });
@@ -327,8 +319,7 @@ describe("the graph a level at a time", () => {
     expect(reread.offset).toBe(bugs.offset);
   });
 
-  it("says why an item can't show: done with Hide done, or outside the filters", async () => {
-    expect(await revealInTree(db, { id: "jira:SHOP-9", hideDone: true })).toMatchObject({ hidden: "done", levels: [] });
+  it("says when an item can't show: neither it nor anything under it passes the filters", async () => {
     expect(await revealInTree(db, { id: "jira:SHOP-14", query: { kinds: ["bug"] } })).toMatchObject({ hidden: "filters", levels: [] });
     expect(await revealInTree(db, { id: "jira:NOPE-1" })).toBeUndefined();
   });
