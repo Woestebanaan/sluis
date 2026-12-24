@@ -57,29 +57,16 @@ describe("Azure DevOps placements", () => {
   const plan = placementPlan(adoBoard);
 
   it("reads the board's own fields", () => {
-    expect(plan.paths).toEqual({
-      column: ["fields", "WEF_A.Column"],
-      done: ["fields", "WEF_A.Column.Done"],
-    });
+    expect(plan.paths).toEqual({ column: ["fields", "WEF_A.Column"] });
     expect(plan.projects).toEqual(["Phoenix"]);
   });
 
-  it("uses the column and done flag from the item, and no swimlane", () => {
-    expect(plan.toPlacement("ado:1", { column: "Dev", done: "true" })).toEqual({
-      itemId: "ado:1",
-      boardId: "ado:phoenix-team-stories",
-      column: "Dev",
-      doneHalf: true,
-    });
-    expect(plan.toPlacement("ado:1", { column: "Dev", done: "false" })).toMatchObject({ doneHalf: false });
-  });
-
-  it("only sets the done half on split columns", () => {
-    expect(plan.toPlacement("ado:1", { column: "Done", done: "true" })).not.toHaveProperty("doneHalf");
+  it("uses the column from the item, and no swimlane or half of a split column", () => {
+    expect(plan.toPlacement("ado:1", { column: "Dev" })).toEqual({ itemId: "ado:1", boardId: "ado:phoenix-team-stories", column: "Dev" });
   });
 
   it("leaves an item that has never been on this board off it", () => {
-    expect(plan.toPlacement("ado:1", { column: null, done: null })).toBeNull();
+    expect(plan.toPlacement("ado:1", { column: null })).toBeNull();
   });
 
   it("leaves an item of a type the board doesn't show off it, though its column field has a value", () => {
@@ -93,9 +80,9 @@ describe("Azure DevOps placements", () => {
     };
     const typed = placementPlan(stories);
     expect(typed.paths).toMatchObject({ type: ["fields", "System.WorkItemType"] });
-    expect(typed.toPlacement("ado:1", { column: "Dev", done: "false", type: "User Story" })).toMatchObject({ column: "Dev" });
-    expect(typed.toPlacement("ado:2", { column: "Dev", done: "false", type: "Bug" })).toMatchObject({ column: "Dev" });
-    expect(typed.toPlacement("ado:3", { column: "Dev", done: "false", type: "Task" })).toBeNull();
-    expect(typed.toPlacement("ado:4", { column: "Dev", done: "false", type: null })).toBeNull();
+    expect(typed.toPlacement("ado:1", { column: "Dev", type: "User Story" })).toMatchObject({ column: "Dev" });
+    expect(typed.toPlacement("ado:2", { column: "Dev", type: "Bug" })).toMatchObject({ column: "Dev" });
+    expect(typed.toPlacement("ado:3", { column: "Dev", type: "Task" })).toBeNull();
+    expect(typed.toPlacement("ado:4", { column: "Dev", type: null })).toBeNull();
   });
 });

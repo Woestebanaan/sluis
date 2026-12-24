@@ -164,8 +164,10 @@ export const workItems = pgTable(
         sql`(${t.id} COLLATE "C")`,
       )
       .where(sql`${t.status} <> 'removed' AND ${t.boardId} IS NOT NULL`),
-    // The board's lanes by assignee (and by parent, gone since 2026-11-26: docs/refactor-backlog.md), a page at a time, counted from the index alone: with
-    // the card's board and column, so cards in a column their board doesn't have can be left out.
+    // The board's lanes by assignee, a page at a time, counted from the index alone: with the card's board and column, so cards in a
+    // column their board doesn't have can be left out. The one by parent was made for lanes by parent, gone since 2026-11-26, and
+    // stays: as the smallest index of the cards it carries the board's column totals and its counts under a filter, and the stacks
+    // read a parent's hidden children by it (measured 2026-12-23: docs/notes/board-list-scale.md, "The index by parent").
     index("work_items_card_parent_idx").on(t.treeParent, t.boardId, t.boardColumn).where(sql`${t.status} <> 'removed' AND ${t.boardId} IS NOT NULL`),
     index("work_items_card_assignee_idx").on(t.assigneeId, t.boardId, t.boardColumn).where(sql`${t.status} <> 'removed' AND ${t.boardId} IS NOT NULL`),
     // How many items of a view are on no board, without reading the table.
@@ -198,7 +200,6 @@ export const workItemVersions = pgTable(
     revision: text("revision").notNull(),
     data: jsonb("data").notNull(),
     validFrom: timestamptz("valid_from").notNull(),
-    validTo: timestamptz("valid_to"),
     /** Which job stored it: the sync of changes, the full sync, or the read after an apply. Null before the app kept that. */
     syncedBy: text("synced_by").$type<VersionJob>(),
     /** Who made the change in the tool, when the tool says (Azure DevOps' System.ChangedBy). */
@@ -388,7 +389,6 @@ export const placements = pgTable(
       .notNull()
       .references(() => boards.id, { onDelete: "cascade" }),
     column: text("column").notNull(),
-    doneHalf: boolean("done_half"),
   },
   // By board: placements.rebuild writes one board at a time.
   (t) => [primaryKey({ columns: [t.itemId, t.boardId] }), index("placements_board_idx").on(t.boardId)],

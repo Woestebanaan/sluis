@@ -22,8 +22,6 @@ export const placementSchema = z.object({
   boardId: z.string(),
   /** Native column. Jira: derived from status. Azure DevOps: the board's column field. */
   column: z.string(),
-  /** Azure DevOps split columns: true when the card is in the column's Done half. */
-  doneHalf: z.boolean().optional(),
 });
 export type Placement = z.infer<typeof placementSchema>;
 

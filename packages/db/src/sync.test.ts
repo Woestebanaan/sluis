@@ -108,19 +108,19 @@ describe("upsertSyncedItems", () => {
     const result = await upsertSyncedItems(db, [synced("jira:A-1")], NOW, "poll");
     expect(result.changedIds).toEqual(["jira:A-1"]);
     expect(await item("jira:A-1")).toMatchObject({ title: "Title of jira:A-1", syncedAt: NOW, removedAt: null });
-    expect(await versions("jira:A-1")).toMatchObject([{ revision: "r1", validTo: null }]);
+    expect(await versions("jira:A-1")).toMatchObject([{ revision: "r1", validFrom: new Date("2026-11-01T00:00:00.000Z") }]);
   });
 
-  it("closes the old version and opens a new one for a new revision", async () => {
+  it("keeps the old version and adds one for a new revision, from when the tool says it changed", async () => {
     await upsertSyncedItems(db, [synced("jira:A-1")], NOW, "poll");
     const result = await upsertSyncedItems(db, [synced("jira:A-1", { revision: "r2", updatedAt: "2026-11-02T00:00:00.000Z", title: "New" })], NOW, "poll");
     expect(result.changedIds).toEqual(["jira:A-1"]);
     expect((await item("jira:A-1"))?.title).toBe("New");
 
     const rows = (await versions("jira:A-1")).sort((a, b) => a.revision.localeCompare(b.revision));
-    expect(rows.map((row) => [row.revision, row.validTo?.toISOString() ?? null])).toEqual([
-      ["r1", "2026-11-02T00:00:00.000Z"],
-      ["r2", null],
+    expect(rows.map((row) => [row.revision, row.validFrom.toISOString()])).toEqual([
+      ["r1", "2026-11-01T00:00:00.000Z"],
+      ["r2", "2026-11-02T00:00:00.000Z"],
     ]);
     expect((rows[1]?.data as { title: string }).title).toBe("New");
   });
@@ -492,12 +492,12 @@ describe("boards and placements", () => {
     expect(await db.select().from(boards)).toHaveLength(1);
   });
 
-  it("replaces a board's placements as a whole, storing the done half", async () => {
+  it("replaces a board's placements as a whole", async () => {
     await upsertSyncedItems(db, [synced("jira:A-1"), synced("jira:A-2")], NOW, "poll");
     await saveBoards(db, "jira", [board("jira:1")], { complete: true });
     await replacePlacements(db, "jira:1", [{ itemId: "jira:A-1", boardId: "jira:1", column: "To Do" }]);
-    await replacePlacements(db, "jira:1", [{ itemId: "jira:A-2", boardId: "jira:1", column: "Dev", doneHalf: true }]);
-    expect(await db.select().from(placements)).toEqual([{ itemId: "jira:A-2", boardId: "jira:1", column: "Dev", doneHalf: true }]);
+    await replacePlacements(db, "jira:1", [{ itemId: "jira:A-2", boardId: "jira:1", column: "Dev" }]);
+    expect(await db.select().from(placements)).toEqual([{ itemId: "jira:A-2", boardId: "jira:1", column: "Dev" }]);
   });
 });
 

@@ -243,9 +243,9 @@ describe("sync.poll on the fixtures", () => {
     expect(await item("ado:1300")).toMatchObject({ title: "Call the carrier API (renamed)", status: "in_progress", revision: "2" });
 
     const versions = await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "ado:1300")).orderBy(asc(workItemVersions.revision));
-    expect(versions.map((v) => [v.revision, v.validFrom.toISOString(), v.validTo?.toISOString() ?? null])).toEqual([
-      ["1", "2026-11-04T09:00:00.000Z", "2026-11-06T08:15:00.000Z"],
-      ["2", "2026-11-06T08:15:00.000Z", null],
+    expect(versions.map((v) => [v.revision, v.validFrom.toISOString()])).toEqual([
+      ["1", "2026-11-04T09:00:00.000Z"],
+      ["2", "2026-11-06T08:15:00.000Z"],
     ]);
     // Which job stored each, for the activity's icons; and who changed an item, where Azure DevOps says.
     expect(versions.map((v) => v.syncedBy)).toEqual(["full", "poll"]);
@@ -541,7 +541,7 @@ describe("placements.rebuild", () => {
   });
 
   it("places Azure DevOps items from the board's own fields", async () => {
-    expect(await placed("ado:1207")).toMatchObject({ boardId: "ado:phoenix-phoenix-team-stories", column: "Dev", doneHalf: false });
+    expect(await placed("ado:1207")).toMatchObject({ boardId: "ado:phoenix-phoenix-team-stories", column: "Dev" });
     expect(await placed("ado:1208")).toMatchObject({ column: "Done" });
   });
 

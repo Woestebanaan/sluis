@@ -118,17 +118,6 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
         .onConflictDoUpdate({ target: workItems.id, set: Object.fromEntries(columns.map((column) => [column, excluded(workItems[column])])) });
     }
     const changed = fresh.filter((item) => existing.get(item.workItem.id)?.revision !== item.workItem.source.revision);
-    // Each changed item's open version ends where its new one starts: one statement a batch, not one an item.
-    for (const batch of chunks(changed.filter((item) => existing.has(item.workItem.id)))) {
-      const ends = sql.join(
-        batch.map((item) => sql`(${item.workItem.id}, ${item.workItem.source.revision}, ${new Date(item.workItem.updatedAt).toISOString()}::timestamptz)`),
-        sql`, `,
-      );
-      await tx.execute(sql`
-        UPDATE ${workItemVersions} AS v SET valid_to = x.valid_from
-        FROM (VALUES ${ends}) AS x(item_id, revision, valid_from)
-        WHERE v.item_id = x.item_id AND v.valid_to IS NULL AND v.revision <> x.revision`);
-    }
     for (const batch of chunks(changed)) {
       await tx
         .insert(workItemVersions)
@@ -571,8 +560,6 @@ export async function readRawValues<K extends string>(
 /** An array travels as one parameter of JSON text, and the database makes the array of it again. */
 const textArray = (values: readonly (string | null)[]) =>
   sql`array(select e from jsonb_array_elements_text(${JSON.stringify(values)}::jsonb) with ordinality as t(e, i) order by i)`;
-const boolArray = (values: readonly (boolean | null)[]) =>
-  sql`array(select (e #>> '{}')::boolean from jsonb_array_elements(${JSON.stringify(values)}::jsonb) with ordinality as t(e, i) order by i)`;
 
 /**
  * Replaces one board's placements in one transaction, so a board is never seen half built.
@@ -582,23 +569,21 @@ const boolArray = (values: readonly (boolean | null)[]) =>
  */
 export async function replacePlacements(db: Db, boardId: string, rows: readonly Placement[]): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx.execute(sql`create temp table new_placements (item_id text primary key, "column" text not null, done_half boolean) on commit drop`);
+    await tx.execute(sql`create temp table new_placements (item_id text primary key, "column" text not null) on commit drop`);
     // Arrays, so a board of a hundred thousand cards takes a few statements, not hundreds.
     for (const batch of chunks(rows, 20_000)) {
       await tx.execute(sql`
-        insert into new_placements (item_id, "column", done_half)
-        select * from unnest(
-          ${textArray(batch.map((row) => row.itemId))}, ${textArray(batch.map((row) => row.column))},
-          ${boolArray(batch.map((row) => row.doneHalf ?? null))})
+        insert into new_placements (item_id, "column")
+        select * from unnest(${textArray(batch.map((row) => row.itemId))}, ${textArray(batch.map((row) => row.column))})
         on conflict (item_id) do nothing`);
     }
     await tx.execute(sql`delete from placements p where p.board_id = ${boardId} and not exists (select 1 from new_placements n where n.item_id = p.item_id)`);
     await tx.execute(sql`
-      insert into placements (item_id, board_id, "column", done_half)
-      select n.item_id, ${boardId}, n."column", n.done_half from new_placements n
+      insert into placements (item_id, board_id, "column")
+      select n.item_id, ${boardId}, n."column" from new_placements n
       left join placements p on p.item_id = n.item_id and p.board_id = ${boardId}
-      where p.item_id is null or (p."column", p.done_half) is distinct from (n."column", n.done_half)
-      on conflict (item_id, board_id) do update set "column" = excluded."column", done_half = excluded.done_half`);
+      where p.item_id is null or p."column" <> n."column"
+      on conflict (item_id, board_id) do update set "column" = excluded."column"`);
   });
 }
 

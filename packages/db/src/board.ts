@@ -175,15 +175,7 @@ async function draftedOf(db: Db, plan: CompiledQuery, open: readonly Draft[], ar
   const stored = new Map(live.map((row) => [row.id, placementOf(row, loose)]));
 
   // Where move drafts take cards, and every placement of the drafted items: ghosts come from those.
-  const itemPlacements =
-    ids.length === 0
-      ? []
-      : (await db.select().from(placements).where(inArray(placements.itemId, ids))).map((row) => ({
-          itemId: row.itemId,
-          boardId: row.boardId,
-          column: row.column,
-          ...(row.doneHalf !== null ? { doneHalf: row.doneHalf } : {}),
-        }));
+  const itemPlacements = ids.length === 0 ? [] : await db.select().from(placements).where(inArray(placements.itemId, ids));
   const moves = new Map<string, OverlaidPlacement>();
   for (const draft of open) {
     const { op } = draft;

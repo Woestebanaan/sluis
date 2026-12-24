@@ -29,13 +29,7 @@ export async function readStoredItem(db: Db, id: string): Promise<{ item: WorkIt
 }
 
 export async function readItemPlacements(db: Db, itemId: string): Promise<Placement[]> {
-  const rows = await db.select().from(placements).where(eq(placements.itemId, itemId));
-  return rows.map((row) => ({
-    itemId: row.itemId,
-    boardId: row.boardId,
-    column: row.column,
-    ...(row.doneHalf !== null ? { doneHalf: row.doneHalf } : {}),
-  }));
+  return db.select().from(placements).where(eq(placements.itemId, itemId));
 }
 
 /** Replaces one item's placements, after a change moved it. Only boards that still exist are kept. */
@@ -46,9 +40,7 @@ export async function replaceItemPlacements(db: Db, itemId: string, rows: readon
     const known = new Set((await tx.select({ id: boards.id }).from(boards).where(inArray(boards.id, rows.map((row) => row.boardId)))).map((b) => b.id));
     const kept = rows.filter((row) => known.has(row.boardId));
     if (kept.length === 0) return;
-    await tx.insert(placements).values(
-      kept.map((row) => ({ itemId, boardId: row.boardId, column: row.column, doneHalf: row.doneHalf ?? null })),
-    );
+    await tx.insert(placements).values(kept.map((row) => ({ itemId, boardId: row.boardId, column: row.column })));
   });
 }
 

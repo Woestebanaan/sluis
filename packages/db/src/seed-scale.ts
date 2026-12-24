@@ -397,9 +397,8 @@ export async function seedScaleBoards(
               else '{}'::jsonb
             end || jsonb_strip_nulls(jsonb_build_object('pad', ${padding}))))
           where w.source = 'azure-devops' and w.project = ${name} and w.raw ->> 'generated' = 'true'`,
-      sql`insert into placements (item_id, board_id, "column", done_half)
-          select w.id, ${`ado:gen-project-${n}-stories`}, w.raw -> 'fields' ->> ${s.column}::text,
-            case when w.raw -> 'fields' ->> ${s.column}::text = 'Resolved' then w.raw -> 'fields' ->> ${s.done ?? ""}::text = 'true' end
+      sql`insert into placements (item_id, board_id, "column")
+          select w.id, ${`ado:gen-project-${n}-stories`}, w.raw -> 'fields' ->> ${s.column}::text
           from work_items w
           where w.source = 'azure-devops' and w.project = ${name} and w.status <> 'removed' and w.kind in ('story', 'bug')
             and w.raw -> 'fields' ->> ${s.column}::text is not null`,

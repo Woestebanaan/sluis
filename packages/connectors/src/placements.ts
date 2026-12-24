@@ -2,8 +2,8 @@
  * Where a card sits on a native board (PLAN.md section 12, placements.rebuild).
  *
  * Jira stores no column on the issue: the column follows from its status and the
- * board's configuration. Azure DevOps stores the column and done flag on the
- * work item itself, in fields whose names differ per board; but its board shows
+ * board's configuration. Azure DevOps stores the column on the work item
+ * itself, in a field whose name differs per board; but its board shows
  * only the types its columns map states for (one backlog level), and an item of
  * another type can still carry a column, for example a User Story turned into a
  * Task. So such an item isn't on the board, as in Azure DevOps. A GitHub Project's
@@ -55,14 +55,12 @@ export function placementPlan(board: BoardSnapshot): PlacementPlan {
 
 function adoPlacementPlan(boardId: string, config: Extract<BoardSnapshot["config"], { tool: "azure-devops" }>): PlacementPlan {
   const { fields } = config;
-  const splitColumns = new Set(config.columns.filter((column) => column.isSplit).map((column) => column.name));
   // The types the board shows. A board read without them takes every type, as before they were read.
   const types = new Set(config.columns.flatMap((column) => Object.keys(column.stateMappings)));
   return {
     projects: [config.project],
     paths: {
       column: ["fields", fields.column],
-      ...(fields.done ? { done: ["fields", fields.done] } : {}),
       ...(types.size > 0 ? { type: ["fields", "System.WorkItemType"] } : {}),
     },
     toPlacement(itemId, values) {
@@ -71,12 +69,7 @@ function adoPlacementPlan(boardId: string, config: Extract<BoardSnapshot["config
       if (!column) return null;
       // One whose type the board doesn't show isn't on it, whatever its column field says.
       if (types.size > 0 && (!values.type || !types.has(values.type))) return null;
-      return {
-        itemId,
-        boardId,
-        column,
-        ...(splitColumns.has(column) ? { doneHalf: values.done === "true" } : {}),
-      };
+      return { itemId, boardId, column };
     },
   };
 }

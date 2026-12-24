@@ -71,4 +71,7 @@ entry when it's done.
 - **Leave alone**: `sendWrite` is nearly the same in both writers, but sharing it would put write
   code in a third file, against hard rule 2.
 
-- The index `work_items_card_parent_idx` (`packages/db/src/schema.ts`) only served the board's lanes by parent, taken out on 2026-11-26; the stacks read `tree_parent` through other indexes. Drop it with a migration, after checking with EXPLAIN that the stacks' queries (`ancestorsOf`) don't use it.
+- **Leave alone**: the index `work_items_card_parent_idx` (`packages/db/src/schema.ts`) was made
+  for the board's lanes by parent, taken out on 2026-11-26, but the board's counts and its stacks
+  read it: without it a count of one tool's cards takes four to six times as long (measured
+  2026-12-23: `docs/notes/board-list-scale.md`, "The index by parent").
