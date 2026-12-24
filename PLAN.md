@@ -69,8 +69,8 @@ Jira Server/Data Center, writing anything without a human click.
    terminal, each passes through sluis with only the tools I ticked: one that has a command
    is started in the container by sluis, one at an address is reached by sluis (decided
    2026-12-14; M32, built for the chat, the fields' agents and a terminal; tried in the chat
-   with Playwright MCP in the built app on my Mac, 2026-12-17, and not yet in a terminal's
-   container on a real cluster).
+   with Playwright MCP in the built app on my Mac and on Windows, 2026-12-24, and not yet in a
+   terminal's container on a real cluster).
 
 ## 3. Architecture
 
@@ -2251,8 +2251,8 @@ Still open:
       sleeping Mac), and the boxes after it.
 - [ ] M32: external MCP servers (below), asked on 2026-12-14 on the branch `MCP` and studied
       that day (`docs/notes/mcp-servers.md`). **The rules are agreed, and every box is built
-      but two: A command that's found (issue #17) and Tried (issue #21). In 0.67.0
-      (2026-12-17).** I add a server in Settings in the shape other clients take (`mcpServers`: a
+      and tried but one: A command that's found (issue #17). In 0.67.0 (2026-12-17); tried by
+      me with Playwright MCP on the Mac and on Windows (2026-12-24).** I add a server in Settings in the shape other clients take (`mcpServers`: a
       command with its arguments, or an address), Playwright MCP first, and switch its tools
       on; the chat agent and the fields' agents then have them beside their own, and New
       terminal can tick them for a start beside sluis's own. Decided 2026-12-14: for the chat
@@ -2260,10 +2260,8 @@ Still open:
       before a call; servers with a command, which sluis starts; no refusal by what a call
       names. sluis holds every server in one package in the backend and sends the model each
       tool as I saw it. Agreed 2026-12-14: sentences in hard rules 1, 3, 7, 8 and 9, in
-      `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: A command
-      that's found, to settle on the Mac, Windows and Linux, and Tried: the browser tests on a
-      scripted server, Playwright MCP from the built app on the Mac (begun 2026-12-17), and my
-      look.
+      `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: of A command
+      that's found, the App Store's words and `npx` by name from the Dock on the Mac.
 - [ ] M34: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; reading is
       built and not released (2026-12-19): a Project set under Settings is read and shows in
       every view, and its items can't be changed from the app yet. The issues of a GitHub
@@ -6206,8 +6204,8 @@ the package with the settings, Settings › MCP servers, what else a config says
 and the fields' agents' tools, the panel's words, earlier results, the server's folder, a
 terminal's servers, and the eval on a browser (2026-12-15: the model uses one well), with the
 model calls a question gets following from its context, and sluis's own server in the list
-(2026-12-18). None ran in a real
-container or on the Mac yet (Tried).**
+(2026-12-18). Tried by me with Playwright MCP in the built app on the
+Mac and on Windows (2026-12-24); none ran in a terminal's container on a real cluster yet.**
 It changed hard rules 1, 3, 7, 8 and 9, so the rules came first.
 
 What it's for: I add an MCP server on the settings page, Playwright MCP first, in the shape
@@ -6473,7 +6471,9 @@ tool of a server is on.
   (`/usr/bin:/bin:/usr/sbin:/sbin`): Playwright MCP 0.0.87 by nvm's `npx` gave its 25 tools in
   1.5 s, and `npx` by name wasn't found; with the usual folders it is. **Tried by me** in 0.67.0:
   it works on Windows; on the Mac, opened from the Dock, `npx` by name wasn't found and by its full
-  path it was. **Open**: the App Store's words, and `npx` by name from the Dock in the next version.
+  path it was. Playwright MCP works on both since (my word on 2026-12-24, under Tried), which doesn't
+  say whether by `npx`'s name or its full path. **Open**: the App Store's words, and `npx` by name from
+  the Dock on the Mac.
 - [x] **What a server is started with.** (issue #18) The SDK hands on `HOME`, `LOGNAME`, `PATH`, `SHELL`,
   `TERM` and `USER` (on Windows its own twelve) and nothing else of sluis's environment. So
   on Linux a browser with a window has no `DISPLAY`, and nowhere has a server my proxy's
@@ -6724,9 +6724,12 @@ tool of a server is on.
   principle 8, the diagram, the internal routes, the tools and the sidebar's steps. And for a
   terminal, with **In a terminal**: README steps 19 and 20's sixth, principle 8, the diagram,
   New terminal in section 15 and the container's table in M31.
-- [ ] **Tried** (issue #21): the browser tests on a scripted server, Playwright MCP from the built app on
-  the Mac, and my look. So far (2026-12-17, 0.67.0 on my Mac): its tools came once npm could write its
+- [x] **Tried** (issue #21): the browser tests on a scripted server, Playwright MCP from the built app on
+  the Mac, and my look. First (2026-12-17, 0.67.0 on my Mac): its tools came once npm could write its
   own cache, and the chat opened pages; reading one took a second question, which is fixed above.
+  **Tried by me** (my word on 2026-12-24: "I tested playwright (also on windows) it works"): Playwright
+  MCP from the built app on the Mac and on Windows. Not said, and so not counted here: a server in a
+  terminal's container on a real cluster.
 
 **Not in M32:**
 
