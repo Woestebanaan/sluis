@@ -98,11 +98,15 @@ describe("POST /api/jobs/:key/run", () => {
     expect(started).toEqual(["full"]);
   });
 
-  it("refuses a job that isn't started from here, and the embeddings while duplicate detection is off", async () => {
+  it("refuses a job that isn't started from here, and the embeddings while AI or duplicate detection is off", async () => {
     expect((await send(app(), "POST", "/api/jobs/scanItem/run")).status).toBe(404);
     expect((await send(app(), "POST", "/api/jobs/notify/run")).status).toBe(404);
     expect((await send(app(), "POST", "/api/jobs/nonsense/run")).status).toBe(404);
-    settings.set({ "ai.duplicates.enabled": false });
+    // While AI is off the embeddings are a model's, which isn't asked (CLAUDE.md, hard rule 10).
+    const aiOff = await send(app(), "POST", "/api/jobs/embeddings/run");
+    expect(aiOff.status).toBe(409);
+    expect(((await aiOff.json()) as { error: string }).error).toMatch(/^AI is off/);
+    settings.set({ "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen", "ai.duplicates.enabled": false });
     const off = await send(app(), "POST", "/api/jobs/embeddings/run");
     expect(off.status).toBe(409);
     expect(((await off.json()) as { error: string }).error).toContain("Turn it on in Settings, under AI");

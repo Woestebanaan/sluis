@@ -124,7 +124,7 @@ export function NavMenu() {
  * Without the selected item: Settings isn't about an item, so its details close. Back brings it back.
  */
 function SettingsItem({ current }: { current: boolean }) {
-  const waiting = useSkills({ enabled: useAiOn() }).data?.fromAgent.length;
+  const waiting = useSkills().data?.fromAgent.length;
   const label = !waiting ? "Settings" : `Settings: ${waiting} ${waiting === 1 ? "skill" : "skills"} from the agent ${waiting === 1 ? "wants" : "want"} looking at`;
   return (
     <MenuItem
@@ -171,10 +171,14 @@ function TerminalsItem({ focus, current }: { focus: { focus?: string }; current:
 /**
  * Memories (PLAN.md M30), with how many of the chat agent's changes to one want looking at: the
  * ones it proposed that I haven't decided on, and the ones it saved while asking was off that I
- * haven't seen. Live updates refresh the memories, so it follows a proposal.
+ * haven't seen. Live updates refresh the memories, so it follows a proposal. Not there while AI
+ * is off, as nothing of AI is (CLAUDE.md, hard rule 10).
  */
 function MemoriesItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
+  const ai = useAiOn();
   const waiting = useMemories().data?.fromAgent.length;
+  // Not there while AI is off (CLAUDE.md, hard rule 10).
+  if (!ai) return null;
   const label = !waiting ? "Memories" : `Memories: ${waiting} ${waiting === 1 ? "change" : "changes"} from the agent ${waiting === 1 ? "wants" : "want"} looking at`;
   return (
     <MenuItem

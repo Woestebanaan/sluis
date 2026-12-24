@@ -1,4 +1,4 @@
-import { CHAT_LIMITS, chatListSchema, chatSummarySchema, chatThreadSchema, type PlannerEvent } from "@planner/core";
+import { CHAT_LIMITS, chatListSchema, DEFAULT_SETTINGS, chatSummarySchema, chatThreadSchema, type PlannerEvent } from "@planner/core";
 import type { Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
@@ -7,7 +7,7 @@ import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
 import { registerChatRoutes } from "./chat-routes";
 import { createFakeWriters } from "./apply/writers";
-import { testAppDeps } from "./test-support";
+import { AI_ON, testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -16,7 +16,7 @@ let app: ReturnType<typeof createPublicApp>;
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ ...testAppDeps(db), applier });
+  app = createPublicApp({ ...testAppDeps(db), applier, values: () => ({ ...DEFAULT_SETTINGS, ...AI_ON }) });
 });
 
 afterEach(async () => {

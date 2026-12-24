@@ -5,9 +5,10 @@
  * system's own notifications while sluis runs, and a click on one opens what it's about
  * (lib/shell-open.ts). Send a test goes the whole way, through the worker's notify job; it's
  * offered in the app's own window only, since a browser shows none. Terminals' kind shows only
- * while terminals are switched on (PLAN.md M31).
+ * while terminals are switched on (PLAN.md M31), and the agent's only while AI is on (CLAUDE.md,
+ * hard rule 10).
  */
-import { NOTIFICATION_KINDS } from "@planner/core";
+import { isAiOnlySetting, NOTIFICATION_KINDS } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Problem } from "@/components/item-actions";
@@ -15,7 +16,7 @@ import { Setting } from "@/components/setting";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useTerminalsOn } from "@/lib/queries";
+import { useAiOn, useTerminalsOn } from "@/lib/queries";
 import { useUpdates } from "@/lib/updates";
 
 /** Each kind's setting, in the kinds' own order. */
@@ -26,11 +27,12 @@ export function NotificationSettings() {
   const inTheApp = useUpdates() !== undefined;
   const test = useMutation({ mutationFn: api.testNotification });
   const terminalsOn = useTerminalsOn().value;
+  const ai = useAiOn();
 
   return (
     <div className="flex flex-col gap-4">
       <section aria-label="What sluis tells you about" className="flex flex-col divide-y rounded-lg border">
-        {KINDS.filter((id) => terminalsOn || id !== "notifications.terminal").map((id) => (
+        {KINDS.filter((id) => (terminalsOn || id !== "notifications.terminal") && (ai || !isAiOnlySetting(id))).map((id) => (
           <div key={id} className="p-4">
             <Setting id={id} />
           </div>

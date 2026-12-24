@@ -831,7 +831,8 @@ a chat model nobody judges.
    it into the tool. Closing one of the two is a separate draft I apply.
 
 Without an embeddings model a scan compares words only; without a chat model the pairs show by how
-alike their titles are, and those 0.6 or more alike count as suggestions.
+alike their titles are, and those 0.6 or more alike count as suggestions. Without a chat model AI
+is off, and the embeddings model isn't asked either (M39): a scan compares words.
 
 **The scan of every open item** (added 2026-12-13, at my request: "an option to rescan all items";
 I chose the full scan, judge included, of every open item, from Settings): **Run now** on "Scan
@@ -1517,7 +1518,9 @@ while AI is on (Settings, under AI; `meta.ai`, `useAiOn`; what the api said last
 window, `planner.ai`, so a load doesn't show the agent a moment later). Off, which it is until a chat model is set (there's no switch: M28), nothing of the agent
 shows anywhere: no sidebar, no Ask
 the agent in the command menu, and no field's agent (the buttons at an item's fields and in the
-New item dialog, "A field's agent" below).
+New item dialog, "A field's agent" below). Nor anything else that is for a model, since
+2026-12-24 (`CLAUDE.md`, hard rule 10; M39): no Memories page, no Skills or MCP servers, no
+embeddings.
 The conversation stays mounted while it's collapsed, and the strip shows a spinner while an answer
 is still coming.
 
@@ -1823,7 +1826,7 @@ where it had nothing to suggest, are in the answer. The drafts wait for Apply as
 does.
 
 **The Memories page** (`/memories`, `components/memories-page.tsx`, from the menu on the left
-under Terminals) is where a memory is changed by hand. It's kept apart from the settings: the
+under Terminals, while AI is on: M39) is where a memory is changed by hand. It's kept apart from the settings: the
 settings are off limits for the agent, and a memory is what it may propose to improve. Until
 2026-12-14 it was a section of Settings under the menu's line, beside Secrets ("can you move the
 memory section in the settingspage to a dedicated memorypage and add a button below the terminal
@@ -2931,7 +2934,8 @@ the chart or the ExternalSecrets. Hard rule 7 was reworded for it. Built that da
   so the app shows nothing of the agent (section 15, "Agent sidebar"); the agent refuses its
   chat and writing routes (`AI_OFF`); and the worker asks neither the embeddings model nor the
   judge, so duplicate detection, which keeps its own switch, compares words only. The MCP
-  endpoint is left as it was: it asks no model of its own, and only a client I set up reaches it.
+  endpoint is left as it was: it asks no model of its own, and only a client I set up reaches it
+  (until 2026-12-24: it's off with AI since, M39).
   **The switch is gone since 2026-12-12** (M28, "No switch for AI"): AI is on while a chat
   model is set.
 - [x] **A change is used without a restart.** Every change counts up a revision, and what a
@@ -4113,6 +4117,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
     kept the embeddings model from being asked, and without it that would hang on the chat
     model, which has nothing to do with comparing meanings. So an embeddings model alone makes
     a scan compare meanings, with nobody to judge; duplicate detection keeps its own switch.
+    **Taken back on 2026-12-24** (M39, hard rule 10): while AI is off no model is asked, so the
+    embeddings model counts only while the chat model is set.
   - **The line the switch left in a file** (`GONE_SETTINGS` in `settings-list.ts`): sluis
     wrote `"ai.enabled": true` itself, so it isn't called a mistake. It's passed over, and the
     store takes it out with the next change made in the window; reading alone never writes.
@@ -7741,6 +7747,44 @@ lists that one server as its network where every cluster I switched on holds one
   reading, the page, Reset, and the tests of each, with a browser test.
 - [x] A Qwen Code kind added from its start and started on a cluster, without a change to it: on
   Minikube with the Mac's own model server, it answered 18 seconds after Start (2026-12-19).
+
+### M39. While AI is off, nothing of AI is there
+
+Asked on 2026-12-24, with AI off and the Memories page still in the menu: "AI is turned off but
+why can I see the memories page? Make this a hard rule. If AI is turned off, all AI related
+features should be turned off." It's `CLAUDE.md`'s hard rule 10.
+
+AI is on while a chat model is set, its address and its name (M28), and off without one. While
+it's off:
+
+- **The web shows nothing that is for a model**: no Memories in the menu, the command menu or a
+  shortcut, and its address opens the start page; under Settings › AI only the chat model and
+  duplicate detection's switch, with one line on how a scan goes without AI, and no Memories,
+  Skills or MCP servers part, embeddings model or judge; no Memories shortcut, no agent's
+  notification, no embeddings job; none of these in the settings' search, the Changed list or
+  the command menu's settings (core's `isAiOnlySetting`, `isAiOnlyPart`); no MCP row in New
+  terminal; and the duplicates' words name no judge. What was hidden before stays hidden: the
+  sidebar, Ask the agent, the fields' buttons. The queries for the memories, the skills, the MCP
+  servers and what the agent proposed don't ask.
+- **The api refuses** what is for a model, whoever asks (`AI_ROUTES` in `apps/api/src/app.ts`):
+  the memories, the skills, the MCP servers, the conversations, and what the agent proposed or
+  asked for (a change to the settings, a terminal, a read of a screen), each with `AI_IS_OFF`.
+  The embeddings job isn't started from the page. A terminal's start with an MCP server, or from
+  a proposal, is refused, and no server is passed through to one that runs.
+- **The agent's port answers only which chat model there is** (`internal.ts`), which tells the
+  agent it's off; the agent answers nothing, and sluis's own MCP endpoint offers nothing, to
+  another MCP client or a terminal alike.
+- **No model is asked**: the embeddings model counts only while the chat model is set (core's
+  `aiSettingsOf`), so the worker makes no embeddings and a scan compares words. This takes back
+  M28's "each model is used once it's set", and M24's MCP endpoint that stayed on without AI.
+
+What needs no model stays: duplicate detection by words, and terminals without MCP servers. What
+the memories, the skills and the servers' lines hold is kept, and is there again once a chat
+model is set.
+
+- [x] Core, the api, the agent's port, the agent, the worker, terminals and the web, with their
+  tests and a browser test (2026-12-24).
+- [ ] Tried by me in the app.
 
 ## 20. Questions to ask me along the way
 

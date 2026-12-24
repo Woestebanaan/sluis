@@ -345,8 +345,12 @@ describe("AI as its users take it", () => {
     });
     expect(aiSettingsOf(valuesOf({ "ai.chat.address": chat["ai.chat.address"] })).chat).toBeNull();
     expect(aiSettingsOf(valuesOf({ "ai.chat.model": "qwen" })).chat).toBeNull();
-    expect(aiSettingsOf(valuesOf({ "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "bge-m3" })).embeddings).toEqual({ baseUrl: "http://localhost:8081/v1", model: "bge-m3" });
-    expect(aiSettingsOf(valuesOf({ "ai.duplicates.embeddingsModel": "bge-m3" })).embeddings).toBeNull();
+    expect(aiSettingsOf(valuesOf({ ...chat, "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "bge-m3" })).embeddings).toEqual({ baseUrl: "http://localhost:8081/v1", model: "bge-m3" });
+    expect(aiSettingsOf(valuesOf({ ...chat, "ai.duplicates.embeddingsModel": "bge-m3" })).embeddings).toBeNull();
+  });
+
+  it("has no embeddings model while AI is off, so nothing asks one (hard rule 10)", () => {
+    expect(aiSettingsOf(valuesOf({ "ai.duplicates.embeddingsAddress": "http://localhost:8081/v1", "ai.duplicates.embeddingsModel": "bge-m3", "ai.duplicates.enabled": true }))).toEqual({ chat: null, embeddings: null, duplicates: true });
   });
 
   it("takes how much the chat model thinks, and the judge's from the duplicates' settings", () => {

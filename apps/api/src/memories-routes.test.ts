@@ -31,7 +31,7 @@ import { answerErrors } from "./errors";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
 import { createFakeWriters } from "./apply/writers";
-import { testAppDeps } from "./test-support";
+import { AI_ON, testAppDeps } from "./test-support";
 import { registerMemoryRoutes } from "./memories-routes";
 
 /** What a field keeps in mind as sluis comes: the rules it comes with, as sluis's. */
@@ -47,7 +47,7 @@ beforeEach(async () => {
   ({ db, close } = await createTestDb());
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
   memories = memoriesInMemory();
-  app = createPublicApp({ ...testAppDeps(db), applier, memories: { memories } });
+  app = createPublicApp({ ...testAppDeps(db), applier, memories: { memories }, values: () => ({ ...DEFAULT_SETTINGS, ...AI_ON }) });
 });
 
 afterEach(async () => {

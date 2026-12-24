@@ -1,6 +1,6 @@
 /**
  * The models duplicate detection uses (PLAN.md section 13): the ones Settings names under AI
- * (PLAN.md milestone 24), each used once it's set, and the call to the embeddings model. The
+ * (PLAN.md milestone 24), used while AI is on, and the call to the embeddings model. The
  * judge's call is judge.ts.
  */
 import { SETTINGS_AI, type JudgeEffort, type ModelAccess } from "@planner/core";
@@ -20,9 +20,10 @@ export interface ModelSettings {
 }
 
 /**
- * The models as the jobs use them: each one that's set, and neither needs the other (there's no
- * switch for AI since 2026-12-12). Without an embeddings model a scan compares words only, and
- * without a chat model nobody judges: the closest pairs show by how alike they are.
+ * The models as the jobs use them: each one that's set, and the embeddings model only while the
+ * chat model is, since without one AI is off and no model is asked (core's aiSettingsOf;
+ * CLAUDE.md, hard rule 10). Without an embeddings model a scan compares words only, and without
+ * a chat model nobody judges: the closest pairs show by how alike they are.
  */
 export function modelSettingsOf(access: ModelAccess): ModelSettings {
   return {

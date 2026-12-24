@@ -3,7 +3,7 @@ import { DEFAULT_JOB_SCHEDULES } from "./jobs";
 import { keyOfUse, looksSecret } from "./secrets";
 import { NO_AI } from "./settings";
 import { resolveSettings, sameValue, secretsUsed } from "./settings-layers";
-import { partTitle, SETTING_PARTS, SETTING_SECTIONS, settingIdNow, settingPart, settingPlaceWords, SETTINGS, settingSection, type Setting } from "./settings-list";
+import { isAiOnlyPart, isAiOnlySetting, partTitle, SETTING_PARTS, SETTING_SECTIONS, settingIdNow, settingPart, settingPlaceWords, SETTINGS, settingSection, type Setting } from "./settings-list";
 
 const all = Object.entries<Setting>(SETTINGS);
 const ids = Object.keys(SETTINGS);
@@ -241,5 +241,22 @@ describe("the list of settings", () => {
       expect(setting.title.trim(), id).not.toBe("");
       expect(setting.description, id).toMatch(/[.:]$/);
     }
+  });
+});
+
+describe("the settings that are for a model (CLAUDE.md, hard rule 10)", () => {
+  it("are the memories', the skills' and the MCP servers' parts, the embeddings model, the judge, the agent's notification and the Memories page's shortcut", () => {
+    const forAi = (Object.keys(SETTINGS) as (keyof typeof SETTINGS)[]).filter((id) => isAiOnlySetting(id));
+    expect(forAi.filter((id) => !id.startsWith("ai.memories.") && !id.startsWith("ai.skills.") && !id.startsWith("ai.mcp."))).toEqual([
+      "ai.duplicates.embeddingsAddress",
+      "ai.duplicates.embeddingsKey",
+      "ai.duplicates.embeddingsModel",
+      "ai.duplicates.judgeEffort",
+      "shortcuts.memories",
+      "notifications.agent",
+    ]);
+    // What turns AI on stays, and duplicate detection's switch, which needs no model.
+    for (const id of ["ai.chat.address", "ai.chat.model", "ai.chat.key", "ai.chat.effort", "ai.duplicates.enabled", "notifications.terminal", "shortcuts.terminals"] as const) expect(isAiOnlySetting(id), id).toBe(false);
+    expect(Object.keys(SETTING_PARTS.ai).filter((part) => isAiOnlyPart("ai", part))).toEqual(["memories", "skills", "mcp"]);
   });
 });

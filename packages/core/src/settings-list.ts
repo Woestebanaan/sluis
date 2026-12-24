@@ -91,6 +91,24 @@ export function settingPart(id: string): string | undefined {
   return section && second !== undefined && Object.hasOwn(SETTING_PARTS[section], second) ? second : undefined;
 }
 
+/**
+ * The parts of the settings that are for a model, and the settings elsewhere that are: the page,
+ * the command bar and their searches show them only while AI is on (CLAUDE.md, hard rule 10).
+ * Of AI there stay the chat model, which turns it on, and duplicate detection's switch, which
+ * needs no model: by words a scan works without one.
+ */
+const AI_ONLY_PARTS: Readonly<Partial<Record<SettingSection, readonly string[]>>> = { ai: ["memories", "skills", "mcp"] };
+const AI_ONLY_SETTINGS: ReadonlySet<SettingId> = new Set<SettingId>(["ai.duplicates.embeddingsAddress", "ai.duplicates.embeddingsKey", "ai.duplicates.embeddingsModel", "ai.duplicates.judgeEffort", "notifications.agent", "shortcuts.memories"]);
+
+/** Whether a part of a section is for a model, so it shows only while AI is on. */
+export const isAiOnlyPart = (section: SettingSection, part: string): boolean => AI_ONLY_PARTS[section]?.includes(part) ?? false;
+
+/** Whether a setting is for a model, so it shows only while AI is on: in a part that is, or one of its own. */
+export function isAiOnlySetting(id: SettingId): boolean {
+  const part = settingPart(id);
+  return AI_ONLY_SETTINGS.has(id) || (part !== undefined && isAiOnlyPart(settingSection(id), part));
+}
+
 /** Where an id is, in words, as the page and the command bar say it: "AI › MCP servers", or "Planning". */
 export function settingPlaceWords(id: string): string | undefined {
   const section = settingSection(id);

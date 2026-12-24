@@ -1522,10 +1522,13 @@ test.describe("AI on the Settings page", () => {
     await expect(chat(page)).toContainText("AI is on once this model is set: its server's address, and its name.");
     // Which server to use is open while there's no chat model.
     await expect(ai(page).getByText("Any server that speaks OpenAI's API works here")).toBeVisible();
-    // Duplicate detection stays, by words.
-    const steps = ai(page).getByRole("list", { name: "How a scan works" }).getByRole("listitem");
-    await expect(steps.nth(0)).toContainText("By words only: no embeddings model yet");
-    await expect(steps.nth(1)).toContainText("Nobody: no chat model yet");
+    // Duplicate detection stays, by words, with its switch alone; the rest of AI isn't there (CLAUDE.md, hard rule 10).
+    const duplicates = ai(page).getByRole("region", { name: "Duplicate detection" });
+    await expect(duplicates.getByRole("switch")).toHaveCount(1);
+    await expect(duplicates).toContainText("While AI is off, a scan compares titles and words.");
+    await expect(ai(page).getByRole("list", { name: "How a scan works" })).toHaveCount(0);
+    await expect(ai(page).getByRole("region", { name: "Embeddings model" })).toHaveCount(0);
+    for (const part of ["Memories", "Skills", "MCP servers"]) await expect(ai(page).getByRole("region", { name: part, exact: true })).toHaveCount(0);
     await page.goto("/views/list");
     await expect(page.getByRole("button", { name: "Search or run a command" })).toBeVisible();
     await expect(page.getByRole("complementary", { name: "Agent" })).toHaveCount(0);
@@ -1544,6 +1547,9 @@ test.describe("AI on the Settings page", () => {
     await expect(saved(page, "ai.chat.model")).toHaveText("Saved.");
     await expect(aiState(page)).toHaveText("AI is on");
     expect(await fileLines(request)).not.toHaveProperty(["ai.enabled"]);
+    // And the rest of AI with it.
+    for (const part of ["Memories", "Skills", "MCP servers"]) await expect(ai(page).getByRole("region", { name: part, exact: true })).toBeVisible();
+    await expect(ai(page).getByRole("list", { name: "How a scan works" })).toBeVisible();
     // The suggestion is folded away once there's a model, and opens when asked.
     await expect(ai(page).getByText("Any server that speaks OpenAI's API works here")).toBeHidden();
     await ai(page).getByText("Which server can I use?").click();
@@ -1595,6 +1601,12 @@ test.describe("AI on the Settings page", () => {
     await menu.getByRole("combobox").fill("checkout");
     await expect(menu.getByRole("option", { name: /^Filter the list by/ })).toBeVisible();
     await expect(menu.getByRole("option", { name: /^Ask the agent/ })).toHaveCount(0);
+    // Nor anything else of AI (CLAUDE.md, hard rule 10): no Memories, no part of AI that's for a model, no setting that is.
+    await menu.getByRole("combobox").fill("memories");
+    await expect(menu.getByRole("option", { name: "Memories", exact: true })).toHaveCount(0);
+    await expect(menu.getByRole("option", { name: /Open memories\.jsonc|Settings: AI › (Memories|Skills|MCP servers)/ })).toHaveCount(0);
+    await menu.getByRole("combobox").fill("skills");
+    await expect(menu.getByRole("option", { name: /Skill/ })).toHaveCount(0);
     await menu.getByRole("combobox").fill("New item");
     await menu.getByRole("option", { name: "New item", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "New item" });
@@ -1602,6 +1614,17 @@ test.describe("AI on the Settings page", () => {
     await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Write the description with the agent" })).toHaveCount(0);
     await page.keyboard.press("Escape");
+    // No Memories in the menu on the left, and its address and shortcut open the start page.
+    await expect(page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: /^Memories/ })).toHaveCount(0);
+    await page.goto("/memories");
+    await expect(page).toHaveURL(/\/$/);
+    // Nor the Memories page's shortcut, the agent's notification or the embeddings job in Settings.
+    await page.goto("/settings?section=shortcuts");
+    await expect(page.getByRole("region", { name: "Keyboard shortcuts" }).getByText("Memories", { exact: true })).toHaveCount(0);
+    await page.goto("/settings?section=notifications");
+    await expect(page.getByRole("region", { name: "What sluis tells you about" })).not.toContainText("agent");
+    await page.goto("/settings?section=jobs");
+    await expect(page.getByRole("region", { name: "After a sync" })).not.toContainText("mbedding");
 
     // The model picked again: AI is on, and the agent with it.
     await page.goto("/settings?section=ai");
@@ -1610,6 +1633,7 @@ test.describe("AI on the Settings page", () => {
     await expect(aiState(page)).toHaveText("AI is on");
     await page.goto("/views/list");
     await expect(page.getByRole("complementary", { name: "Agent" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: /^Memories/ })).toBeVisible();
   });
 });
 

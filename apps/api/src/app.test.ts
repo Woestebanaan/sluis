@@ -454,3 +454,41 @@ describe("the routes that change things", () => {
     expect((await post("/api/changes/nope/revert", {})).status).toBe(404);
   });
 });
+
+describe("while AI is off (CLAUDE.md, hard rule 10)", () => {
+  const ask = (app: ReturnType<typeof createPublicApp>, method: string, path: string, body?: unknown) =>
+    app.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+  it("answers none of the routes that are for a model, whatever they'd do, and does once a chat model is set", async () => {
+    const off = createPublicApp({ ...testAppDeps(db), values: () => testSettings({ "ai.duplicates.enabled": true }).values() });
+    for (const [method, path] of [
+      ["GET", "/api/memories"],
+      ["GET", "/api/memories/title"],
+      ["PATCH", "/api/memories/title"],
+      ["GET", "/api/memories/changes/mch_1"],
+      ["GET", "/api/skills"],
+      ["POST", "/api/skills/pages/use"],
+      ["GET", "/api/mcp-servers"],
+      ["POST", "/api/mcp-servers/playwright/look"],
+      ["GET", "/api/chats"],
+      ["DELETE", "/api/chats"],
+      ["GET", "/api/settings/proposals/spr_1"],
+      ["POST", "/api/settings/proposals/spr_1/apply"],
+      ["GET", "/api/terminals/proposals/tpr_1"],
+      ["GET", "/api/terminals/reads"],
+      ["POST", "/api/terminals/reads/trd_1/allow"],
+    ] as const) {
+      const response = await ask(off, method, path);
+      expect([method, path, response.status]).toEqual([method, path, 409]);
+      expect(((await response.json()) as { error: string }).error).toBe("AI is off, so this isn't there. It's on once a chat model is set in Settings, under AI: its address and its name.");
+    }
+    // What isn't a model's answers as ever: the meta, which says AI is off, and the duplicates by words.
+    expect(metaSchema.parse(await (await ask(off, "GET", "/api/meta")).json()).ai).toBe(false);
+    expect((await ask(off, "GET", "/api/items/jira:SHOP-14/duplicates/scan")).status).toBe(200);
+
+    const on = createPublicApp({ ...testAppDeps(db), values: () => testSettings({ "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen" }).values() });
+    expect((await ask(on, "GET", "/api/memories")).status).toBe(200);
+    expect((await ask(on, "GET", "/api/chats")).status).toBe(200);
+    expect(metaSchema.parse(await (await ask(on, "GET", "/api/meta")).json()).ai).toBe(true);
+  });
+});

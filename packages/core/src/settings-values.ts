@@ -224,12 +224,17 @@ export function foundSettings(found: FoundInTools): Partial<Record<SettingId, un
 // AI, the schedules, the notifications
 // ---------------------------------------------------------------------------
 
-/** AI as its users take it: a model is there once its address and its name are set. */
+/**
+ * AI as its users take it: a model is there once its address and its name are set. The
+ * embeddings model only while the chat model is: while AI is off no model is asked (CLAUDE.md,
+ * hard rule 10), so a scan compares words.
+ */
 export function aiSettingsOf(values: SettingsValues): AiSettings {
   const { "ai.chat.address": chatAddress, "ai.chat.model": chatModel, "ai.duplicates.embeddingsAddress": embeddingsAddress, "ai.duplicates.embeddingsModel": embeddingsModel } = values;
+  const chat = chatAddress && chatModel ? { baseUrl: chatAddress, model: chatModel, reasoningEffort: values["ai.chat.effort"], judgeEffort: values["ai.duplicates.judgeEffort"] } : null;
   return {
-    chat: chatAddress && chatModel ? { baseUrl: chatAddress, model: chatModel, reasoningEffort: values["ai.chat.effort"], judgeEffort: values["ai.duplicates.judgeEffort"] } : null,
-    embeddings: embeddingsAddress && embeddingsModel ? { baseUrl: embeddingsAddress, model: embeddingsModel } : null,
+    chat,
+    embeddings: chat && embeddingsAddress && embeddingsModel ? { baseUrl: embeddingsAddress, model: embeddingsModel } : null,
     duplicates: values["ai.duplicates.enabled"],
   };
 }

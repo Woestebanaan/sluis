@@ -12,8 +12,10 @@
  *
  * There's no switch for AI (2026-12-12, at my request: "If a chat model is correctly configured
  * it should enable otherwise it should not"): it's on while the chat model has its address and
- * its name, and the chat model's heading says which it is. Off, the app shows no agent (meta's
- * `ai`). Each model is used once it's set: the embeddings model needs no chat model.
+ * its name, and the chat model's heading says which it is. Off, nothing of AI is there (meta's
+ * `ai`; CLAUDE.md, hard rule 10, decided 2026-12-24): this section shows only the chat model,
+ * which turns it on, and duplicate detection's switch, which needs no model, since a scan
+ * compares words then. The embeddings model is asked only while the chat model is set.
  *
  * Duplicate detection has its embeddings model under three steps that say how a scan goes and
  * who does each: the embeddings model, the chat model, and me. The judge's effort is there
@@ -26,8 +28,8 @@
  * Skills and MCP servers are two parts here, after Memories (2026-12-18, at my request: "Move
  * skills and mcp under AI in the settings page"; each was a section of its own before): what
  * the agent knows, how it does a kind of task, and which servers' tools it has, together. What
- * each shows is its own file's (skills/skill-settings.tsx, mcp-servers/mcp-settings.tsx). MCP
- * servers stays of use without a chat model: New terminal gives a terminal its servers.
+ * each shows is its own file's (skills/skill-settings.tsx, mcp-servers/mcp-settings.tsx). Like
+ * Memories they're there only while AI is on, for the agents and for New terminal alike.
  *
  * No key is here: a model's key is a secret, saved under Secrets, and its row names which.
  */
@@ -52,7 +54,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * How a scan goes, in three steps, and who does each: the embeddings model, the chat model, and
- * me. A step whose model isn't named says what happens without it (PLAN.md section 13).
+ * me. A step whose model isn't named says what happens without it (PLAN.md section 13). Shown
+ * only while AI is on, so the chat model is there.
  */
 function ScanSteps({ embeddings, chat, failed }: { embeddings: string; chat: string; failed: boolean }) {
   const steps = [
@@ -65,8 +68,8 @@ function ScanSteps({ embeddings, chat, failed }: { embeddings: string; chat: str
     {
       title: "Judges each one",
       text: "Says of each of the ten whether it's a duplicate, an overlap, related or different.",
-      by: chat ? `The chat model: ${chat}` : "Nobody: no chat model yet, so they show by how alike their titles are",
-      missing: !chat,
+      by: `The chat model: ${chat}`,
+      missing: false,
     },
     {
       title: "You decide",
@@ -170,7 +173,9 @@ export function AiSettings() {
     return <Skeleton className="h-72" aria-label="Loading the AI settings" />;
   }
   const values = valuesOf(settings.data);
-  const [chat, embeddings] = [named(values, "chat"), named(values, "embeddings")];
+  // While AI is off there's no embeddings model either: none is asked (core's aiSettingsOf).
+  const chat = named(values, "chat");
+  const embeddings = chat ? named(values, "embeddings") : "";
   const doing = embeddingsState(
     jobs.data?.jobs.find((job) => job.key === "embeddings"),
     { on: values["ai.duplicates.enabled"], model: embeddings },
@@ -192,6 +197,44 @@ export function AiSettings() {
         <Setting id="ai.chat.compaction" />
       </SettingsPart>
 
+      {/* The rest is for a model: there only while AI is on (hard rule 10). */}
+      {chat && <AiParts />}
+
+      <SettingsPart section="ai" part="duplicates">
+        <Setting id="ai.duplicates.enabled" />
+        {chat ? (
+          <>
+            <ScanSteps embeddings={embeddings} chat={chat} failed={doing.state === "failed"} />
+            <section aria-label="Embeddings model" className="flex flex-col gap-5">
+              <header className="flex flex-col gap-1">
+                <h4 className="text-sm font-medium">Embeddings model</h4>
+                <p className="text-sm text-muted-foreground">{embeddings ? "Compares items by meaning, for the first step." : "None yet, so the first step compares words only."}</p>
+              </header>
+              <EmbeddingsDoing doing={doing} />
+              <Setting id="ai.duplicates.embeddingsAddress" />
+              <Setting id="ai.duplicates.embeddingsKey" />
+              <Setting id="ai.duplicates.embeddingsModel" />
+            </section>
+            <section aria-label="The judge" className="flex flex-col gap-5">
+              <header className="flex flex-col gap-1">
+                <h4 className="text-sm font-medium">The judge</h4>
+                <p className="text-sm text-muted-foreground">The chat model above, for the second step.</p>
+              </header>
+              <Setting id="ai.duplicates.judgeEffort" />
+            </section>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">While AI is off, a scan compares titles and words. With a chat model, it compares meanings too and judges each pair.</p>
+        )}
+      </SettingsPart>
+    </div>
+  );
+}
+
+/** Memories, Skills and MCP servers: for the agents and their tools, so there only while AI is on. */
+function AiParts() {
+  return (
+    <>
       <SettingsPart
         section="ai"
         part="memories"
@@ -230,29 +273,7 @@ export function AiSettings() {
         <Setting id="ai.mcp.sluisToolsOff" />
         <McpCalls />
       </SettingsPart>
-
-      <SettingsPart section="ai" part="duplicates">
-        <Setting id="ai.duplicates.enabled" />
-        <ScanSteps embeddings={embeddings} chat={chat} failed={doing.state === "failed"} />
-        <section aria-label="Embeddings model" className="flex flex-col gap-5">
-          <header className="flex flex-col gap-1">
-            <h4 className="text-sm font-medium">Embeddings model</h4>
-            <p className="text-sm text-muted-foreground">{embeddings ? "Compares items by meaning, for the first step." : "None yet, so the first step compares words only."}</p>
-          </header>
-          <EmbeddingsDoing doing={doing} />
-          <Setting id="ai.duplicates.embeddingsAddress" />
-          <Setting id="ai.duplicates.embeddingsKey" />
-          <Setting id="ai.duplicates.embeddingsModel" />
-        </section>
-        <section aria-label="The judge" className="flex flex-col gap-5">
-          <header className="flex flex-col gap-1">
-            <h4 className="text-sm font-medium">The judge</h4>
-            <p className="text-sm text-muted-foreground">{chat ? "The chat model above, for the second step." : "Nobody yet: the second step is the chat model's, and there's none above."}</p>
-          </header>
-          <Setting id="ai.duplicates.judgeEffort" />
-        </section>
-      </SettingsPart>
-    </div>
+    </>
   );
 }
 

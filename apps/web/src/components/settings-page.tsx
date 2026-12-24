@@ -43,7 +43,9 @@
  *   duplicate detection runs (ai-settings.tsx). Its icon is the agent's own. Skills and MCP
  *   servers were sections of their own until 2026-12-18 ("Move skills and mcp under AI in the
  *   settings page") and are under AI everywhere since: here, in a new settings.jsonc and in
- *   the command menu, which has a command for a section and none for a part of one.
+ *   the command menu, which has a command for a section and none for a part of one. While AI
+ *   is off, what's for a model isn't there: not in the section, its parts, the Changed list or
+ *   the search (core's isAiOnlySetting; CLAUDE.md, hard rule 10).
  * - Terminals (PLAN.md M31): the switch for terminals as a whole, the clusters, the kinds of
  *   terminal and how long an ended one stays (terminals/terminal-settings.tsx).
  * - Keyboard shortcuts: the keys that open each page (shortcut-settings.tsx).
@@ -62,7 +64,7 @@
  *   button that opens a dialog to clear what sluis keeps, the parts I pick or all of it
  *   (reset-settings.tsx), only in the desktop app, whose api has the reset route.
  */
-import { ALL_TOOLS, connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
+import { aiOn, aiSettingsOf, ALL_TOOLS, connectedTools, isAiOnlyPart, isAiOnlySetting, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
@@ -88,7 +90,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { dateTime, errorMessage } from "@/lib/format";
-import { useRenameSettingLines, useSecrets, useSettings } from "@/lib/queries";
+import { useAiOn, useRenameSettingLines, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
 import { changedBySection, changedCount, fileProblems, valuesOf } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, partsOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
@@ -106,6 +108,8 @@ interface Section {
   description?: string;
   /** More words the search finds the section by, for what it holds that isn't in the list of settings. */
   words?: string;
+  /** And those it's found by only while AI is on, for what it holds that's for a model (CLAUDE.md, hard rule 10). */
+  aiWords?: string;
   /**
    * Its parts as they show now, when that's fewer than its settings' ids name (lib/settings-sections.ts,
    * partsOf; components/settings-part.tsx gives each its place).
@@ -142,8 +146,10 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Bot,
     title: "AI",
     description: "The models sluis asks, and what its agents know and can use. AI is on while a chat model is set, and off without one.",
-    words:
+    aiWords:
       "memories memories.jsonc general knowledge field agents skill skills SKILL.md instructions learn how to steps command mcp model context protocol server servers tools playwright browser search",
+    // While AI is off, only the chat model and duplicate detection (hard rule 10).
+    parts: (values) => partsOf("ai").filter(({ key }) => aiOn(aiSettingsOf(values)) || !isAiOnlyPart("ai", key)),
     content: () => <AiSettings />,
   },
   terminals: {
@@ -633,10 +639,12 @@ function FileProblems({ view }: { view: SettingsView }) {
  * changed settings that have them.
  */
 function ChangedSettings({ view, query }: { view: SettingsView | undefined; query: string }) {
+  const ai = useAiOn();
   if (!view) return <Skeleton className="h-72" aria-label="Loading the settings" />;
   const found = query ? new Set<string>(searchSettings(SETTINGS, query)) : null;
   const groups = changedBySection(view)
-    .map((group) => ({ ...group, ids: group.ids.filter((id) => !found || found.has(id)) }))
+    // A setting for a model isn't there while AI is off (hard rule 10), changed or not.
+    .map((group) => ({ ...group, ids: group.ids.filter((id) => (!found || found.has(id)) && (ai || !isAiOnlySetting(id))) }))
     .filter((group) => group.ids.length > 0);
   const count = groups.reduce((sum, group) => sum + group.ids.length, 0);
   const description =
@@ -669,8 +677,10 @@ function ChangedSettings({ view, query }: { view: SettingsView | undefined; quer
  * and its row there.
  */
 function SearchResults({ query, onOpen }: { query: string; onOpen: () => void }) {
-  const sections = SETTINGS_SECTIONS.filter((key) => matchesSearch(`${SECTIONS[key].label} ${SECTIONS[key].title} ${SECTIONS[key].description ?? ""} ${SECTIONS[key].words ?? ""}`, query));
-  const settings = searchSettings(SETTINGS, query);
+  const ai = useAiOn();
+  const sections = SETTINGS_SECTIONS.filter((key) => matchesSearch(`${SECTIONS[key].label} ${SECTIONS[key].title} ${SECTIONS[key].description ?? ""} ${SECTIONS[key].words ?? ""} ${ai ? (SECTIONS[key].aiWords ?? "") : ""}`, query));
+  // What's for a model isn't found while AI is off (hard rule 10).
+  const settings = searchSettings(SETTINGS, query).filter((id) => ai || !isAiOnlySetting(id));
   const count = sections.length + settings.length;
   // The section before the setting in the address, whichever was there before; an item that's open stays open.
   const to =

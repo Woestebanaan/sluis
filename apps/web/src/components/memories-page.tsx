@@ -19,7 +19,9 @@
  * under AI, Memories, and the command menu hand it to this computer's editor. A mistake in the
  * file is said on top of the page, with its line, while what was read before stays in use.
  * Whether the agent reads the general knowledge, and whether fields have their agents, are
- * settings there too: this page says when one is off, with a link to it.
+ * settings there too: this page says when one is off, with a link to it. While AI is off the
+ * page isn't there, nor its entry in the menu (CLAUDE.md, hard rule 10): its address opens the
+ * start page.
  */
 import {
   AGENT_PLACE_LABELS,
@@ -46,7 +48,7 @@ import {
   placesOf,
 } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { BookOpenText, Bot, Check, MessageSquareMore, PanelRight, Pencil, Plus, RotateCcw, SquarePlus, Trash2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -63,7 +65,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { useAskAgent } from "@/lib/ask-agent";
 import { dateTime, dayKey, errorMessage, shortDay } from "@/lib/format";
-import { queryKeys, useAiOn, useMemories } from "@/lib/queries";
+import { queryKeys, useAiOn, useMemories, useMeta } from "@/lib/queries";
 import { settingsSearch } from "@/lib/settings-sections";
 
 /** A link in a line of the page's own words. */
@@ -840,6 +842,10 @@ function FileProblems({ problems }: { problems: MemoriesView["file"]["problems"]
 
 export function MemoriesPage() {
   const titleId = useId();
+  // Not there while AI is off (CLAUDE.md, hard rule 10): an address or Back that brings me here goes to the start page,
+  // once the api said so. Until then the page waits, as its memories do (useMemories asks once AI is on).
+  const said = useMeta().data?.ai;
+  if (said === false) return <Navigate to="/" replace />;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <section aria-labelledby={titleId} className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
@@ -857,7 +863,6 @@ export function MemoriesPage() {
 
 function Memories() {
   const query = useMemories();
-  const ai = useAiOn();
   // The memory I picked is in the address (?memory=title), so a link opens one and Back goes to the one before;
   // until I pick, the first one the agent has something for, else the general knowledge.
   const mine = useSearch({ from: "/_site/memories" }).memory ?? null;
@@ -898,13 +903,8 @@ function Memories() {
       />
     );
   };
-  // Why the agent reads nothing here, or no field shows its button, whatever its memory says.
-  // AI has no switch: it's on while the chat model has its address and its name (PLAN.md M28).
-  const off = !ai
-    ? { why: "AI is off, so the agent reads none of this and no field shows its agent's button.", to: "ai.chat.address" as const, link: "Name a chat model under AI" }
-    : !agentsOn
-      ? { why: "Field agents are off, so no field shows its agent's button.", to: "ai.memories.enabled" as const, link: "Turn it on under AI" }
-      : undefined;
+  // Why no field shows its button, whatever its memory says. While AI is off the page isn't there at all.
+  const off = !agentsOn ? { why: "Field agents are off, so no field shows its agent's button.", to: "ai.memories.enabled" as const, link: "Turn it on under AI" } : undefined;
 
   return (
     <div className="flex flex-col gap-4">

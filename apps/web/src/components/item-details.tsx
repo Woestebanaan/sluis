@@ -54,7 +54,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { itemActivity } from "@/lib/activity";
 import { TagChips } from "@/components/tag-chips";
 import type { HierarchyView } from "@/lib/details";
-import { useMeta } from "@/lib/queries";
+import { useAiOn, useMeta } from "@/lib/queries";
 import { hierarchyOptions } from "@/lib/editing";
 import { useItemDrafts, type ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, safeUrl, shortDate } from "@/lib/format";
@@ -145,6 +145,7 @@ function TabBadge({ count, tone = "muted" }: { count: number; tone?: "muted" | "
 }
 
 export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; hierarchy: HierarchyView; panel: PanelControls }) {
+  const ai = useAiOn();
   const { item, relations, linked } = detail;
   // With duplicate detection off (Settings, under AI) there's nothing to show or scan for, so Links has no Possible duplicates.
   const { data: meta } = useMeta();
@@ -258,7 +259,10 @@ export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; 
       {/* What a scan found that the judge hasn't seen: the closest show at once, and the verdicts fill in. */}
       {unjudged.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-xs text-muted-foreground">{scanning ? "The closest, while the AI judge looks at them…" : "Not judged: the AI judge didn't answer, or there's none here."}</p>
+          <p className="text-xs text-muted-foreground">
+            {/* While AI is off nobody judges, and nothing says a judge (CLAUDE.md, hard rule 10). */}
+            {!ai ? "The closest, by how alike their words are." : scanning ? "The closest, while the AI judge looks at them…" : "Not judged: the AI judge didn't answer, or there's none here."}
+          </p>
           <ul className="flex flex-col gap-2" aria-label={scanning ? "Being judged" : "Not judged"}>
             {unjudged.map(pairEntry)}
           </ul>

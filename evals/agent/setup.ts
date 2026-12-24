@@ -6,7 +6,7 @@
  * Jira's and Azure DevOps' items; `githubProject` puts a GitHub Project beside it (PLAN.md M34).
  */
 import { resolve } from "node:path";
-import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS, type BoardSnapshot, type Kind, type StatusCategory, type SyncedItem } from "@planner/core";
+import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS, type BoardSnapshot, type Kind, type SettingsValues, type StatusCategory, type SyncedItem } from "@planner/core";
 import { rebuildTags, replacePlacements, saveBoards, saveSprintsAndTypes, saveTypes, seedSampleData, upsertSyncedItems, type Db } from "@planner/db";
 import { memoriesInMemory } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
@@ -124,6 +124,12 @@ export async function githubProject(db: Db): Promise<void> {
   await rebuildTags(db);
 }
 
+/** Settings with a chat model: the eval's own, LLM_BASE_URL and LLM_MODEL, unless they name one already. */
+function withChatModel(values: SettingsValues): SettingsValues {
+  if (values["ai.chat.address"] && values["ai.chat.model"]) return values;
+  return { ...values, "ai.chat.address": process.env.LLM_BASE_URL || "http://127.0.0.1:8080/v1", "ai.chat.model": process.env.LLM_MODEL || "eval" };
+}
+
 /** The token of the internal port an eval makes. It opens nothing outside this process. */
 const TOKEN = "eval-agent-token-not-a-secret";
 
@@ -132,17 +138,19 @@ const notHere = (what: string) => () => Promise.reject(new Error(`An eval has no
 /**
  * The api's internal port on `db`, in this process, and the agent's way to it. `parts` is what
  * the eval is about: its settings, memories, skills, MCP servers' tools, a terminal's screen.
- * The rest is there and reaches nothing: no key, every setting as sluis comes with it, memories
+ * The rest is there and reaches nothing: no key, every setting as sluis comes with it but a chat model, memories
  * kept in memory, no skill, no MCP server's tool, no terminal to read, and no job queue, so
  * analyze_item says the worker isn't there and an unseen turn sends nothing.
  */
 export function apiOn(db: Db, parts: Partial<Omit<InternalDeps, "db" | "token">> = {}): InternalApi {
+  const { values = () => DEFAULT_SETTINGS, ...rest } = parts;
   const internal = createInternalApp({
     db,
     token: TOKEN,
     log: () => {},
     keys: {},
-    values: () => DEFAULT_SETTINGS,
+    // An eval asks a model, so its settings name one: while none is named AI is off, and the port answers nothing (CLAUDE.md, hard rule 10).
+    values: () => withChatModel(values()),
     // Every value as the eval's settings give it, and nothing wrong in a file (M33).
     settingsState: () => ({ from: {}, held: {}, problems: [], withoutFile: DEFAULT_SETTINGS }),
     sampleData: false,
@@ -152,7 +160,7 @@ export function apiOn(db: Db, parts: Partial<Omit<InternalDeps, "db" | "token">>
     notifications: { queueNotification: notHere("job queue") },
     mcp: { agentTools: async () => [], agentCall: notHere("MCP server"), release: () => {} },
     terminalReads: { ask: async () => ({ error: "An eval has no terminal unless its case gives a screen.", status: 404 }), wait: async () => ({ error: "An eval has no terminal unless its case gives a screen.", status: 404 }), cancel: () => {} },
-    ...parts,
+    ...rest,
   });
   return createInternalApi({
     baseUrl: "http://internal",

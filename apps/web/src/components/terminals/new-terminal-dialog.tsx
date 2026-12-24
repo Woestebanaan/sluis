@@ -25,7 +25,8 @@
  * added under Settings › AI › MCP servers (M32), each with its tree of tools, off at every start until
  * I tick it, and kept when I choose another kind. sluis's own has none of the tools I switched off
  * there. A server I added that's ticked says how it reaches the program: started in the container
- * by sluis, or reached by sluis at its address.
+ * by sluis, or reached by sluis at its address. While AI is off there's no MCP row, and a start
+ * takes none (CLAUDE.md, hard rule 10).
  *
  * Opened from what the chat agent proposed, it starts from the proposal's kind and shows its
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
@@ -49,7 +50,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { addedTree, McpTree, sluisTree } from "@/components/terminals/mcp-tree";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useMcpServers, useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
+import { useAiOn, useMcpServers, useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
@@ -331,7 +332,9 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   // sluis's own without the tools I switched off in Settings, even ticked before I did.
   const sluisOff = useSetting("ai.mcp.sluisToolsOff").value;
   const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
-  const picked = mcp ?? {};
+  // While AI is off a terminal gets no MCP server, and there's no row to tick one (CLAUDE.md, hard rule 10).
+  const ai = useAiOn();
+  const picked = ai ? (mcp ?? {}) : {};
   const chosen = picked.sluis ? withMcpTools(picked, "sluis", picked.sluis.filter((tool) => !sluisOff.includes(tool))) : picked;
   const servers = mcpServersOn(chosen);
   /** What can leave a container on the internet, said in one line: each part is many, so the line says "are". */
@@ -603,7 +606,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
               {network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {listWords(inReach)} are in reach of the internet.</p>}
             </Row>
           )}
-          {kind && (
+          {kind && ai && (
             <Row label="MCP">
               <div className="pt-1">
                 {sluisServer.groups.length > 0 ? (

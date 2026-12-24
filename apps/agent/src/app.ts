@@ -19,6 +19,8 @@
  *   conversation and answers with what it proposed to keep: memories and skills, never a draft.
  * - /agent/mcp: the same tools over MCP (Streamable HTTP), but those I switched off in Settings.
  *
+ * While AI is off every route answers that it's off, /agent/mcp too (CLAUDE.md, hard rule 10).
+ *
  * Every route answers only the app that started the agent, which sends the internal token (auth.ts).
  *
  * The agent drafts and never changes a work item. It reaches the api's internal port with its token,
@@ -39,7 +41,7 @@ import { answerOnLastStep, roomOf } from "./last-step";
 import { createMcpHandler } from "./mcp";
 import { withEarlierResultsShortened } from "./earlier-results";
 import { lookBack, LookBackError } from "./look-back";
-import { AI_OFF, API_AWAY, chatModelOptions, keepServerToolSchemas, type ChatModelInUse, type ModelSource } from "./model";
+import { AI_OFF, API_AWAY, chatModelOptions, MCP_AI_OFF, keepServerToolSchemas, type ChatModelInUse, type ModelSource } from "./model";
 import { systemPrompt } from "./prompt";
 import { fieldQuestionOf, namedSkillsOf, withQuestionNotes } from "./notes";
 import { improveDescription, suggestTitle, writeDescription, WritingError, type WritingOptions } from "./writing";
@@ -111,16 +113,17 @@ export function createAgentApp(deps: AgentDeps): Hono {
     let asked: [AgentMeta, Awaited<ReturnType<InternalApi["terminalKinds"]>>, Awaited<ReturnType<InternalApi["memories"]>>, Awaited<ReturnType<InternalApi["mcpTools"]>>, AgentSkills];
     let model: Awaited<ReturnType<ModelSource>>;
     try {
+      // The model first: while AI is off the api's port answers nothing else (CLAUDE.md, hard rule 10).
+      model = await deps.model();
+      if (!model) return c.json({ error: AI_OFF }, 409);
       // The kinds of terminal, asked at each turn as the model is, so a switch reaches the next question: only while terminals are on is there a tool that proposes one (PLAN.md M31).
       // The memories too, read at each turn: what the agent knows and the fields' rules, so a sentence I saved counts at the next question (PLAN.md M30).
       // And the MCP servers' tools that are on, each as I saw it (M32): none when the api can't say.
       // And the skills that are on (M29): none, and no tool for them, when the api can't say.
       asked = await Promise.all([meta(), deps.api.terminalKinds(), deps.api.memories(), deps.api.mcpTools(), deps.api.skills()]);
-      model = await deps.model();
     } catch {
       return c.json({ error: API_AWAY }, 503);
     }
-    if (!model) return c.json({ error: AI_OFF }, 409);
     const [known, kinds, memories, onServers, skills] = asked;
     // The model's context, as its server says it (kept a while): how much of an earlier question's result goes back, and how many skills the model is told of.
     const contextTokens = (await model.context?.()) ?? CONTEXT_WHEN_UNSAID;
@@ -315,7 +318,13 @@ export function createAgentApp(deps: AgentDeps): Hono {
     },
     showViewDefinition: showViewDef,
   });
-  app.all("/agent/mcp", (c) => mcp(c.req.raw));
+  // While AI is off sluis's own MCP endpoint isn't there, for another MCP client and a terminal's program alike (CLAUDE.md, hard rule 10).
+  app.all("/agent/mcp", async (c) => {
+    const model = await deps.model().catch(() => undefined);
+    if (model === undefined) return c.json({ error: API_AWAY }, 503);
+    if (model === null) return c.json({ error: MCP_AI_OFF }, 409);
+    return mcp(c.req.raw);
+  });
 
   app.notFound((c) => c.json({ error: `Nothing here: ${c.req.method} ${c.req.path}.` }, 404));
   app.onError((error, c) => {

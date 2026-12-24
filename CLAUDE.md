@@ -133,6 +133,17 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    worker's jobs and the agent's port never reach it. A screen I allowed the agent to read is
    handed to the agent's port by the api, as the settings' values are. The dependency rules in
    `.dependency-cruiser.cjs` enforce this; keep them passing and never loosen them.
+10. **While AI is off, nothing of AI is there** (decided 2026-12-24). AI is on while a chat
+    model is set on the settings page, its address and its name, and off without one (core's
+    `aiOn`). While it's off, no model is asked, and nothing that is for one shows or answers:
+    not the chat agent, a field's agent, the Memories page, the skills, the MCP servers (a
+    terminal gets none either), sluis's own MCP endpoint, the embeddings or the duplicate
+    judge, nor a page, menu entry, shortcut, command, notification or setting that leads to
+    one. The api and the agent's port refuse their routes, and the worker makes no embeddings.
+    Of AI, the settings page then shows only the chat model, which turns it on, and duplicate
+    detection's switch. What needs no model stays: duplicate detection by words, and terminals.
+    What these keep (the memories, the skills, the servers' lines) is kept, and is there again
+    once AI is on. A feature added later that is for a model is off with AI too.
 
 ## Commands
 

@@ -33,7 +33,7 @@ import { createAgentApp as createApp, MAX_ITERATIONS, type AgentDeps } from "./a
 import { CLEARED_RESULT } from "./compaction";
 import { LAST_STEP_NOTE } from "./last-step";
 import { loadAgentEnv } from "./env";
-import { AI_OFF, llamaAdapter, settingsModel, type ModelSource } from "./model";
+import { AI_OFF, llamaAdapter, MCP_AI_OFF, settingsModel, type ModelSource } from "./model";
 import { turnOf } from "./turn";
 
 let llm: FakeLlm;
@@ -1489,6 +1489,29 @@ describe("the chat model the settings page names", () => {
       expect(await response.json()).toEqual({ error: AI_OFF });
     }
     expect(AI_OFF).toMatch(/AI is off.*Settings, under AI/);
+  });
+
+  it("offers nothing over MCP while AI is off, and asks the api for nothing but the model (CLAUDE.md, hard rule 10)", async () => {
+    const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const { api } = fakeApi();
+    const asked: string[] = [];
+    for (const name of ["meta", "memories", "skills", "mcpTools", "terminalKinds", "sluisToolsOff"] as const) {
+      const was = api[name] as (...args: unknown[]) => unknown;
+      (api as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
+        asked.push(name);
+        return was(...args);
+      };
+    }
+    const target = createAgentApp({ env, api, model: settingsModel(async () => ({ chat: null })) });
+    const response = await target.request("/agent/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: MCP_AI_OFF });
+    expect((await post(target, "/agent/chat", runInput("Hello"))).status).toBe(409);
+    expect(asked).toEqual([]);
   });
 
   it("says the api is away when it can't ask which model", async () => {

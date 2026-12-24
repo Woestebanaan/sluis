@@ -6,8 +6,9 @@
  * 28), and the job queue gets the new times as what follows it (settings-follow.ts). Every job only reads from the
  * tools and writes this app's own tables (CLAUDE.md, hard rules 1 and 4), so starting one is as
  * safe as "Sync now". The internal port has none of these: the agent can't start or move a job.
+ * While AI is off the embeddings job isn't started from here (hard rule 10).
  */
-import { JOB_KEYS, JOB_QUEUES, jobSchedulesOf, runnableJobSchema, SETTINGS_AI, stoppableJobSchema, type JobsOverview, type SettingsValues } from "@planner/core";
+import { AI_IS_OFF, aiOn, aiSettingsOf, JOB_KEYS, JOB_QUEUES, jobSchedulesOf, runnableJobSchema, SETTINGS_AI, stoppableJobSchema, type JobsOverview, type SettingsValues } from "@planner/core";
 import { readJobRuns, type Db } from "@planner/db";
 import type { Hono } from "hono";
 import { SyncUnavailableError, type JobControl } from "./jobs";
@@ -57,6 +58,8 @@ export function registerJobRoutes(app: Hono, deps: JobRouteDeps): void {
   app.post("/api/jobs/:key/run", async (c) => {
     const key = runnableJobSchema.safeParse(c.req.param("key"));
     if (!key.success) return c.json({ error: `There's no job "${c.req.param("key")}" to start here. The settings page lists the ones you can.` }, 404);
+    // The embeddings are a model's, which isn't asked while AI is off (CLAUDE.md, hard rule 10).
+    if (key.data === "embeddings" && !aiOn(aiSettingsOf(deps.values()))) return c.json({ error: AI_IS_OFF }, 409);
     if (key.data === "embeddings" && !deps.values()["ai.duplicates.enabled"]) return c.json({ error: `Duplicate detection is off, so the embeddings job has nothing to do. Turn it on in ${SETTINGS_AI}.` }, 409);
     if (key.data === "scanAll" && !deps.values()["ai.duplicates.enabled"]) return c.json({ error: `Duplicate detection is off, so there's nothing to scan for. Turn it on in ${SETTINGS_AI}.` }, 409);
     // The scan of every open item is one run over many steps: between two of them nothing waits, but the run goes on.

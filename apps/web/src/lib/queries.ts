@@ -68,14 +68,18 @@ export function useAiOn(): boolean {
 const FIELD_AGENTS_KEY = "planner.fieldAgents";
 const FIELDS_WITH_A_MEMORY = AGENT_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
 
-/** Every field with its agent and its memory, for the Memories page. Read again when one changes, here or in another window (live-updates.ts). */
+/**
+ * Every field with its agent and its memory, for the Memories page. Read again when one changes, here or in another window (live-updates.ts).
+ * Not asked while AI is off, when the api has no memories to give (CLAUDE.md, hard rule 10), nor are the skills, the MCP servers and what the agent proposed below.
+ */
 export function useMemories() {
-  return useQuery(MEMORIES);
+  return useQuery({ ...MEMORIES, enabled: useAiOn() });
 }
 
 /** A terminal the chat agent proposed, as it is now (the card in its conversation, and New terminal from it). Not asked again when it's gone. */
 export function useTerminalProposal(id: string | undefined) {
-  return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined, retry: false });
+  const ai = useAiOn();
+  return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined && ai, retry: false });
 }
 
 /**
@@ -84,7 +88,8 @@ export function useTerminalProposal(id: string | undefined) {
  * card's call waits, in case that word didn't come.
  */
 export function useTerminalReads(waiting: boolean) {
-  return useQuery({ queryKey: queryKeys.terminalReads, queryFn: api.terminalReads, refetchInterval: waiting ? 2000 : false, retry: false });
+  const ai = useAiOn();
+  return useQuery({ queryKey: queryKeys.terminalReads, queryFn: api.terminalReads, refetchInterval: waiting ? 2000 : false, retry: false, enabled: ai });
 }
 
 /** A change to the settings the chat agent proposed, as it is now (the card in its conversation). Not asked again when it's gone. */
@@ -99,7 +104,8 @@ export function useMemoryChange(id: string) {
 
 /** The skills folder with every skill in it, and what the chat agent wrote that wants looking at (PLAN.md M29). Read again when one changes (live-updates.ts); the folder isn't watched, so what I put in it shows at the next look. */
 export function useSkills(options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: queryKeys.skills, queryFn: api.skills, enabled: options.enabled ?? true });
+  const ai = useAiOn();
+  return useQuery({ queryKey: queryKeys.skills, queryFn: api.skills, enabled: (options.enabled ?? true) && ai });
 }
 
 /** One skill the chat agent wrote or changed, as it is now (the card in its conversation). Not asked again when it's gone. */
@@ -354,7 +360,8 @@ export function useChangeVariable() {
  * tools, and the calls the agents made. `enabled`: the chat's panel asks only when a step is a server's call.
  */
 export function useMcpServers(options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers, enabled: options.enabled ?? true });
+  const ai = useAiOn();
+  return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers, enabled: (options.enabled ?? true) && ai });
 }
 
 /**

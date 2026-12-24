@@ -25,6 +25,9 @@ export const quietJobs: Jobs = {
   nextRuns: () => new Map(),
 };
 
+/** A chat model's lines, so AI is on: off, the routes that are for a model answer that it's off (CLAUDE.md, hard rule 10). */
+export const AI_ON = { "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen" } as const;
+
 export const testAppDeps = (db: Db): AppDeps => ({
   db,
   env: {},

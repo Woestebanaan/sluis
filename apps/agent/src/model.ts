@@ -122,6 +122,9 @@ export const API_AWAY = "The agent can't reach the planner's api right now. Try 
 /** What the agent says while AI is off, which it is until a chat model is set. */
 export const AI_OFF = `AI is off, so the agent doesn't answer. It's on once a chat model is set in ${SETTINGS_AI}: the address of a llama.cpp server, and the model it serves.`;
 
+/** What sluis's own MCP endpoint says while AI is off (CLAUDE.md, hard rule 10). */
+export const MCP_AI_OFF = `AI is off in sluis, so its MCP server isn't there. It's on once a chat model is set in ${SETTINGS_AI}.`;
+
 /**
  * The chat model the settings page names, asked from the api before each answer, so a model I
  * save there is the one the next question goes to, and AI turned off there stops the next one.

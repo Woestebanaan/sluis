@@ -9,8 +9,11 @@
  * conversations in chat-routes.ts, and the settings page's background jobs (their schedules, Run now, and how each run went) in job-routes.ts,
  * settings.jsonc's lines in settings-routes.ts, its secrets by name in secrets-routes.ts, a notification to try in
  * notification-routes.ts, and its Reset, which only the desktop app hands in, in reset-routes.ts.
+ *
+ * While AI is off, the routes that are for a model (AI_ROUTES) answer that it's off, whoever's
+ * they are (CLAUDE.md, hard rule 10).
  */
-import { aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
+import { AI_IS_OFF, aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
 import {
   countView,
   decodeActivityCursor,
@@ -113,6 +116,27 @@ const activityParamsSchema = z.strictObject({
 /** Why a duplicate scan is refused while duplicate detection is off. */
 const DUPLICATES_OFF = `Duplicate detection is turned off. Turn it on in ${SETTINGS_AI}: it works best with a chat model and an embeddings model named there.`;
 
+/**
+ * The routes that are for a model, which answer only while AI is on (CLAUDE.md, hard rule 10):
+ * the memories, the skills, the MCP servers, the agent's conversations, and what it proposed or
+ * asked for (a change to the settings, a terminal, a read of a terminal's screen). The chat
+ * model's own settings and the list of a server's models stay, since they're how AI is turned on.
+ */
+const AI_ROUTES = [
+  "/api/memories",
+  "/api/memories/*",
+  "/api/skills",
+  "/api/skills/*",
+  "/api/mcp-servers",
+  "/api/mcp-servers/*",
+  "/api/chats",
+  "/api/chats/*",
+  "/api/settings/proposals/*",
+  "/api/terminals/proposals/*",
+  "/api/terminals/reads",
+  "/api/terminals/reads/*",
+] as const;
+
 /** An idle event stream sends a comment this often, so a stream that's gone is noticed. */
 const HEARTBEAT_MS = 30_000;
 
@@ -126,6 +150,9 @@ export function createPublicApp(deps: AppDeps): Hono {
   const values = deps.values ?? (() => deps.settings?.store.state().values ?? DEFAULT_SETTINGS);
   /** Whether duplicate detection is on in Settings. */
   const duplicatesOn = async () => values()["ai.duplicates.enabled"];
+
+  // While AI is off, nothing of AI answers (hard rule 10). Ahead of the routes, so it runs before each of them.
+  for (const path of AI_ROUTES) app.use(path, async (c, next) => (aiOn(aiSettingsOf(values())) ? next() : c.json({ error: AI_IS_OFF }, 409)));
 
   app.get("/api/meta", async (c) => {
     const [stored, secrets] = await Promise.all([readMeta(deps.db), listSecrets(deps.db)]);

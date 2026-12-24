@@ -48,9 +48,15 @@
  * to read, never the store, so nothing here writes settings.jsonc, and no token is in what it
  * reads: a secret is said by its name. A change it proposes to one is checked, kept with the values
  * in use, and waits for my Apply on the public port (settings-routes.ts); no route here writes one.
+ *
+ * While AI is off, every route here but the chat model's answers that it's off (CLAUDE.md, hard
+ * rule 10): the agent answers nothing then, and sluis's own MCP endpoint offers nothing.
  */
 import { timingSafeEqual } from "node:crypto";
 import {
+  AI_IS_OFF,
+  aiOn,
+  aiSettingsOf,
   AGENT_SETTINGS_SECTIONS,
   checkSettingsProposal,
   proposalLineWords,
@@ -228,6 +234,9 @@ function requireAgentToken(expected: string): MiddlewareHandler {
   };
 }
 
+/** Where the agent asks which chat model there is: the one route that answers while AI is off. */
+const MODEL_ROUTE = "/internal/settings/model";
+
 /** A scan takes about 10 seconds with the judge; when the chat model is busy, longer. */
 const SCAN_WAIT_MS = 45_000;
 const SCAN_POLL_MS = 500;
@@ -250,6 +259,8 @@ export function createInternalApp(deps: InternalDeps): Hono {
   const app = new Hono();
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
   app.use("*", requireAgentToken(deps.token));
+  // While AI is off this port answers only which chat model there is, which tells the agent it's off (CLAUDE.md, hard rule 10).
+  app.use("*", async (c, next) => (c.req.path === MODEL_ROUTE || aiOn(aiSettingsOf(values())) ? next() : c.json({ error: AI_IS_OFF }, 409)));
 
   // Who's asking ("me" in the agent's queries and its catalog) is whom the settings page names: the read tokens' owner, unless I chose someone.
   app.get("/internal/meta", async (c) => c.json(await agentMeta(db, myIdsOf(values()))));
@@ -319,7 +330,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
 
   // The chat model I set on the settings page (PLAN.md milestone 24): its address, its name, how
   // much it thinks and its key. The agent has no database, so it asks here before each answer.
-  app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys, values())));
+  app.get(MODEL_ROUTE, async (c) => c.json(await readAgentModel(db, deps.keys, values())));
 
   /** The field of a press: one whose agent suggests a value. The two it writes have their own routes on the agent. */
   const suggestedFieldOf = (c: Context) => {

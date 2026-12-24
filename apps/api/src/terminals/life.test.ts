@@ -31,6 +31,9 @@ const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.i
 const ON: Partial<SettingsValues> = {
   "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }],
   "terminals.pods": [SHELL, HARNESS, NO_IMAGE],
+  // AI on: off, a terminal gets no MCP server and no proposal of the agent's is started (CLAUDE.md, hard rule 10).
+  "ai.chat.address": "http://localhost:8080/v1",
+  "ai.chat.model": "qwen",
 };
 
 let db: Db;
@@ -1064,6 +1067,26 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     // One token for every terminal.
     await w.started({ kind: "With MCP", mcp: TICKED });
     expect(kept.specs[1]?.secrets.SLUIS_MCP_TOKEN).toBe(kept.specs[0]?.secrets.SLUIS_MCP_TOKEN);
+  });
+
+  it("is refused at a start while AI is off, as is a start from the agent's proposal, and nothing starts (CLAUDE.md, hard rule 10)", async () => {
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP], "ai.chat.model": undefined };
+    const { asked, answer } = server();
+    const kept = keeping();
+    const w = world(kept.clusters, 60_000, answer);
+    const response = await w.start({ kind: "With MCP", mcp: TICKED });
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { error: string }).error).toBe("AI is off, so a terminal gets no MCP servers. Untick them for this start, or set a chat model in Settings, under AI. Nothing was started.");
+    const made = await proposeTerminal(db, { task: "Look at the board.", kind: "Shell" }, new Date());
+    if (!("proposal" in made)) throw new Error(made.problem);
+    const proposed = await w.start({ kind: "Shell", proposal: made.proposal.id });
+    expect(proposed.status).toBe(409);
+    expect(((await proposed.json()) as { error: string }).error).toMatch(/^AI is off/);
+    expect(kept.specs).toEqual([]);
+    expect(await w.list()).toEqual([]);
+    expect(asked).toEqual([]);
+    // Without MCP servers and a proposal a terminal starts as ever: a terminal is a shell, not a model's.
+    expect((await w.start({ kind: "Shell" })).status).toBe(201);
   });
 
   it("is refused at a start that ticks a tool of it I switched off in Settings, and nothing starts", async () => {

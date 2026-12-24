@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
-import { queryKeys } from "@/lib/queries";
+import { queryKeys, useAiOn } from "@/lib/queries";
 import { judgedSummary, type ScanVerdict } from "@/lib/scan-summary";
 
 /** While a scan waits or runs, its state is read this often. The pairs it finds come through live updates. */
@@ -43,9 +43,9 @@ export function useDuplicateScan(itemId: string, { enabled = true }: { enabled?:
 }
 
 /** What the last scan did, in a sentence. `verdicts`: the judge's, on the pairs it left. */
-function scanSummary(scan: ItemScan, now: number, verdicts: readonly (ScanVerdict | undefined)[]): string {
+function scanSummary(scan: ItemScan, now: number, verdicts: readonly (ScanVerdict | undefined)[], ai: boolean): string {
   if (scan.state === "queued") return "Waiting for the worker…";
-  if (scan.state === "running") return "Comparing it with every open item, by meaning and by words; then the AI judge looks at the closest. While someone chats with the model, the judge waits its turn.";
+  if (scan.state === "running") return ai ? "Comparing it with every open item, by meaning and by words; then the AI judge looks at the closest. While someone chats with the model, the judge waits its turn." : "Comparing it with every open item, by words.";
   if (scan.state === "failed") return `The scan didn't finish. ${scan.problem ?? ""}`.trim();
   if (scan.state !== "done") return "";
   const when = scan.finishedAt ? ` Scanned ${timeAgo(scan.finishedAt, now)}.` : "";
@@ -55,7 +55,9 @@ function scanSummary(scan: ItemScan, now: number, verdicts: readonly (ScanVerdic
 /** `verdicts`: the judge's verdict on each of the item's pairs not decided yet, which after a scan are the ones it left. */
 export function ScanForDuplicates({ itemId, done, verdicts }: { itemId: string; done: boolean; verdicts: readonly (ScanVerdict | undefined)[] }) {
   const { scan, start, running } = useDuplicateScan(itemId);
-  const summary = scan ? scanSummary(scan, Date.now(), verdicts) : "";
+  // While AI is off a scan compares words, and nothing says a judge (CLAUDE.md, hard rule 10).
+  const ai = useAiOn();
+  const summary = scan ? scanSummary(scan, Date.now(), verdicts, ai) : "";
   return (
     <div className="flex flex-col gap-1.5">
       <Tooltip>
@@ -71,7 +73,9 @@ export function ScanForDuplicates({ itemId, done, verdicts }: { itemId: string; 
         <TooltipContent className="max-w-72">
           {done
             ? "Duplicates are only looked for among open items."
-            : "Compares this item with every open item, by meaning and by words, and has the AI judge look at the ten closest. About 10 seconds. Nothing changes in the tools."}
+            : ai
+              ? "Compares this item with every open item, by meaning and by words, and has the AI judge look at the ten closest. About 10 seconds. Nothing changes in the tools."
+              : "Compares this item with every open item, by words. Nothing changes in the tools."}
         </TooltipContent>
       </Tooltip>
       {start.isError && (

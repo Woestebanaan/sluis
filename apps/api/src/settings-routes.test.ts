@@ -14,7 +14,7 @@ import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, readSettingsText, type SettingsStore } from "@planner/settings";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { testAppDeps } from "./test-support";
+import { AI_ON, testAppDeps } from "./test-support";
 
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 
@@ -40,9 +40,11 @@ afterEach(async () => {
   await close();
 });
 
-function app(options: { keys?: SettingsKeys; sampleData?: boolean; followed?: () => Promise<void>; open?: (file: string) => Promise<void>; send?: typeof fetch } = {}) {
+function app(options: { keys?: SettingsKeys; sampleData?: boolean; followed?: () => Promise<void>; open?: (file: string) => Promise<void>; send?: typeof fetch; ai?: boolean } = {}) {
   return createPublicApp({
     ...testAppDeps(db),
+    // AI on, with the file's values: the agent's proposals answer only then (CLAUDE.md, hard rule 10).
+    ...(options.ai ? { values: () => ({ ...store.state().values, ...AI_ON }) } : {}),
     settings: {
       keys: options.keys ?? keys,
       sampleData: options.sampleData ?? false,
@@ -819,26 +821,26 @@ describe("a change to the settings the agent proposed (PLAN.md M33)", () => {
       { id: "terminals.removeAfterHours", before: 12, after: 48 },
       { id: "planning.days", before: DEFAULT_SETTINGS["planning.days"], after: "working" },
     ]);
-    const shown = await proposalOf(await send(app(), "GET", `/api/settings/proposals/${id}`));
+    const shown = await proposalOf(await send(app({ ai: true }), "GET", `/api/settings/proposals/${id}`));
     expect(shown).toMatchObject({ id, status: "open", reason: expect.stringContaining("two days") });
     expect(shown.lines[0]).toEqual({ id: "terminals.removeAfterHours", before: 12, after: 48, title: "Remove an ended terminal after", section: "terminals", now: 12, changed: false });
 
-    const applied = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    const applied = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect(applied.status).toBe(200);
     expect(await proposalOf(applied)).toMatchObject({ status: "applied", decidedAt: expect.any(String), lines: [{ now: 48, changed: true }, { now: "working" }] });
     expect(lines()).toEqual({ "terminals.removeAfterHours": 48, "planning.days": "working" });
     // What follows the settings followed before the answer, as after PATCH.
     expect(followed).toBe(1);
     // Once: a second Apply and a Don't apply change nothing.
-    const again = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    const again = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect([again.status, (await refusal(again)).error]).toEqual([409, "It was applied already."]);
-    expect((await send(app(), "POST", `/api/settings/proposals/${id}/decline`)).status).toBe(409);
+    expect((await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/decline`)).status).toBe(409);
   });
 
   it("takes a line out for a reset", async () => {
     await change({ set: { "terminals.removeAfterHours": 12, "planning.days": "working" } });
     const id = await proposed([{ id: "terminals.removeAfterHours", before: 12, after: 24, reset: true }]);
-    expect((await send(app(), "POST", `/api/settings/proposals/${id}/apply`)).status).toBe(200);
+    expect((await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`)).status).toBe(200);
     expect(lines()).toEqual({ "planning.days": "working" });
   });
 
@@ -848,8 +850,8 @@ describe("a change to the settings the agent proposed (PLAN.md M33)", () => {
       { id: "planning.days", before: DEFAULT_SETTINGS["planning.days"], after: "working" },
     ]);
     await change({ set: { "terminals.removeAfterHours": 6 } });
-    expect((await proposalOf(await send(app(), "GET", `/api/settings/proposals/${id}`))).lines[0]).toMatchObject({ now: 6, changed: true });
-    const refused = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    expect((await proposalOf(await send(app({ ai: true }), "GET", `/api/settings/proposals/${id}`))).lines[0]).toMatchObject({ now: 6, changed: true });
+    const refused = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect(refused.status).toBe(409);
     expect((await refusal(refused)).error).toBe("Remove an ended terminal after changed since the agent proposed this: it's 6 now, and was 24. Nothing was changed. Ask the agent again, or change it in Settings.");
     expect(lines()).toEqual({ "terminals.removeAfterHours": 6 });
@@ -860,7 +862,7 @@ describe("a change to the settings the agent proposed (PLAN.md M33)", () => {
   it("applies nothing when the whole change is refused, and says it under the setting's name", async () => {
     // Kept by hand: a value core's check would refuse, as a setting's list could have changed since.
     const id = await proposed([{ id: "planning.days", before: DEFAULT_SETTINGS["planning.days"], after: "most" }]);
-    const refused = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    const refused = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect(refused.status).toBe(400);
     expect((await refusal(refused)).error).toMatch(/^Count the critical path in: .+ Nothing was changed\.$/);
     expect(lines()).toEqual({});
@@ -868,15 +870,25 @@ describe("a change to the settings the agent proposed (PLAN.md M33)", () => {
 
   it("says no on my Don't apply, after which it can't be applied", async () => {
     const id = await proposed([{ id: "terminals.removeAfterHours", before: 24, after: 48 }]);
-    expect(await proposalOf(await send(app(), "POST", `/api/settings/proposals/${id}/decline`))).toMatchObject({ status: "declined" });
-    const refused = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    expect(await proposalOf(await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/decline`))).toMatchObject({ status: "declined" });
+    const refused = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect([refused.status, (await refusal(refused)).error]).toEqual([409, "You said not to apply it, so it can't be applied. Ask the agent again."]);
     expect(lines()).toEqual({});
   });
 
   it("says a proposal a reset took isn't kept anymore", async () => {
-    const response = await send(app(), "GET", "/api/settings/proposals/spr_gone");
+    const response = await send(app({ ai: true }), "GET", "/api/settings/proposals/spr_gone");
     expect([response.status, (await refusal(response)).error]).toEqual([404, "That change to the settings isn't kept anymore: a reset took it, or another data folder is open."]);
+  });
+
+  it("isn't shown or applied while AI is off (CLAUDE.md, hard rule 10)", async () => {
+    const id = await proposed([{ id: "terminals.removeAfterHours", before: DEFAULT_SETTINGS["terminals.removeAfterHours"], after: 48 }]);
+    for (const [method, path] of [["GET", `/api/settings/proposals/${id}`], ["POST", `/api/settings/proposals/${id}/apply`], ["POST", `/api/settings/proposals/${id}/decline`]] as const) {
+      const response = await send(app(), method, path);
+      expect([method, path, response.status]).toEqual([method, path, 409]);
+      expect((await refusal(response)).error).toMatch(/^AI is off/);
+    }
+    expect(lines()).toEqual({});
   });
 });
 

@@ -26,12 +26,15 @@
  * It also listens for the pages' shortcuts (core's shortcuts.ts; Settings, Keyboard shortcuts),
  * each of which runs its page's command here, and shows them beside those commands.
  *
+ * While AI is off nothing in it is for a model (CLAUDE.md, hard rule 10): no Memories, its
+ * shortcut, Open memories.jsonc, Ask the agent, AI's parts that are, or a setting that is.
+ *
  * What matches comes from lib/command-search.ts.
  * Built from shadcn's Command (cmdk) in a Dialog, the same parts as its CommandDialog, which
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { displayIdOf, isPressed, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { displayIdOf, isAiOnlyPart, isAiOnlySetting, isPressed, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Bot, Bug, CircleFadingArrowUp, FileJson, Filter, History, House, Loader2, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -57,7 +60,7 @@ import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, rememberedTools, VIEW_TYPES, VIEWS } from "@/lib/view-spec";
 import { isMac, isTyping } from "@/lib/keys";
 import { usePageShortcuts } from "@/lib/page-shortcuts";
-import { partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
+import { isListSection, partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
 
 /** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
 const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Memories", "Updates", "Help"] as const;
@@ -82,7 +85,7 @@ export function CommandMenu() {
   const select = useSelectItem();
   const { ask } = useAskAgent();
   const { data: meta } = useMeta();
-  // Ask the agent only while AI is on (Settings, under AI).
+  // Ask the agent, Memories and what's for a model in Settings only while AI is on (Settings, under AI; CLAUDE.md, hard rule 10).
   const ai = useAiOn();
   const current = useCurrentView();
   const query = useCurrentQuery();
@@ -175,7 +178,12 @@ export function CommandMenu() {
           { id: "new-terminal", label: "New terminal", group: "Create", icon: SquareTerminal, keywords: ["shell", "container", "start", "open"], run: () => void navigate({ to: "/terminals", search: { ...focus, new: true } }) },
         ] satisfies MenuCommand[])
       : []),
-    { id: "memories", label: "Memories", group: "Go to", icon: NotebookPen, page: "memories", keywords: ["memory", "field agent", "remember", "keep in mind", "task"], run: () => void navigate({ to: "/memories", search: focus }) },
+    // Memories, only while AI is on (CLAUDE.md, hard rule 10): off, its shortcut does nothing either.
+    ...(ai
+      ? ([
+          { id: "memories", label: "Memories", group: "Go to", icon: NotebookPen, page: "memories", keywords: ["memory", "field agent", "remember", "keep in mind", "task"], run: () => void navigate({ to: "/memories", search: focus }) },
+        ] satisfies MenuCommand[])
+      : []),
     {
       id: "new-item",
       label: "New item",
@@ -212,16 +220,19 @@ export function CommandMenu() {
         keywords: key === "about" ? ["preferences", "version", "reset", "factory reset"] : ["preferences"],
         run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
       },
-      ...partsOf(key).map(
-        (part): MenuCommand => ({
-          id: `settings-${key}-${part.key}`,
-          label: `Settings: ${label} › ${part.label}`,
-          group: "Settings",
-          icon,
-          keywords: ["preferences", part.key],
-          run: () => void navigate({ to: "/settings", search: partSearch(key, part.key) }),
-        }),
-      ),
+      // A part that's for a model isn't there while AI is off: AI's Memories, Skills and MCP servers.
+      ...partsOf(key)
+        .filter((part) => ai || !isListSection(key) || !isAiOnlyPart(key, part.key))
+        .map(
+          (part): MenuCommand => ({
+            id: `settings-${key}-${part.key}`,
+            label: `Settings: ${label} › ${part.label}`,
+            group: "Settings",
+            icon,
+            keywords: ["preferences", part.key],
+            run: () => void navigate({ to: "/settings", search: partSearch(key, part.key) }),
+          }),
+        ),
     ]),
     // The file itself, in this computer's editor. Only where sluis can open one; the page says where the file is elsewhere.
     ...(canOpenFile
@@ -334,7 +345,8 @@ export function CommandMenu() {
 
   const results = search.items;
   // From two letters on, as the items are.
-  const settings = words.length >= 2 ? searchSettings(SETTINGS, words).slice(0, SETTING_RESULTS) : [];
+  // What's for a model isn't found while AI is off.
+  const settings = words.length >= 2 ? searchSettings(SETTINGS, words).filter((id) => ai || !isAiOnlySetting(id)).slice(0, SETTING_RESULTS) : [];
 
   return (
     <>

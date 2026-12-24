@@ -33,6 +33,8 @@ import { quietJobs } from "./test-support";
 import { agentSettingsOverviewSchema, agentSettingsSectionSchema, FIELD_AGENTS, FIELD_NAMES, fieldAgentPressSchema, fieldAgentsResponseSchema, fieldCheckSchema, fieldPressSchema, fieldTextSchema, MemoriesFileError, memoryProposalResponseSchema, pairKey, type ItemScan, type NotifyJob } from "@planner/core";
 
 const TOKEN = "test-agent-token-0123456789abcdef";
+/** A chat model, so AI is on. */
+const AI_ON = { "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen" } as const;
 /** What a field keeps in mind as sluis comes: the rules it comes with, as sluis's. */
 const rulesOf = (field: keyof typeof FIELD_AGENTS) => FIELD_AGENTS[field].rules.map((text) => expect.objectContaining({ text, by: "sluis", at: null }));
 
@@ -67,7 +69,8 @@ beforeAll(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
   // Who's asking: Sanne, as the settings name her.
-  settings = testSettings({ "ai.duplicates.enabled": true, "connections.jira.me": "sanne@example.com" }, db);
+  // AI is on: off, this port answers nothing but which chat model there is (hard rule 10; tested below).
+  settings = testSettings({ ...AI_ON, "ai.duplicates.enabled": true, "connections.jira.me": "sanne@example.com" }, db);
   memories = memoriesInMemory();
   app = internal();
 });
@@ -602,6 +605,7 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
 
   it("says each section with what's wrong in it, and a section's settings with what sluis last found, never a secret's value", async () => {
     const own = testSettings({
+      ...AI_ON,
       "connections.jira.readToken": "${secret:jira.read}",
       "terminals.clusters.contexts": [{ name: "sluis-pretend", server: "https://pretend.example.com:6443" }],
       "terminals.pods": [{ name: "Qwen Code", image: "ghcr.io/qwenlm/qwen-code:0.30.6", setup: "", command: "qwen", secrets: [{ as: "OPENAI_API_KEY", secret: "llama" }], network: "internet", addresses: [] }],
@@ -652,7 +656,7 @@ describe("sluis's own settings, read by the agent (PLAN.md M33)", () => {
   });
 
   it("keeps a change it proposes, with the values in use, for my Apply; and changes no setting", async () => {
-    const own = testSettings({ "terminals.removeAfterHours": 12 });
+    const own = testSettings({ ...AI_ON, "terminals.removeAfterHours": 12 });
     const proposing = internal({ values: own.values, settingsState: () => ({ from: {}, held: {}, problems: [], withoutFile: DEFAULT_SETTINGS }) });
     const response = await proposing.request("/internal/settings/proposals", {
       method: "POST",
@@ -783,7 +787,7 @@ describe("the internal port's route table", () => {
       expect(await (await model()).json()).toEqual({ chat: null });
     } finally {
       for (const name of Object.keys(secrets)) await removeNamedSecret(db, name, now);
-      settings.set({ "connections.jira.address": undefined, "connections.jira.email": undefined, "connections.jira.projects": undefined, "connections.azureDevOps.organization": undefined, "connections.azureDevOps.projects": undefined, "ai.chat.address": undefined, "ai.chat.model": undefined, "ai.chat.effort": undefined, "ai.chat.key": undefined });
+      settings.set({ "connections.jira.address": undefined, "connections.jira.email": undefined, "connections.jira.projects": undefined, "connections.azureDevOps.organization": undefined, "connections.azureDevOps.projects": undefined, ...AI_ON, "ai.chat.effort": undefined, "ai.chat.key": undefined });
     }
   });
 
@@ -1229,5 +1233,33 @@ describe("a turn that ended unseen", () => {
     expect((await report({ batchId: BATCH, threadId: "t-unseen", title: "Pay now", deviceId: "push_x" })).status).toBe(400);
     expect((await report({ batchId: "bat_me_1", threadId: "t-unseen" })).status).toBe(400);
     expect(queued).toEqual([]);
+  });
+});
+
+describe("while AI is off (CLAUDE.md, hard rule 10)", () => {
+  it("answers only which chat model there is: none, so the agent says AI is off, and nothing else", async () => {
+    const off = internal({ values: testSettings({ "ai.duplicates.enabled": true }).values });
+    const ask = (method: string, path: string, body?: unknown) =>
+      off.request(path, { method, headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const model = await ask("GET", "/internal/settings/model");
+    expect(model.status).toBe(200);
+    expect(await model.json()).toEqual({ chat: null });
+    for (const [method, path, body] of [
+      ["GET", "/internal/meta"],
+      ["GET", "/internal/memories"],
+      ["GET", "/internal/skills"],
+      ["GET", "/internal/mcp-tools"],
+      ["GET", "/internal/sluis-mcp-tools"],
+      ["GET", "/internal/settings"],
+      ["POST", "/internal/query", { query: {} }],
+      ["GET", "/internal/items/jira:SHOP-14"],
+      ["POST", "/internal/drafts", { batchId: `bat_agent_${"c".repeat(24)}`, threadId: "t-off", summary: "Start SHOP-14", reason: "Asked.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }] }],
+    ] as const) {
+      const response = await ask(method, path, body);
+      expect(response.status, `${method} ${path}`).toBe(409);
+      expect(((await response.json()) as { error: string }).error).toMatch(/^AI is off/);
+    }
+    // Without the token it's still the token that's missing.
+    expect((await off.request("/internal/meta")).status).toBe(401);
   });
 });

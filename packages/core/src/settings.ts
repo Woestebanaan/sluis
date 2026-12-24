@@ -252,4 +252,7 @@ export type AgentModel = z.infer<typeof agentModelSchema>;
 /** Where to add what's missing, as every message about a missing connection or model ends. */
 export const SETTINGS_CONNECTIONS = "Settings, under Connections";
 export const SETTINGS_AI = "Settings, under AI";
+
+/** What a route says that is for a model while AI is off (CLAUDE.md, hard rule 10): it isn't there until a chat model is set. */
+export const AI_IS_OFF = `AI is off, so this isn't there. It's on once a chat model is set in ${SETTINGS_AI}: its address and its name.`;
 export const SETTINGS_SECRETS = "Settings, under Secrets";

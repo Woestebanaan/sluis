@@ -420,11 +420,12 @@ describe("the worker's models", () => {
     settings.set({ ...chat, ...embeddings, "ai.duplicates.enabled": true });
     expect(await models()).toMatchObject({ settings: { enabled: true }, judges: "qwen3.8-27b:llama-key", embeds: "qwen3-embedding-0.6b:no key" });
 
-    // The chat model taken out: nobody judges, and the embeddings model is still asked.
-    settings.set({ "ai.chat.address": undefined, "ai.chat.model": undefined });
-    expect(await models()).toMatchObject({ settings: { enabled: true }, judges: undefined, embeds: "qwen3-embedding-0.6b:no key" });
-
+    // The embeddings model taken out: the chat model still judges, and scans compare words.
     settings.set({ "ai.duplicates.embeddingsAddress": undefined, "ai.duplicates.embeddingsModel": undefined });
+    expect(await models()).toMatchObject({ settings: { enabled: true }, judges: "qwen3.8-27b:llama-key", embeds: undefined });
+
+    // The chat model taken out, the embeddings model named again: AI is off, so no model is asked (CLAUDE.md, hard rule 10), and scans compare words.
+    settings.set({ ...embeddings, "ai.chat.address": undefined, "ai.chat.model": undefined });
     expect(await models()).toMatchObject({ settings: { enabled: true }, judges: undefined, embeds: undefined });
   });
 
