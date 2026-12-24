@@ -11,7 +11,8 @@
  * What's said to the model first is the field's memory (PLAN.md M30): its task, and after it
  * what it keeps in mind (core's fieldMemoryPrompt). The app reads it from the api before each
  * call (app.ts). With the memory as sluis comes with it, the request is what these two sent
- * before they had one, to the byte: test/fixtures/writing-requests.json holds them to it.
+ * before they had one, but for the tools the task's first sentence names (GitHub since
+ * 2026-12-23): test/fixtures/writing-requests.json holds them to it.
  *
  * While a field's memory says its agent may ask first, a sentence after the task says so, and
  * an answer that starts with "QUESTION:" comes back as that question in place of the text. What

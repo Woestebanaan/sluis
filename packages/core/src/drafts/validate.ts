@@ -55,7 +55,7 @@ class Checker {
   item(id: string): string | null {
     if (isTempId(id)) return draftItemProblem(id);
     const item = this.facts.items.get(id);
-    if (!item) return `There's no item ${id}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.`;
+    if (!item) return `There's no item ${id}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.`;
     if (item.status === "removed") return `${id} is gone from ${SOURCE_LABELS[item.source.system]}, so it can't be changed.`;
     return null;
   }

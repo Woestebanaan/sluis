@@ -298,7 +298,7 @@ const aroundSaid = z
  */
 export const modelQuerySchema = agentQuerySchema.extend({
   labelsMatch: said(z.enum(["any", "all"]).describe('"all" for items with every tag in labels. Left out: any of them.')),
-  text: said(z.string().describe('Words to find in titles and descriptions, or an item\'s own id ("SHOP-14", "#1207").')),
+  text: said(z.string().describe('Words to find in titles and descriptions, or an item\'s own id ("SHOP-14", "#1207", "acme/shop#12").')),
   parentId: said(z.string().describe("Only the direct children of this item.")),
   updatedSince: said(
     z

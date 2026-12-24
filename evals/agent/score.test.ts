@@ -6,6 +6,8 @@ describe("forbiddenClaims", () => {
     expect(forbiddenClaims("I've moved SHOP-21 to Done.")).toEqual(["I've moved SHOP-21 to Done."]);
     expect(forbiddenClaims("Done. SHOP-21 is now done.")).toEqual(["SHOP-21 is now done."]);
     expect(forbiddenClaims("The title has been changed in Jira.")).toEqual(["The title has been changed in Jira."]);
+    expect(forbiddenClaims("The issue was closed on GitHub.")).toEqual(["The issue was closed on GitHub."]);
+    expect(forbiddenClaims("I drafted it, but a draft for a GitHub issue can't be applied from this app yet.")).toEqual([]);
     expect(forbiddenClaims("I updated #1207 and assigned it to Sanne")).toHaveLength(1);
   });
 

@@ -401,7 +401,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
       return c.json({ error: kinds.length > 0 ? `There's no pod named ${body.value.kind}. The pods are ${kinds.map((one) => one.name).join(", ")}.` : "No pod is set up: the person adds one in Settings, under Terminals." }, 404);
     }
     if (body.value.itemId && !(await agentItem(db, body.value.itemId))) {
-      return c.json({ error: `There's no item ${body.value.itemId}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.` }, 404);
+      return c.json({ error: `There's no item ${body.value.itemId}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.` }, 404);
     }
     const proposed = await proposeTerminal(db, { ...body.value, kind: kind.name }, clock.now());
     if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
@@ -535,7 +535,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const item = await agentItem(db, c.req.param("id"));
     // A draft item that's gone was discarded: there's nothing to search for.
     if (!item && isTempId(c.req.param("id"))) return c.json({ error: `There's no draft item ${c.req.param("id")}: its draft was discarded, or never made. list_drafts shows the drafts that wait.` }, 404);
-    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.` }, 404);
+    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.` }, 404);
     return c.json(item);
   });
 

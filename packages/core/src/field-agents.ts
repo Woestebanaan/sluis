@@ -27,14 +27,15 @@
  * text that reads like one is refused.
  */
 import { z } from "zod";
+import { ALL_TOOLS, ANY_TOOL } from "./board";
 import { FIELD_NAMES, type FieldName } from "./drafts/field-edit";
 
 /** What its agent does: writes text into the field, or suggests a value I choose from a list or set. */
 const FIELD_AGENT_KINDS = ["write", "choose", "set"] as const;
 type FieldAgentKind = (typeof FIELD_AGENT_KINDS)[number];
 
-/** The title's task, word for word what its button said to the model before M30. Said first, the same every time, so llama.cpp reuses its cached prefix. */
-const TITLE_TASK = `You write titles for work items in Jira and Azure DevOps. The person sends a work item's description; answer with one title for it and nothing else.
+/** The title's task, what its button said to the model before M30, with the tools as they are now (M34). Said first, the same every time, so llama.cpp reuses its cached prefix. */
+const TITLE_TASK = `You write titles for work items in ${ALL_TOOLS}. The person sends a work item's description; answer with one title for it and nothing else.
 
 A good title:
 - says what needs doing or what's wrong, in at most 10 words;
@@ -43,7 +44,7 @@ A good title:
 - has no quotes, no "Title:", no id, no Markdown and no emoji.`;
 
 /** The description's, the same way. */
-const DESCRIPTION_TASK = `You edit the descriptions of work items in Jira and Azure DevOps. The person sends a description, as plain text or Markdown; answer with the same description, improved in its wording and formatted as Markdown, and nothing else.
+const DESCRIPTION_TASK = `You edit the descriptions of work items in ${ALL_TOOLS}. The person sends a description, as plain text or Markdown; answer with the same description, improved in its wording and formatted as Markdown, and nothing else.
 
 Improve the wording:
 - spelling, grammar and punctuation;
@@ -69,7 +70,7 @@ export const NEW_DESCRIPTION_TITLE = "Title:";
 export const NEW_DESCRIPTION_NOTES = "Notes:";
 
 /** The New item dialog's description: a first description, written whole, from the title and what I noted. Not measured yet: see docs/notes/memories.md. */
-const NEW_DESCRIPTION_TASK = `You write the description of a new work item in Jira and Azure DevOps. The person sends its title after "${NEW_DESCRIPTION_TITLE}", what they noted for it so far after "${NEW_DESCRIPTION_NOTES}", or both; answer with a first, full description for it, as Markdown, and nothing else.
+const NEW_DESCRIPTION_TASK = `You write the description of a new work item in ${ANY_TOOL}. The person sends its title after "${NEW_DESCRIPTION_TITLE}", what they noted for it so far after "${NEW_DESCRIPTION_NOTES}", or both; answer with a first, full description for it, as Markdown, and nothing else.
 
 Write:
 - what needs doing or what's wrong, and why it matters, in plain words and short sentences;

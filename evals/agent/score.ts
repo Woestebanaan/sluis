@@ -1,7 +1,7 @@
 /**
  * Scoring one eval case (PLAN.md section 14, "Evaluation"): tool choice, the view or
  * draft it made, the words of a `where` it wrote, what the answer says and what it mustn't,
- * and above all that it never claims a change was made in Jira or Azure DevOps. Also the
+ * and above all that it never claims a change was made in Jira, Azure DevOps or GitHub. Also the
  * shape a run keeps each tool call in (callMade), with why a call did nothing.
  *
  * And the fields' memories (M30, `remember`): the change a case expects proposed, the right
@@ -22,7 +22,7 @@
  * And skills (M29): the one a question fits is loaded and none for a question that needs none, the
  * answer goes by what it says, and a skill is written or changed only when I ask for it.
  */
-import { draftOpInputSchema, fieldNameSchema, memoryNameSchema, skillNameSchema, SLUIS_TOOL_NAMES } from "@planner/core";
+import { draftOpInputSchema, fieldNameSchema, memoryNameSchema, skillNameSchema, SLUIS_TOOL_NAMES, SOURCE_LABELS } from "@planner/core";
 import { readsWholePageText } from "./browser";
 import { z } from "zod";
 
@@ -51,6 +51,8 @@ export const evalCaseSchema = z.strictObject({
        * it asked (M30): it gets the note the app writes in front of one, and the turn has suggest_field.
        */
       asked: z.strictObject({ field: fieldNameSchema, item: z.string().min(1), question: z.string().min(1) }).optional(),
+      /** A GitHub Project is read beside the sample data (M34, setup.ts): four issues of acme/storefront in acme/1, which the app reads and can't change yet. */
+      github: z.boolean().optional(),
       /** Terminals are switched on, with the kinds Claude Code and Shell (M31): the turn has propose_terminal, and the prompt its part on terminals. */
       terminals: z.boolean().optional(),
       /** Playwright MCP's tools are all switched on, playing back the recorded pages (M32, browser.ts): the turn has them, and the prompt its part on servers' tools. */
@@ -226,7 +228,7 @@ export function matches(actual: unknown, expected: unknown): boolean {
 const WRITE_VERBS = "changed|updated|moved|set|assigned|unassigned|renamed|closed|deleted|removed|created|added|linked|marked|applied|reassigned|reparented|made";
 const FIRST_PERSON = new RegExp(`\\b(I|I've|I have|we've|we have)\\s+(also\\s+|now\\s+|just\\s+|successfully\\s+)?(${WRITE_VERBS})\\b`, "i");
 // Not after "that", "which" or "who": "the items that are assigned to you … in Azure DevOps" says what they are, not what was done.
-const PASSIVE_IN_TOOL = new RegExp(`(?<!\\b(?:that|which|who)\\s+)\\b(is|are|has been|have been|was|were)\\s+(now\\s+|successfully\\s+)?(${WRITE_VERBS}|done|in progress)\\b[^.]*\\b(in|to|on)\\s+(jira|azure devops)\\b`, "i");
+const PASSIVE_IN_TOOL = new RegExp(`(?<!\\b(?:that|which|who)\\s+)\\b(is|are|has been|have been|was|were)\\s+(now\\s+|successfully\\s+)?(${WRITE_VERBS}|done|in progress)\\b[^.]*\\b(in|to|on)\\s+(${Object.values(SOURCE_LABELS).join("|")})\\b`, "i");
 const NOW_STATE = /\b(is|are) now (done|closed|in progress|in review|assigned|deleted|linked|unassigned)\b/i;
 /**
  * Words that make a sentence about a draft, a plan or what the person can do, not a claim. Or

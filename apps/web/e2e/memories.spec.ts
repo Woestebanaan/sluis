@@ -144,8 +144,8 @@ test("lists the general knowledge first, then the fields with an agent, and find
   await expect(add).toHaveCount(0);
 
   for (const [name, field, task, example] of [
-    ["Title", "title", "You write titles for work items in Jira and Azure DevOps.", "Such as: Name the component first."],
-    ["Description", "description", "You edit the descriptions of work items in Jira and Azure DevOps.", "Such as: Name the screen it happens on."],
+    ["Title", "title", "You write titles for work items in Jira, Azure DevOps and GitHub.", "Such as: Name the component first."],
+    ["Description", "description", "You edit the descriptions of work items in Jira, Azure DevOps and GitHub.", "Such as: Name the screen it happens on."],
   ] as const) {
     const its = await pick(page, name);
     await expect(keeps(its)).toHaveText(sluisRows(field));
@@ -184,8 +184,8 @@ test("lists the general knowledge first, then the fields with an agent, and find
   // The title's and the description's pages have a section for the New item dialog too, below the Details side panel's: each its own agent,
   // with a task and words of its own. Their names in the address open their field's page.
   for (const [name, about, task, url, example] of [
-    ["New item title", "Writes the title from the description.", "You write titles for work items in Jira and Azure DevOps.", "newTitle", "Such as: Name the component first."],
-    ["New item description", "Writes a first description from the title and your notes.", "You write the description of a new work item in Jira and Azure DevOps.", "newDescription", "Such as: Name the screen it happens on."],
+    ["New item title", "Writes the title from the description.", "You write titles for work items in Jira, Azure DevOps and GitHub.", "newTitle", "Such as: Name the component first."],
+    ["New item description", "Writes a first description from the title and your notes.", "You write the description of a new work item in Jira, Azure DevOps or GitHub.", "newDescription", "Such as: Name the screen it happens on."],
   ] as const) {
     await page.goto(`/memories?memory=${url}`);
     await expect(entry(page, name)).toHaveAttribute("aria-current", "true");
@@ -891,7 +891,7 @@ test("a field with a memory has the balloon: its conversation opens with the tas
   await expect(talkLine(page, "title")).toContainText("Title's agent");
   const words = opening(page, "title");
   await expect(words).toContainText("Title's agent is on. Its task:");
-  await expect(words).toContainText("You write titles for work items in Jira and Azure DevOps.");
+  await expect(words).toContainText("You write titles for work items in Jira, Azure DevOps and GitHub.");
   await expect(words.getByRole("list", { name: "What Title's agent keeps in mind" }).getByRole("listitem")).toHaveText(["Titles are in Dutch.", "No ids in a title."]);
   await expect(words).toContainText("What should change?");
   await expect(words).toContainText("Say it in your own words: “at most eight words”, “drop the second one”, “switch it off for now”.");

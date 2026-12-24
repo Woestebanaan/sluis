@@ -78,7 +78,7 @@ const toolFieldValueSchema = z.union([z.string(), z.number(), z.boolean(), toolF
 export type ToolFieldValue = z.infer<typeof toolFieldValueSchema>;
 
 export const workItemSchema = z.object({
-  /** Prefixed by tool: "jira:SHOP-14", "ado:1207". */
+  /** Prefixed by tool: "jira:SHOP-14", "ado:1207", "gh:owner/repo#12". */
   id: z.string().min(1),
   kind: kindSchema,
   title: z.string(),
@@ -469,12 +469,12 @@ export const flatQuerySchema = z.strictObject({
   /** People's ids. UNASSIGNED ("unassigned") among them also matches items without an assignee. */
   assigneeIds: z.array(z.string()).optional().describe('People\'s ids. "unassigned" matches items without an assignee.'),
   sprintIds: z.array(z.string()).optional(),
-  /** Tags (Azure DevOps) and labels (Jira), as written: items with any of them, or all of them with labelsMatch "all". */
-  labels: z.array(z.string()).optional().describe('Tags (Azure DevOps) or labels (Jira), exactly as written. Items with any of them, or all of them with labelsMatch "all".'),
+  /** Tags (Azure DevOps) and labels (Jira, GitHub), as written: items with any of them, or all of them with labelsMatch "all". */
+  labels: z.array(z.string()).optional().describe('Tags (Azure DevOps) or labels (Jira, GitHub), exactly as written. Items with any of them, or all of them with labelsMatch "all".'),
   labelsMatch: z.enum(["any", "all"]).optional().describe('"any" (the default) or "all" of labels.'),
   /** Items without tags. With labels, items with those tags or without any. */
   unlabeled: z.boolean().optional().describe("True for only the items without tags (with labels: items with those tags or without any). False is no filter: for items that have a tag, use where: tag is not empty."),
-  /** Full-text over title and description, or an item's own id ("SHOP-14", "#1207"). */
+  /** Full-text over title and description, or an item's own id ("SHOP-14", "#1207", "acme/shop#12"). */
   text: z.string().optional(),
   /** Direct children. */
   parentId: z.string().optional(),

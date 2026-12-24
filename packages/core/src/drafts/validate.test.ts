@@ -106,7 +106,7 @@ describe("checkDrafts", () => {
         ),
       ),
     ).toEqual([
-      "There's no item jira:SHOP-999. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.",
+      "There's no item jira:SHOP-999. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.",
       "jira:SHOP-23 is gone from Jira, so it can't be changed.",
       "This draft changes nothing. Give at least one field to change.",
     ]);

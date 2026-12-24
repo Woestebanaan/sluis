@@ -3,11 +3,11 @@
  * what the AI judge reads about them and what it answers, and how well its verdicts
  * have held up against my decisions. Everything here is pure; the worker does the I/O.
  *
- * Duplicates are looked for between the two tools, within one tool across projects, and
+ * Duplicates are looked for between the tools, within one tool across projects, and
  * within one project.
  */
 import { z } from "zod";
-import { SOURCE_LABELS, SOURCE_ORDER } from "./board";
+import { ANY_TOOL, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { pairKey } from "./duplicates";
 import type { Kind, Relation, WorkItem } from "./schemas";
 
@@ -262,7 +262,7 @@ function sideText(label: string, side: JudgeSide, limit: number): string {
  * GPU it was measured on, so the answer is kept short: a verdict and confidence for every candidate, and a
  * reason only for duplicates and overlaps (docs/notes/duplicate-scan.md).
  */
-export const JUDGE_INSTRUCTIONS = `You compare one work item from Jira or Azure DevOps with candidates and decide, for each candidate, whether it describes the same work as the item. Teams sometimes track one piece of work twice: in both tools, in two projects, or twice in one project.
+export const JUDGE_INSTRUCTIONS = `You compare one work item from ${ANY_TOOL} with candidates and decide, for each candidate, whether it describes the same work as the item. Teams sometimes track one piece of work twice: in two tools, in two projects, or twice in one project.
 
 Verdicts:
 - duplicate: the same work. Doing one would finish the other.

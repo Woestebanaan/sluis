@@ -2,11 +2,12 @@
  * What the evals that ask the chat model start from (PLAN.md section 14; run.ts, fields.ts,
  * field-memories.ts, learning.ts): the model the environment names, a path as it was typed, the
  * cases to keep, and, for the two that run on the sample data, that data in an in-memory database
- * and the api's internal port in this process, with the agent's way to it.
+ * and the api's internal port in this process, with the agent's way to it. The sample data has
+ * Jira's and Azure DevOps' items; `githubProject` puts a GitHub Project beside it (PLAN.md M34).
  */
 import { resolve } from "node:path";
-import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS } from "@planner/core";
-import { saveSprintsAndTypes, seedSampleData, type Db } from "@planner/db";
+import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS, type BoardSnapshot, type Kind, type StatusCategory, type SyncedItem } from "@planner/core";
+import { rebuildTags, replacePlacements, saveBoards, saveSprintsAndTypes, saveTypes, seedSampleData, upsertSyncedItems, type Db } from "@planner/db";
 import { memoriesInMemory } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
 import { createInternalApi, type InternalApi } from "@planner/tools";
@@ -42,10 +43,11 @@ export const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? proces
 /** --only id,id: the cases to keep, or all of them without it. */
 export const onlyThese = (only: string | undefined) => (only ? new Set(only.split(",")) : undefined);
 
-/** The sample data in a database in memory, with the sprints the end-to-end tests also use. */
-export async function sampleData() {
+/** The sample data in a database in memory, with the sprints the end-to-end tests also use; with `github`, the GitHub Project beside it. */
+export async function sampleData(github = false) {
   const { db, close } = await createTestDb();
   await seedSampleData(db);
+  if (github) await githubProject(db);
   await saveSprintsAndTypes(db, {
     types: [],
     sprints: [
@@ -56,6 +58,70 @@ export async function sampleData() {
     ],
   });
   return { db, close };
+}
+
+/** The GitHub Project an eval can have beside the sample data, and the repository its issues are in. */
+const GITHUB_PROJECT = "acme/1";
+const GITHUB_REPOSITORY = "acme/storefront";
+/** Its Status options, which are its board's columns and its issues' states, as GitHub's reader stores them (packages/connectors/src/github). */
+const GITHUB_STATES: { name: string; category: StatusCategory }[] = [
+  { name: "Todo", category: "todo" },
+  { name: "In Progress", category: "in_progress" },
+  { name: "Done", category: "done" },
+];
+
+/** One issue of it, as the reader hands an issue to the sync: its Status as its state, its labels, and Sanne by her login when it's hers. */
+function githubIssue(number: number, [type, kind]: readonly [string, Kind], title: string, state: string, extra: { labels?: string[]; mine?: boolean; description?: string } = {}): SyncedItem {
+  const changed = new Date(Date.UTC(2026, 0, 31, 12) - number * 60 * 60 * 1000).toISOString();
+  const sanne = { id: "sanne@example.com", name: "Sanne de Vries", githubLogin: "sanne-dv" };
+  return {
+    workItem: {
+      id: `gh:${GITHUB_REPOSITORY}#${number}`,
+      kind,
+      title,
+      ...(extra.description ? { description: extra.description } : {}),
+      status: GITHUB_STATES.find((option) => option.name === state)!.category,
+      ...(extra.mine ? { assignee: { id: sanne.id, name: sanne.name, email: sanne.id } } : {}),
+      rank: String(number).padStart(6, "0"),
+      labels: extra.labels ?? [],
+      createdAt: "2026-01-01T12:00:00.000Z",
+      updatedAt: changed,
+      source: { system: "github", project: GITHUB_PROJECT, externalId: `${GITHUB_REPOSITORY}#${number}`, url: `https://github.com/${GITHUB_REPOSITORY}/issues/${number}`, type, state, revision: changed },
+    },
+    relations: [],
+    raw: {},
+    people: extra.mine ? [sanne] : [],
+    sprints: [],
+  };
+}
+
+/** The Project's four issues. #18 is the same work as the sample data's #1207, for the duplicates eval. */
+const GITHUB_ISSUES: SyncedItem[] = [
+  githubIssue(9, ["Task", "task"], "Write down the release steps", "Done"),
+  githubIssue(12, ["Bug", "bug"], "Cart total is wrong after removing an item", "In Progress", { labels: ["bug", "cart"], mine: true, description: "Remove an item from the cart: the total still counts it until the page is loaded again." }),
+  githubIssue(15, ["Feature", "feature"], "Dark mode for the order history", "Todo", { labels: ["ux"] }),
+  githubIssue(18, ["Task", "task"], "Retry a failed card payment automatically", "Todo", { labels: ["payments"], description: "When a card payment fails, try it again by itself before telling the customer." }),
+];
+
+/**
+ * Puts a GitHub Project beside what's in `db`, as a first read of one leaves it: its types, each
+ * with the Project's Status options as its states, its board, its issues on that board, and
+ * their labels among the tags in use. The sample data itself has no GitHub items (the pretend
+ * tool has no GitHub side yet), so an eval that needs one adds this.
+ */
+export async function githubProject(db: Db): Promise<void> {
+  const board: BoardSnapshot = {
+    id: `gh:${GITHUB_PROJECT}`,
+    source: "github",
+    name: "Storefront",
+    config: { tool: "github", project: GITHUB_PROJECT, field: { id: "3", name: "Status" }, columns: GITHUB_STATES.map((option, index) => ({ ...option, optionId: `option-${index + 1}` })), url: "https://github.com/orgs/acme/projects/1" },
+  };
+  const kinds = [["Bug", "bug"], ["Feature", "feature"], ["Task", "task"], ["Issue", "task"]] as const;
+  await saveTypes(db, kinds.map(([name, kind]) => ({ source: "github" as const, project: GITHUB_PROJECT, name, kind, states: [...GITHUB_STATES, { name: "No Status", category: "todo" as const }] })));
+  await saveBoards(db, "github", [board], { complete: true });
+  await upsertSyncedItems(db, GITHUB_ISSUES, new Date(Date.UTC(2026, 0, 31, 12)), "full");
+  await replacePlacements(db, board.id, GITHUB_ISSUES.map(({ workItem }) => ({ itemId: workItem.id, boardId: board.id, column: workItem.source.state })));
+  await rebuildTags(db);
 }
 
 /** The token of the internal port an eval makes. It opens nothing outside this process. */

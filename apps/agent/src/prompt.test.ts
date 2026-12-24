@@ -124,6 +124,27 @@ describe("the system prompt's memories", () => {
   });
 });
 
+describe("the tools the system prompt names (PLAN.md M34)", () => {
+  it("names every tool sluis reads, with how each writes an id, and never two of them as if they were all", () => {
+    expect(before).toContain("You help plan work that lives in Jira, Azure DevOps and GitHub.");
+    expect(before).toContain("A draft changes nothing in Jira, Azure DevOps or GitHub until the person applies it in the app");
+    expect(before).toContain("jira:SHOP-14 is Jira issue SHOP-14, ado:1207 is Azure DevOps work item #1207, gh:acme/shop#12 is GitHub issue acme/shop#12.");
+    expect(before).toContain("The tools can't link to each other's items.");
+    expect(before).not.toMatch(/Jira (and|or) Azure DevOps|both tools/);
+  });
+
+  it("says what holds for GitHub alone: its issues are read, and a draft for one waits without an Apply", () => {
+    expect(before).toContain("GitHub issues can't be changed from this app yet. A draft that changes one, or makes a new one, waits like any other, but the person can't apply it: say so when you draft one.");
+    expect(before).toContain("web links (not GitHub)");
+  });
+
+  it("lists a person no tool can assign as in none of them", () => {
+    const prompt = systemPrompt({ ...META, people: [{ id: "new@example.com", name: "New Person", tools: [] }, { id: "sanne@example.com", name: "Sanne de Vries", tools: ["jira", "github"] }] }, TODAY);
+    expect(prompt).toContain("- new@example.com: New Person (none)");
+    expect(prompt).toContain("- sanne@example.com: Sanne de Vries (Jira, GitHub)");
+  });
+});
+
 describe("the system prompt's part on this app's settings (PLAN.md M33)", () => {
   it("says the agent reads them, proposes a change for the person's Apply or opens a row, and changes none, before the terminals' part", () => {
     const prompt = systemPrompt(META, TODAY, [{ name: "Qwen Code", command: "qwen" }]);

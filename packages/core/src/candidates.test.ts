@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compatibleKinds, embeddingText, fitEmbedding, fuseRanks, isAncestor, judgeAnswerSchema, judgePrompt, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
+import { compatibleKinds, embeddingText, fitEmbedding, fuseRanks, isAncestor, JUDGE_INSTRUCTIONS, judgeAnswerSchema, judgePrompt, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
 import { pairKey } from "./duplicates";
 import { sampleItems, sampleRelations } from "./sample";
 import type { WorkItem } from "./schemas";
@@ -81,6 +81,11 @@ describe("the judge's input", () => {
     expect(prompt).toContain("Linked to: blocked by SHOP-15");
     expect(prompt).toMatch(/For each candidate, C1 to C2: is it the same work as the item\?$/);
     expect(embeddingText(get("jira:SHOP-14"), "Checkout redesign")).toBe("story: Show the delivery date on the cart page\nPart of: Checkout redesign");
+  });
+
+  it("is told of every tool an item can be from (M34)", () => {
+    expect(JUDGE_INSTRUCTIONS).toMatch(/^You compare one work item from Jira, Azure DevOps or GitHub with candidates/);
+    expect(JUDGE_INSTRUCTIONS).toContain("twice: in two tools, in two projects, or twice in one project.");
   });
 });
 

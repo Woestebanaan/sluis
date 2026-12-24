@@ -16,7 +16,7 @@
  * setting (CLAUDE.md, hard rule 7), and a secret is said by its name.
  */
 import { z } from "zod";
-import { SOURCE_LABELS } from "./board";
+import { ANY_TOOL, SOURCE_LABELS } from "./board";
 import { daysUntil, RUNS_OUT_SOON_DAYS } from "./dates";
 import type { ClusterNetwork, TerminalProfile } from "./terminals";
 import { JOB_NAMES, type JobKey, type JobRun } from "./jobs";
@@ -250,7 +250,7 @@ function sectionFound(section: AgentSettingsSection, facts: AgentSettingsFacts):
   switch (section) {
     case "connections":
       return [
-        ...(facts.sampleData ? ["sluis runs on sample data: the connections aren't used, and nothing is read from Jira or Azure DevOps."] : []),
+        ...(facts.sampleData ? [`sluis runs on sample data: the connections aren't used, and nothing is read from ${ANY_TOOL}.`] : []),
         ...secrets,
         ...(facts.syncs.length > 0 ? facts.syncs.map(syncLine) : ["No project has been read yet."]),
       ];

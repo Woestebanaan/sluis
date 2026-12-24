@@ -159,14 +159,15 @@ export function titleSearchTerms(text: string): { include: string[]; exclude: st
 }
 
 /**
- * The external id a search could mean, lowercased: "SHOP-14" or "#1207". Full-text
- * search doesn't cover ids, and an id is what people paste into a search box. Only
- * something shaped like a key counts (a Jira key, an Azure DevOps number): a plain word
- * can't be one, and treating it as one kept the list from walking an index in order.
+ * The external id a search could mean, lowercased: "SHOP-14", "#1207" or "acme/shop#12".
+ * Full-text search doesn't cover ids, and an id is what people paste into a search box. Only
+ * something shaped like a key counts (a Jira key, an Azure DevOps number, a GitHub issue with
+ * its repository): a plain word can't be one, and treating it as one kept the list from walking
+ * an index in order.
  */
 export function externalIdInText(text: string): string | undefined {
   const term = text.trim().replace(/^#/, "").toLowerCase();
-  return /^([a-z][a-z0-9_]*-[0-9]+|[0-9]+)$/.test(term) ? term : undefined;
+  return /^([a-z][a-z0-9_]*-[0-9]+|[0-9]+|[a-z0-9][a-z0-9-]*\/[a-z0-9._-]+#[0-9]+)$/.test(term) ? term : undefined;
 }
 
 /** An item as the checks read it: with the overlay's mark, when drafts were laid over it. */

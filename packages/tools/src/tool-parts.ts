@@ -19,7 +19,7 @@ export interface AgentTurn {
   summary?: string | undefined;
 }
 
-export const itemId = z.string().min(1).describe("An item id: jira:SHOP-14 or ado:1207. A new item drafted with propose_work_item has none until the person applies its draft.");
+export const itemId = z.string().min(1).describe("An item id: jira:SHOP-14, ado:1207 or gh:acme/shop#12. A new item drafted with propose_work_item has none until the person applies its draft.");
 
 /** What a model may call a field besides its name here: what the app calls it, and a word or two people use. */
 const FIELD_ALIASES: Record<string, (typeof FIELD_NAMES)[number]> = { tags: "labels", tag: "labels", label: "labels", storypoints: "points", estimate: "points", summary: "title" };

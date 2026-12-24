@@ -750,3 +750,30 @@ times:
 - **The first run scored the first question wrong**: its case looked for SHOP in a call's `where`,
   and the model filtered by `projects`. Every run with the lesson counted SHOP's bugs and failed.
   `queryMentions` in `score.ts` looks at a query however it's written, and the case uses it.
+
+## GitHub in the agent's words and the cases (M34), 2026-12-24: not yet run on a model
+
+The prompt, the tools' descriptions and the model-facing texts in core name three tools
+(`ALL_TOOLS`, `ANY_TOOL` in `packages/core/src/board.ts`), give GitHub's id beside the others
+(`gh:acme/shop#12`, written `acme/shop#12`), and the prompt has one new line: a draft for a
+GitHub issue waits like any other, but the person can't apply it yet. The title's and the
+description's tasks changed in their first sentence, so `apps/agent/test/fixtures/writing-requests.json`
+was changed by hand in those two sentences.
+
+- **Five cases** in `cases.yaml`, each with `given: github: true`, asked on a second database
+  that has the sample data and a GitHub Project (`githubProject` in `setup.ts`: Project `acme/1`,
+  four issues of `acme/storefront`): `github-item-by-id`, `github-open-issues`,
+  `github-count-bugs`, `github-draft-cannot-apply`, `github-link-between-tools`. The 132 cases
+  from before keep their data and their prompt's catalog, so they compare with earlier runs.
+- **The duplicate eval** (`duplicates.ts --data sample`) seeds the same Project and expects one
+  more pair: GitHub's #18 "Retry a failed card payment automatically" with Azure DevOps' #1207.
+- **Not run on a model here** (this was written without one): `pnpm eval:agent`, `eval:fields`,
+  `eval:memories`, `eval:learning`, and `eval:duplicates` with a judge. The last recorded runs
+  to compare with are above: 125 of 128 for `eval:agent` on 2026-12-18 (four cases were added
+  since, before these five), 27 of 27 for the fields, 120 of 120 for the memories. Judge the 132
+  against those and the five new ones apart. On the scripted model the five load and run to the
+  end, which shows only that nothing throws.
+- **Found on the way**: a search's `text` found no GitHub issue by its id, since
+  `externalIdInText` knew two shapes; it knows `owner/repo#12` now. Still so: an answer's
+  `owner/repo#12` isn't made a link (`apps/web/src/lib/item-refs.ts`), and a count by tool names
+  the tools as `jira`, `azure-devops`, `github`.

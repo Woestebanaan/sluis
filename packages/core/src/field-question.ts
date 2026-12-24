@@ -85,7 +85,7 @@ export const FIELD_QUESTION_PROMPT = `A field's question:
 /** What the chat agent hands a field: its name, the item, and the value as text. */
 export const suggestFieldInputSchema = z.strictObject({
   field: fieldNameSchema.describe("The field, as the note names it: field priority, field assigneeId, field title."),
-  itemId: z.string().min(1).max(200).describe("The item, as the note names it: jira:SHOP-14, ado:1207, or new:… for a draft item."),
+  itemId: z.string().min(1).max(200).describe("The item, as the note names it: jira:SHOP-14, ado:1207, gh:acme/shop#12, or new:… for a draft item."),
   value: z
     .string()
     .min(1)

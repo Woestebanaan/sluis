@@ -78,6 +78,8 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     expect(address).toEqual({ id: "connections.jira.address", title: "Jira's address", part: "Jira", value: "https://shop.atlassian.net", from: "file", onlyThePerson: true });
     expect(reading.settings.find((setting) => setting.id === "connections.jira.projects")?.onlyThePerson).toBeUndefined();
     expect(reading.found).toContain("No project has been read yet.");
+    // On sample data it says so, of every tool sluis reads (M34).
+    expect(agentSettingsSectionSchema.parse(agentSettingsReading(facts({ sampleData: true }), "connections")).found).toContain("sluis runs on sample data: the connections aren't used, and nothing is read from Jira, Azure DevOps or GitHub.");
   });
 
   it("gives a kind's config file as it is, so a wrong address in it shows, and cuts a long text", () => {

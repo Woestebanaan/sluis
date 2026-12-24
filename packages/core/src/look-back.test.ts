@@ -83,6 +83,8 @@ describe("what the model is told", () => {
     expect(prompt).toContain("- bug-report: How bugs are reported.");
     expect(prompt).toContain("propose_skill");
     expect(prompt).toContain('"Nothing to keep."');
+    // It names every tool sluis reads (M34).
+    expect(prompt).toMatch(/^You look back at a conversation between a person and an agent of an app for work items in Jira, Azure DevOps and GitHub, /);
   });
 
   it("names no skill tool while the agent uses none, and keeps no facts while those are off", () => {

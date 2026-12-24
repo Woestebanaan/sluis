@@ -10,7 +10,7 @@
  * serverTools is what the MCP endpoint offers too, and fieldAgentTools what a field's agent may
  * read (PLAN.md M30). show_view is the browser's to run.
  */
-import { AGENT_COUNT_DEFAULT, AGENT_COUNT_LIMIT, agentDraftListSchema, compactCandidateSchema, compactItemSchema, compactRowSchema, COUNT_GROUPS, COUNT_MEASURES, countGroupSchema, countResponseSchema, draftTargetSchema, edgeTypeSchema, editableFieldsSchema, FIELD_NAMES, meansNothing, modelQuery, modelQuerySchema, newItemFieldsSchema, relationTypeSchema, said, showViewInputSchema, showViewOutputSchema, sourceSchema, systemOfItemId, tagFinds, unlabeledFalseNote, WEB_LINK_TYPE, type AgentDraftsRequest, type Relation, type TagsInUse } from "@planner/core";
+import { AGENT_COUNT_DEFAULT, AGENT_COUNT_LIMIT, agentDraftListSchema, ALL_TOOLS, ANY_TOOL, compactCandidateSchema, compactItemSchema, compactRowSchema, COUNT_GROUPS, COUNT_MEASURES, countGroupSchema, countResponseSchema, draftTargetSchema, edgeTypeSchema, editableFieldsSchema, FIELD_NAMES, meansNothing, modelQuery, modelQuerySchema, newItemFieldsSchema, relationTypeSchema, said, showViewInputSchema, showViewOutputSchema, sourceSchema, systemOfItemId, tagFinds, unlabeledFalseNote, WEB_LINK_TYPE, type AgentDraftsRequest, type Relation, type TagsInUse } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { z } from "zod";
 import type { ApiProblem, InternalApi } from "./internal-api";
@@ -101,8 +101,7 @@ export function toDraftOp(op: ProposedOp): AgentOp {
  */
 const searchWorkItemsDef = toolDefinition({
   name: "search_work_items",
-  description:
-    "Finds work items in Jira and Azure DevOps. Filter by tool, project, kind, status, assignee, sprint, tags, parent or text; `text` also finds an item by its own id; `where` takes conditions with or and not, and which items are blocked (blocked = yes) or block others (blocking = yes). Fill in only the fields that filter and leave the rest out. Returns up to 50 compact rows, never a count: for how many, or who or what has the most, use count_work_items. With more than 5 to show the person, open a view instead of listing them.",
+  description: `Finds work items in ${ALL_TOOLS}. Filter by tool, project, kind, status, assignee, sprint, tags, parent or text; \`text\` also finds an item by its own id; \`where\` takes conditions with or and not, and which items are blocked (blocked = yes) or block others (blocking = yes). Fill in only the fields that filter and leave the rest out. Returns up to 50 compact rows, never a count: for how many, or who or what has the most, use count_work_items. With more than 5 to show the person, open a view instead of listing them.`,
   inputSchema: modelQuerySchema,
   outputSchema: orProblem(z.object({ rows: z.array(compactRowSchema), truncated: z.boolean() })),
 });
@@ -153,7 +152,7 @@ const traverseDef = toolDefinition({
 const analyzeItemDef = toolDefinition({
   name: "analyze_item",
   description:
-    "Checks one item for possible duplicates now, as Scan for duplicates does: compares it with every open item by meaning and by words, in both tools, and the judge gives the closest ones a verdict. Takes about 10 seconds. Duplicates are only found this way, one item at a time; there's no list of them for a whole project.",
+    "Checks one item for possible duplicates now, as Scan for duplicates does: compares it with every open item by meaning and by words, in every tool, and the judge gives the closest ones a verdict. Takes about 10 seconds. Duplicates are only found this way, one item at a time; there's no list of them for a whole project.",
   inputSchema: z.strictObject({ id: itemId }),
   outputSchema: orProblem(z.object({ candidates: z.array(compactCandidateSchema), note: z.string().optional() })),
 });
@@ -174,7 +173,7 @@ const TAGS_SHOWN = 100;
 const listTagsDef = toolDefinition({
   name: "list_tags",
   description:
-    'The tags (Azure DevOps) and labels (Jira) in use, per tool and project, most used first, with how many items have each and how many of those are open. Before drafting tags, reuse one from here, written exactly as here, instead of a new one that means the same: "tech-debt" when "tech debt" is in use is a near duplicate. Tags are case sensitive: "UX" and "ux" are two tags.',
+    'The tags (Azure DevOps) and labels (Jira, GitHub) in use, per tool and project, most used first, with how many items have each and how many of those are open. Before drafting tags, reuse one from here, written exactly as here, instead of a new one that means the same: "tech-debt" when "tech debt" is in use is a near duplicate. Tags are case sensitive: "UX" and "ux" are two tags.',
   inputSchema: z.strictObject({
     text: said(z.string().describe('Only tags that contain this text, ignoring case, spaces, dashes and underscores: "tech-debt" finds "Tech Debt". Left out: all of them.')),
   }),
@@ -204,8 +203,7 @@ const draftedSchema = z.object({
 
 const proposeChangesDef = toolDefinition({
   name: "propose_changes",
-  description:
-    "Drafts changes to existing items: fields, type, state, board column, order, links, deleting, and duplicate decisions. Drafts wait for the person to review and apply them in the app; nothing changes in Jira or Azure DevOps. Use real state names and ids. Problems come back as text to fix and try again.",
+  description: `Drafts changes to existing items: fields, type, state, board column, order, links, deleting, and duplicate decisions. Drafts wait for the person to review and apply them in the app; nothing changes in ${ANY_TOOL}. Use real state names and ids. Problems come back as text to fix and try again.`,
   inputSchema: z.strictObject({
     reason: z.string().min(1).max(2_000).describe("Why, in one or two sentences the person can check."),
     ops: z.array(proposedOpSchema).min(1).max(30),

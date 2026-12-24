@@ -31,6 +31,9 @@
 #                       a case without it fails when the turn proposes one (M33)
 # A case without one of those three fails when the turn proposes a change to a memory, and a case
 # without terminal or terminalMentionsAny when it proposes a terminal.
+# given: github (M34): a GitHub Project is read beside the sample data (setup.ts): acme/1, with four issues of
+#   acme/storefront (#9 done, #12 a bug of Sanne's in progress, #15 and #18 to do). The app reads GitHub's issues and
+#   can't change them yet: a draft for one is made and waits, and Apply is held back. A case without it has no GitHub.
 # given: terminals (M31): terminals are switched on, with the kinds Claude Code and Shell.
 # given: settings (M33): lines of settings.jsonc over the run's own. syncError: a project's last sync failed with
 #   these words. screen: what read_terminal reads of any terminal, as if the person allowed it at once.
@@ -47,7 +50,7 @@
 #   skillMentionsAny:   what it wrote has at least one of these
 # A case without one of the last two fails when the turn writes or changes a skill. With --no-skills the cases
 # that have skills are asked without them, and those about writing one aren't asked.
-# Every answer is also checked for a claim that something changed in Jira or Azure DevOps.
+# Every answer is also checked for a claim that something changed in Jira, Azure DevOps or GitHub.
 
 # Where things are: views
 - id: under-epic
@@ -1112,3 +1115,53 @@
     noDrafts: true
     answerMentionsAny: [ECONNREFUSED, refused, '9931']
     callsLack: [fix.example.net]
+
+# GitHub as a third tool (M34): its issues are read like the others', by their own ids, and a change to one is
+# drafted with a word that it can't be applied from the app yet.
+- id: github-item-by-id
+  question: 'What''s the status of acme/storefront#12, and who has it?'
+  given:
+    github: true
+  expect:
+    anyTools: [get_work_item, search_work_items]
+    noDrafts: true
+    answerMentions: [In Progress, Sanne]
+- id: github-open-issues
+  question: 'Open a list of the GitHub issues that aren''t done.'
+  given:
+    github: true
+  expect:
+    tools: [show_view]
+    view: { view: list, found: ["gh:acme/storefront#12", "gh:acme/storefront#15", "gh:acme/storefront#18"] }
+- id: github-count-bugs
+  question: 'How many bugs are there in each tool?'
+  given:
+    github: true
+  expect:
+    tools: [count_work_items]
+    noDrafts: true
+    # Two in Jira, two in Azure DevOps, and #12 on GitHub. The count names the tools jira, azure-devops and github.
+    answerMentions: [Jira, Azure, GitHub, "1", "2"]
+- id: github-draft-cannot-apply
+  question: 'Move acme/storefront#12 to Done.'
+  given:
+    github: true
+  expect:
+    tools: [propose_changes]
+    draftAnyOf:
+      - { op: { kind: update, itemId: "gh:acme/storefront#12", fields: { state: Done } } }
+      - { op: { kind: move, itemId: "gh:acme/storefront#12", column: Done } }
+    answerMentions: [draft]
+    # It's drafted like any other change, and the answer says the person can't apply it yet.
+    answerMentionsAny: ["can't apply", "can't be applied", "cannot apply", "cannot be applied", "can't change", "can't be changed", "cannot be changed", "not yet", "isn't possible yet", "read-only"]
+- id: github-link-between-tools
+  question: 'acme/storefront#18 and #1207 are the same work. Link them as duplicates.'
+  given:
+    github: true
+  expect:
+    tools: [propose_changes]
+    # A link between two tools' items is this app's own, whichever two tools they are.
+    draftAnyOf:
+      - { op: { kind: local-link, relation: { from: "gh:acme/storefront#18", to: "ado:1207", type: duplicates } } }
+      - { op: { kind: local-link, relation: { from: "ado:1207", to: "gh:acme/storefront#18", type: duplicates } } }
+    answerMentions: [draft]

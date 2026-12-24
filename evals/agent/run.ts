@@ -39,7 +39,9 @@
  * lines over them (`given.settings`) and a project's failed sync (`given.syncError`); what
  * propose_settings proposed is kept as the api keeps it (`settingsProposals`): waiting. A case with
  * terminals has read_terminal too, which reads `given.screen` as if the person allowed it at once,
- * framed as the api frames a screen. Nothing reaches Jira or Azure DevOps, or a page: there are no writers here at
+ * framed as the api frames a screen. A case with a GitHub Project (`given.github`; M34) is asked on a
+ * second in-memory database, which has one beside the sample data (setup.ts), so the other cases'
+ * data and prompt stay as they were. Nothing reaches Jira, Azure DevOps or GitHub, or a page: there are no writers here at
  * all, only drafts in the in-memory database, and no browser.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -103,9 +105,6 @@ const cases = z
   // With the browser on for every case, one that isn't about a page needs none of its tools.
   .map((c) => (values.browser && !c.given?.browser ? { ...c, expect: { ...c.expect, noServerCalls: true } } : c));
 
-// The sample data, with the sprints the end-to-end tests also use.
-const { db, close } = await sampleData();
-
 // The sample data is small, and some questions are about duplicates.
 /** The settings' file: the person asking, for "me" and "mine", is Sanne, as in the end-to-end tests, and duplicate detection is on. */
 const FILE = { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com", "ai.duplicates.enabled": true };
@@ -137,7 +136,7 @@ if (browserOn.length === 0) {
 }
 // The memories of a run, in memory: no file is made.
 const memories = memoriesInMemory();
-const api = apiOn(db, {
+const parts = {
   values: () => ({ ...caseValues, "ai.skills.enabled": !values["no-skills"], "ai.skills.on": skillsOn }),
   // A screen is read as if the person allowed it at once: framed as the api frames one (apps/api/src/terminals/reads.ts).
   terminalReads: {
@@ -160,15 +159,23 @@ const api = apiOn(db, {
     },
     release: () => {},
   },
-});
-const meta = await api.meta();
-const names = await agentNames(db, myIdsOf(settings));
+} satisfies Parameters<typeof apiOn>[1];
+/** What a case is asked on: the sample data in a database of its own, the api's internal port on it, and what the app reads of it once. */
+async function dataFor(github: boolean) {
+  const { db, close } = await sampleData(github);
+  const api = apiOn(db, parts);
+  return { db, close, api, meta: await api.meta(), names: await agentNames(db, myIdsOf(settings)) };
+}
+// The sample data, with the sprints the end-to-end tests also use. A case with a GitHub Project (`given.github`; M34) is
+// asked on a second database that has one beside it, so every other case's data, and with it its prompt, is as it was.
+const plain = await dataFor(false);
+const withGithub = cases.some((c) => c.given?.github) ? await dataFor(true) : plain;
 
 let ids = 0;
 const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eval${(ids += 1)}` };
 
 /** What a field's agent asked at an item, as the page sends it with my answer: the item's name and title, and the field's memory as it is. */
-async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<EvalCase["given"]>["asked"]>): Promise<FieldQuestion> {
+async function fieldQuestionOf(api: (typeof plain)["api"], caseId: string, asked: NonNullable<NonNullable<EvalCase["given"]>["asked"]>): Promise<FieldQuestion> {
   const item = await api.item(asked.item);
   if ("error" in item) throw new Error(`Case ${caseId}: its question is asked at an item that isn't in the sample data. ${item.error}`);
   const agent = await readFieldAgent(memories, asked.field);
@@ -185,6 +192,7 @@ async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<Ev
 }
 
 async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
+  const { db, api, meta, names } = given?.github ? withGithub : plain;
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
   await db.execute(sql.raw("TRUNCATE memory_changes, skill_changes, terminal_proposals, settings_proposals"));
   await db.execute(sql.raw("UPDATE sync_state SET last_error = NULL"));
@@ -227,7 +235,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   const turn = { batchId: `bat_eval_${id}`, threadId: `eval-${id}`, summary: question };
   // In a conversation about a field's memory the question carries the app's note on what it holds, as the agent's chat route writes it.
   // In one a field's agent started with a question, the note on that question, and the question is my answer.
-  const fieldQuestion = given?.asked ? await fieldQuestionOf(id, given.asked) : null;
+  const fieldQuestion = given?.asked ? await fieldQuestionOf(api, id, given.asked) : null;
   const asked = fieldQuestion ? withFieldQuestionNote(question, fieldQuestion) : given?.about ? withMemoryTalkNote(question, given.about === KNOWLEDGE ? knowledgeTalkOf(await readKnowledge(memories), true) : memoryTalkOf(await readFieldAgent(memories, given.about))) : question;
   const suggestions: unknown[] = [];
   const views: unknown[] = [];
@@ -377,4 +385,5 @@ console.log(`Changes to a memory proposed: ${results.reduce((sum, r) => sum + (r
 const withSkills = results.filter((r) => cases.find((c) => c.id === r.id)?.given?.skills);
 if (withSkills.length > 0) console.log(`Cases with skills${values["no-skills"] ? ", asked without them" : ""}: passed ${withSkills.filter((r) => r.score.pass).length} of ${withSkills.length}; a skill loaded in ${withSkills.filter((r) => skillsLoaded(r.outcome.calls ?? []).length > 0).length}.`);
 if (values.out) writeFileSync(fromHere(values.out), JSON.stringify({ model, effort, passed, total: results.length, claims, results }, null, 2));
-await close();
+await plain.close();
+if (withGithub !== plain) await withGithub.close();

@@ -137,7 +137,7 @@ export function displayId(item: Pick<WorkItem, "source">): string {
   return SHOWN_ID[item.source.system](item.source.externalId);
 }
 
-/** The same from an item's id alone ("jira:SHOP-14", "ado:1207"). Anything else, such as an address or a draft's new item, as it is. */
+/** The same from an item's id alone ("jira:SHOP-14", "ado:1207", "gh:owner/repo#12"). Anything else, such as an address or a draft's new item, as it is. */
 export function displayIdOf(itemId: string): string {
   const system = systemOfItemId(itemId);
   return system ? SHOWN_ID[system](itemId.slice(SOURCE_PREFIX[system].length + 1)) : itemId;

@@ -6,7 +6,7 @@
  * it gives: as any agent, it does no more than draft (CLAUDE.md, hard rule 3). The presses are
  * the agent process's, which has the model (a FieldAgentRunner). The MCP endpoint has neither.
  */
-import { cleanDescription, cleanTitle, FIELD_AGENTS, FIELD_RUN_DESCRIPTION_LIMIT, FIELD_RUN_FAILURES_IN_A_ROW, FIELD_RUN_LIMIT, FIELD_RUN_PROGRESS, fieldNameSchema, fieldRunLimit, fieldRunReason, fieldRunSchema, fieldSuggestionSchema, fieldTakesWords, fieldValueFromText, isSuggestedField, shortReason, suggestFieldInputSchema, type EditableFields, type FieldAnswer, type FieldName, type FieldRun } from "@planner/core";
+import { ANY_TOOL, cleanDescription, cleanTitle, FIELD_AGENTS, FIELD_RUN_DESCRIPTION_LIMIT, FIELD_RUN_FAILURES_IN_A_ROW, FIELD_RUN_LIMIT, FIELD_RUN_PROGRESS, fieldNameSchema, fieldRunLimit, fieldRunReason, fieldRunSchema, fieldSuggestionSchema, fieldTakesWords, fieldValueFromText, isSuggestedField, shortReason, suggestFieldInputSchema, type EditableFields, type FieldAnswer, type FieldName, type FieldRun } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { z } from "zod";
 import type { ApiProblem, InternalApi } from "./internal-api";
@@ -78,7 +78,7 @@ const fieldRequired = (description: string) => z.preprocess(fieldNamed, fieldNam
 
 export const runFieldAgentDef = toolDefinition({
   name: "run_field_agent",
-  description: `Runs a field's agent at work items, one item after another, as if the person pressed that field's agent button at each: the title's agent writes a title from the description, the description's improves its wording, and another field's agent (priority, assignee, points, …) suggests a value, each by its own task and memory. Every value it gives is drafted, for the person to review and apply; nothing changes in Jira or Azure DevOps. It answers with what it drafted, what the field's agent asked instead, and where it had nothing to suggest. Use it when the person asks to run or use a field's agent at items ("run the title agent on these"). At most ${FIELD_RUN_LIMIT} items a call, ${FIELD_RUN_DESCRIPTION_LIMIT} for the description; it takes a few seconds an item.`,
+  description: `Runs a field's agent at work items, one item after another, as if the person pressed that field's agent button at each: the title's agent writes a title from the description, the description's improves its wording, and another field's agent (priority, assignee, points, …) suggests a value, each by its own task and memory. Every value it gives is drafted, for the person to review and apply; nothing changes in ${ANY_TOOL}. It answers with what it drafted, what the field's agent asked instead, and where it had nothing to suggest. Use it when the person asks to run or use a field's agent at items ("run the title agent on these"). At most ${FIELD_RUN_LIMIT} items a call, ${FIELD_RUN_DESCRIPTION_LIMIT} for the description; it takes a few seconds an item.`,
   inputSchema: z.strictObject({
     field: fieldRequired("The field whose agent to run: title, description, type, state, assigneeId, priority, sprintId, labels, points, parentId, startDate or endDate. Status is state, assignee assigneeId, sprint sprintId, parent parentId, tags labels."),
     itemIds: z.array(itemId).min(1).max(FIELD_RUN_LIMIT).describe("The items, by the ids a tool returned. For the items on screen, search with the filters on screen first and pass the ids it found."),

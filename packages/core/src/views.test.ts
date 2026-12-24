@@ -223,6 +223,8 @@ describe("searching by id", () => {
   it("reads an id out of what was typed", () => {
     expect(externalIdInText("SHOP-14")).toBe("shop-14");
     expect(externalIdInText(" #1207 ")).toBe("1207");
+    expect(externalIdInText("Acme/Shop#12")).toBe("acme/shop#12");
+    expect(externalIdInText("acme/shop")).toBeUndefined();
     expect(externalIdInText("two words")).toBeUndefined();
     expect(externalIdInText("checkout")).toBeUndefined();
     expect(externalIdInText("#")).toBeUndefined();

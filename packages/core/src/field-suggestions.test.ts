@@ -284,6 +284,8 @@ describe("what a press says to the model", () => {
     expect(labels.endsWith("- Never suggest tech debt.")).toBe(true);
     // It names the answer's keys: the model's server holds the answer to its form without showing it.
     for (const key of ["answer", "reason", "question", "value"]) expect(shared).toContain(key);
+    // And every tool sluis reads (M34).
+    expect(shared).toContain("in a planner that shows work items from Jira, Azure DevOps and GitHub.");
   });
 
   it("gives the item, what the field has, what it takes, and the day", () => {

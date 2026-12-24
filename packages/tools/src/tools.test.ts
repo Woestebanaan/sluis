@@ -187,6 +187,18 @@ describe("the tool list", () => {
     expect([...new Set(names)].sort()).toEqual([...SLUIS_TOOL_NAMES].sort());
   });
 
+  it("names every tool sluis reads where a description lists them, and GitHub's id among the ids (PLAN.md M34)", () => {
+    const tools = [...agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, { terminals: true, skills: SKILLS }), ...fieldAgentTools(fakeApi()), suggestFieldTool(fakeApi())];
+    const said = JSON.stringify([tools.map((tool) => tool.description), toolParameters()]);
+    expect(said).not.toMatch(/Jira (and|or) Azure DevOps|both tools/);
+    const described = (name: string) => tools.find((tool) => tool.name === name)?.description ?? "";
+    expect(described("search_work_items")).toMatch(/^Finds work items in Jira, Azure DevOps and GitHub\. /);
+    expect(described("propose_changes")).toContain("nothing changes in Jira, Azure DevOps or GitHub.");
+    expect(described("remember")).toContain("It changes nothing in Jira, Azure DevOps or GitHub.");
+    expect(described("list_tags")).toMatch(/^The tags \(Azure DevOps\) and labels \(Jira, GitHub\) in use/);
+    expect(JSON.stringify(toolParameters().get_work_item)).toContain("An item id: jira:SHOP-14, ado:1207 or gh:acme/shop#12.");
+  });
+
   it("has read_terminal and propose_terminal only while terminals are on and a skill's two only while skills are, and the MCP endpoint's none of them", () => {
     const names = (options: Parameters<typeof agentTools>[3]) => agentTools(fakeApi(), { batchId: "bat_1" }, noRunner, options).map((tool) => tool.name);
     const terminal = (name: string) => name.endsWith("_terminal");
@@ -930,7 +942,7 @@ describe("run_field_agent (PLAN.md M30, a field's agent at many items)", () => {
     expect(agentTools(fakeApi(), { batchId: "bat_1" }, noRunner).map((tool) => tool.name)).toContain("run_field_agent");
     expect(serverTools(fakeApi(), { batchId: "bat_1" }).map((tool) => tool.name)).not.toContain("run_field_agent");
     expect(runFieldAgentDef.description).toContain("Every value it gives is drafted");
-    expect(runFieldAgentDef.description).toContain("nothing changes in Jira or Azure DevOps");
+    expect(runFieldAgentDef.description).toContain("nothing changes in Jira, Azure DevOps or GitHub");
     expect(toolParameters().run_field_agent?.required).toEqual(["field", "itemIds"]);
   });
 

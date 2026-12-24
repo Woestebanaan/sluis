@@ -2,7 +2,9 @@
  * `pnpm eval:duplicates`: scans items for duplicates as "Scan for duplicates" does (words,
  * embeddings when EMBED_BASE_URL is set, and the AI judge at LLM_BASE_URL) on an in-memory
  * database, prints what each scan found with its verdicts and how long it took, then checks it
- * against the expectations in docs/notes/duplicate-test-data.md.
+ * against the expectations in docs/notes/duplicate-test-data.md. With the sample data it also
+ * has a GitHub Project (setup.ts; PLAN.md M34), one of whose issues is the same work as an Azure
+ * DevOps story: the pair between GitHub and another tool.
  *
  *   pnpm eval:duplicates -- --data sample
  *   pnpm eval:duplicates -- --data live        # syncs the tools connected on the settings page first
@@ -14,7 +16,7 @@
  * `pnpm sync:verify` does.
  *
  * Options: --data sample|live, --no-judge, --out results.json.
- * It only reads from the tools. Nothing it does reaches Jira or Azure DevOps: the verdicts stay
+ * It only reads from the tools. Nothing it does reaches Jira, Azure DevOps or GitHub: the verdicts stay
  * in the in-memory database.
  */
 import { writeFileSync } from "node:fs";
@@ -30,6 +32,7 @@ import { updateEmbeddings } from "../../apps/worker/src/embeddings";
 import { syncFull } from "../../apps/worker/src/jobs";
 import { chatJudge } from "../../apps/worker/src/judge";
 import { embeddingsClient, modelSettingsOf } from "../../apps/worker/src/models";
+import { githubProject } from "./setup";
 
 const { values } = parseArgs({
   args: process.argv.slice(2).filter((arg) => arg !== "--"),
@@ -71,6 +74,7 @@ if (values.data === "live") {
   console.log(`Synced ${summary.projects.map((p) => `${p.source}/${p.project}: ${p.read}`).join(", ")}.`);
 } else {
   await seedSampleData(db);
+  await githubProject(db);
 }
 
 const embed = settings.embeddings ? embeddingsClient(settings.embeddings) : undefined;
@@ -109,7 +113,12 @@ const expectations = values.data === "live"
       never: [["Show iDEAL in the method list", "Add iDEAL"], ["Add delivery date to the cart API", "Show expected delivery date in the cart"]],
       related: [["Add iDEAL", "Add Bancontact"]],
     }
-  : { same: [["Show the delivery date on the cart page", "Show expected delivery date in the cart"]], never: [["Checkout revamp", "Guest checkout without account"]], related: [] };
+  : {
+      // The second pair is GitHub's issue acme/storefront#18 and Azure DevOps' #1207 (M34).
+      same: [["Show the delivery date on the cart page", "Show expected delivery date in the cart"], ["Retry a failed card payment automatically", "Retry failed card payments automatically"]],
+      never: [["Checkout revamp", "Guest checkout without account"]],
+      related: [],
+    };
 
 /** Each item scanned once, as I would: what it found, and how long the search and the judge took. */
 const timings: { item: string; ms: number; searchMs: number; judgeMs: number; judged: number }[] = [];
