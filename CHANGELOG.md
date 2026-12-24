@@ -16,7 +16,8 @@ shown beside it.
   An issue labelled `bug` is a bug; **Mapping** has what else a label, an issue type or a Status means.
   For now its issues are read only: a change you make stays a draft, and Apply says so. A scan for duplicates
   looks among its issues by meaning, as among Jira's and Azure DevOps's, and the agent knows them: it finds one
-  by `owner/repo#12`, and says that a draft for one can't be applied yet.
+  by `owner/repo#12`, which is a link in its answer that opens the issue, and says that a draft for one can't be
+  applied yet.
 - **How to get a token, where you need one.** Under **Settings**, **Connections**, each token of GitHub, Jira and Azure
   DevOps has **How to get it**: the tool's page to open, what to tick there, and what else it needs.
 - **A start page.** sluis opens on it, and it shows whenever no page is open: how to connect a tool while none is, and
