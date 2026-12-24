@@ -68,7 +68,6 @@ import { openFolderDatabase } from "./database";
 import type { DesktopEnv } from "./env";
 import { copiesBeside, emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
 import { addressWithKey, makeKey, requireKey } from "./key";
-import { moveMemoriesToFile } from "./memories-move";
 import { createOutbox, notificationRoutes, type Outbox } from "./notifications";
 import { openInSystem } from "./open-file";
 import { PACKAGED, resources } from "./resources";
@@ -240,10 +239,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     }
     // A copy beside the folder first when this version is about to change the database, and no
     // database a newer sluis changed (M27, step 9a).
-    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources, {
-      // The memories a database from 0.64 or before held go to memories.jsonc, before the migration that takes their table away.
-      beforeMigrating: (old) => moveMemoriesToFile(old, options.folder),
-    });
+    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources);
     opened.push(() => database.close());
     const lastOpenedBy = start.reset ? start.lastOpenedBy : found;
     if (!start.reset && found && found !== resources.version) log.info(`This is sluis ${resources.version}. The data folder was last opened by sluis ${found}.`);

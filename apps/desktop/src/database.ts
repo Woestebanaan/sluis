@@ -22,7 +22,7 @@ import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { vector } from "@electric-sql/pglite-pgvector";
-import { safeErrorText, type Connection, type Db } from "@planner/db";
+import { safeErrorText, type Connection } from "@planner/db";
 import * as schema from "@planner/db/schema";
 import { log } from "@planner/telemetry";
 import { drizzle } from "drizzle-orm/pglite";
@@ -154,12 +154,7 @@ export interface OpenedFolder {
  * migrate is copied beside the folder first. Call it holding the folder's lock (folder.ts). Close
  * the database before the process ends, so the files are left clean.
  */
-export async function openFolderDatabase(
-  folder: string,
-  sluis: { version: string; migrations: string },
-  /** `beforeMigrating`: runs on the database as the version before left it, once it's copied: for what a migration is about to take away. */
-  hooks: { beforeMigrating?: (db: Db) => Promise<void> } = {},
-): Promise<OpenedFolder> {
+export async function openFolderDatabase(folder: string, sluis: { version: string; migrations: string }): Promise<OpenedFolder> {
   const bundled = bundledMigrations(sluis.migrations);
   const newest = bundled[bundled.length - 1]!;
   const kept = readFolderVersion(folder);
@@ -184,7 +179,6 @@ export async function openFolderDatabase(
       open = await openClient(dir);
     }
     const db = drizzle(open, { schema });
-    if (last !== undefined && toRun.length > 0) await hooks.beforeMigrating?.(db);
     await migrate(db, { migrationsFolder: sluis.migrations });
     if (kept?.version !== sluis.version || kept.migration.when !== newest.when) writeFolderVersion(folder, { version: sluis.version, migration: newest });
     return { database: folderDatabase(open, db), ...(kept ? { lastOpenedBy: kept.version } : {}), ...(copy ? { copy } : {}) };

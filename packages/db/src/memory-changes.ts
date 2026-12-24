@@ -25,12 +25,10 @@ import {
   type MemoryChange,
   type MemoryName,
   type MemoryProposalRequest,
-  fieldNameSchema,
   type StoredMemories,
 } from "@planner/core";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import type { Db } from "./client";
 import { memoryChanges } from "./schema";
 
@@ -151,32 +149,4 @@ export async function saveMemoryChange(
 export async function dropMemoryChange(db: Db, id: string, now: Date): Promise<MemoryChange | null> {
   const [dropped] = await db.update(memoryChanges).set({ status: "dropped", decidedAt: now, seenAt: now }).where(and(eq(memoryChanges.id, id), eq(memoryChanges.status, "waiting"))).returning();
   return dropped ? changeOf(dropped) : readMemoryChange(db, id);
-}
-
-/**
- * What the table field_memories held, for a database from before the memories were a file
- * (until 0.64): read before the migration that takes the table away, so they can be written
- * to memories.jsonc first (apps/desktop/src/database.ts). None when the table isn't there.
- */
-export async function fieldMemoriesBeforeTheFile(db: Db): Promise<StoredMemories["fields"] | null> {
-  const there = await db.execute<{ there: string | null }>(sql`select to_regclass('public.field_memories')::text as there`);
-  if (!there.rows[0]?.there) return null;
-  const rows = await db.execute<{ field: string; task: string | null; switched_on: boolean; may_ask: boolean; entries: unknown }>(sql`select field, task, switched_on, may_ask, entries from field_memories`);
-  const fields: StoredMemories["fields"] = {};
-  for (const row of rows.rows) {
-    const field = fieldNameSchema.safeParse(row.field);
-    if (!field.success) continue;
-    const entries = z.array(z.object({ text: z.string().min(1), by: z.enum(["me", "agent"]), at: z.string().nullable().optional() })).safeParse(row.entries);
-    const kept = (entries.success ? entries.data : []).map((entry) => ({ text: entry.text, by: entry.by, at: entry.at ?? null }));
-    fields[field.data] = {
-      field: field.data,
-      task: row.task,
-      on: row.switched_on,
-      mayAsk: row.may_ask,
-      follows: null,
-      // The table had no rules to start with, so an empty list there is the start: what sluis comes with now.
-      entries: kept.length === 0 ? null : kept,
-    };
-  }
-  return fields;
 }

@@ -706,10 +706,7 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
     `file.ts`, and a change to one memory put through it in `memories.ts` (`saveFieldMemory`,
     `saveKnowledge`, `removeFieldMemory`).
   - Opened and followed by the desktop app in `apps/desktop/src/desktop.ts`, which hands it to both
-    ports and takes the file away at Reset's part Memories. A database's old rows are moved into it
-    before the migration that drops their table: `apps/desktop/src/memories-move.ts`
-    (`beforeMigrating` in `database.ts`, `fieldMemoriesBeforeTheFile` in
-    `packages/db/src/memory-changes.ts`).
+    ports and takes the file away at Reset's part Memories.
   - Opening it in an editor: `POST /api/memories/open` in `apps/api/src/memories-routes.ts`, "Open
     memories.jsonc" in `apps/web/src/components/command-menu.tsx` and `MemoriesFile` in
     `ai-settings.tsx` (Settings, under AI, Memories); a mistake in it is shown with its line on the
@@ -802,7 +799,7 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
 - `build.mjs`, beside `src`: the backend as a folder plain Node runs, `dist/`.
 - `cli/`: the tools on a data folder, through `data-folder.ts`: `check` for `pnpm sync:check`,
   `verify` for `pnpm sync:verify` (the comparison is `apps/worker/src/counts.ts`), `record-fixtures`
-  for `pnpm fixtures:record`, `seed-scale`, `renumbered-migrations` for `pnpm db:renumbered`; and
+  for `pnpm fixtures:record`, `seed-scale`; and
   `first-looks`, `waits`, and `run-key` for the key those two carry.
 
 ### The desktop app's shell

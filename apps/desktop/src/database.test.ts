@@ -7,7 +7,6 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { MIGRATIONS_FOLDER } from "@planner/db";
-import { sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { openFolderDatabase, type OpenedFolder } from "./database";
 import { emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
@@ -37,11 +36,10 @@ async function start(
   folder: string,
   version: { version: string; migrations: string },
   use?: (opened: OpenedFolder) => Promise<void>,
-  hooks?: Parameters<typeof openFolderDatabase>[2],
 ): Promise<Omit<OpenedFolder, "database">> {
   const release = lockFolder(folder);
   try {
-    const opened = await openFolderDatabase(folder, version, hooks);
+    const opened = await openFolderDatabase(folder, version);
     try {
       await use?.(opened);
     } finally {
@@ -161,27 +159,6 @@ describe("the data folder across versions", () => {
     },
     60_000,
   );
-
-  it("runs what comes before the migrations only on a database a version before left, before they run: there's nothing to take along from a new one", async () => {
-    const folder = newFolder("before");
-    /** How many migrations the database had run when the hook ran, at each start. */
-    const seen: number[] = [];
-    const hooks = {
-      beforeMigrating: async (db: Parameters<NonNullable<NonNullable<Parameters<typeof openFolderDatabase>[2]>["beforeMigrating"]>>[0]) => {
-        const { rows } = await db.execute<{ n: number }>(sql`select count(*)::int as n from drizzle.__drizzle_migrations`);
-        seen.push(rows[0]!.n);
-      },
-    };
-    // A new folder: nothing was there before.
-    await start(folder, older, undefined, hooks);
-    expect(seen).toEqual([]);
-    // The same version again: nothing to run.
-    await start(folder, older, undefined, hooks);
-    expect(seen).toEqual([]);
-    // A newer version: once, on the database as the version before left it, and the migrations ran after.
-    await start(folder, current, async (database) => expect(await migrationsIn(database)).toBe(total), hooks);
-    expect(seen).toEqual([total - 2]);
-  }, 60_000);
 
   it("lets no copy outlive a factory reset or new keys: each holds the keys and the tokens they sealed", async () => {
     const folder = newFolder("reset");
