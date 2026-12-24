@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleItems } from "./sample";
-import type { WorkItem } from "./schemas";
+import { sourceSchema, type Kind, type WorkItem } from "./schemas";
 import {
   allowedChildKinds,
   allowedParentKinds,
@@ -9,7 +9,9 @@ import {
   checkMove,
   describeAllowedParents,
   isGroupId,
+  PARENT_RULES,
   parseGroupId,
+  toolHasFeatures,
   TREE_GROUP_IDS,
   type HierarchyOptions,
   type WorkTree,
@@ -166,5 +168,70 @@ describe("a third tool's groups (PLAN.md M34)", () => {
   it("lists every tool's groups, the tools in their order", () => {
     const tools = TREE_GROUP_IDS.map((id) => parseGroupId(id)!.system);
     expect(tools.filter((tool, i) => tool !== tools[i - 1])).toEqual(["jira", "azure-devops", "github"]);
+  });
+});
+
+describe("each tool's own rule for a parent (PARENT_RULES)", () => {
+  /** A GitHub issue, in a Project, of a kind, under a parent or under none. */
+  const issue = (number: number, change: { kind?: Kind; type?: string; parentId?: string; project?: string } = {}): WorkItem => ({
+    ...item("jira:SHOP-21"),
+    id: `gh:acme/shop#${number}`,
+    title: `Issue ${number}`,
+    kind: change.kind ?? "task",
+    parentId: change.parentId,
+    source: { system: "github", project: change.project ?? "acme/1", externalId: `acme/shop#${number}`, url: "", type: change.type ?? "Issue", state: "Todo", revision: "1" },
+  });
+  const reason = (within: WorkTree, id: string, target: string | null) => {
+    const check = checkMove(within, id, target);
+    return check.ok ? "allowed" : check.reason;
+  };
+
+  it("has a rule for every tool: levels for Jira and Azure DevOps, any item under any other for GitHub", () => {
+    expect(Object.fromEntries(sourceSchema.options.map((tool) => [tool, PARENT_RULES[tool].kinds]))).toEqual({ jira: "levels", "azure-devops": "levels", github: "any" });
+    expect(Object.fromEntries(sourceSchema.options.map((tool) => [tool, toolHasFeatures(tool)]))).toEqual({ jira: false, "azure-devops": true, github: true });
+  });
+
+  it("lets a GitHub issue of any kind sit under any other, an epic too", () => {
+    const epic = issue(1, { kind: "epic", type: "Epic" });
+    for (const kind of ["epic", "feature", "story", "bug", "task"] as const) {
+      expect(allowedParentKinds(issue(2, { kind }))).toEqual(["epic", "feature", "story", "bug", "task"]);
+      expect(allowedChildKinds(issue(2, { kind }))).toEqual(["epic", "feature", "story", "bug", "task"]);
+    }
+    expect(describeAllowedParents(issue(2))).toBe("An Issue can go under any other item");
+    const flat = buildTree([epic, issue(2), issue(3), issue(4, { kind: "bug", type: "Bug" })]);
+    // An issue without a type under another one, which the levels refuse for a task under a task.
+    expect(checkMove(flat, "gh:acme/shop#3", "gh:acme/shop#2")).toEqual({ ok: true, parentId: "gh:acme/shop#2" });
+    expect(reason(flat, "gh:acme/shop#1", "gh:acme/shop#4")).toBe("allowed");
+    expect(reason(flat, "gh:acme/shop#2", "gh:acme/shop#1")).toBe("allowed");
+  });
+
+  it("keeps a Jira or an Azure DevOps item to its levels beside it", () => {
+    const mixed = buildTree([...sampleItems, issue(2), issue(3)]);
+    expect(reason(mixed, "ado:1230", "ado:101")).toBe("A User Story can only go under a Feature, not an Epic.");
+    expect(reason(mixed, "gh:acme/shop#3", "gh:acme/shop#2")).toBe("allowed");
+    expect(reason(mixed, "gh:acme/shop#3", "jira:SHOP-1")).toBe("A parent has to be in the same tool. acme/shop#3 is in GitHub, SHOP-1 in Jira.");
+  });
+
+  it("takes a GitHub parent from another Project, and a loop from nowhere", () => {
+    const two = buildTree([issue(2), issue(3, { project: "acme/2", parentId: "gh:acme/shop#2" }), issue(4, { project: "acme/2" })]);
+    expect(reason(two, "gh:acme/shop#2", "gh:acme/shop#4")).toBe("allowed");
+    expect(reason(two, "gh:acme/shop#2", "gh:acme/shop#3")).toBe("acme/shop#2 can't go under itself or one of its own children.");
+  });
+
+  it("refuses a 101st issue under one, in words", () => {
+    const full = buildTree([issue(1), ...Array.from({ length: 100 }, (_, i) => issue(i + 10, { parentId: "gh:acme/shop#1" })), issue(2), issue(3)]);
+    expect(reason(full, "gh:acme/shop#2", "gh:acme/shop#1")).toBe("acme/shop#1 has 100 items under it, the most GitHub takes under one. Take one out first, or pick another parent.");
+    expect(reason(full, "gh:acme/shop#2", "gh:acme/shop#3")).toBe("allowed");
+  });
+
+  it("refuses a ninth level under the top issue, counting what the moved issue brings along", () => {
+    // 1 at the top, then 2 to 9 each under the one before: eight levels under the top.
+    const chain = Array.from({ length: 9 }, (_, i) => issue(i + 1, i === 0 ? {} : { parentId: `gh:acme/shop#${i}` }));
+    const deep = buildTree([...chain, issue(20), issue(21, { parentId: "gh:acme/shop#20" })]);
+    expect(reason(deep, "gh:acme/shop#21", "gh:acme/shop#8")).toBe("allowed");
+    expect(reason(deep, "gh:acme/shop#21", "gh:acme/shop#9")).toBe("That would put an item 9 levels under the top one, and GitHub takes 8. Pick a parent higher up.");
+    // 20 brings 21 along, a level deeper.
+    expect(reason(deep, "gh:acme/shop#20", "gh:acme/shop#7")).toBe("allowed");
+    expect(reason(deep, "gh:acme/shop#20", "gh:acme/shop#8")).toBe("That would put an item 9 levels under the top one, and GitHub takes 8. Pick a parent higher up.");
   });
 });

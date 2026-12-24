@@ -1337,8 +1337,11 @@ activity page.
   details (Activity) have Apply and Discard. A card with a draft waiting doesn't move again
   until that draft is applied or discarded.
   After a sync, the levels on the canvas load again in one request. "Change" offers parents
-  from the api: the item's tool and project, one backlog level up (`packages/core/src/tree.ts`),
-  narrowed down by typing. Links between cards on the canvas (blocks, relates to, duplicates,
+  from the api: what the item's tool takes as its parent, narrowed down by typing. That's each
+  tool's own rule, in one table keyed by the tool (`PARENT_RULES` in
+  `packages/core/src/tree.ts`, 2026-12-24): Jira's and Azure DevOps' items go one backlog level
+  up in their own project, and a GitHub issue under any other issue of any Project, whatever
+  their types, up to 100 under one and eight levels under the top one (M34). Links between cards on the canvas (blocks, relates to, duplicates,
   clones, tests; both tools' and this app's own between them) show as dashed lines with their
   kind halfway along and an arrow at the card a directed link points to (`POST /api/tree/links`
   for the loaded cards, `relation-lines.ts`). The selected card's lines stand out; with drafts
@@ -1762,8 +1765,9 @@ is discarded (`planFieldEdit` in `packages/core`). A new type (M19) goes into th
 state of that type, in the same draft: the item's own when the new type has it, else the new
 type's first in the same category, else its first (`stateForNewType`); the State list then offers
 the new type's states, and Keep on the type takes the state out too when the tool's type doesn't
-have it. Parent and children: Change (by searching, one
-backlog level up) and Remove draft the parent the same way; Add a child opens the New item dialog
+have it. Parent and children: Change (by searching, where the tool's own rule takes a parent
+from, `PARENT_RULES`: one backlog level up, or for GitHub any issue) and Remove draft the parent
+the same way; Add a child opens the New item dialog
 under it, as a graph card's + does; Add an existing child (by searching, one level
 down) and a child's Take out draft that child's parent, into the child's drafts, and the item's
 details carry those drafts (`readItemDetail`), outlined or struck through with Keep. Links: adding
@@ -7043,7 +7047,7 @@ to confirm):
 | Work item id | `gh:owner/repo#123` | Typed as `owner/repo#123`, or `repo#123` while one repository is read; `#123` stays Azure DevOps's (`apps/web/src/lib/editing.ts`) |
 | Description, comments | The issue's body and comments | Markdown already: no converter |
 | Kind | Issue type by name | Choice 10 |
-| Parent | Sub-issues | 100 per parent, eight levels deep |
+| Parent | Sub-issues | 100 per parent, eight levels deep; any issue under any other, of any repository (below) |
 | Links | Blocked by and blocking, relates to, closed as duplicate | Relates to is new: the spike sees it answer |
 | State, board column | The project's Status field, and open or closed | One board per project, its Status options in order as columns, each option's category under Mapping; choice 9 |
 | Sprint | The project's iteration field | An iteration's start and length give the sprint's days |
@@ -7053,6 +7057,32 @@ to confirm):
 | Revision | The issue's `updated_at` and the project's field values | Below |
 | A person | A login: `github-user:<login>`, or their email when it's public | A new column, `people.github_login` |
 | Me | `GET /user` with the read token | `whoAmI` |
+
+**What a parent is held to, by tool** (built 2026-12-24, asked: "can you make these kinds of
+constrains tool specific?", after a drop in the graph refused one GitHub issue under another).
+The backlog levels the app held every parent to (Epic, Feature, Story or Bug, Task) are Jira's
+and Azure DevOps', and GitHub has none: any issue sits under any other, whatever their types and
+repositories. So what a tool takes as a parent is that tool's own line in one table,
+`PARENT_RULES` in `packages/core/src/tree.ts`, which a fourth tool has to fill in:
+
+| Tool | Kinds | Project | Limits |
+|---|---|---|---|
+| Jira | By levels: a sub-task under a story or a bug, those under an epic | The item's own | None of its own |
+| Azure DevOps | By levels, with Feature between Epic and Story where the project has it, and a bug also under a story | The item's own | None of its own |
+| GitHub | Any issue under any other | Any connected Project | 100 under one issue, eight levels under the top one |
+
+Everything that offers or checks a parent reads it there: a drop in the graph and its details'
+Change (`checkMove`), the parent and child searches in an item's details, the New item
+dialog's Parent, a draft item moved to another project, and what the parent's agent is told a
+parent may be. For every tool a parent stays in the item's own tool, is never the item itself
+or one under it, and is never a draft item. The limits count what the page has loaded, which
+can be less than GitHub has, so they refuse only what's surely too many; GitHub says the rest
+when the draft is applied. Azure DevOps' API takes more than its levels (a task under a
+feature), and its backlog doesn't show that well: its line keeps the levels, mine to loosen.
+Not changed: a draft from the agent or the MCP endpoint is checked for its parent existing and
+not for its level (`packages/core/src/drafts/validate.ts`), for every tool, as before. A GitHub
+parent drafted this way waits like any draft of a GitHub issue until the writer is built, and
+shows in the app only once the reader reads parents.
 
 **What a sync reads, and what it costs.** A project has no "changed since" for its own fields:
 the items list filters `updated:` by the day only, and means the issue. Proposed, for the spike
@@ -7195,7 +7225,7 @@ closing when its Status becomes Done, which is tried from the app's window.
   in tables keyed by the tool, or a `switch` with a case for each, so the compiler finds every
   place for a fourth: the words (`SOURCE_LABELS`, `STATE_WORD`, `SPRINT_WORD`, `LABELS_WORD`),
   how an id starts and is written (`SOURCE_PREFIX`: GitHub's is `gh:`; `displayId`), the order
-  (`SOURCE_ORDER`), the levels (`TOOL_HAS_FEATURES`), whose a sprint is (`sprintIsFor`), what a
+  (`SOURCE_ORDER`), the levels (`TOOL_HAS_FEATURES`; since 2026-12-24 a line of `PARENT_RULES`), whose a sprint is (`sprintIsFor`), what a
   delete does, the card's look (`TOOL_LOOK`). Each tool's slot by name (`SOURCE_SLOT`) has
   GitHub's: the connections (`connectedTools`, where it's never connected: no setting names a
   Project yet), the tokens, `Meta.writable` and `Meta.tokenExpiry`, the mapping's part and what

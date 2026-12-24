@@ -6,7 +6,8 @@
  * parent at all and aren't epics go into a group per tool and kind ("Bugs without a
  * parent"), so they don't crowd the top level.
  *
- * Which parents an item may move under follows each tool's backlog levels. Everything
+ * Which parents an item may move under is each tool's own (PARENT_RULES): Jira's and Azure
+ * DevOps' backlog levels, and GitHub's any issue under any other, within its limits. Everything
  * comes in as arguments, so this stays pure.
  */
 import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS, SOURCE_ORDER } from "./board";
@@ -170,41 +171,85 @@ export interface HierarchyOptions {
 }
 
 /**
- * Each tool's usual levels: whether Feature sits between Epic and Story, and whether a bug may
- * sit under a story. GitHub lets any issue sit under any other and has Feature among its own
- * types; the levels sluis knows hold there too, so it gets the widest of them.
+ * What a tool holds a parent to, in a table keyed by the tool so a new tool has to say its own.
+ *
+ * - `levels`: the kinds decide. A parent is one backlog level up (Epic, Feature, Story, Task), as
+ *   Jira enforces and Azure DevOps' backlog expects. `features`: whether Feature usually sits
+ *   between Epic and Story, until a project's own types say (HierarchyOptions); `bugUnderStory`:
+ *   whether a bug may also sit under a story, as Azure DevOps' "bugs as tasks" has it.
+ * - `any`: any item under any other, whatever their kinds, as GitHub's sub-issues are.
+ *
+ * `sameProject`: whether a parent has to be in the item's own project. `maxChildren` and
+ * `maxLevelsBelow` are the tool's own limits, where it has them: GitHub takes 100 sub-issues
+ * under one issue and eight levels of them under the top one (docs/notes/github-api.md).
  */
-export const TOOL_HAS_FEATURES: Record<Source, boolean> = { jira: false, "azure-devops": true, github: true };
-const BUG_UNDER_STORY: Record<Source, boolean> = { jira: false, "azure-devops": true, github: true };
+export type ParentRule = ({ kinds: "levels"; features: boolean; bugUnderStory: boolean } | { kinds: "any" }) & {
+  sameProject: boolean;
+  maxChildren?: number;
+  maxLevelsBelow?: number;
+};
 
-const defaultHasFeatures = (system: Source) => TOOL_HAS_FEATURES[system];
+export const PARENT_RULES: Record<Source, ParentRule> = {
+  jira: { kinds: "levels", features: false, bugUnderStory: false, sameProject: true },
+  "azure-devops": { kinds: "levels", features: true, bugUnderStory: true, sameProject: true },
+  github: { kinds: "any", sameProject: false, maxChildren: 100, maxLevelsBelow: 8 },
+};
 
-/**
- * The kinds an item may sit under, one backlog level up. Bugs in Azure DevOps can also
- * go under a story ("bugs as tasks"); tasks go under a story or a bug. Epics stay at the top.
- */
-export function allowedParentKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
-  const hasFeatures = (options.hasFeatures ?? defaultHasFeatures)(item.source.system, item.source.project);
-  const requirementParent: Kind = hasFeatures ? "feature" : "epic";
-  switch (item.kind) {
-    case "epic":
-      return [];
-    case "feature":
-      return ["epic"];
-    case "story":
-      return [requirementParent];
-    case "bug":
-      return BUG_UNDER_STORY[item.source.system] ? [requirementParent, "story"] : [requirementParent];
-    case "task":
-      return ["story", "bug"];
+/** Whether a tool's projects usually have a Feature level, for a project whose types aren't known yet. */
+export function toolHasFeatures(system: Source): boolean {
+  const rule = PARENT_RULES[system];
+  switch (rule.kinds) {
+    case "levels":
+      return rule.features;
+    case "any":
+      return true;
   }
 }
 
-/** The kinds that may sit under an item, one backlog level down: the other side of allowedParentKinds. */
+/** The kinds from the top of a backlog down. */
+const KINDS_BY_LEVEL = ["epic", "feature", "story", "bug", "task"] as const satisfies readonly Kind[];
+
+/**
+ * The kinds an item may sit under. By levels, that's one backlog level up: bugs in Azure DevOps
+ * can also go under a story ("bugs as tasks"); tasks go under a story or a bug; epics stay at the
+ * top. Where any item goes under any other, it's every kind.
+ */
+export function allowedParentKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
+  const rule = PARENT_RULES[item.source.system];
+  switch (rule.kinds) {
+    case "any":
+      return [...KINDS_BY_LEVEL];
+    case "levels": {
+      const hasFeatures = (options.hasFeatures ?? toolHasFeatures)(item.source.system, item.source.project);
+      const requirementParent: Kind = hasFeatures ? "feature" : "epic";
+      switch (item.kind) {
+        case "epic":
+          return [];
+        case "feature":
+          return ["epic"];
+        case "story":
+          return [requirementParent];
+        case "bug":
+          return rule.bugUnderStory ? [requirementParent, "story"] : [requirementParent];
+        case "task":
+          return ["story", "bug"];
+      }
+    }
+  }
+}
+
+/** The kinds that may sit under an item: the other side of allowedParentKinds. */
 export function allowedChildKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
-  // A project without a Feature level has no Features to put under an Epic.
-  const hasFeatures = (options.hasFeatures ?? defaultHasFeatures)(item.source.system, item.source.project);
-  return kindSchema.options.filter((kind) => (kind !== "feature" || hasFeatures) && allowedParentKinds({ kind, source: item.source }, options).includes(item.kind));
+  const rule = PARENT_RULES[item.source.system];
+  switch (rule.kinds) {
+    case "any":
+      return [...KINDS_BY_LEVEL];
+    case "levels": {
+      // A project without a Feature level has no Features to put under an Epic.
+      const hasFeatures = (options.hasFeatures ?? toolHasFeatures)(item.source.system, item.source.project);
+      return kindSchema.options.filter((kind) => (kind !== "feature" || hasFeatures) && allowedParentKinds({ kind, source: item.source }, options).includes(item.kind));
+    }
+  }
 }
 
 /** "a Feature", "an Epic". */
@@ -220,25 +265,48 @@ const listKinds = (kinds: Kind[]): string =>
     "or",
   );
 
-/** "A User Story can only go under a Feature", "An Epic stays at the top level". */
+/** "A User Story can only go under a Feature", "An Epic stays at the top level", "An Issue can go under any other item". */
 export function describeAllowedParents(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): string {
-  const allowed = allowedParentKinds(item, options);
   const subject = capitalize(withArticle(item.source.type));
-  return allowed.length === 0 ? `${subject} stays at the top level` : `${subject} can only go under ${listKinds(allowed)}`;
+  switch (PARENT_RULES[item.source.system].kinds) {
+    case "any":
+      return `${subject} can go under any other item`;
+    case "levels": {
+      const allowed = allowedParentKinds(item, options);
+      return allowed.length === 0 ? `${subject} stays at the top level` : `${subject} can only go under ${listKinds(allowed)}`;
+    }
+  }
 }
 
-/** Whether an item can have a parent at all. Epics can't. */
+/** Whether an item can have a parent at all. By levels, epics can't. */
 export function canHaveParent(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): boolean {
   return allowedParentKinds(item, options).length > 0;
 }
 
 export type MoveCheck = { ok: true; parentId: string | null } | { ok: false; reason: string };
 
+/** How many levels of items sit under one: 0 for an item without children. */
+function levelsBelow(tree: WorkTree, id: string): number {
+  let deepest = 0;
+  const seen = new Set<string>();
+  const stack: [string, number][] = [[id, 0]];
+  while (stack.length > 0) {
+    const [next, level] = stack.pop()!;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    deepest = Math.max(deepest, level);
+    for (const child of tree.children.get(next) ?? []) stack.push([child, level + 1]);
+  }
+  return deepest;
+}
+
 /**
  * Can `id` go under `target`? Null, or the item's own "without a parent" group, removes
- * its parent. A parent has to be in the same tool and project, one backlog level up,
- * and not the item itself or one of its descendants. A draft item can't be one until its
- * draft is applied (draftItemProblem).
+ * its parent. A parent has to be in the same tool, not the item itself or one of its
+ * descendants, and what the tool's own rule takes (PARENT_RULES): its kinds, its project and
+ * its limits. The limits count what the tree holds, which may be less than the tool has: a move
+ * the tool refuses for more is said when the draft is applied. A draft item can't be a parent
+ * until its draft is applied (draftItemProblem).
  */
 export function checkMove(tree: WorkTree, id: string, target: string | null, options: HierarchyOptions = {}): MoveCheck {
   const item = tree.items.get(id);
@@ -267,14 +335,25 @@ export function checkMove(tree: WorkTree, id: string, target: string | null, opt
   if (parent.source.system !== item.source.system) {
     return { ok: false, reason: `A parent has to be in the same tool. ${name} is in ${SOURCE_LABELS[item.source.system]}, ${displayId(parent)} in ${SOURCE_LABELS[parent.source.system]}.` };
   }
-  if (parent.source.project !== item.source.project) {
+  const rule = PARENT_RULES[item.source.system];
+  const tool = SOURCE_LABELS[item.source.system];
+  if (rule.sameProject && parent.source.project !== item.source.project) {
     return { ok: false, reason: `${name} can only go under an item in its own project, ${item.source.project}.` };
   }
-  if (parentId === id || ancestorsOf(tree, parentId).includes(id)) {
+  const above = ancestorsOf(tree, parentId);
+  if (parentId === id || above.includes(id)) {
     return { ok: false, reason: `${name} can't go under itself or one of its own children.` };
   }
   if (!allowedParentKinds(item, options).includes(parent.kind)) {
     return { ok: false, reason: `${describeAllowedParents(item, options)}, not ${withArticle(parent.source.type)}.` };
+  }
+  if (rule.maxChildren !== undefined && (tree.children.get(parentId)?.length ?? 0) >= rule.maxChildren) {
+    return { ok: false, reason: `${displayId(parent)} has ${rule.maxChildren} items under it, the most ${tool} takes under one. Take one out first, or pick another parent.` };
+  }
+  // The parent's own level under the top, then the item's, then the deepest item under it.
+  const deepest = above.filter((ancestor) => !isGroupId(ancestor)).length + 1 + levelsBelow(tree, id);
+  if (rule.maxLevelsBelow !== undefined && deepest > rule.maxLevelsBelow) {
+    return { ok: false, reason: `That would put an item ${deepest} levels under the top one, and ${tool} takes ${rule.maxLevelsBelow}. Pick a parent higher up.` };
   }
   return { ok: true, parentId };
 }

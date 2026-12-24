@@ -48,6 +48,15 @@ Each answered for an issue that has none:
 GraphQL has all of them on `Issue` in one read: `parent`, `subIssues`, `blockedBy`, `blocking`,
 `relatesTo`, `duplicateOf`, `issueType`, `status`, `issueFieldValues`, `projectItems`.
 
+What GitHub holds a parent to, read on 2026-12-24 in its docs
+([Adding sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues),
+from the page's source in `github/docs`): "You can add up to 100 sub-issues per parent issue and
+create up to eight levels of nested sub-issues", and a sub-issue can be an issue of another
+repository. Nothing there ties a parent to an issue's type. That's GitHub's line in
+`PARENT_RULES` (`packages/core/src/tree.ts`). "Eight levels" is read as eight levels of
+sub-issues under the top issue, the wider of the two readings, so the app refuses nothing GitHub
+would take; whether GitHub counts the top issue as one of the eight isn't tried.
+
 ## Comments
 
 `GET /repos/{owner}/{repo}/issues/comments?sort=updated&since=…` lists a whole repository's

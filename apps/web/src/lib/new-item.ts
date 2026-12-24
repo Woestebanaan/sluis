@@ -10,7 +10,7 @@
  * The + on a graph card opens the dialog for an item under that card (childChoice): in the card's
  * tool and project, as a type that can sit under it.
  */
-import { allowedChildKinds, allowedParentKinds, sourceSchema, type DraftTarget, type EditableFields, type Kind, type Meta, type Source, type WorkItem } from "@planner/core";
+import { allowedChildKinds, allowedParentKinds, PARENT_RULES, sourceSchema, type DraftTarget, type EditableFields, type Kind, type Meta, type Source, type WorkItem } from "@planner/core";
 import { z } from "zod";
 import { hierarchyOptions, statesOf, typesOf } from "./editing";
 import { remember, rememberedAs } from "./remembered";
@@ -92,8 +92,9 @@ export function targetWith(meta: Meta | undefined, from: DraftTarget, change: Pa
 /**
  * A draft item's fields, kept where they still mean something after it moves to another tool,
  * project or type: a state the new type doesn't have, an iteration of another project, someone
- * the new tool doesn't know and a parent elsewhere or at a level the new type can't sit under
- * go. `parentKind`: the kind of its parent, when it has one.
+ * the new tool doesn't know and a parent the tool wouldn't take for it there (another tool's,
+ * another project's where the tool keeps a parent in one, or at a level the new type can't sit
+ * under) go. `parentKind`: the kind of its parent, when it has one.
  */
 export function fieldsForTarget<F extends EditableFields>(meta: Meta | undefined, fields: F, from: DraftTarget, to: DraftTarget, parentKind?: Kind): F {
   const kept: EditableFields = { ...fields };
@@ -104,7 +105,9 @@ export function fieldsForTarget<F extends EditableFields>(meta: Meta | undefined
   if (kept.parentId) {
     const kind = typesOf(meta, to.system, to.project).find((type) => type.name === to.type)?.kind;
     const allowed = kind ? allowedParentKinds({ kind, source: to as WorkItem["source"] }, hierarchyOptions(meta)) : [];
-    if (!sameProject || !parentKind || !allowed.includes(parentKind)) delete kept.parentId;
+    // A parent stays where the tool takes one from: the same project, or anywhere in the same tool.
+    const reachable = PARENT_RULES[to.system].sameProject ? sameProject : from.system === to.system;
+    if (!reachable || !parentKind || !allowed.includes(parentKind)) delete kept.parentId;
   }
   return kept as F;
 }

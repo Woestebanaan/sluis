@@ -38,6 +38,7 @@ import {
   canHaveParent,
   displayId,
   newItemId,
+  PARENT_RULES,
   SOURCE_LABELS,
   type AttachmentFile,
   type FieldAsked,
@@ -212,7 +213,11 @@ export function NewItemDialog({
   const [parent, setParent] = useState<WorkItem | null>(null);
   // The card's item, when the new item can sit under it.
   const fitsUnder = (item: WorkItem | undefined): item is WorkItem =>
-    !!item && !!parentField && item.source.system === parentField.source.system && item.source.project === parentField.source.project && allowedParentKinds(parentField, hierarchy).includes(item.kind);
+    !!item &&
+    !!parentField &&
+    item.source.system === parentField.source.system &&
+    (!PARENT_RULES[item.source.system].sameProject || item.source.project === parentField.source.project) &&
+    allowedParentKinds(parentField, hierarchy).includes(item.kind);
 
   const filled = (name: FieldName) => setMissing((was) => (was.has(name) ? new Set([...was].filter((other) => other !== name)) : was));
 
