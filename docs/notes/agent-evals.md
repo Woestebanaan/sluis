@@ -774,6 +774,7 @@ was changed by hand in those two sentences.
   against those and the five new ones apart. On the scripted model the five load and run to the
   end, which shows only that nothing throws.
 - **Found on the way**: a search's `text` found no GitHub issue by its id, since
-  `externalIdInText` knew two shapes; it knows `owner/repo#12` now. Still so: an answer's
-  `owner/repo#12` isn't made a link (`apps/web/src/lib/item-refs.ts`), and a count by tool names
-  the tools as `jira`, `azure-devops`, `github`.
+  `externalIdInText` knew two shapes; it knows `owner/repo#12` now. An answer's `owner/repo#12`
+  wasn't made a link; it is since later that day (`apps/web/src/lib/item-refs.ts`), and the
+  prompt's line on writing ids names it. Still so: a count by tool names the tools as `jira`,
+  `azure-devops`, `github`.

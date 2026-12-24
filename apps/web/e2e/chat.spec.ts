@@ -171,7 +171,8 @@ test("the items the agent names are links: an id opens it beside the page, a lin
   const panel = await ask(page, "List my items");
   const answer = panel.locator("[data-role=assistant]").last();
   await expect(answer).toContainText("SHOP-14 — Show the delivery date on the cart page");
-  // Only what can be an item here: UTF-8 and code stay words.
+  // Only what can be an item here: UTF-8 and code stay words, and so does GitHub's issue while no Project is read.
+  await expect(answer).toContainText("In GitHub: acme/storefront#12.");
   await expect(answer.getByRole("link")).toHaveText(["SHOP-14", "#1220", "the graph at SHOP-1"]);
 
   await answer.getByRole("link", { name: "#1220" }).click();
@@ -186,6 +187,25 @@ test("the items the agent names are links: an id opens it beside the page, a lin
   await expect(page).toHaveURL(/\/views\/graph\?focus=jira(%3A|:)SHOP-1$/);
   await expect(details(page)).toContainText("Checkout redesign");
   await expect(panel.locator("[data-role=user]")).toHaveCount(1);
+});
+
+test("a GitHub issue the agent names is a link once a Project is read: owner/repository#number, whole (PLAN.md M34)", async ({ page }) => {
+  // The test data has no GitHub Project, so what the app knows of the synced projects gets one here.
+  await page.route("**/api/meta", async (route) => {
+    const response = await route.fetch();
+    const meta = (await response.json()) as { projects: Record<string, unknown>[] };
+    const project = { ...meta.projects[0], source: "github", key: "acme/1" };
+    await route.fulfill({ response, json: { ...meta, projects: [...meta.projects, project] } });
+  });
+  await page.goto("/views/list");
+  const panel = await ask(page, "List my items");
+  const answer = panel.locator("[data-role=assistant]").last();
+  await expect(answer.getByRole("link")).toHaveText(["SHOP-14", "#1220", "the graph at SHOP-1", "acme/storefront#12"]);
+
+  // It opens the details at the issue: its # is part of the id, not where the address ends.
+  await answer.getByRole("link", { name: "acme/storefront#12" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("focus")).toBe("gh:acme/storefront#12");
+  expect(new URL(page.url()).hash).toBe("");
 });
 
 test("two windows show the same conversation, as it goes", async ({ page, browser }, info) => {

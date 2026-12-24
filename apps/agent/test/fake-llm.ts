@@ -401,7 +401,7 @@ export const defaultScript: FakeScript = (messages, request) => {
   }
   if (/^list my items\b/i.test(question)) {
     return {
-      text: "Two of yours:\n\n* SHOP-14 — Show the delivery date on the cart page\n* #1220 — Upgrade the payment SDK to version 5\n\nBoth sit under [the graph at SHOP-1](/views/graph?focus=jira:SHOP-1). Not items: UTF-8, `#1207`.",
+      text: "Two of yours:\n\n* SHOP-14 — Show the delivery date on the cart page\n* #1220 — Upgrade the payment SDK to version 5\n\nBoth sit under [the graph at SHOP-1](/views/graph?focus=jira:SHOP-1). Not items: UTF-8, `#1207`. In GitHub: acme/storefront#12.",
     };
   }
   // This app's own settings (PLAN.md M33): read, a section or all of them, one opened at its row, and a change proposed.

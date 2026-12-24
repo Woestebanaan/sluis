@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { findItemRefs } from "./item-refs";
 
-const both = { ado: true, jiraKeys: new Set(["SHOP", "PAY"]) };
-const ids = (text: string, context = both) => findItemRefs(text, context).map((ref) => [text.slice(ref.start, ref.end), ref.id]);
+const all = { ado: true, github: true, jiraKeys: new Set(["SHOP", "PAY"]) };
+const ids = (text: string, context = all) => findItemRefs(text, context).map((ref) => [text.slice(ref.start, ref.end), ref.id]);
 
 describe("findItemRefs", () => {
   it("finds the ids the agent writes, the way the tools show them", () => {
@@ -15,6 +15,13 @@ describe("findItemRefs", () => {
       ["#457137", "ado:457137"],
       ["#12", "ado:12"],
     ]);
+    // GitHub's issue with its repository, whole: not the #12 at its end, and not a Jira key inside it.
+    expect(ids("acme/storefront#12 blocks #1207, as do Acme-Org/my_repo.js#3 and acme/SHOP-1#7.")).toEqual([
+      ["acme/storefront#12", "gh:acme/storefront#12"],
+      ["#1207", "ado:1207"],
+      ["Acme-Org/my_repo.js#3", "gh:Acme-Org/my_repo.js#3"],
+      ["acme/SHOP-1#7", "gh:acme/SHOP-1#7"],
+    ]);
   });
 
   it("leaves words that only look like ids", () => {
@@ -22,10 +29,14 @@ describe("findItemRefs", () => {
     expect(ids("UTF-8 and ISO-8601, in COVID-19 times")).toEqual([]);
     // Inside words, web addresses and entities, or running on.
     expect(ids("abc#12 https://x.example/#123 &#123; SHOP-14a xSHOP-14 #12-3")).toEqual([]);
+    // An address's path, a repository alone, and an issue running on.
+    expect(ids("github.com/acme/shop#12 x.example/board#12 acme/shop acme/shop#12a acme/shop#12-3")).toEqual([]);
   });
 
   it("only links a tool that's connected", () => {
-    expect(ids("#1207 and SHOP-14", { ado: false, jiraKeys: new Set(["SHOP"]) })).toEqual([["SHOP-14", "jira:SHOP-14"]]);
-    expect(ids("#1207 and SHOP-14", { ado: true, jiraKeys: new Set() })).toEqual([["#1207", "ado:1207"]]);
+    const text = "#1207, SHOP-14 and acme/shop#12";
+    expect(ids(text, { ado: false, github: false, jiraKeys: new Set(["SHOP"]) })).toEqual([["SHOP-14", "jira:SHOP-14"]]);
+    expect(ids(text, { ado: true, github: false, jiraKeys: new Set() })).toEqual([["#1207", "ado:1207"]]);
+    expect(ids(text, { ado: false, github: true, jiraKeys: new Set() })).toEqual([["acme/shop#12", "gh:acme/shop#12"]]);
   });
 });

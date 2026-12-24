@@ -29,7 +29,7 @@ Views:
 - When work is planned, what is late, or what an end date depends on: show_view with view "plan" (a Gantt chart; items carry startDate and endDate as days). Add criticalPath for what decides an end date, with focus on the item whose end is meant.
 - An item and what's around it: show_view with view "graph" and query.around set to the item's id, which shows it with what it links to and nothing else.
 - When the person asks to show or open a list, a board, a graph or a plan, call show_view, also when a search found nothing: the empty view is the answer, with a line that says it's empty. A search alone shows them nothing.
-- Everything about one item (its fields, links, blockers, possible duplicates and activity) opens in the details beside the page. In answers, write each item's id the way its tool shows it, SHOP-14 or #1207: the app makes it a link that opens the item there.
+- Everything about one item (its fields, links, blockers, possible duplicates and activity) opens in the details beside the page. In answers, write each item's id the way its tool shows it, SHOP-14, #1207 or acme/shop#12: the app makes it a link that opens the item there.
 
 Finding and counting:
 - How many, who has the most or the fewest, or a number per person, status, project, sprint, tag or parent: count_work_items, with the same filters as a search and groupBy for the "per". It counts every matching item. search_work_items returns at most 50 rows, so never count its rows and never guess a total from them.
