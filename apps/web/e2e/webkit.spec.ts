@@ -2,10 +2,12 @@
  * What WebKit, the desktop app's window on a Mac and Linux, does differently from Chromium, in
  * which the other tests run (playwright.config.ts, the `webkit` project). A drag on the bug
  * report's screenshot selected the whole of it there, blue, instead of drawing a box
- * (components/screenshot-editor.tsx); and the window itself mustn't scroll (index.css).
+ * (components/screenshot-editor.tsx); the window itself mustn't scroll (index.css); and a long
+ * title ran out of a graph card over the card below, since WebKit cuts no lines on a button
+ * (components/work-item-graph/work-item-node.tsx).
  */
 import type { Page } from "@playwright/test";
-import { expect, test } from "./support";
+import { API, expect, test } from "./support";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Report a bug" });
 const selected = (page: Page) => page.evaluate(() => !getSelection()!.isCollapsed);
@@ -45,4 +47,22 @@ test("a sideways scroll over the collapsed agent doesn't move the window", async
   await page.mouse.wheel(400, 0);
   await page.mouse.wheel(0, 400);
   expect(await page.evaluate(() => [scrollX, scrollY])).toEqual([0, 0]);
+});
+
+test("a long title stays inside its card in the graph: two lines, and nothing of the card below it", async ({ page }) => {
+  const title = "Phantom high-watermark: manifest without segments makes a partition advertise a HWM it has no data for (observed after a topic reset)";
+  const changed = await page.request.post(`${API}/__test/synced-change`, { data: { itemId: "jira:SHOP-1", title } });
+  expect(changed.ok()).toBe(true);
+  await page.goto("/views/graph");
+  const card = page.locator('[data-node="jira:SHOP-1"]');
+  await expect(card.getByRole("button", { name: title })).toBeVisible();
+  const sizes = await card.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const button = node.querySelector("button[title]")!;
+    const parts = [...node.querySelectorAll("*")].map((part) => part.getBoundingClientRect()).filter((part) => part.height > 0);
+    return { lines: button.getBoundingClientRect().height / parseFloat(getComputedStyle(button).lineHeight), below: Math.max(...parts.map((part) => part.bottom)) - box.bottom };
+  });
+  expect(sizes.lines).toBeGreaterThan(1.5);
+  expect(sizes.lines).toBeLessThan(2.1);
+  expect(sizes.below).toBeLessThanOrEqual(1);
 });

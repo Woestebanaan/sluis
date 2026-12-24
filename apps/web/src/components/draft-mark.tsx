@@ -16,6 +16,23 @@ export const draftOf = (item: object): DraftMark | undefined => (item as ViewIte
 /** "SHOP-14" or "#1207", or "New" for a draft item, which has no id in the tool yet. */
 export const shownId = (item: WorkItem): string => (isTempId(item.id) ? "New" : displayId(item));
 
+/**
+ * An item's id on one line, where a card has only so much room. A GitHub issue's is long
+ * ("kaas-rs/kaas-consumer-canary#1024"): its repository gives way first and its number stays,
+ * with the whole of it on hover.
+ */
+export function ShownId({ item, className }: { item: WorkItem; className?: string }) {
+  const id = shownId(item);
+  const number = id.lastIndexOf("#");
+  if (number <= 0) return <span className={cn("shrink-0 whitespace-nowrap", className)}>{id}</span>;
+  return (
+    <span className={cn("flex min-w-0 whitespace-nowrap", className)} title={id}>
+      <span className="truncate">{id.slice(0, number)}</span>
+      <span className="shrink-0">{id.slice(number)}</span>
+    </span>
+  );
+}
+
 const FIELD_WORDS: Record<DraftMark["changed"][number], string> = {
   title: "title",
   description: "description",

@@ -22,7 +22,7 @@ import { useWorkItemGraph } from "./graph-context";
 import { TagChips } from "@/components/tag-chips";
 import { NODE_HEIGHT, NODE_WIDTH, type GroupFlowNode, type MoreCardsFlowNode, type WorkItemFlowNode, type WorkItemNodeData } from "./layout";
 import { initials, itemTypeStyle, ItemTypeIcon, StateBadge, TOOL_LOOK, TypeIcon, type ToolLook } from "@/components/tool-style";
-import { DraftBadge, draftClasses, draftOf, shownId } from "@/components/draft-mark";
+import { DraftBadge, draftClasses, draftOf, ShownId, shownId } from "@/components/draft-mark";
 
 /** Feedback while dragging and saving. React Flow puts `draggable` and `dragging` classes on the card's wrapper. */
 function interactionClasses(data: { dropState: "valid" | "invalid" | null; saving?: boolean }) {
@@ -94,7 +94,11 @@ function CardShell({ data, selected, className, style, children }: {
   );
 }
 
-/** The title opens the details. A button, so the keyboard can get there too. */
+/**
+ * The title opens the details. A button, so the keyboard can get there too. Its two lines are
+ * the text's own, inside the button: WebKit, the desktop app's window on a Mac and Linux, cuts
+ * no lines on a button itself, and a long title then ran out of the card over the one below.
+ */
 function Title({ item, className }: { item: WorkItem; className?: string }) {
   const graph = useWorkItemGraph();
   return (
@@ -102,7 +106,7 @@ function Title({ item, className }: { item: WorkItem; className?: string }) {
       type="button"
       title={item.title}
       className={cn(
-        "line-clamp-2 rounded-sm pr-2 text-left text-sm leading-snug font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
+        "block max-h-[2.75em] overflow-hidden rounded-sm pr-2 text-left text-sm leading-snug font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring",
         item.status === "done" && TOOL_LOOK[item.source.system] === "flat" && "text-muted-foreground",
         className,
       )}
@@ -112,7 +116,7 @@ function Title({ item, className }: { item: WorkItem; className?: string }) {
         graph?.onOpen(item.id);
       }}
     >
-      {item.title}
+      <span className="line-clamp-2">{item.title}</span>
     </button>
   );
 }
@@ -213,8 +217,8 @@ function JiraCard({ data, selected }: { data: WorkItemNodeData; selected: boolea
         )}
         <div className="mt-auto flex items-center gap-1.5 text-xs">
           <ItemTypeIcon item={item} />
-          <span className={cn("font-medium text-muted-foreground", item.status === "done" && "line-through")}>{shownId(item)}</span>
-          <span className="ml-auto flex min-w-0 items-center gap-1.5">
+          <ShownId item={item} className={cn("font-medium text-muted-foreground", item.status === "done" && "line-through")} />
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
             <StateBadge item={item} />
             {item.estimate?.points !== undefined && (
               <span className="rounded-full bg-muted px-1.5 text-[11px] leading-4 font-semibold text-muted-foreground tabular-nums" title="Story points">

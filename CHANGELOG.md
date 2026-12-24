@@ -24,6 +24,9 @@ shown beside it.
   where to go next once one is. Click the open page's icon in the menu to go back to it.
 - **Every page has a keyboard shortcut:** ⌘1 to ⌘7 in the menu's order, ⌘0 for the start page and ⌘, for Settings (Ctrl on
   Windows and Linux). Change them in **Settings**, **Keyboard shortcuts**, or in `settings.jsonc`.
+- **A long title stays inside its card in the graph.** On a Mac and on Linux a title of more than two lines ran
+  out of its card, with its tags and its id over the card below. It's cut to two lines, as on Windows, and a GitHub
+  issue's long id (`kaas-rs/kaas-consumer-canary#1024`) keeps to one line there, with its number always shown.
 
 ## 0.71.0 — 2026-12-19
 
