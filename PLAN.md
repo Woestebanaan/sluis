@@ -1655,16 +1655,27 @@ terminals are on (M31), Go to has Terminals and Create has New terminal.
 
 Asked on 2026-12-20, with a picture of VS Code's empty window: "a background page that is visible
 when you start and when no page is selected in the menu", which "should change based on if sluis
-is connected". `/` (`components/start-page.tsx`) shows the line of the app's icon, faint, in the
-text's colour, and under it a few rows, each with an icon, what it does, and its keys or a word or
-two:
+is connected". `/` (`components/start-page.tsx`) has at its bottom, in the middle, what isn't set up
+yet, a button each with an icon and a word or two on what it takes, and under them one line of places
+to go, each with its keys:
 
 - **Nothing connected:** Connect Azure DevOps, GitHub and Jira, each with what it takes, opening its
   part of Settings. The banner "Nothing is connected yet" isn't shown there, as the page says it.
 - **Connected, and no read token saved:** that tool's token to save.
-- **Connected:** Open the graph, the board, the list and Planning, with the filters I left; Search or
-  run a command; Switch on a board, while none is and no GitHub Project is connected; and Ask the
-  agent, or Set up the agent while AI is off. Until the first read is done it says it's under way.
+- **Connected:** the line has Graph, Board, List and Planning, with the filters I left, and Search or
+  run a command. To set up: Switch on a board, while none is and no GitHub Project is connected, and
+  Set up the agent while AI is off. Until the first read is done it says it's under way.
+
+**The island** (asked on 2026-12-24, from a design I handed over; until then the page showed the line
+of the app's icon, faint, over a row for each of these). Behind it all lies a mountainous island in a
+ruled sea, drawn in WebGL as an engraved print, that changes shape slowly: 15 frames a second, the
+motion repeating after about 30 hours, and a still under the system's reduced-motion setting.
+`lib/island-background.ts` draws it and `components/island-background.tsx` owns its canvas, only while
+the page shows. Two fades in the page's background settle the bottom and the frame (index.css,
+`island-fades`). The app's icon is in the top right corner, 36 pixels, and the sea lines flow around
+it. The island takes no click and isn't announced, and without WebGL the page is plain. The shaders'
+constants and the drift rates are the look that was agreed, and what makes the motion loop: they
+aren't changed without asking.
 
 Clicking the page that's open in the menu on the left leaves it for the start page.
 
