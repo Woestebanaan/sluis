@@ -10,7 +10,7 @@ section 15", "PLAN.md milestone 13"), so the numbers never change. Find the head
 | Sections | What they hold |
 |---|---|
 | 1 to 5 | What it is, the principles, the architecture, the stack, and the values only I have |
-| 6 to 8 | The domain model, the database and the two connectors |
+| 6 to 8 | The domain model, the database and the connectors, one for each tool |
 | 9 to 12 | The api, applying drafts, reconcile, and the worker's jobs |
 | 13, 14 | Duplicate detection and the agent with its tools |
 | 15 | The web app: routes, views, the filter bar, the agent's sidebar, drafts, editing, Settings and notifications |
@@ -27,9 +27,10 @@ A personal planning layer over Jira Cloud, Azure DevOps Services and GitHub Proj
 read only so far: M34):
 
 - **One model for every tool.** Work items (epics, features, stories, tasks, bugs) and the links
-  between them, synced into Postgres.
-- **Three views.** A graph of how items relate, a list (table), and a Kanban board. Every view is
-  a URL.
+  between them, synced into a database in a folder on this computer (PGlite: PostgreSQL in the
+  app's own process, section 7).
+- **Four views.** A graph of how items relate, a Kanban board, a list (table), and Planning, a
+  Gantt chart (M20). Every view is a URL.
 - **Duplicates.** Items that describe the same work are found when I scan an item, between the tools, within one
   tool and within one project (word matching, embeddings, then an AI judge), and shown as suggestions
   I confirm or reject.
@@ -58,7 +59,8 @@ Jira Server/Data Center, writing anything without a human click.
    propose a terminal, and starts none.
 7. A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled, and only
    I start one. A program in it isn't sluis: it has what I added for it, the secrets included,
-   and nothing else of sluis (decided 2026-12-13; M31, being built).
+   and nothing else of sluis (decided 2026-12-13; M31, built and in 0.64.0; what's still to
+   try is in section 19).
 8. An MCP server I added isn't sluis either. sluis starts it by the command I gave or calls it
    at its address, and an agent calls the tools of it that I switched on, without asking me.
    What those tools do is the server's, and mine to answer for: it's the one place where an
@@ -66,8 +68,9 @@ Jira Server/Data Center, writing anything without a human click.
    folder (principle 6). sluis adds no server and switches on no tool by itself. In a
    terminal, each passes through sluis with only the tools I ticked: one that has a command
    is started in the container by sluis, one at an address is reached by sluis (decided
-   2026-12-14; M32, built for the chat, the fields' agents and a terminal; not yet tried
-   with a real server, nor on a real cluster).
+   2026-12-14; M32, built for the chat, the fields' agents and a terminal; tried in the chat
+   with Playwright MCP in the built app on my Mac, 2026-12-17, and not yet in a terminal's
+   container on a real cluster).
 
 ## 3. Architecture
 
@@ -149,7 +152,7 @@ Only open-source libraries (see `CLAUDE.md`, rule 5). Pin exact versions when yo
 | API | hono, @hono/node-server, zod | MIT |
 | Database | drizzle-orm, drizzle-kit | Apache-2.0; confirm drizzle-kit with the license check |
 | Database in a folder | @electric-sql/pglite, @electric-sql/pglite-pgvector: PostgreSQL in the process, for the desktop app and the tests (M25, M27) | Apache-2.0 |
-| The desktop app's shell | tauri 2.12.7 and tauri-build 2.7.6 (Rust), serde_json, getrandom, and windows-sys on Windows; tauri-plugin-updater 2.14.1 behind the `updater` feature, in every shape but the Mac App Store's (M27, step 9b); tauri-plugin-notification 2.8.1, the system's notifications (M27, step 8); built with tauri-cli 2.12.6. On a Mac, Windows and Linux they bring 428 packages, listed with their licenses in `apps/desktop/shell/src-tauri/rust-licenses.json` and held to rule 5 by `pnpm license:check`. The app carries Node 26.14.0 (nodejs.org's build). Windows' installer is built on Linux with cargo-xwin 0.24.2, NSIS and LLVM (M27, step 7), which fetch Microsoft's C runtime and Windows SDK under Microsoft's terms: build tools, as Apple's are on the Mac, accepted on 2026-12-08. Linux's packages are built on Linux with Tauri's own bundler; its AppImage carries GTK, WebKitGTK and what they load, from the build machine, under rule 5's second list (2026-12-09), each package recorded in `apps/desktop/shell/appimage-libraries.json` | Apache-2.0 OR MIT; MIT OR Apache-2.0; the updater's `ring`: Apache-2.0 AND ISC; `target-lexicon`, on Linux: Apache-2.0 WITH LLVM-exception; Node: MIT, with ICU under Unicode-3.0; cargo-xwin: MIT |
+| The desktop app's shell | tauri 2.12.7 and tauri-build 2.7.6 (Rust), serde_json, getrandom, and windows-sys on Windows; tauri-plugin-updater 2.14.1 behind the `updater` feature, in every shape but the Mac App Store's (M27, step 9b); tauri-plugin-notification 2.8.1, the system's notifications (M27, step 8); tauri-plugin-dialog 2.8.0, the system's folder dialog (M31); and what the bug report's screenshot takes on each system, which `Cargo.toml` names; built with tauri-cli 2.12.6. On a Mac, Windows and Linux they bring 435 packages (counted 2026-12-23), listed with their licenses in `apps/desktop/shell/src-tauri/rust-licenses.json` and held to rule 5 by `pnpm license:check`. The app carries Node 26.14.0 (nodejs.org's build). Windows' installer is built on Linux with cargo-xwin 0.24.2, NSIS and LLVM (M27, step 7), which fetch Microsoft's C runtime and Windows SDK under Microsoft's terms: build tools, as Apple's are on the Mac, accepted on 2026-12-08. Linux's packages are built on Linux with Tauri's own bundler; its AppImage carries GTK, WebKitGTK and what they load, from the build machine, under rule 5's second list (2026-12-09), each package recorded in `apps/desktop/shell/appimage-libraries.json` | Apache-2.0 OR MIT; MIT OR Apache-2.0; the updater's `ring`: Apache-2.0 AND ISC; `target-lexicon`, on Linux: Apache-2.0 WITH LLVM-exception; Node: MIT, with ICU under Unicode-3.0; cargo-xwin: MIT |
 | Jobs | pg-boss | MIT |
 | Settings file | jsonc-parser: reads `settings.jsonc` with its comments, and changes a line of it (M28) | MIT |
 | Markdown conversion | turndown (HTML to Markdown), marked (Markdown to HTML), react-markdown and remark-gfm (showing descriptions, with raw HTML off) | MIT |
@@ -193,14 +196,17 @@ alone. Until M27 the cluster's services also took `DATABASE_URL`,
 `SETTINGS_KEY`, `SETTINGS_WRITE_KEY` and the sign-in and push variables.
 
 Not variables any more (M24): which tools are read (Jira's address, account and projects; Azure
-DevOps's organization and projects), their read and write tokens with the day each runs out, the
+DevOps's organization and projects; GitHub's Projects, M34), their read tokens and Jira's and
+Azure DevOps's write tokens with the day each runs out, the
 chat model (address, key, name, the agent's effort and the duplicate judge's), the embeddings model (address, key, name) and whether duplicate
-detection runs. I enter those on the settings page, and the services read them from the database.
+detection runs. I enter those on the settings page. Since M28 each is a line of `settings.jsonc`
+in the data folder, and a token or a key is a secret that line names, kept sealed in the database.
 
 The field mapping is on the settings page too, since 2026-12-04 (it was a file, `mapping.yaml`,
 mounted from a ConfigMap): per connected tool, the story points, sprint, rank and date fields,
 kinds by type name, priorities, what Resolved means, and the Jira and Azure DevOps boards to read
-placements from. Nobody copies a field id: before a tool's first read the worker looks in it
+placements from; for GitHub, what a label, an issue type and a Status option mean (M34). Nobody
+copies a field id: before a tool's first read the worker looks in it
 (the reads `pnpm sync:check` does), keeps what the tool offers for the page to pick from, and
 fills that tool's part in; no board is switched on for me. What I save on the page counts, and
 a part that's there is never filled in again. A tool whose part couldn't be filled in (no field
@@ -215,10 +221,10 @@ M25 is no longer read at all.
 
 ## 6. Domain model (`packages/core`)
 
-All ids are prefixed by tool: `jira:SHOP-14`, `ado:1207`.
+All ids are prefixed by tool: `jira:SHOP-14`, `ado:1207`, `gh:owner/repo#12`.
 
 ```ts
-export type Source = "jira" | "azure-devops";
+export type Source = "jira" | "azure-devops" | "github";
 export type Kind = "epic" | "feature" | "story" | "task" | "bug";
 export type StatusCategory = "todo" | "in_progress" | "done";
 
@@ -228,7 +234,7 @@ export interface WorkItem {
   id: string;
   kind: Kind;
   title: string;
-  description?: string;            // Markdown, converted from ADF (Jira) or HTML (Azure DevOps)
+  description?: string;            // Markdown, converted from ADF (Jira) or HTML (Azure DevOps); GitHub's is Markdown already
   status: StatusCategory | "removed";
   parentId?: string;
   assignee?: Person;
@@ -236,7 +242,7 @@ export interface WorkItem {
   sprint?: { id: string; name: string };
   rank?: string;                   // opaque; comparable only within one tool
   estimate?: { points?: number; remainingHours?: number };
-  labels: string[];                // Jira labels, Azure DevOps tags
+  labels: string[];                // Jira labels, Azure DevOps tags, GitHub labels
   startDate?: string;              // a calendar day, "2026-11-19" (M20): never a moment
   endDate?: string;                // Azure DevOps' Target Date (else Due Date, Finish Date), Jira's due date
   createdAt: string;
@@ -244,11 +250,11 @@ export interface WorkItem {
   source: {
     system: Source;
     project: string;
-    externalId: string;            // "SHOP-14" | "1207"
+    externalId: string;            // "SHOP-14" | "1207" | "owner/repo#12"
     url: string;
     type: string;                  // "Story", "User Story"
     state: string;                 // "In Review", "Active"
-    revision: string;              // Jira: updated timestamp; Azure DevOps: rev number
+    revision: string;              // Jira and GitHub: updated timestamp; Azure DevOps: rev number
   };
 }
 
@@ -355,19 +361,21 @@ export type EdgeType = "parent" | Exclude<RelationType, "link"> | "possible-dupl
 
 export type ViewSpec =
   | { view: "graph"; query: Query; focus?: string }
-  | { view: "board"; query: Query; groupBy?: "none" | "source" | "project" | "assignee" | "parent" | "priority" }
-  | { view: "list"; query: Query; columns?: string[]; sort?: { field: string; dir: "asc" | "desc" }[]; groupBy?: string }
+  | { view: "board"; query: Query; focus?: string; groupBy?: "none" | "assignee" | "priority"; statusColumns?: boolean; unstacked?: boolean }
+  | { view: "list"; query: Query; focus?: string; columns?: string[]; sort?: { field: string; dir: "asc" | "desc" }[]; groupBy?: string }
   | { view: "plan"; query: Query; focus?: string; zoom?: "week" | "month" | "quarter"; criticalPath?: boolean; hideSprints?: boolean; allItems?: boolean };
 ```
 
-`Query` also has `planned` (M20): only items with a start or end date, or in a sprint that has dates.
+`Query` also has `planned` (M20): only items with a start or end date, or in a sprint that has dates;
+and `duplicates`: only the items a scan found possible duplicates for that I haven't decided on,
+or with false only the items without.
 
 An item shows when it passes the filters (the flat fields and `where`) or is an exception
 (`also`), and it isn't removed. An exception beats every filter, the words, `around`, `drafted`
 and `planned`; it doesn't beat `parentId` or `limit`. `where` is at most 50
 conditions, 4 deep; a condition is a field (`tool`, `project`, `kind`, `status`, `assignee`,
 `sprint`, `tag`, `id`, `parent`, `text`, `updated`, `start`, `end`, `drafted`, `planned`,
-`blocked`, `blocking`) with values, or without a value (`empty`). `start` and `end` are the first
+`blocked`, `blocking`, `duplicates`) with values, or without a value (`empty`). `start` and `end` are the first
 and the last day of the item's bar on the plan chart (`planSpan`: its own dates, or its sprint's
 when it has none), compared with a day. `blocked` is the details' "Blocked by 1 open item": an
 item that isn't done blocks it; `blocking` is an item that isn't done and blocks one that isn't
@@ -382,12 +390,13 @@ the web app's route search params, the api, and the agent's `show_view` tool sha
 
 ## 7. Database (`packages/db`)
 
-Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
+Drizzle schema, on PGlite: PostgreSQL in the app's own process, on files in the data folder
+(M25, M27). The first migration enables `CREATE EXTENSION vector;`.
 
 | Table | Purpose | Key columns |
 |---|---|---|
 | `work_items` | current snapshot | `id` pk, `source`, `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `fields jsonb` (the tool's own fields' values by key, M35; migration 0041), `raw jsonb`, `synced_at`, `removed_at` |
-| `work_item_versions` | history | `item_id`, `revision`, `data jsonb`, `valid_from` (indexed, for Activity: migration 0018, `docs/notes/activity-scale.md`), `valid_to`, `synced_by` (the job that stored it: `poll`, `full` or `apply`; null before migration 0022), `changed_by jsonb` (who changed it in the tool: Azure DevOps' `System.ChangedBy`; the full sync fills it in for a revision stored before) |
+| `work_item_versions` | history | `item_id`, `revision`, `data jsonb`, `valid_from` (indexed, for Activity: migration 0018, `docs/notes/activity-scale.md`; a version ends where the item's next one starts), `synced_by` (the job that stored it: `poll`, `full` or `apply`; null before migration 0022), `changed_by jsonb` (who changed it in the tool: Azure DevOps' `System.ChangedBy`; the full sync fills it in for a revision stored before) |
 | `relations` | native links from the tools | `id`, `from_id`, `to_id`, `type`, `source_system`, `raw_type`, `link_id`, `comment`, `synced_at` |
 | `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
 | `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:1207/<guid>`, `jira:SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
@@ -397,7 +406,7 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `boards` | board configuration | `id`, `source`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
 | `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `project`, `name`, `kind`, `states jsonb` |
 | `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0042): written by the full sync, a project read whole replacing its rows | `source`, `project`, `type`, `field_id` (the tool's id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
-| `placements` | computed card positions | `item_id`, `board_id`, `column`, `done_half` |
+| `placements` | computed card positions | `item_id`, `board_id`, `column` |
 | `tags` | computed: the tags in use (M17) | `source`, `project`, `name` pk, `items`, `open_items`, `background`, `text` (the color most boards give it) |
 | `draft_batches` | groups of drafts | `id`, `author`, `thread_id`, `summary`, `created_at` |
 | `drafts` | everything proposed or applied | columns from `Draft`; `op jsonb`; index on `state` |
@@ -412,16 +421,26 @@ Drizzle schema. The first migration enables `CREATE EXTENSION vector;`.
 | `skill_changes` | the skills the agent wrote or changed, each as it was shown to me (M29; migration 0036). The skills themselves are folders | `id`, `name`, `op jsonb` (a new one whole, or a change with what it replaces), `reason`, `thread_id`, `status` (waits, saved or dropped), `created_at`, `decided_at`, `seen_at` |
 | `skill_loads` | how often each skill was given to the agent, and when last (M29) | `name` pk, `loads`, `loaded_at` |
 | `chat_threads` | the agent's conversations, saved by the web app after each answer | `id` (the chat's thread id), `title`, `messages jsonb` (as TanStack AI's chat keeps them), `created_at`, `updated_at` |
-| `push_subscriptions` | the devices that get notifications (M16; app data: the api's notification routes and the worker's `notify` job write it) | `id` (`push_` and the start of the address's SHA-256), `endpoint` (unique), `p256dh`, `auth`, `name`, `kinds jsonb`, `comment_preview`, `created_at`, `last_sent_at`, `failures`, `failing_since`, `last_error` |
+| `app_secrets` | the tools' tokens and the models' keys, each sealed with a key that isn't in the database (M24; by name since M28) | `name` pk (`jira.read`, `chat.key`, or one of my own), `key` (which key sealed it: `settings`, or `write` for one that's for changing), `nonce`, `sealed`, `expires_at` (the day it runs out), `updated_at` |
+| `memory_changes` | the changes to a memory the chat agent proposed with `remember`, each as it was shown to me (M30). The memories themselves are in `memories.jsonc` | `id`, `field` (a field's memory, or `knowledge`), `op`, `was`, `becomes`, `reason`, `status`, `thread_id`, `created_at`, `decided_at`, `seen_at` |
+| `settings_proposals` | the changes to sluis's own settings the chat agent proposed, each waiting for my Apply (M33) | `id`, `lines`, `reason`, `status`, `thread_id`, `created_at`, `decided_at` |
+| `terminals` | the terminals I started: what the cluster doesn't keep about one (M31). Its secrets are here by name and never by value, and nothing of what it shows | `id`, `item`, `profile` (the kind as it was), `secrets`, `mcp`, `context`, `server`, `namespace`, `pod`, `folders`, `manifest`, `task`, `state`, `stage`, `said`, `started_at`, `ended_at`, `exit_code`, `gone_at`, `rang_at`, `seen_at`, `network_held` |
+| `terminal_proposals` | the terminals the agent proposed, decided by my Start or Don't start (M31) | `id`, `task`, `kind`, `item_id`, `status`, `terminal_id`, `thread_id`, `created_at`, `decided_at` |
+| `cluster_networks` | whether a cluster holds a terminal to its network, as the last test or terminal found it (M31) | `context`, `server`, `held`, `said`, `by`, `at` |
+| `mcp_calls` | the calls the chat's and the fields' agents made to an MCP server I added, and never what came back (M32) | `id`, `at`, `server`, `tool`, `by`, `thread_id`, `item_id`, `field`, `sent`, `ms`, `answer_chars`, `problem` |
+| `push_subscriptions` | dropped with Web Push (M27; migration 0025). It held the devices that got notifications (M16) | |
 
 Full-text: a generated `tsvector` column on `work_items` over title and description with a GIN index.
 Words inside titles ("northgate" in "NorthGateDock"): `ILIKE` on the title with a `pg_trgm` GIN index
-(migration 0014; `pg_trgm` is trusted, so the migrations' role creates it).
+(migration 0014 creates `pg_trgm`; PGlite has it and pgvector from the app, which gives both when
+it opens the database: `apps/desktop/src/database.ts`).
 
 ## 8. Connectors (`packages/connectors`)
 
-Each tool has a `reader.ts` (used by the worker) and a `writer.ts` (used only by the api's apply
-routes), plus a `map.ts` that turns raw responses into `WorkItem` and `Relation`. Validate every
+Each tool has a `reader.ts` (used by the worker) and a `map.ts` that turns raw responses into
+`WorkItem` and `Relation`. Jira and Azure DevOps have a `writer.ts` too (used only by the api's
+apply routes); GitHub has none yet, so its items are read only (M34, where its reader is
+described, with `docs/notes/github-api.md`). Validate every
 response with zod. Record real responses (with tokens and personal data scrubbed) as fixtures for
 tests.
 
@@ -2085,8 +2104,8 @@ PGlite only, as the app ships (M27): no Postgres server, no Docker.
 - **Nothing unused (knip, `knip.json`, since M27 step 5):** no file nothing reaches, no export
   nothing imports (our own packages' too, `includeEntryExports`), no dependency nothing uses,
   and no catalog entry no package names. Tests count as users: an export only a test imports
-  stays. Left out: shadcn/ui's components (`components/ui`, kept as the CLI installs them) and
-  `reference/`. An export kept for a later step carries `@public` with the step it waits for.
+  stays. Left out: shadcn/ui's components (`components/ui`, kept as the CLI installs them).
+  An export kept for a later step carries `@public` with the step it waits for.
 - **Security tests:** the internal port's route table contains no apply, edit, decision or sync
   route; in the desktop app, every route answers 401 without the key made at each start
   (`desktop.test.ts`); the agent answers 401 without its token, on every route.
@@ -2138,17 +2157,18 @@ Still open:
       (2026-11-25; a date changed from the app lands on the right day there, seen 2026-11-23);
       open are Jira's side, once Jira is on (I'll connect a Jira site, as for M19), and
       `pnpm fixtures:record`.
-- [x] M24: the connections and the models on the settings page (below) are built and deployed
-      (v0.55.0 and v0.56.0, 2026-11-27). The keys are in Vault and my Azure DevOps connection and
-      tokens are entered: after v0.56.0 the api writes to Azure DevOps again and the sync reads.
+- [x] M24: the connections and the models on the settings page (below) were built and deployed
+      to the cluster (v0.55.0 and v0.56.0, 2026-11-27). The keys were in Vault and my Azure DevOps
+      connection and tokens were entered: after v0.56.0 the api wrote to Azure DevOps again and
+      the sync read.
       Seen in production's settings on 2026-11-29: the sync found an owner for the Azure DevOps
       read token, so `@Me` works for a token there (`docs/notes/who-am-i.md`), and the chat
-      model and the embeddings are set under Models. What was left to look at in production
+      model and the embeddings were set under Models. What was left to look at in production
       (that the name **This is me** shows is mine, and a change made from the app with the saved
       write token) is dropped with the cluster (M27); the desktop app made such a change on
       2026-12-04 (M26).
-- [x] M25: the desktop app's spike (below), started 2026-11-28 and not released: one process on a
-      database in a folder runs the api, the jobs (pg-boss on PGlite), live updates and the web
+- [x] M25: the desktop app's spike (below), started 2026-11-28 (the app it led to is released
+      since 0.57.0, 2026-12-10): one process on a database in a folder runs the api, the jobs (pg-boss on PGlite), live updates and the web
       build, with the agent beside it, and stays within the budget on 20,000 and 100,000
       generated items; a million loads and works, in seconds rather than under one. The real
       project was read into it (2026-11-29): 1,337 items in 22.5 s, every count matching the
@@ -2157,7 +2177,8 @@ Still open:
       the same day and `pnpm desktop:app` builds the app. I looked at its window that day: "all
       pages seem to work". A duplicate scan on PGlite at 20,000 open items: the closest after
       about 0.75 s, measured 2026-12-09 with a stand-in for the embeddings server.
-- [x] M26: the desktop app applies changes (below), built 2026-12-04 and not released. I made
+- [x] M26: the desktop app applies changes (below), built 2026-12-04 and released with the app
+      in 0.57.0 (2026-12-10). I made
       the change from the app that day, in Azure DevOps's test projects, with a write token I
       entered on its settings page: "I can change items so that works too".
 - [ ] M27: desktop only, on macOS, Linux and Windows (below), decided and planned 2026-12-08: the
@@ -2213,8 +2234,8 @@ Still open:
       and a page of their own. Open: the browser tests with my look, and a memory for the
       duplicate judge.
 - [ ] M31: terminals (below), asked, planned and refined 2026-12-12 and 13 on the branch
-      `terminals`, built there since my yes to the rules on 2026-12-13, and in a pull request
-      since 2026-12-14: the rules are in `CLAUDE.md`, and of the boxes up to Tried all are built
+      `terminals`, built there since my yes to the rules on 2026-12-13, and in `main` and
+      released since 0.64.0 (2026-12-14; the branch is merged and gone): the rules are in `CLAUDE.md`, and of the boxes up to Tried all are built
       and tried on Minikube, but for the built app's look. From a work item I start a
       short-lived container on a Kubernetes cluster I enabled, which sluis signs in to as
       kubectl does, with a terminal on it in sluis's window, where Claude Code, Qwen Code or
@@ -2229,9 +2250,9 @@ Still open:
       built app: Claude Code and Qwen Code with their secrets, the folder dialog, a download, a
       sleeping Mac), and the boxes after it.
 - [ ] M32: external MCP servers (below), asked on 2026-12-14 on the branch `MCP` and studied
-      that day (`docs/notes/mcp-servers.md`). **The rules are agreed, and two boxes are
-      built: the package with the settings, and Settings › MCP servers. No agent has a
-      server's tool yet.** I add a server in Settings in the shape other clients take (`mcpServers`: a
+      that day (`docs/notes/mcp-servers.md`). **The rules are agreed, and every box is built
+      but two: A command that's found (issue #17) and Tried (issue #21). In 0.67.0
+      (2026-12-17).** I add a server in Settings in the shape other clients take (`mcpServers`: a
       command with its arguments, or an address), Playwright MCP first, and switch its tools
       on; the chat agent and the fields' agents then have them beside their own, and New
       terminal can tick them for a start beside sluis's own. Decided 2026-12-14: for the chat
@@ -2239,8 +2260,10 @@ Still open:
       before a call; servers with a command, which sluis starts; no refusal by what a call
       names. sluis holds every server in one package in the backend and sends the model each
       tool as I saw it. Agreed 2026-12-14: sentences in hard rules 1, 3, 7, 8 and 9, in
-      `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: every box
-      but the rules', the first being whether the model uses a browser well.
+      `CLAUDE.md`, and a server with a command runs in a terminal's container. Open: A command
+      that's found, to settle on the Mac, Windows and Linux, and Tried: the browser tests on a
+      scripted server, Playwright MCP from the built app on the Mac (begun 2026-12-17), and my
+      look.
 - [ ] M34: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; reading is
       built and not released (2026-12-19): a Project set under Settings is read and shows in
       every view, and its items can't be changed from the app yet. The issues of a GitHub
@@ -2249,8 +2272,8 @@ Still open:
       reading only; then room for a third tool with no change in what the app does; then
       reading; then writing. Done: room for a third tool. Under way: the spike, and reading.
       Next: the rest of reading (parents, links, the fake tool's GitHub side, the agent's
-      words), then writing, which waits for my yes to hard rules 1 to 3 getting GitHub in
-      their words. Of the ten choices, 3 and 7 are still open.
+      evals on a model), then writing (hard rules 1 to 3 have GitHub in their words since 2026-12-23). Of the
+      ten choices, 3 and 7 are still open.
 - [ ] M35: the fields as a dictionary, and the field agents on it (below), asked and planned
       2026-12-18; being built: the agents per place and the Memories page for sluis's own
       fields (2026-12-18), and each tool's own fields read and kept, the catalog and the
@@ -4790,10 +4813,13 @@ edit and copy:
 - **The agent's changes stay in the database** (`memory_changes`): they're the window's
   record of a click that waits, not a memory. The file is written first, and the row says
   saved only once that held.
-- **A database from 0.64 or before** is moved once: as a newer sluis starts, the rows of
-  `field_memories` are written to the file before the migration that takes the table away (`0034_memories_to_file`),
-  so a start that stops halfway loses nothing. A change that waited then is still there; it
-  finds its sentence by its words.
+- **A database from 0.64 or before** was moved once, by every version from 0.65 until
+  2026-12-24: as it started, the rows of `field_memories` were written to the file before the
+  migration that takes the table away (`0034_memories_to_file`). That move is gone, at my word
+  (no folder that old is left to update): a database from 0.64 or before that this version
+  opens loses those rows from the database, and has them only in the copy of the folder sluis
+  keeps beside it before it changes a database. Update such a folder through a version before
+  this one first.
 - **Reset** has its part **Memories**, apart from AI: it takes the file away and empties the
   agent's changes. The file is in the data folder, so it's in a copy of the folder, and not in
   the copy of the database kept before an update.
@@ -6944,11 +6970,10 @@ two tools. Counted on 2026-12-13: 101 source files outside the tests name a tool
 are `Record<Source, …>`, which the compiler finds; and 46 either/or branches
 (`system === "jira" ? … : …`) would quietly take GitHub for Azure DevOps, which it doesn't.
 
-**The rules.** Hard rules 1 to 3 in `CLAUDE.md` name Jira and Azure DevOps. Their words get
-GitHub ("Jira, Azure DevOps or GitHub"), and nothing in them loosens. The dependency rules
-already match any `packages/connectors/src/*/writer.ts`, so `github/writer.ts` is held by them
-the day it exists. My yes to the words comes before the sweep (CLAUDE.md: the hard rules are
-mine to change).
+**The rules.** Hard rules 1 to 3 in `CLAUDE.md` named Jira and Azure DevOps. Their words have
+GitHub since 2026-12-23, at my word ("Jira, Azure DevOps or GitHub"), and nothing in them
+loosened. The dependency rules already match any `packages/connectors/src/*/writer.ts`, so
+`github/writer.ts` is held by them the day it exists.
 
 **What holds rule 2 for GitHub's GraphQL.** A reader's HTTP client can't send PUT, PATCH or
 DELETE, and POSTs only to the read-only paths its reader lists (`http.ts`). GitHub's GraphQL is
@@ -7083,8 +7108,9 @@ How far it is (2026-12-19; the boxes below have the detail):
   filter's Tool, and `id = acme/shop#12` in the query line.
 - *Not built:* the parent and the links; **Duplicates** across the three, where the scan
   already takes any two items and nothing was tried with a GitHub issue; **the agent**, whose
-  tools read any item and whose prompt and evals still name two tools; and **Apply**, which
-  waits for my yes to hard rules 1 to 3 naming GitHub.
+  tools read any item, and whose prompt and tools name three tools since 2026-12-24, with
+  five cases in the evals that no model has run yet; and **Apply**, which
+  waits for GitHub's writer (hard rules 1 to 3 name GitHub since 2026-12-23).
 
 Later, each a step of its own:
 
@@ -7127,9 +7153,10 @@ closing when its Status becomes Done, which is tried from the app's window.
   naming GitHub. So far: choice 1, and the first version as it's written above, which takes
   choices 2, 4, 5, 6, 8 and 10 as they stand and choice 9's other way (2026-12-19). Within
   choice 10, the label `bug` makes a bug to start with: built as it was recommended, asked on
-  2026-12-19 and not answered, and a line under Mapping to change. Open: choice 3, choice 7
-  (only a classic token with `repo`, `read:org` and `project` was tried), and the rules'
-  words, which no code needs before GitHub's writer and which the writer waits for.
+  2026-12-19 and not answered, and a line under Mapping to change. Open: choice 3 and choice 7
+  (only a classic token with `repo`, `read:org` and `project` was tried). The rules' words:
+  hard rules 1 to 3 name GitHub since 2026-12-23, at my word, so the writer no longer waits
+  for them.
 - [ ] **The spike**, against a real project of mine of each owner I have (an organization's
   and a personal account's), reading only, through `gh api` with my own login (after my
   `gh auth refresh -s read:project`), so no token passes through a file or a log here. It
@@ -7257,8 +7284,10 @@ closing when its Status becomes Done, which is tried from the app's window.
     hand, as its note says.
   - *Still open in this box:* `pnpm fixtures:record` and `scrub.ts` for GitHub; the fake
     tool's GitHub side, so the sample data has a Project too; GitHub's own color and words
-    where they're stand-ins; the agent's prompt, tools and evals; `pnpm sync:check` and
-    `pnpm sync:verify`; which token is the least that reads a Project (choice 7: tried with a
+    where they're stand-ins; the agent's evals on a real model (its prompt and tools name three
+    tools since 2026-12-24, and the evals have five cases with a GitHub issue:
+    `docs/notes/agent-evals.md`); `pnpm sync:check` and `pnpm sync:verify` against a real
+    Project (both take GitHub's reader; neither was run on one); which token is the least that reads a Project (choice 7: tried with a
     classic token that has `repo`, `read:org` and `project`, and no other). An issue with no
     Status sits in the board's first column, where GitHub has a column of its own for it. And
     what my issues have none of, so its shape is unseen: a parent, links, iterations, and the
@@ -7274,9 +7303,11 @@ closing when its Status becomes Done, which is tried from the app's window.
 - [ ] **Duplicates across three tools.** The scan and the judge already take any two items.
   "Same work" for two GitHub items drafts closing one as a duplicate of the other
   (`duplicateOf`); across tools it stays this app's own link, as today. The duplicate eval
-  gets a GitHub pair.
-- [ ] **The words**: `CLAUDE.md` (what sluis is, hard rules 1 to 3, the layout's
-  `packages/connectors`), the README (connecting GitHub: which token for which owner, and what
+  gets a GitHub pair. *So far (2026-12-24):* the scan looks among GitHub's items by meaning
+  as among the others (two tools were written out in `nearestByMeaning`), and the duplicate
+  eval's sample data has a GitHub pair, not yet run with a judge.
+- [ ] **The words**: `CLAUDE.md` (what sluis is and hard rules 1 to 3: done 2026-12-23; the
+  layout's `packages/connectors`), the README (connecting GitHub: which token for which owner, and what
   it can do), `docs/runbook.md` (a limit met, a token that lost a project), `docs/code-map.md`,
   and this plan's sections 1, 3, 5, 8 (a part "GitHub" beside Jira's and Azure DevOps's), 13
   and 15.
