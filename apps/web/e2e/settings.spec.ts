@@ -1431,10 +1431,11 @@ test.describe("AI on the Settings page", () => {
     await name.fill("qwen3-embedding-0.6b");
     await name.press("Enter");
     await expect(steps.nth(0)).toContainText("By meaning and by words: qwen3-embedding-0.6b");
-    // Each model is used once it's set: without the chat model nobody judges, and the first step still compares meanings.
+    // Without the chat model AI is off, and no model is asked (CLAUDE.md, hard rule 10): the steps and the embeddings model go, and a scan compares words.
     expect((await request.patch(`${API}/api/settings`, { data: { reset: ["ai.chat.model"] } })).ok()).toBe(true);
-    await expect(steps.nth(1)).toContainText("Nobody: no chat model yet, so they show by how alike their titles are");
-    await expect(steps.nth(0)).toContainText("By meaning and by words: qwen3-embedding-0.6b");
+    await expect(ai(page).getByRole("list", { name: "How a scan works" })).toHaveCount(0);
+    await expect(embeddings(page)).toHaveCount(0);
+    await expect(ai(page).getByRole("region", { name: "Duplicate detection" })).toContainText("While AI is off, a scan compares titles and words.");
   });
 
   test("refuse an address that isn't one, at its row", async ({ page, request }) => {
