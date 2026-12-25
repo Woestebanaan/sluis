@@ -142,6 +142,8 @@ export const writerEnvSchema = z.object({
 export interface WriterConfig {
   jira?: { baseUrl: string; email: string; token: string; projects: string[] };
   azureDevOps?: { org: string; pat: string; projects: string[] };
+  /** The Projects, each as its owner and number. */
+  github?: { token: string; projects: string[] };
   mapping?: Mapping;
   /** Why a tool can't be written to, for the api's log. Not having a write token is a choice, not an error. */
   notes: string[];
@@ -154,8 +156,8 @@ export interface WriterConfig {
  */
 export function writerConfig(access: ToolAccess): WriterConfig {
   const notes = [...access.problems];
-  const { jira: jiraAccess, azureDevOps: adoAccess } = access;
-  const mapping = jiraAccess?.token || adoAccess?.token ? (access.mapping ?? NO_MAPPING) : undefined;
+  const { jira: jiraAccess, azureDevOps: adoAccess, github: githubAccess } = access;
+  const mapping = jiraAccess?.token || adoAccess?.token || githubAccess?.token ? (access.mapping ?? NO_MAPPING) : undefined;
 
   let jira: WriterConfig["jira"];
   if (jiraAccess?.token && mapping) {
@@ -170,5 +172,14 @@ export function writerConfig(access: ToolAccess): WriterConfig {
     else azureDevOps = { org: adoAccess.org, pat: adoAccess.token, projects: adoAccess.projects };
   }
 
-  return { ...(jira ? { jira } : {}), ...(azureDevOps ? { azureDevOps } : {}), ...(mapping ? { mapping } : {}), notes };
+  // GitHub's part of the mapping has an answer for everything left out, so it's never missing (STAND_IN). A
+  // Project's owner and number go into a path on api.github.com, so only that shape gets through.
+  let github: WriterConfig["github"];
+  if (githubAccess?.token) {
+    if (!githubConnectionSchema.safeParse({ projects: githubAccess.projects }).success) {
+      notes.push(`A GitHub Project is named by its owner and number, such as acme/1, so the api doesn't write to GitHub. Change it in ${SETTINGS_CONNECTIONS}.`);
+    } else github = { token: githubAccess.token, projects: githubAccess.projects };
+  }
+
+  return { ...(jira ? { jira } : {}), ...(azureDevOps ? { azureDevOps } : {}), ...(github ? { github } : {}), ...(mapping ? { mapping } : {}), notes };
 }

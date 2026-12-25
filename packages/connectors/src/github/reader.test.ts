@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createReplayFetch, loadFixtureFile } from "../fixtures";
 import type { FetchLike } from "../http";
 import { placementsForItem } from "../placements";
-import { kindOf, parseIssueRef, statusOf } from "./map";
+import { kindOf, parentOfUrl, parseIssueRef, statusOf } from "./map";
 import { createGithubReader, githubBoardId, parseProjectRef } from "./reader";
 
 const BASE = "https://api.github.com";
@@ -189,6 +189,63 @@ describe("reading a Project whole", () => {
   });
 });
 
+/**
+ * An issue's parent. No issue of mine is a sub-issue yet, so the recorded answers have none: these
+ * put `parent_issue_url` into them by hand, in the two forms GitHub's API description allows
+ * (docs/notes/github-api.md).
+ */
+describe("an issue's parent", () => {
+  const withParents = (urls: Record<number, string>, more?: (url: string) => Response | undefined): FetchLike => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    return async (url, init) => {
+      const own = more?.(url);
+      if (own) return own;
+      const response = await replay(url, init);
+      if (!url.includes("/orgs/acme/projectsV2/1/items?")) return response;
+      const items = (await response.json()) as { content: { number: number; parent_issue_url?: string; repository?: { full_name: string } } }[];
+      for (const item of items) {
+        const parent = item.content.repository?.full_name === "acme/shop" ? urls[item.content.number] : undefined;
+        if (parent) item.content.parent_issue_url = parent;
+      }
+      return new Response(JSON.stringify(items), { status: 200, headers: response.headers });
+    };
+  };
+
+  it("is read from the issue when it names its parent's own address, with no request more", async () => {
+    const { reader, sent } = setup({ fetch: withParents({ 2: `${BASE}/repos/acme/web/issues/1` }) });
+    const items = byId(await all(reader.readItems(PROJECT, null)));
+    // A parent in another repository of the same owner: GitHub takes that.
+    expect(the(items, "acme/shop#2").workItem.parentId).toBe("gh:acme/web#1");
+    expect(the(items, "acme/shop#1").workItem.parentId).toBeUndefined();
+    expect(sent.filter((request) => request.url.endsWith("/parent"))).toEqual([]);
+  });
+
+  it("is asked for when the issue only says where to ask, once for each sub-issue", async () => {
+    const parent = (url: string) =>
+      url === `${BASE}/repos/acme/shop/issues/2/parent` ? new Response(JSON.stringify({ id: 9001, number: 1, repository_url: `${BASE}/repos/acme/shop` }), { status: 200, headers: { "content-type": "application/json" } }) : undefined;
+    const { reader, sent } = setup({ fetch: withParents({ 2: `${BASE}/repos/acme/shop/issues/2/parent` }, parent) });
+    const items = byId(await all(reader.readItems(PROJECT, null)));
+    expect(the(items, "acme/shop#2").workItem.parentId).toBe("gh:acme/shop#1");
+    expect(sent.filter((request) => request.url.endsWith("/parent")).map((request) => request.url)).toEqual([`${BASE}/repos/acme/shop/issues/2/parent`]);
+  });
+
+  it("stays unread when GitHub has no parent after all, or names it in a way this app doesn't know", async () => {
+    const gone = (url: string) => (url.endsWith("/parent") ? new Response(JSON.stringify({ message: "Not Found" }), { status: 404, headers: { "content-type": "application/json" } }) : undefined);
+    const { reader } = setup({ fetch: withParents({ 2: `${BASE}/repos/acme/shop/issues/2/parent`, 3: "https://example.com/somewhere/else" }, gone) });
+    const items = byId(await all(reader.readItems(PROJECT, null)));
+    expect(the(items, "acme/shop#2").workItem.parentId).toBeUndefined();
+    expect(the(items, "acme/shop#3").workItem.parentId).toBeUndefined();
+  });
+
+  it("reads the address two ways, and nothing from another site", () => {
+    expect(parentOfUrl(`${BASE}/repos/acme/shop/issues/12`)).toEqual({ id: "gh:acme/shop#12" });
+    expect(parentOfUrl(`${BASE}/repos/acme/shop/issues/15/parent`)).toEqual({ ask: true });
+    for (const not of [null, undefined, "", "https://github.com/acme/shop/issues/12", "https://evil.example/repos/acme/shop/issues/12", `${BASE}/repos/acme/shop/issues/12/comments`]) {
+      expect(parentOfUrl(not), String(not)).toBeUndefined();
+    }
+  });
+});
+
 describe("reading what changed", () => {
   it("asks the Project for what changed since the day before, and hands on what changed after the moment", async () => {
     const { reader, sent } = setup();
@@ -220,6 +277,25 @@ describe("one issue", () => {
     expect(found?.comments).toHaveLength(2);
     await expect(reader.readItem("acme/shop#99")).resolves.toBeNull();
     await expect(reader.readItem("SHOP-14")).resolves.toBeNull();
+  });
+
+  it("reads one item of a Project by its id there, as the writer does after a change, and null when the Project doesn't hold it", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const fetch: FetchLike = async (url, init) => {
+      const asked = /\/orgs\/acme\/projectsV2\/1\/items\/(\d+)\?fields%5B%5D=3$/.exec(url);
+      if (!asked) return replay(url, init);
+      const list = (await (await replay(`${BASE}/orgs/acme/projectsV2/1/items?per_page=100&fields%5B%5D=3`, init)).json()) as { id: number }[];
+      const item = list.find((candidate) => candidate.id === Number(asked[1]));
+      return new Response(JSON.stringify(item ?? { message: "Not Found" }), { status: item ? 200 : 404, headers: { "content-type": "application/json" } });
+    };
+    const { reader } = setup({ fetch });
+    const whole = the(byId(await all(reader.readItems(PROJECT, null))), "acme/shop#2");
+    const kept = whole.raw as { id: number };
+    const one = await reader.readProjectItem(PROJECT, kept.id);
+    // The same item as the sync reads it, but for its place in the list, which one item doesn't say.
+    expect(one?.workItem).toEqual({ ...whole.workItem, rank: undefined });
+    expect(one?.comments).toEqual(whole.comments);
+    await expect(reader.readProjectItem(PROJECT, 1)).resolves.toBeNull();
   });
 });
 

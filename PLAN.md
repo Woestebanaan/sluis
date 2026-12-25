@@ -7012,7 +7012,9 @@ to confirm):
 3. **An issue in two connected projects** is one work item, whose state, sprint and project
    fields come from the first project in the connection's list that holds it.
 4. **Several assignees**: the first shows. A change replaces that one, through GitHub's add and
-   remove, and leaves the others.
+   remove, and leaves the others. *Built otherwise (2026-12-25), mine to turn back:* one edit of
+   the issue with the whole list, the new one first and the others after, since add puts a name
+   last, where it wouldn't show, and two calls can land half.
 5. **Delete** isn't offered for a GitHub item: its details say to delete it on GitHub (the API
    has it only in GraphQL, and it's permanent).
 6. **Attachments** are refused for GitHub items, with why: the API has no upload. An image
@@ -7081,8 +7083,9 @@ when the draft is applied. Azure DevOps' API takes more than its levels (a task 
 feature), and its backlog doesn't show that well: its line keeps the levels, mine to loosen.
 Not changed: a draft from the agent or the MCP endpoint is checked for its parent existing and
 not for its level (`packages/core/src/drafts/validate.ts`), for every tool, as before. A GitHub
-parent drafted this way waits like any draft of a GitHub issue until the writer is built, and
-shows in the app only once the reader reads parents.
+parent drafted this way is applied like any change to a GitHub issue since the writer's first
+part (2026-12-25), and shows in the app when GitHub's answer for the issue names its parent,
+which no issue of mine has shown yet (`docs/notes/github-api.md`).
 
 **What a sync reads, and what it costs.** A project has no "changed since" for its own fields:
 the items list filters `updated:` by the day only, and means the issue. Proposed, for the spike
@@ -7140,16 +7143,16 @@ In it:
 
 How far it is (2026-12-19; the boxes below have the detail):
 
-- *Built:* **Connect**, with a read token alone: the write token's setting comes with Apply,
-  so no token that could change GitHub has a place in sluis before then. **Read**, without the
-  parent and the blocked-by links, whose shape my issues don't show. **The board**.
+- *Built:* **Connect**, with a read token, and since 2026-12-25 a write token. **Read**,
+  without the blocked-by links, whose shape my issues don't show, and with the parent as
+  GitHub's API description has it, which my issues don't show either. **The board**.
   **Everywhere an item shows**: the list, the graph, the details, `tool = github`, the
   filter's Tool, and `id = acme/shop#12` in the query line.
-- *Not built:* the parent and the links; **Duplicates** across the three, where the scan
+- *Not built:* the links; **Duplicates** across the three, where the scan
   already takes any two items and nothing was tried with a GitHub issue; **the agent**, whose
   tools read any item, and whose prompt and tools name three tools since 2026-12-24, with
-  five cases in the evals that no model has run yet; and **Apply**, which
-  waits for GitHub's writer (hard rules 1 to 3 name GitHub since 2026-12-23).
+  five cases in the evals that no model has run yet. **Apply** has the writer's first part
+  since 2026-12-25 (the Writing box below), with no call of it tried on GitHub yet.
 
 Later, each a step of its own:
 
@@ -7308,9 +7311,11 @@ closing when its Status becomes Done, which is tried from the app's window.
     **Mapping** shows GitHub's three settings once it's connected. `tool = github`, the
     filter's Tool and the problem report name GitHub (`OFFERED_SOURCES`), and the query line
     takes an issue as GitHub writes it: `id = acme/shop#12`.
-  - **Read-only, and said so.** A change made in the app to a GitHub issue is a draft like any
-    other, and Apply is held back with "The app can't change GitHub items yet: they're read
-    here, and changing them from the app isn't built." The connection's box says the same.
+  - **Read-only without a write token, and said so.** A change made in the app to a GitHub
+    issue is a draft like any other, and until a write token is saved Apply is held back with
+    "The app can't change GitHub items yet: it has no write token for GitHub. Add one in
+    Settings, under Connections." Until 2026-12-25 GitHub had no write token to give, and both
+    said changing wasn't built.
   - **Tried** on 2026-12-19: on my own Project, the whole path from the settings to the
     database in memory, reading only (94 issues, 8 of them bugs by their label, 35 comments,
     one board with every card placed; the first read 20 requests and 3.4 s, a read with
@@ -7339,6 +7344,43 @@ closing when its Status becomes Done, which is tried from the app's window.
   revision check, so the applier's read before the write is the conflict check, as for Jira.
   The fake writer, and the writer's tests on recorded answers. Done when I've made each kind of
   change from the app's window, in a test project, with my write token, and seen it in GitHub.
+  *So far (2026-12-25): the writer's first part, over REST alone, with **no call of it tried on
+  GitHub**: each is as GitHub's API description has it (`docs/notes/github-api.md`, "The calls a
+  change makes"), and its tests answer from a pretend GitHub.*
+  - **The write token** is the setting `connections.github.writeToken`, the secret
+    `github.write` to start with, saved for changing like the other two, with its steps at the
+    row (a classic token with `project` and `repo`). `writerConfig` and `createWriters` build
+    the writer from the Projects and that token alone, since GitHub's mapping is never missing.
+  - **A field edit** is at most three calls, in this order: the issue's own fields in one edit
+    (title, description, labels, the type, the assignees by choice 4), its Status as the
+    Project item's field by the option's id, and its parent as a sub-issue of the parent, or
+    out from under the one it has. What can be refused here is looked up before the first call:
+    a status the Project lacks, a person GitHub never showed, a parent of another owner (GitHub
+    takes a sub-issue only under the same owner's issue) or one that's in no Project sluis
+    reads. A call GitHub refuses after another landed is a partial write, with the issue as it
+    is then. After a change the item is read back by its id in the Project, not through the
+    Project's filter.
+  - **A move** sets Status and nothing else (choice 9's other way). **A comment** is posted as
+    the Markdown it is.
+  - **A create** needs a parent for now: the issue is made in the parent's repository as its
+    sub-issue, added to the Project, and given its Status. Without a parent it's refused, since
+    the New item dialog doesn't ask for a repository yet (choice 8), and `draftTargetSchema` is
+    as it was. Once the issue exists, a failure says so and says not to apply the draft again.
+  - **Refused, each in words:** a delete (choice 5), a file, and an image in a description
+    (choice 6: no `uploadImage`, so the applier refuses it before anything is sent), a card's
+    place in its column, links, and priority, points, the sprint and the dates, which are the
+    Project's own fields and aren't mapped.
+  - **The parent is read** from the issue's `parent_issue_url`, in both forms its description
+    allows: the parent's own address, or the call to ask, one request for each sub-issue then.
+  - **Sending**: one change at a time; only an answer that says a limit is used up is sent
+    again, since GitHub did nothing then; a call that didn't get through says the change may
+    have been made.
+  - *Still open in this box:* every call tried on GitHub from the app's window; whether a
+    sub-issue's item in a Project carries `parent_issue_url` at all (if not, the reader asks
+    another way); whether GitHub keeps the assignees' order; the least a write token needs
+    (choice 7); a create without a parent (choice 8); the rank; links; the Project's fields
+    beyond Status; the fake writer's GitHub side; answers recorded from GitHub instead of a
+    pretend one.
 - [ ] **Duplicates across three tools.** The scan and the judge already take any two items.
   "Same work" for two GitHub items drafts closing one as a duplicate of the other
   (`duplicateOf`); across tools it stays this app's own link, as today. The duplicate eval

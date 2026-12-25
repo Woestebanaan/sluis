@@ -3,14 +3,19 @@
  * Project, with their Status there. Used by the worker. Only reads: this client has no POST it
  * allows, and http.ts gives it no other way to change anything. REST alone, no GraphQL.
  *
- * What the API answers is in docs/notes/github-api.md. Not read yet, each a step of its own: an
- * issue's parent and links, the Project's own fields beyond Status, and iterations as sprints.
+ * What the API answers is in docs/notes/github-api.md. An issue's parent is read from the issue
+ * itself, as the API's description has it and no issue of mine has shown yet. Not read yet, each
+ * a step of its own: an issue's links, the Project's own fields beyond Status, and iterations as
+ * sprints.
+ *
+ * GitHub's writer (writer.ts) reads through this too, with the write token: one item by its id
+ * in its Project, the Project's path and its Status field (GithubReader).
  */
 import { errorText, statusCategoryByName, type BoardSnapshot, type GithubMapping, type ItemComment, type ItemPage, type PersonSighting, type SkippedItem, type StatusCategory, type SyncedItem, type ToolCatalog, type TypeSnapshot } from "@planner/core";
 import { z } from "zod";
 import { createHttpClient, createLimiter, once, type FetchLike } from "../http";
 import { checkList, plainMappingError, type Discovery, type ToolReader } from "../reader";
-import { githubCommentSchema, githubItemId, githubPerson, githubUserSchema, kindOf, mapGithubComments, mapProjectItem, NO_STATUS, NO_TYPE, parseIssueRef, projectFieldSchema, type ProjectField } from "./map";
+import { githubCommentSchema, githubItemId, githubPerson, githubUserSchema, issueRefSchema, kindOf, mapGithubComments, mapProjectItem, NO_STATUS, NO_TYPE, parseIssueRef, projectFieldSchema, repositoryOfUrl, type ProjectField } from "./map";
 
 export interface GithubReaderOptions {
   token: string;
@@ -24,9 +29,21 @@ export interface GithubReaderOptions {
   tokenName?: string;
 }
 
-const GITHUB_API = "https://api.github.com";
+export const GITHUB_API = "https://api.github.com";
 /** The version of the REST API these calls were read in (docs/notes/github-api.md). */
 const API_VERSION = "2026-03-10";
+/** What every call to GitHub says of itself, a read or a change, beside its token. */
+export const GITHUB_HEADERS = { accept: "application/vnd.github+json", "x-github-api-version": API_VERSION, "user-agent": "sluis" } as const;
+
+/** What GitHub's writer reads beside what the sync does. */
+export interface GithubReader extends ToolReader {
+  /** One item of a Project by the item's own id there, as the sync reads it, without a rank. Null when the Project doesn't hold it. */
+  readProjectItem(project: string, itemId: number): Promise<SyncedItem | null>;
+  /** A Project's path in the API: an organization's or a person's. */
+  projectPath(project: string): Promise<string>;
+  /** The Project's Status field with its options, or undefined when it has none. */
+  statusField(project: string): Promise<ProjectField | undefined>;
+}
 const PAGE = 100;
 /** Issues whose comments are read at once, out of a page. */
 const COMMENT_READS = 4;
@@ -58,7 +75,7 @@ function dayBefore(moment: Date): string {
 
 const encode = encodeURIComponent;
 
-export function createGithubReader(options: GithubReaderOptions): ToolReader {
+export function createGithubReader(options: GithubReaderOptions): GithubReader {
   const { projects, mapping } = options;
   const now = options.now ?? (() => new Date());
   const client = createHttpClient({
@@ -68,7 +85,7 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
     tokenName: options.tokenName ?? "the read token",
     addressName: "the Project's owner and number",
     readOnlyPosts: [],
-    headers: { accept: "application/vnd.github+json", "x-github-api-version": API_VERSION, "user-agent": "sluis" },
+    headers: GITHUB_HEADERS,
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
   });
@@ -135,6 +152,14 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
     return { comments: mapGithubComments(list, itemId, (login) => authors.get(login)), people: [...authors.values()] };
   }
 
+  /** The parent of an issue, asked for: null when it has none, or when the answer doesn't say which issue it is. */
+  async function parentOf(repository: string, number: number): Promise<string | null> {
+    const [owner = "", name = ""] = repository.split("/");
+    const parent = await client.getOrNull(`/repos/${encode(owner)}/${encode(name)}/issues/${number}/parent`, issueRefSchema);
+    const parentRepository = parent ? repositoryOfUrl(parent.repository_url) : undefined;
+    return parent && parentRepository ? githubItemId(parentRepository, parent.number) : null;
+  }
+
   /** One page of a Project's items as the sync takes them. `place` is where the page starts in the whole list, or undefined when the list isn't whole. */
   async function mapPage(project: string, raws: readonly unknown[], statusFieldId: number | undefined, place: number | undefined, since: Date | null): Promise<Omit<ItemPage, "asOf">> {
     const known = new Map<string, PersonSighting>();
@@ -146,6 +171,7 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
     const items: SyncedItem[] = [];
     const skipped: SkippedItem[] = [];
     const withComments: { item: SyncedItem; repository: string; number: number }[] = [];
+    const parentAsked: { item: SyncedItem; repository: string; number: number }[] = [];
     let ignored = 0;
     for (const [index, raw] of raws.entries()) {
       try {
@@ -157,6 +183,7 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
         // The filter asks by the day, so it brings what changed earlier that day too: only what changed after the last read goes on.
         if (since !== null && Date.parse(mapped.item.workItem.updatedAt) <= since.getTime()) continue;
         items.push(mapped.item);
+        if (mapped.askParent) parentAsked.push({ item: mapped.item, repository: mapped.repository, number: mapped.number });
         if (mapped.comments > 0) withComments.push({ item: mapped.item, repository: mapped.repository, number: mapped.number });
         else mapped.item.comments = [];
       } catch (error) {
@@ -169,6 +196,15 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
     }
 
     const limit = createLimiter(COMMENT_READS);
+    // Only where the issue itself doesn't name its parent (map.ts, parentOfUrl): one request for each sub-issue.
+    await Promise.all(
+      parentAsked.map(({ item, repository, number }) =>
+        limit(async () => {
+          const parentId = await parentOf(repository, number);
+          if (parentId) item.workItem.parentId = parentId;
+        }),
+      ),
+    );
     await Promise.all(
       withComments.map(({ item, repository, number }) =>
         limit(async () => {
@@ -198,6 +234,16 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
   return {
     system: "github",
     projects,
+    projectPath,
+    statusField: async (project) => statusFieldOf(await fieldsOf(project)),
+
+    async readProjectItem(project: string, itemId: number): Promise<SyncedItem | null> {
+      const status = statusFieldOf(await fieldsOf(project));
+      const asked = status ? `?fields%5B%5D=${status.id}` : "";
+      const raw = await client.getOrNull(`${await projectPath(project)}/items/${itemId}${asked}`, z.unknown());
+      if (raw === null) return null;
+      return (await mapPage(project, [raw], status?.id, undefined, null)).items[0] ?? null;
+    },
 
     /**
      * Every item of the Project, in the Project's own order, which is each one's rank. Since a

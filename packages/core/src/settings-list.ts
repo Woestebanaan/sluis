@@ -249,11 +249,19 @@ export const SETTINGS = {
   }),
   "connections.github.readToken": setting({
     title: "GitHub: read token",
-    description: "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc. GitHub's items are read-only here for now.",
+    description: "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
     schema: secretReferenceSchema.default(secretReference("github.read")),
     follows: "connections",
     restricted: true,
     secret: "read",
+  }),
+  "connections.github.writeToken": setting({
+    title: "GitHub: write token",
+    description: "The secret that holds the token a change you make is sent to GitHub with. It has to be one saved for changing, which the background jobs can't open. Without one, GitHub's items are read-only here.",
+    schema: secretReferenceSchema.default(secretReference("github.write")),
+    follows: "connections",
+    restricted: true,
+    secret: "write",
   }),
   "connections.github.me": setting({
     title: "This is me, in GitHub",

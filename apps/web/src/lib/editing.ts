@@ -15,7 +15,7 @@ export function canWrite(meta: Meta | undefined, system: Source): boolean {
   return Boolean(meta?.writable[SOURCE_SLOT[system]]);
 }
 
-/** Why a tool's items can't be changed from here. A tool with no setting for a write token can't be given one: changing its items isn't built yet (GitHub, PLAN.md M34). */
+/** Why a tool's items can't be changed from here. A tool with no setting for a write token can't be given one: changing its items isn't built yet (none now; GitHub until its writer, PLAN.md M34). */
 export const NOT_WRITABLE = (system: Source) => {
   const tool = SOURCE_LABELS[system];
   return hasTokenSetting(system, "write")

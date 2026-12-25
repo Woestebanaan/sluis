@@ -246,8 +246,8 @@ describe("what the page lists", () => {
       "mapping.azureDevOps.timeZone",
       "mapping.azureDevOps.boards",
     ]);
-    // GitHub has Projects and no address, and no write token until its items can be changed from here (PLAN.md M34).
-    expect(connectionSettings("github")).toEqual(["connections.github.projects", "connections.github.readToken", "connections.github.me"]);
+    // GitHub has Projects and no address (PLAN.md M34).
+    expect(connectionSettings("github")).toEqual(["connections.github.projects", "connections.github.readToken", "connections.github.writeToken", "connections.github.me"]);
     expect(mappingSettings("github")).toEqual(["mapping.github.kinds", "mapping.github.kindLabels", "mapping.github.statuses"]);
     // None has another's, and every mapping setting is one tool's.
     expect([...mappingSettings("azureDevOps"), ...mappingSettings("github"), ...mappingSettings("jira")]).toEqual(SETTING_IDS.filter((id) => id.startsWith("mapping.")));

@@ -127,8 +127,23 @@
     },
     "connections.github.readToken": {
       "title": "GitHub: read token",
-      "description": "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc. GitHub's items are read-only here for now.",
+      "description": "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
       "default": "${secret:github.read}",
+      "type": "string",
+      "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+      "defaultSnippets": [
+        {
+          "label": "${secret:name}",
+          "description": "A secret from Settings, under Secrets, by its name.",
+          "body": "^\"\\${secret:${1:name}}\""
+        }
+      ]
+    },
+    "connections.github.writeToken": {
+      "title": "GitHub: write token",
+      "description": "The secret that holds the token a change you make is sent to GitHub with. It has to be one saved for changing, which the background jobs can't open. Without one, GitHub's items are read-only here.",
+      "default": "${secret:github.write}",
       "type": "string",
       "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
       "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",

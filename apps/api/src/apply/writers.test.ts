@@ -67,6 +67,25 @@ describe("the writers follow the settings", () => {
     expect(said.at(-1)).toBe("Changes go to: nowhere: no tool is connected with a write token.");
   });
 
+  it("builds GitHub's writer from its Projects and a write token alone: its mapping has its answers without a look (PLAN.md M34)", async () => {
+    const { writers, follow } = following();
+    settings.set({ "connections.github.projects": ["acme/1"] });
+    await follow();
+    expect(writers).toEqual({});
+    expect(said.join("\n")).toMatch(/GitHub has no write token, so its items are read-only here\. Save one in Settings, under Secrets, as github\.write, for changing/);
+
+    // The read token is no token to change with.
+    await saveToken("github.read", "read");
+    await follow();
+    expect(writers.github).toBeUndefined();
+
+    await saveToken("github.write");
+    await follow();
+    expect(writers.github?.system).toBe("github");
+    expect(said.at(-1)).toBe("Changes go to: GitHub.");
+    expect(said.join("\n")).not.toContain("not-a-write-token");
+  });
+
   it("takes the write token from the secret the setting names, and has none once that secret is gone", async () => {
     const { writers, follow } = following();
     settings.set({ ...ado, ...mapping, "connections.azureDevOps.writeToken": "${secret:work.ado.write}" });

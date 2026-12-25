@@ -1,13 +1,12 @@
 /**
  * The connections on the settings page (PLAN.md milestones 24 and 28; GitHub: M34): Jira, Azure
  * DevOps and GitHub, each with where it is, which projects to read, which secrets hold its
- * tokens, and who I am in it. GitHub is github.com, so it has Projects and no address, and no
- * write token until its items can be changed from here. Every one is a setting, a row that saves by itself (setting-row.tsx); a tool is
+ * tokens, and who I am in it. GitHub is github.com, so it has Projects and no address. Every one is a setting, a row that saves by itself (setting-row.tsx); a tool is
  * connected once its address (or organization), the account's email for Jira, and a project
  * are set, and it's read once the secret its read token names is saved.
  *
  * No token is here: a row names a secret, and the token itself goes in under Secrets, never to
- * be shown again. Setting a connection changes nothing in Jira or Azure DevOps; it only starts
+ * be shown again. Setting a connection changes nothing in Jira, Azure DevOps or GitHub; it only starts
  * a read. "Remove connection" takes the tool's lines out of settings.jsonc, after asking: the
  * connection's and its part of the mapping, since field ids chosen for one site are wrong for
  * another. Its secrets stay saved.
@@ -28,6 +27,13 @@ import { nothingConnected, TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 
 /** A tool as its settings' ids start. */
 const PREFIX = SOURCE_SLOT;
+
+/** What I do in the app that changes a tool's items. An issue isn't deleted from here in GitHub (PLAN.md M34, choice 5). */
+const CHANGED_BY: Record<Source, string> = {
+  jira: "save, drag, create, delete or apply",
+  "azure-devops": "save, drag, create, delete or apply",
+  github: "save, drag, create or apply",
+};
 
 /** "Connected", "Read-only", or what's still missing, also when only a token was given. The secrets are left out of it until they're read. */
 function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
@@ -56,7 +62,7 @@ function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] 
   // A tool whose items sluis can't change yet has no write token to save.
   if (!hasTokenSetting(tool, "write")) return { label: "Read-only", detail: `${projects}. Read by the sync. Changing ${name}'s items from the app isn't built yet.`, connected: true };
   return saved("write")
-    ? { label: "Connected", detail: `${projects}. Read by the sync, and changed when you save, drag, create, delete or apply.`, connected: true }
+    ? { label: "Connected", detail: `${projects}. Read by the sync, and changed when you ${CHANGED_BY[tool]}.`, connected: true }
     : { label: "Read-only", detail: `${projects}. Read by the sync. Without a write token the app can't change its items.`, connected: true };
 }
 

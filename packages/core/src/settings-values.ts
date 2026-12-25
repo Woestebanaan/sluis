@@ -85,13 +85,13 @@ export function unfinishedConnections(values: SettingsValues): string[] {
 }
 
 /**
- * The setting that names a tool's token, by the use it needs of the secret. GitHub has none to
- * write with yet: its items are read-only until its writer is built (PLAN.md M34).
+ * The setting that names a tool's token, by the use it needs of the secret. A tool whose items
+ * sluis can't change yet has none to write with, as GitHub had until its writer (PLAN.md M34).
  */
 const TOKEN_SETTINGS: Record<Source, Partial<Record<SecretUse, SettingId>>> = {
   jira: { read: "connections.jira.readToken", write: "connections.jira.writeToken" },
   "azure-devops": { read: "connections.azureDevOps.readToken", write: "connections.azureDevOps.writeToken" },
-  github: { read: "connections.github.readToken" },
+  github: { read: "connections.github.readToken", write: "connections.github.writeToken" },
 };
 
 /** Whether a tool has a setting for a token of this use at all. */

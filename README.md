@@ -2,7 +2,7 @@
 
 A personal tool that shows Jira, Azure DevOps and GitHub work items together as a graph, a list, a
 board and a planning chart, finds duplicates between the tools and within one, and lets an AI agent draft changes that
-you review and apply. GitHub's items can only be read for now (step 21). `PLAN.md` has the full plan, and `CLAUDE.md` has the rules it's built under.
+you review and apply. GitHub's items can be changed since 2026-12-25, with calls that haven't been tried on GitHub yet (step 21). `PLAN.md` has the full plan, and `CLAUDE.md` has the rules it's built under.
 
 ## Where it stands
 
@@ -25,7 +25,7 @@ That means the app has to run before it can be connected. You create the tokens 
 Jira, Azure DevOps and GitHub (steps 3, 4 and 21), then paste them into Settings (step 5). **Tokens never go in chat, a
 commit or a log.** `.env` is ignored by git.
 
-Each tool gets two tokens, except GitHub, which has only the first for now. The **read** token is used by the background sync, which only reads. The
+Each tool gets two tokens. The **read** token is used by the background sync, which only reads. The
 **write** token is sealed with a second key, which the background jobs aren't given, and is used only when you
 save an edit, drag a card, create or delete an item, or click Apply in the app's window. Nothing writes in the background or on the agent's behalf (`CLAUDE.md`, hard
 rules 1 to 3). You can run everything except editing with only the read tokens.
@@ -207,7 +207,7 @@ parts as they are.
 - **GitHub:** the Projects, each by its owner and number or its address (step 21).
 - **Jira:** the address, the account's email and the projects.
 - **The tokens** aren't settings: sluis keeps them in **Secrets**, each under a name (`jira.read`, `jira.write`,
-  `azure-devops.read`, `azure-devops.write` and `github.read` to start with). A connection's read token and write token rows are a
+  `azure-devops.read`, `azure-devops.write`, `github.read` and `github.write` to start with). A connection's read token and write token rows are a
   frame marked **Kept in Secrets**, which shows the secret's name and whether a token is saved under it. Select
   **Add the token** in the read token's frame, paste the token, pick the day it runs out (the day you picked when you
   created it) and select **Save in Secrets**. The app warns two weeks before that day. Leave the write tokens for
@@ -397,7 +397,7 @@ the desktop app's window on a Mac and Linux, runs `e2e/webkit.spec.ts`.
 ### 11. Let the app make changes: write tokens
 
 Editing, dragging cards, creating, linking and deleting items need a second token per tool, one that can write.
-That's Jira and Azure DevOps: GitHub's items can't be changed from the app yet (step 21). Only
+GitHub's is in step 21, with what it can change so far. Only
 the app's window can have it used, and only when you click: Save, a drop on the board, Create, Delete, or Apply. The
 background jobs keep the read-only token, and the agent (step 12) never gets either.
 
@@ -679,7 +679,7 @@ EMBED_BASE_URL=http://127.0.0.1:8080/v1 LLM_BASE_URL=http://127.0.0.1:8080/v1 LL
 This is what the desktop app runs (milestones 25 and 26), without its window: one process holds the api, the
 background jobs and the pages, on a database in a folder; the agent runs beside it. It only listens on this machine (127.0.0.1) and answers only the address it
 prints. **It changes Jira or Azure DevOps only once you give it a write token** on its settings page; with a read
-token alone it reads, and GitHub it only reads for now. What was measured, and what's still open, is in `docs/notes/desktop.md`.
+token alone it reads. What was measured, and what's still open, is in `docs/notes/desktop.md`.
 
 1. **On sample data first**, in a folder you can throw away:
 
@@ -1161,8 +1161,8 @@ How well the agent uses a browser was measured on one model (`docs/notes/agent-e
 sluis reads the issues of a GitHub Project (the kind with a table and a board, at
 `github.com/orgs/<owner>/projects/<number>`), from whichever repositories they're in, and shows them beside
 Jira's and Azure DevOps's (PLAN.md M34). Only issues: pull requests, drafts and archived items in the Project
-are left out. For now it only reads: a change you make to a GitHub issue in the app stays a draft, and Apply
-says it can't be sent yet. This is on the branch `github`, and not in a release.
+are left out. With a read token alone it only reads; a second token lets the app change an issue (item 7).
+This is on the branch `github`, and not in a release.
 
 1. **A token to read with.** On GitHub: your picture, **Settings**, **Developer settings**, **Personal access
    tokens**, **Tokens (classic)**, **Generate new token (classic)**. Name it `sluis-read`, set a day it runs
@@ -1193,9 +1193,24 @@ says it can't be sent yet. This is on the branch `github`, and not in a release.
    `bug` is a bug, anything else is a task, and a Status option goes by its name ("In Progress", "Done").
    Add a line for a label or a Status of your own, and everything is read again with it.
 
-Not there yet: changing an issue from the app, sub-issues as parents, links between issues, iterations as
-sprints, and the Project's other fields (priority, size, dates). An issue with no Status shows in the board's
-first column.
+7. **A token to change with**, when you want to change issues from the app. The same way as the first, named
+   `sluis-write`, with **project** (a Project's fields, such as Status) and **repo** (issues; **public_repo**
+   is enough when every repository is public), and **read:org** for an organization's Project. GitHub has
+   nothing smaller for a classic token: it can change everything in those repositories, code included. Save
+   it at **GitHub: write token**, as a secret **for changing**: it's sealed with the key the background jobs
+   don't have, and is sent only when you save, drag, create or apply. The box then says **Connected**.
+
+   What a change can be so far: the title, the description, labels, the assignee (the first one; the others
+   stay), the type, the Status (also by dragging a card to another column), the parent (the issue becomes a
+   sub-issue of it; the parent has to be of the same owner and in a Project sluis reads), a comment, and a
+   new issue under a parent, which goes into the parent's repository and into the Project. **None of this
+   has been tried on GitHub yet**: the calls are as GitHub's API description has them. Try each on a test
+   Project first, and look at the issue on GitHub after.
+
+Not there yet: a new issue without a parent (the app can't ask for its repository yet), a card's place in its
+column, deleting, files and pasted images, links between issues, iterations as sprints, and the Project's
+other fields (priority, size, dates). Apply says so in words for each. An issue with no Status shows in the
+board's first column.
 
 ### Troubleshooting
 
@@ -1252,7 +1267,7 @@ send anything but reads, but the token itself is no longer the safeguard, so tre
 | What you see | What to do |
 |---|---|
 | Saving says the app can't change items in Jira or Azure DevOps | That tool's write token isn't set. See step 11 |
-| Saving says the app can't change GitHub items yet | That isn't built yet: GitHub's items are only read. Change the issue on GitHub (step 21) |
+| Saving says the app can't change GitHub items yet | It has no write token for GitHub. Add one (step 21, item 7) |
 | `Jira rejected the write token` | It expired or was copied wrong, or it's a classic token. With the `api.atlassian.com` address, both Jira tokens have to be scoped |
 | `the write token is missing a scope` | Usually `write:issue:jira-software`, when reordering a card. Create a new token with the scopes in step 11a |
 | `Jira's workflow has no transition from X to Y` | The workflow doesn't allow that move in one step. Move it in Jira through a status in between, or change the workflow |

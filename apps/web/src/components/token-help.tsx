@@ -68,6 +68,30 @@ function GithubSteps() {
   );
 }
 
+/** The token a change goes to GitHub with: it edits issues, which takes `repo`, and a Project's fields, which takes `project`. */
+function GithubWriteSteps() {
+  return (
+    <Steps>
+      <li>
+        Open <Out href="https://github.com/settings/tokens/new?description=sluis-write&scopes=repo,project">a new classic token</Out> on GitHub, where the read token was made: <Named>Developer settings</Named>,{" "}
+        <Named>Personal access tokens</Named>, <Named>Tokens (classic)</Named>.
+      </li>
+      <li>Name it, such as sluis-write, and choose when it expires.</li>
+      <li>
+        Tick <Scope>project</Scope>, which changes a Project's fields such as Status, and <Scope>repo</Scope>, which changes issues. If every repository in the Project is public, <Scope>public_repo</Scope> under it is enough. If an
+        organization owns the Project, tick <Scope>read:org</Scope> too.
+      </li>
+      <li>
+        GitHub has nothing smaller for a classic token: this one can change everything in those repositories, code included. sluis sends it only when you save, drag, create or apply.
+      </li>
+      <li>
+        Select <Named>Generate token</Named>. {PASTE}
+      </li>
+      <li>If the organization uses SAML single sign-on, authorize the token for it on GitHub.</li>
+    </Steps>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Jira
 // ---------------------------------------------------------------------------
@@ -146,6 +170,7 @@ function AzureDevOpsSteps({ name, children }: { name: string; children: ReactNod
 
 export const TOKEN_HELP: Partial<Record<SettingId, TokenHelp>> = {
   "connections.github.readToken": { what: "A classic GitHub token that can read your Projects.", Steps: GithubSteps },
+  "connections.github.writeToken": { what: "A second GitHub token, for the changes you make here. Without one, GitHub's items are read-only in sluis.", Steps: GithubWriteSteps },
   "connections.jira.readToken": { what: "A Jira API token with scopes that can only read.", Steps: () => <JiraSteps name="sluis-read" scopes={JIRA_READ} /> },
   "connections.jira.writeToken": {
     what: "A second Jira API token, for the changes you make here. Without one, Jira's items are read-only in sluis.",

@@ -213,7 +213,7 @@ describe("the tools with their tokens", () => {
     expect(named.problems).toEqual(["Jira's write token is the secret jira.read, which is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing."]);
   });
 
-  it("take GitHub's read token as any other, and none to change it with: it has no setting for one (PLAN.md M34)", async () => {
+  it("take GitHub's read token as any other, and its write token only on the side that changes the tools (PLAN.md M34)", async () => {
     const github = { "connections.github.projects": ["acme/1"] } as const;
     const without = await readToolAccess(db(), keys, valuesOf(github), "read");
     expect(without.github).toEqual({ projects: ["acme/1"] });
@@ -225,11 +225,16 @@ describe("the tools with their tokens", () => {
     expect(read.mapping?.github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
     expect(read.problems).toEqual([]);
 
-    // The side that changes the tools gets no token for GitHub, and no complaint about one that can't be given.
+    // The side that changes the tools never gets the read token, and says what's missing until a write token is saved.
     const write = await readToolAccess(db(), keys, valuesOf(github), "write");
     expect(write.github).toEqual({ projects: ["acme/1"] });
-    expect(write.problems).toEqual([]);
+    expect(write.problems).toEqual(["GitHub has no write token, so its items are read-only here. Save one in Settings, under Secrets, as github.write, for changing, to change them from the app."]);
     expect(JSON.stringify(write)).not.toContain("read-1");
+
+    await secret("github.write", "write", "write-1");
+    expect((await readToolAccess(db(), keys, valuesOf(github), "write")).github).toEqual({ projects: ["acme/1"], token: "write-1" });
+    // The jobs' side still reads with its own token, and never sees the one for changing.
+    expect(JSON.stringify(await readToolAccess(db(), keys, valuesOf(github), "read"))).not.toContain("write-1");
   });
 
   it("never take a token to read with from a secret saved for changing, though this side could open it", async () => {

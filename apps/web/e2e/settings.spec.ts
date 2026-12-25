@@ -105,7 +105,7 @@ test.describe("the connections on the Settings page", () => {
 
     // How to get each token is at its row, in place of what its line in the file means.
     await expect(connections(page)).not.toContainText("The secret that holds");
-    await expect(connections(page).getByRole("button", { name: /^How to get it: / })).toHaveCount(5);
+    await expect(connections(page).getByRole("button", { name: /^How to get it: / })).toHaveCount(6);
     const steps = (id: string) => row(page, id).getByRole("list");
     const show = async (id: string, title: string) => {
       await expect(steps(id)).toHaveCount(0);
@@ -114,6 +114,8 @@ test.describe("the connections on the Settings page", () => {
     await show("connections.github.readToken", "GitHub: read token");
     await expect(steps("connections.github.readToken")).toContainText("Tick read:project.");
     await expect(steps("connections.github.readToken").getByRole("link")).toHaveAttribute("href", /^https:\/\/github\.com\/settings\/tokens\/new\?/);
+    await show("connections.github.writeToken", "GitHub: write token");
+    await expect(steps("connections.github.writeToken")).toContainText("Tick project, which changes a Project's fields such as Status, and repo, which changes issues.");
     await show("connections.jira.readToken", "Jira: read token");
     await expect(steps("connections.jira.readToken").locator("code").filter({ hasText: /^read:/ })).toHaveCount(7);
     // Its address is the site's own, and a token with scopes needs the gateway's: where the cloud id is, on that site.
@@ -175,14 +177,15 @@ test.describe("the connections on the Settings page", () => {
     await expect(row(page, "connections.jira.email")).not.toContainText("Changed");
   });
 
-  test("connect GitHub by a Project, which its address names too, and say that it's read and not changed (PLAN.md M34)", async ({ page, request }) => {
+  test("connect GitHub by a Project, which its address names too, and say that it's read and not changed until it has a write token (PLAN.md M34)", async ({ page, request }) => {
     await page.goto("/settings");
     const github = tool(page, "GitHub");
     await expect(github).toContainText("Not connected");
     await expect(github).toContainText("Nothing is read from it.");
-    // No address, and no write token: GitHub is github.com, and its items can't be changed from here yet.
-    await expect(github.locator("[data-setting]")).toHaveCount(3);
+    // No address: GitHub is github.com.
+    await expect(github.locator("[data-setting]")).toHaveCount(4);
     await expect(row(page, "connections.github.readToken")).toContainText("github.read");
+    await expect(row(page, "connections.github.writeToken")).toContainText("github.write");
     await expect(sections(page).getByRole("link", { name: "GitHub", exact: true })).toHaveCount(1);
 
     // A repository isn't a Project: refused at the row, in words that say what one looks like.
@@ -201,12 +204,19 @@ test.describe("the connections on the Settings page", () => {
     await expect(github).toContainText("No read token");
     await expect(github).toContainText("Project acme/1. Nothing can be read until the secret its read token names is saved.");
 
-    // With its read token saved it's read, and says plainly that changing isn't built: there's no write token to add.
+    // With its read token saved it's read, and says plainly that nothing is changed without a write token.
     expect((await request.put(`${API}/api/secrets/github.read`, { data: { value: "not-a-token", use: "read" } })).ok()).toBe(true);
     await page.reload();
     await expect(tool(page, "GitHub")).toContainText("Read-only");
-    await expect(tool(page, "GitHub")).toContainText("Project acme/1. Read by the sync. Changing GitHub's items from the app isn't built yet.");
+    await expect(tool(page, "GitHub")).toContainText("Project acme/1. Read by the sync. Without a write token the app can't change its items.");
     expect(await page.content()).not.toContain("not-a-token");
+
+    // A write token, saved for changing, and the box says what changes GitHub: my own save, drag, create or apply.
+    expect((await request.put(`${API}/api/secrets/github.write`, { data: { value: "not-a-write-token", use: "write" } })).ok()).toBe(true);
+    await page.reload();
+    await expect(tool(page, "GitHub")).toContainText("Connected");
+    await expect(tool(page, "GitHub")).toContainText("Project acme/1. Read by the sync, and changed when you save, drag, create or apply.");
+    expect(await page.content()).not.toContain("not-a-write-token");
 
     // Its part of the mapping is there once it's connected, in use from the start: the label bug makes a bug.
     await sections(page).getByRole("link", { name: "Mapping" }).click();

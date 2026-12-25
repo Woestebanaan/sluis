@@ -149,7 +149,7 @@ function failureText(error: unknown): string {
   return safeErrorText(error);
 }
 
-/** A tool with no setting for a write token can't be given one: changing its items isn't built yet (GitHub, PLAN.md M34). */
+/** A tool with no setting for a write token can't be given one: changing its items isn't built yet (none now; GitHub until its writer, PLAN.md M34). */
 const NO_WRITER = (system: Source) =>
   hasTokenSetting(system, "write")
     ? `This app can't change items in ${SOURCE_LABELS[system]}: it has no write token for it. Add one in ${SETTINGS_CONNECTIONS}. Nothing was changed.`

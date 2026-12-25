@@ -64,13 +64,14 @@ const viewOf = async (response: Response) => secretsViewSchema.parse(await respo
 const errorOf = async (response: Response) => ((await response.json()) as { error: string }).error;
 
 describe("GET /api/secrets", () => {
-  it("lists the seven a setting names to start with, none of them saved", async () => {
+  it("lists the eight a setting names to start with, none of them saved", async () => {
     const view = await viewOf(await send(app(), "GET", "/api/secrets"));
     expect(view.canSave).toEqual({ read: true, write: true });
     expect(view.secrets.map(({ name, use, saved, usedBy }) => [name, use, saved, usedBy.map((by) => by.id).join()])).toEqual([
       ["azure-devops.read", "read", false, "connections.azureDevOps.readToken"],
       ["azure-devops.write", "write", false, "connections.azureDevOps.writeToken"],
       ["github.read", "read", false, "connections.github.readToken"],
+      ["github.write", "write", false, "connections.github.writeToken"],
       ["jira.read", "read", false, "connections.jira.readToken"],
       ["jira.write", "write", false, "connections.jira.writeToken"],
       ["chat.key", "read", false, "ai.chat.key"],
@@ -99,6 +100,7 @@ describe("GET /api/secrets", () => {
       ["azure-devops.read", "connections.azureDevOps.readToken"],
       ["azure-devops.write", "connections.azureDevOps.writeToken"],
       ["github.read", "connections.github.readToken"],
+      ["github.write", "connections.github.writeToken"],
       ["work.jira", "connections.jira.readToken"],
       ["jira.write", "connections.jira.writeToken"],
       ["chat.key", "ai.chat.key"],
@@ -118,6 +120,7 @@ describe("GET /api/secrets", () => {
       ["azure-devops.read", "read", false, "Azure DevOps: read token"],
       ["azure-devops.write", "write", false, "Azure DevOps: write token"],
       ["github.read", "read", false, "GitHub: read token"],
+      ["github.write", "write", false, "GitHub: write token"],
       ["jira.read", "read", false, "Jira: read token"],
       ["jira.write", "write", false, "Jira: write token, Terminal: Claude Code"],
       ["chat.key", "read", false, "Chat model: key"],
@@ -329,7 +332,7 @@ describe("settings that name other secrets", () => {
       { name: "work-jira-apply", use: "write", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "connections.jira.writeToken", title: "Jira: write token" }] },
     ]);
     // The names those settings had to start with are no longer listed: nothing uses them, and nothing is saved under them.
-    expect(secrets.map((secret) => secret.name)).toEqual(["azure-devops.read", "azure-devops.write", "github.read", "work-jira", "work-jira-apply", "embeddings.key"]);
+    expect(secrets.map((secret) => secret.name)).toEqual(["azure-devops.read", "azure-devops.write", "github.read", "github.write", "work-jira", "work-jira-apply", "embeddings.key"]);
   });
 
   it("have everything that uses a secret follow it, each once and told together", async () => {

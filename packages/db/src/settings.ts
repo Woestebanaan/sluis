@@ -287,7 +287,7 @@ export async function readToolAccess(db: Db, keys: SettingsKeys, values: Setting
   const opened = await openSecrets(db, keys, named);
   const problems: string[] = unfinishedConnections(values);
   const token = (tool: Source): { token?: string } => {
-    // A tool with no setting for this kind of token has none, and that's no problem to report: GitHub's items are read-only until its writer is built.
+    // A tool with no setting for this kind of token has none, and that's no problem to report: its items are read-only until its writer is built.
     if (!hasTokenSetting(tool, kind)) return {};
     const secret = named.find((one) => one.tool === tool);
     const result = secret ? opened.get(secret.id) : undefined;

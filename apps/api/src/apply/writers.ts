@@ -8,8 +8,9 @@
  * With CONNECTORS_MODE=fixtures, changes go to a pretend tool in memory instead.
  */
 import { writerConfig, writerEnvSchema } from "@planner/connectors";
-import { sourceSchema, type SettingsValues, type ToolAccess } from "@planner/core";
+import { githubMappingSchema, SOURCE_LABELS, sourceSchema, type SettingsValues, type ToolAccess } from "@planner/core";
 import { createAdoWriter } from "@planner/connectors/azure-devops/writer";
+import { createGithubWriter } from "@planner/connectors/github/writer";
 import { createJiraWriter } from "@planner/connectors/jira/writer";
 import { readToolAccess, readToolFields, type Db, type SettingsKeys } from "@planner/db";
 import { log } from "@planner/telemetry";
@@ -41,6 +42,8 @@ function createWriters(access: ToolAccess, env: Record<string, string | undefine
   if (config.azureDevOps && config.mapping?.azureDevOps) {
     writers["azure-devops"] = createAdoWriter({ ...config.azureDevOps, mapping: config.mapping.azureDevOps, ownFields: ownFields("azure-devops") });
   }
+  // GitHub's part of the mapping has an answer for everything left out, so a Project is changed before sluis looked in it.
+  if (config.github) writers.github = createGithubWriter({ ...config.github, mapping: config.mapping?.github ?? githubMappingSchema.parse({}) });
   return { writers, mode: "live", notes: config.notes };
 }
 
@@ -80,7 +83,7 @@ export function writersFromSettings(options: { db: Db; keys: SettingsKeys; value
     }
     sampleData = setup.mode === "fixtures";
     built = true;
-    const tools = [writers.jira ? "Jira" : undefined, writers["azure-devops"] ? "Azure DevOps" : undefined].filter(Boolean);
+    const tools = sourceSchema.options.filter((tool) => writers[tool]).map((tool) => SOURCE_LABELS[tool]);
     const lines = [...setup.notes, `Changes go to: ${sampleData ? "a pretend tool in memory" : tools.length > 0 ? tools.join(", ") : "nowhere: no tool is connected with a write token"}.`];
     // Said at start, and again only when a change of the settings changed it.
     if (lines.join("\n") !== said) for (const line of lines) say(line);

@@ -60,11 +60,18 @@
 
   // GitHub: read token
   // The secret that holds the token sluis reads GitHub with, by its name on Settings, under
-  // Secrets. The token itself is never written in settings.jsonc. GitHub's items are read-only
-  // here for now.
+  // Secrets. The token itself is never written in settings.jsonc.
   // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "connections.github.readToken": "${secret:github.read}",
+
+  // GitHub: write token
+  // The secret that holds the token a change you make is sent to GitHub with. It has to be one
+  // saved for changing, which the background jobs can't open. Without one, GitHub's items are
+  // read-only here.
+  // Its value is a secret's name, written "${secret:name}".
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // "connections.github.writeToken": "${secret:github.write}",
 
   // This is me, in GitHub
   // Which person you are in GitHub, by the id sluis reads for people there. Leave it out to go

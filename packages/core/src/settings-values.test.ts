@@ -123,10 +123,9 @@ describe("the secret a setting names", () => {
     expect(tokenSecretOf(DEFAULT_SETTINGS, "jira", "write")).toEqual({ id: "connections.jira.writeToken", name: "jira.write", use: "write" });
     expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "read")).toEqual({ id: "connections.azureDevOps.readToken", name: "azure-devops.read", use: "read" });
     expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "write")).toEqual({ id: "connections.azureDevOps.writeToken", name: "azure-devops.write", use: "write" });
-    // GitHub is read and not changed yet (PLAN.md M34): it has a read token to name, and no setting for a write token.
     expect(tokenSecretOf(DEFAULT_SETTINGS, "github", "read")).toEqual({ id: "connections.github.readToken", name: "github.read", use: "read" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "github", "write")).toBeUndefined();
-    expect([hasTokenSetting("github", "read"), hasTokenSetting("github", "write"), hasTokenSetting("jira", "write")]).toEqual([true, false, true]);
+    expect(tokenSecretOf(DEFAULT_SETTINGS, "github", "write")).toEqual({ id: "connections.github.writeToken", name: "github.write", use: "write" });
+    expect([hasTokenSetting("github", "read"), hasTokenSetting("github", "write"), hasTokenSetting("jira", "write")]).toEqual([true, true, true]);
     expect(modelKeySecretOf(DEFAULT_SETTINGS, "chat")).toEqual({ id: "ai.chat.key", name: "chat.key", use: "read" });
     expect(modelKeySecretOf(DEFAULT_SETTINGS, "embeddings")).toEqual({ id: "ai.duplicates.embeddingsKey", name: "embeddings.key", use: "read" });
   });

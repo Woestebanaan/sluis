@@ -37,6 +37,8 @@ export const githubUserSchema = z.looseObject({
 export type GithubUser = z.infer<typeof githubUserSchema>;
 
 const issueSchema = z.looseObject({
+  /** The issue's own id, which GitHub's calls for a parent take instead of its number. */
+  id: z.number().nullish(),
   number: z.number().int(),
   title: z.string(),
   body: z.string().nullish(),
@@ -53,6 +55,8 @@ const issueSchema = z.looseObject({
   labels: z.array(z.union([z.string(), z.looseObject({ name: z.string().nullish() })])).nullish(),
   assignees: z.array(z.looseObject({ login: z.string() })).nullish(),
   type: z.looseObject({ name: z.string() }).nullish(),
+  /** Where the parent is asked for, on an issue that is a sub-issue. Left out or null on one that isn't (docs/notes/github-api.md). */
+  parent_issue_url: z.string().nullish(),
   /** The whole repository, in every item again. Only its name is used, and little more is kept. */
   repository: z.looseObject({ full_name: z.string() }),
 });
@@ -108,6 +112,28 @@ export function parseIssueRef(externalId: string): { repository: string; number:
   return match?.[1] && match[2] ? { repository: match[1], number: Number(match[2]) } : undefined;
 }
 
+/** An issue as another call names it, such as the answer to "which is its parent": its number, and its repository by its address in the API. */
+export const issueRefSchema = z.looseObject({ number: z.number().int(), repository_url: z.string() });
+
+/** `owner/repo` from a repository's address in the API, or undefined when it isn't one. */
+export function repositoryOfUrl(url: string): string | undefined {
+  return /^https:\/\/api\.github\.com\/repos\/([^/\s#?]+\/[^/\s#?]+)$/.exec(url)?.[1];
+}
+
+/**
+ * What an issue's `parent_issue_url` says about its parent. GitHub's API description calls it
+ * the "URL to get the parent issue", which reads two ways, and no issue of mine has one yet: the
+ * parent's own address (`…/repos/acme/shop/issues/12`), which names the parent with no request,
+ * or the call that answers with it (`…/issues/15/parent`), which is one request for the reader
+ * to make. Anything else says nothing, and the parent stays unread.
+ */
+export function parentOfUrl(url: string | null | undefined): { id: string } | { ask: true } | undefined {
+  if (!url) return undefined;
+  const own = /^https:\/\/api\.github\.com\/repos\/([^/\s#?]+\/[^/\s#?]+)\/issues\/(\d+)$/.exec(url);
+  if (own?.[1] && own[2]) return { id: githubItemId(own[1], Number(own[2])) };
+  return /^https:\/\/api\.github\.com\/repos\/[^/\s#?]+\/[^/\s#?]+\/issues\/\d+\/parent$/.test(url) ? { ask: true } : undefined;
+}
+
 /** GitHub's web form saves a description with Windows' line ends, and the API as it was sent. One kind here, so an edit shows only what changed. */
 const unixLines = (text: string) => text.replace(/\r\n?/g, "\n");
 
@@ -159,7 +185,8 @@ export interface GithubMapContext {
 const rankOf = (place: number) => String(place).padStart(6, "0");
 
 export type MappedItem =
-  | { is: "issue"; item: SyncedItem; repository: string; number: number; comments: number }
+  /** `askParent`: the issue is a sub-issue, and which issue its parent is has to be asked for (parentOfUrl). */
+  | { is: "issue"; item: SyncedItem; repository: string; number: number; comments: number; askParent: boolean }
   /** A pull request, a draft or an archived item: left out, and counted (choice 2). */
   | { is: "left-out" };
 
@@ -185,6 +212,7 @@ export function mapProjectItem(raw: unknown, context: GithubMapContext): MappedI
   // The item's own change time moves with its issue and with a field, a moment after the issue's. The later of the two is the whole item's.
   const updatedAt = new Date(Math.max(Date.parse(item.updated_at), Date.parse(issue.updated_at))).toISOString();
   const description = issue.body ? unixLines(issue.body) : undefined;
+  const parent = parentOfUrl(issue.parent_issue_url);
   // The repository comes whole in every item: about 5 KB, of which this is what a reader of `raw` could want.
   const { id: repositoryId, name, full_name, private: isPrivate, html_url } = issue.repository as Record<string, unknown>;
   const kept = { ...item, content: { ...issue, repository: { id: repositoryId, name, full_name, private: isPrivate, html_url } }, values };
@@ -194,6 +222,7 @@ export function mapProjectItem(raw: unknown, context: GithubMapContext): MappedI
     repository,
     number: issue.number,
     comments: issue.comments ?? 0,
+    askParent: parent !== undefined && "ask" in parent,
     item: {
       workItem: {
         id,
@@ -202,6 +231,7 @@ export function mapProjectItem(raw: unknown, context: GithubMapContext): MappedI
         ...(description?.trim() ? { description } : {}),
         status: statusOf(issue, option, context.mapping),
         ...(assignee ? { assignee } : {}),
+        ...(parent && "id" in parent ? { parentId: parent.id } : {}),
         ...(context.place === undefined ? {} : { rank: rankOf(context.place) }),
         labels,
         createdAt: new Date(issue.created_at).toISOString(),
