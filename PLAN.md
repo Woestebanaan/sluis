@@ -1696,6 +1696,25 @@ filters and the selected item are kept the same way; not while a dialog is open.
 Windows and Linux, Ctrl's keys are the terminal's. The menu's tooltips, the command menu and the
 start page show them.
 
+### The product page
+
+Asked on 2026-12-24: "a prototype of a product page with Gifs / animations of Sluis features". It's
+`apps/website`, a page of its own beside the app: React with Vite, no part of the desktop app, and
+published nowhere yet. The icon's red and cream are its fields, with the start page's island at its
+top in those colours, drawn by the app's own `lib/island-background.ts`. Then the four views, a
+draft and Apply, duplicates beside the agent, terminals, the command menu, what stays on the
+machine, and a line for each system's download.
+
+What it shows of the app is recorded in the app, never drawn: nine silent WebM videos of 6 to 11
+seconds, by `scripts/record.mjs`, on the browser tests' sample data and scripted model, so none
+shows a real item, person or token. A video plays while it's in view and has a button to stop it;
+under the system's reduced-motion setting it waits for that button, on its last frame. The page has
+the system's own letter: the open fonts are under the OFL, which hard rule 5's list doesn't have.
+
+It imports the island and the icon and nothing else of ours (`website-shows-the-app-only` in
+`.dependency-cruiser.cjs`). What it says has to be true of the version it links to:
+`apps/website/README.md` has what to look at before it's published, and how to record.
+
 ### Discussion
 
 A Discussion category in the details (`item-discussion.tsx`), after Description: the item's comments

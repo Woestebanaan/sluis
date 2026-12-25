@@ -885,6 +885,13 @@ with `shell/` is in `apps/desktop`; the others are in `apps/desktop/shell/src-ta
 - Whether a field's memory changes what its agent writes (`pnpm eval:memories`, M30): `evals/agent/field-memories.ts` on the descriptions and memories in `field-memories.yaml`, with the checks on a text in `writing-checks.ts` (was the memory followed, does the field's task still hold, which language it reads as). With `--ask` it runs the cases under `asking` there: May ask first, which should ask with nothing to go on and write with enough.
 - What the chat agent does in a conversation about a field's memory (`talk-…`) or one a field's agent started with a question (`asked-…`) is among the agent's cases in `cases.yaml`: `given.about` and `given.asked` in `score.ts`, run with the note the chat route writes in `run.ts`.
 
+## The product page
+
+`apps/website` (`PLAN.md` section 15, "The product page"), no part of the app: `src/product-page.tsx`
+has its sections and words, `views.tsx` the four views, `clip.tsx` a recording, `island.tsx` the
+start page's island in the icon's colours, and `scripts/record.mjs` makes `public/clips` from the
+web app on the browser tests' servers. Its `README.md` says how.
+
 ## Shared UI
 
 `apps/web/src/components/ui/` is shadcn/ui as its CLI installed it: don't edit those by hand.

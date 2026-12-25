@@ -1,0 +1,37 @@
+# The product page
+
+What sluis is and where to get it, on one page, with recordings of the app itself. A prototype:
+it's published nowhere yet (`PLAN.md`, section 15, "The product page").
+
+```bash
+pnpm --filter @planner/website dev       # at localhost:5174
+pnpm --filter @planner/website build     # plain files in dist/, which run from any folder of a web server
+```
+
+## The recordings
+
+`public/clips` has a silent WebM and a still of each. `scripts/record.mjs` makes them: it opens the
+web app on the browser tests' sample data and scripted model, and does in it what each clip shows,
+with a pointer drawn in. Record them again when what they show changes, and look at each after.
+
+1. Start the browser tests' four servers, as `webServer` in `apps/web/playwright.config.ts` has
+   them: the api on 18080, the scripted model on 18099, the agent on 18090 and the built web app
+   on 14173, each with its environment.
+2. Record, with an ffmpeg that has `libvpx-vp9` and `libwebp`. All nine take about six minutes.
+
+   ```bash
+   pnpm --filter @planner/website record                  # all of them
+   pnpm --filter @planner/website record graph plan       # only these
+   ```
+
+   `FFMPEG` names ffmpeg when it isn't on the path, and `CHROMIUM` a browser other than
+   Playwright's own.
+
+## Before it's published
+
+- Its words have to be true of the version it links to. GitHub's items and the pages' shortcuts
+  came after 0.71.0: they need the release that has them.
+- The lines under Get sluis say how each system's download stands: the Mac has none yet, and
+  Windows' installer isn't signed.
+- `https://woestebanaan.github.io/sluis` serves the apt and dnf repositories
+  (`.github/workflows/repositories.yml`): a page there must leave `apt/`, `rpm/` and `sluis.asc` be.
