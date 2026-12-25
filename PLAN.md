@@ -2304,13 +2304,14 @@ Still open:
       that's found, the App Store's words and `npx` by name from the Dock on the Mac.
 - [ ] M34: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; reading is
       built and not released (2026-12-19): a Project set under Settings is read and shows in
-      every view, and its items can't be changed from the app yet. The issues of a GitHub
+      every view, and its items are changed with the writer's first part since 2026-12-25,
+      which no call of was tried on GitHub yet. The issues of a GitHub
       Project are read beside Jira's and Azure DevOps's, shown in every view, matched for
       duplicates across the three, and changed through the same apply path. A spike first,
       reading only; then room for a third tool with no change in what the app does; then
       reading; then writing. Done: room for a third tool. Under way: the spike, and reading.
       Next: the rest of reading (parents, links, the fake tool's GitHub side, the agent's
-      evals on a model), then writing (hard rules 1 to 3 have GitHub in their words since 2026-12-23). Of the
+      evals on a model), then the rest of writing (the Writing box has what's open). Of the
       ten choices, 3 and 7 are still open.
 - [ ] M35: the fields as a dictionary, and the field agents on it (below), asked and planned
       2026-12-18; being built: the agents per place and the Memories page for sluis's own
@@ -2323,6 +2324,13 @@ Still open:
       A field has an agent for each place its button is. The Memories page gets simpler: one
       entry per field, Add a field agent, and a section per place on a field's page, shown in a
       prototype's pictures. Next box: showing and filtering.
+- [ ] M40: connections, several of a tool, one tool alone, and tools as parts that can be
+      added (below), asked and proposed 2026-12-25; nothing built. A connection is one site,
+      organization or account of a tool, with a name of its own, and a tool has none, one or
+      several. The app speaks only of the tools that are connected. A tool is one description
+      and its reader and writer, added and removed as one. Six choices wait for me, first how
+      far "extension" goes (a tool from outside needs new words in the hard rules), and whether
+      a connection goes into the ids, which changes stored data.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -7890,6 +7898,173 @@ model is set.
 - [x] Core, the api, the agent's port, the agent, the worker, terminals and the web, with their
   tests and a browser test (2026-12-24).
 - [ ] Tried by me in the app.
+
+### M40. Connections: several of a tool, one tool alone, and tools as parts that can be added
+
+Asked on 2026-12-25: "can you (re) architect / design how the connections work? I expect to
+have 1 or more ado, jira or GitHub connection. It's not a 1:1 relation. I also expect users to
+just use only one tool. And can you make the tools as extensions? So people can add/remove
+tools?" **Proposed, and nothing of it is built.** The choices at the end are mine to answer
+first, the first one above all: it decides how far the third part goes.
+
+**What's there today, counted on 2026-12-25.**
+
+- *One connection for each tool, by the tool's name.* The settings are `connections.jira.*`,
+  `connections.azureDevOps.*` and `connections.github.*`, and the mapping `mapping.<tool>.*`.
+  What the worker and the apply path are handed has a slot for each (`ToolAccess`, `Writers`).
+- *Nothing stored says which site an item is from.* An item's id is `jira:SHOP-14`, `ado:1207`,
+  `gh:acme/shop#12`. Two Jira sites both have a SHOP-14, and two Azure DevOps organizations both
+  have a 1207, so a second connection would put one item in the other's place. That's why the
+  api refuses a change of Azure DevOps' organization while another's items are stored. The tables are
+  keyed the same way: `sync_state` and `work_item_types` by tool and project, `boards` and
+  `sprints` by tool, and `people` has a column for each tool's account.
+- *The three tools are a closed list in core* (`sourceSchema`), and what each does differently
+  is spread over 34 tables keyed by the tool (`Record<Source, …>`: 18 in core, 12 in the web,
+  2 in the database's package, 1 each in the connectors and the api) and 13 switches. M34 made
+  it so on purpose: the compiler finds every place when a tool is added. It also means a tool
+  is added in some fifty places.
+- *The app offers all three wherever it offers a tool* (`OFFERED_SOURCES`): the filter's Tool,
+  the query line, the start page, the problem report, the agent's prompt, whether or not
+  they're connected.
+
+**Two words, kept apart from here on.** A **tool** is a kind of place sluis can talk to: Jira,
+Azure DevOps, GitHub. A **connection** is one such place of mine: a site, an organization or
+an account, with its own address, tokens, projects, mapping and "this is me". A tool has none,
+one or several connections; an item belongs to one connection, and through it to a tool.
+
+**1. Several connections.**
+
+- *In the settings.* A connection has a name I give it, lower case and without spaces, which
+  never changes (`work`, `client-acme`), and a title that may. Its lines are
+  `connections.<name>.tool` and then that tool's own: `connections.work.address`,
+  `connections.work.projects`, `connections.work.readToken`, and its mapping `mapping.work.*`.
+  The three there are today read as they stand: `connections.jira.*` is the connection named
+  `jira`, of the tool Jira, and the same for `azureDevOps` and `github`. So no
+  `settings.jsonc` changes, and the secrets keep their names (`jira.read`; a new connection's
+  are `work.read` and `work.write` to start with). The list of settings holds each tool's
+  lines once, as a pattern; the page, the schema and the new file's text are made from it for
+  each connection (*to check first: what M28's list and M36's structure need for a pattern*).
+- *On the page.* Connections is a list of connections with **Add connection**: pick the tool,
+  name it, fill its rows. Each has its badge, its tokens' help and Remove connection, as a
+  tool's box has now. Mapping has a part for each connection.
+- *In the ids.* An item's id carries its connection where the tool's own ids are a site's:
+  `jira:work/SHOP-14`, `ado:client-acme/1207`. A Jira key and an Azure DevOps number have no
+  `/`, so it reads one way. GitHub's ids are whole already (`gh:acme/shop#12` is one issue
+  whoever reads it) and stay. The same holds for every id that is a site's: a board, a sprint,
+  a tool's own field (`jira:work/customfield_10016`: the same number is another field on
+  another site), and so a field's agent, which belongs to a field by its key. What shows is
+  the short form as today (`SHOP-14`), with the connection's title beside it only when a tool
+  has more than one; `id = SHOP-14` in the query line finds it in every connection.
+- *In the database.* A `connection` column beside `source` on `work_items`, `sync_state`,
+  `work_item_types`, `tool_fields`, `boards` and `sprints`, and their keys by connection where
+  they're by tool now. `source` stays, for `tool = jira`. A person's accounts become rows of
+  their own (person, connection, account) in place of a column for each tool. One migration
+  rewrites the ids that are stored, in the id columns and in what the drafts and the applied
+  changes keep, to the connection named after the tool. The old short form is read as that
+  connection for good, so an id in a memory, a conversation or a saved view still finds its
+  item.
+- *In the code.* What's read from the settings is a list of connections, each with its tool,
+  its token and its mapping. One reader for each connection; one writer for each connection
+  with a write token, and the applier takes the writer of the item's connection. The rules
+  hold as they stand: a writer is still `packages/connectors/src/*/writer.ts`, built only by
+  the apply path, and each connection's write token is sealed with the key the jobs don't have.
+- *Between connections.* A parent stays in its item's connection where the tool keeps it in a
+  project now, and a tool's own link stays in one connection; across connections there's this
+  app's own link, as across tools today. Duplicates are looked for across connections as
+  across tools. "Me" is found for each connection.
+
+**2. One tool alone.** The app speaks only of what's connected. The tools in use are those
+with a connection, and that list takes `OFFERED_SOURCES`' place: in the filter's Tool, the
+query line, the graph's groups, the problem report, the start page's next steps and the
+agent's prompt and tools. With one tool in use there's no Tool filter and no tool's mark on a
+card, and the words are that tool's own where they differ ("issue", "iteration", "state").
+With one connection there's no connection to pick or show. The README's steps say which to
+skip.
+
+**3. A tool is one part, added and removed as one.** Everything a tool is goes behind one
+description, in one place for each layer, and the rest of the code asks for it by the tool's
+name:
+
+- *What it is, as data* (core, pure): its name and words, how its ids are written and shown,
+  what a parent is held to, which links it has, what a delete does, the lines a connection of
+  it has and which of them it needs, its mapping's lines, the steps to get each token, its
+  color and how its types look. Today's 30 tables in core and the web fold into this one. The
+  page builds a connection's rows, its token help and its mapping from the data, so a tool
+  brings no component of its own unless its mapping needs one.
+- *How it reads* (`packages/connectors/src/<tool>/reader.ts` and `map.ts`), from a connection.
+- *How it changes* (`packages/connectors/src/<tool>/writer.ts`), from a connection, imported
+  only by the apply path as now.
+
+The compiler still finds what's missing when a tool is added: a description that lacks a part
+doesn't compile, where today a table lacks a key. Adding a tool is then a folder and a line in
+each layer's list of tools, and removing one is taking them out.
+
+*How far "extension" goes is choice 1.* Three levels, each on the one before:
+
+- **(a) In the repository.** As above. A tool is added by a change to sluis and comes with a
+  release. For me, in the app, a tool is there once it has a connection and gone when its last
+  is removed. No rule changes.
+- **(b) Switched on and off.** A list of tools under Settings, each on or off; one that's off
+  is offered nowhere, as AI's parts are while AI is off. Little more than (a), and little
+  gained beside "a tool with no connection shows nowhere".
+- **(c) From outside.** A tool somebody else wrote, in a folder of the data folder, added
+  without a new sluis. This one the hard rules don't allow as they stand: its write code
+  isn't in `packages/connectors` (rule 2), nothing in the repository holds it to changing a
+  tool only on my click, or its reader to not changing anything (rules 1 and 3), its token
+  would be in the hands of code sluis didn't write (rule 7), and its packages' licenses are
+  unseen (rule 5). The one shape I'd propose that keeps the rules' meaning: an outside tool
+  never has a token or the network. It hands sluis the requests to send and maps the answers;
+  sluis sends a reader's requests with the client that can't change anything (`http.ts`) and
+  a writer's only from the apply path, to the connection's own address and nowhere else; and
+  its code runs where it can open no file and no connection. That's a milestone of its own
+  after this one, with new words in rules 2, 5 and 7 that are mine to give, as an MCP server
+  got them.
+
+I'd build (a) now, written so that a tool's description is data and its reader and writer take
+their HTTP client from sluis, which is what (c) would need of them. (c) is then a step and not
+a second rewrite.
+
+**The choices, mine to answer:**
+
+1. **How far "extension" goes**: (a) in the repository, (b) with a switch, or (c) from
+   outside. *Proposed: (a) now, shaped for (c); (c) its own milestone with the rules' new
+   words; no switch.*
+2. **A connection in the id** of a Jira and an Azure DevOps item (`jira:work/SHOP-14`), with
+   one migration of what's stored and the old form read for good. The other way: the three
+   connections of today keep the short form and only a new one is written out, which needs no
+   migration and leaves two forms. *Proposed: in every id.* This changes stored data, so it
+   waits for my yes.
+3. **The settings' shape**: lines by the connection's name (`connections.work.address`), so
+   today's file stays as it is, or one line `connections` that holds them all, as
+   `ai.mcp.servers` does. *Proposed: lines by name.*
+4. **Two connections to the same site** (the same Jira address, the same organization):
+   refused, with "add the project to the connection there is". *Proposed: refused.* GitHub is
+   the one tool where two make sense, an account each.
+5. **A GitHub issue two connections read** is one item, of the first connection in the list
+   that holds it, as choice 3 of M34 has it for two Projects. *Proposed: so.*
+6. **A connection's name can't be changed**, since it's in the ids; its title can. *Proposed:
+   so.*
+
+**The steps**, each leaving the app working, and each with `pnpm typecheck`, `pnpm lint` and
+`pnpm test`:
+
+- [ ] **The choices**: my answers to the six.
+- [ ] **A tool in one place**, with no change in what the app does: the description in core,
+  the tables folded into it, the web's parts made from it. The tests stay as they are.
+- [ ] **Only what's connected shows**: the tools in use in place of `OFFERED_SOURCES`, and one
+  tool alone as part 2 says. A browser test with one tool connected.
+- [ ] **Connections by name in the settings and the code**: the pattern in the list of
+  settings, the list of connections handed to the worker and the apply path, a reader and a
+  writer for each, the page with Add connection. Still one connection for each tool, refused
+  beyond that, until the next step.
+- [ ] **The connection in the database and the ids** (choice 2): the columns, the keys, a
+  person's accounts, the migration, tried on a copy of my own data folder first. Then several
+  connections of one tool, and the guard on changing an organization goes.
+- [ ] **Tried by me**: two connections of one tool side by side, and the app with one tool
+  alone.
+
+Not in M40: tools from outside (choice 1's (c)), and GitHub Enterprise Server, which this
+makes room for (a connection with an address, and its ids with their connection).
 
 ## 20. Questions to ask me along the way
 
