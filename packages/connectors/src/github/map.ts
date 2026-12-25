@@ -113,20 +113,14 @@ const unixLines = (text: string) => text.replace(/\r\n?/g, "\n");
 
 /**
  * The kind of an issue (choice 10): its type's, as Mapping names it, else as the type's own name
- * says (Bug, Feature, Epic, Story, Task); without a type, the first of its labels Mapping gives
- * a kind; else a task, GitHub's own first type.
+ * says (Bug, Feature, Epic, Story, Task); without a type a task, GitHub's own first type. Its
+ * labels say nothing about it: sluis treats no item differently for its tags, in any tool.
  */
-export function kindOf(type: string | undefined, labels: readonly string[], mapping: GithubMapping): Kind {
-  if (type !== undefined) {
-    const usual: Readonly<Record<string, Kind>> = USUAL_KINDS;
-    const named = kindSchema.safeParse(type.trim().toLowerCase());
-    return mapping.kinds[type] ?? usual[type] ?? (named.success ? named.data : "task");
-  }
-  for (const label of labels) {
-    const kind = mapping.kindLabels[label];
-    if (kind) return kind;
-  }
-  return "task";
+export function kindOf(type: string | undefined, mapping: GithubMapping): Kind {
+  if (type === undefined) return "task";
+  const usual: Readonly<Record<string, Kind>> = USUAL_KINDS;
+  const named = kindSchema.safeParse(type.trim().toLowerCase());
+  return mapping.kinds[type] ?? usual[type] ?? (named.success ? named.data : "task");
 }
 
 /**
@@ -197,7 +191,7 @@ export function mapProjectItem(raw: unknown, context: GithubMapContext): MappedI
     item: {
       workItem: {
         id,
-        kind: kindOf(type, labels, context.mapping),
+        kind: kindOf(type, context.mapping),
         title: issue.title,
         ...(description?.trim() ? { description } : {}),
         status: statusOf(issue, option, context.mapping),

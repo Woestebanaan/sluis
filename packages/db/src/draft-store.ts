@@ -131,12 +131,41 @@ export interface Clock {
 
 export type StoreResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409; error: string };
 
+/**
+ * The parent of each item from the parents these ops name up to the top, as the drafts that wait
+ * would leave it: what checkDrafts looks for a loop in. A level at a time: a chain is a few long.
+ */
+async function parentsAbove(db: Db, ops: readonly DraftOp[]): Promise<Map<string, string | null>> {
+  const parents = new Map<string, string | null>();
+  let ids = ops.flatMap((op) => (op.kind === "update" && op.fields.parentId ? [op.fields.parentId] : []));
+  if (ids.length === 0) return parents;
+  const waiting = (
+    await db
+      .select()
+      .from(drafts)
+      .where(and(inArray(drafts.state, ["open", "failed"]), sql`${drafts.op} ->> 'kind' = 'update'`, sql`${drafts.op} -> 'fields' ? 'parentId'`))
+      .orderBy(asc(drafts.createdAt), asc(drafts.id))
+  ).map(rowToDraft);
+  // Oldest first, so the newest draft's parent is the one that stays.
+  const drafted = new Map(waiting.flatMap(({ op }) => (op.kind === "update" && op.fields.parentId !== undefined ? [[op.itemId, op.fields.parentId] as const] : [])));
+  while (ids.length > 0) {
+    const rows = await db.select({ id: workItems.id, parentId: workItems.parentId }).from(workItems).where(inArray(workItems.id, ids));
+    for (const { id, parentId } of rows) {
+      const draftedParent = drafted.get(id);
+      // Null is a parent a draft takes away.
+      parents.set(id, draftedParent === undefined ? parentId : draftedParent);
+    }
+    ids = [...new Set(rows.flatMap(({ id }) => parents.get(id) ?? []))].filter((id) => !parents.has(id));
+  }
+  return parents;
+}
+
 /** What the checks in checkDrafts need to know about the items and catalog the ops name. */
 async function loadDraftFacts(db: Db, ops: readonly DraftOp[]): Promise<DraftFacts> {
   // An item a tool holds, whichever tool: not a draft's new item, nor an address.
   const ids = [...new Set(ops.flatMap((op) => namedItemIds(op)))].filter((id) => systemOfItemId(id) !== undefined);
   const fileIds = ops.flatMap((op) => (op.kind === "add-attachment" ? [op.file.id] : op.kind === "create" ? (op.attachments ?? []).map((file) => file.id) : []));
-  const [items, meta, boards, files] = await Promise.all([readItemsById(db, ids), readMeta(db), readAllBoards(db), storedAttachmentFileIds(db, fileIds)]);
+  const [items, meta, boards, files, parents] = await Promise.all([readItemsById(db, ids), readMeta(db), readAllBoards(db), storedAttachmentFileIds(db, fileIds), parentsAbove(db, ops)]);
   const [relations, placementRows] = await Promise.all([
     loadRelations(db, ids),
     ids.length > 0 ? db.select().from(placements).where(inArray(placements.itemId, ids)) : Promise.resolve([]),
@@ -153,6 +182,7 @@ async function loadDraftFacts(db: Db, ops: readonly DraftOp[]): Promise<DraftFac
     })),
     people: new Map(meta.people.map((person) => [person.id, { name: person.name, tools: person.tools }])),
     sprints: new Map(meta.sprints.map((sprint) => [sprint.id, { source: sprint.source, name: sprint.name }])),
+    parents,
     files,
   };
 }

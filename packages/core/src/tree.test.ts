@@ -104,6 +104,24 @@ describe("moving an item under another parent", () => {
     expect(of("ado:101", { hasFeatures: () => false })).toEqual(["story", "bug"]);
   });
 
+  it("lets a GitHub issue go under any other, whatever its type, and says so", () => {
+    const issue = (n: number, change: Partial<WorkItem> = {}): WorkItem => {
+      const { parentId: _none, ...like } = item("ado:1207");
+      return { ...like, id: `gh:acme/shop#${n}`, kind: "task", ...change, source: { ...like.source, system: "github", project: "acme/1", externalId: `acme/shop#${n}`, type: "Issue", ...change.source } };
+    };
+    for (const kind of ["epic", "feature", "story", "bug", "task"] as const) {
+      expect(new Set(allowedParentKinds(issue(1, { kind })))).toEqual(new Set(["epic", "feature", "story", "bug", "task"]));
+      // Whether the project has a type for features makes no difference: these aren't levels.
+      expect(new Set(allowedChildKinds(issue(1, { kind }), { hasFeatures: () => false }))).toEqual(new Set(["epic", "feature", "story", "bug", "task"]));
+    }
+    expect(describeAllowedParents(issue(1))).toBe("An Issue can go under any other issue");
+
+    // 3 is under 2, which is under 1.
+    const issues = buildTree([issue(1), issue(2, { parentId: "gh:acme/shop#1" }), issue(3, { parentId: "gh:acme/shop#2" }), issue(4)]);
+    expect(checkMove(issues, "gh:acme/shop#4", "gh:acme/shop#3")).toEqual({ ok: true, parentId: "gh:acme/shop#3" });
+    expect(checkMove(issues, "gh:acme/shop#1", "gh:acme/shop#3")).toEqual({ ok: false, reason: "acme/shop#1 can't go under itself or one of its own children." });
+  });
+
   it("says in plain words where an item can go", () => {
     expect(describeAllowedParents(item("ado:1230"))).toBe("A User Story can only go under a Feature");
     expect(describeAllowedParents(item("ado:101"))).toBe("An Epic stays at the top level");

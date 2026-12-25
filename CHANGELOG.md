@@ -13,7 +13,8 @@ shown beside it.
 - **GitHub Projects, to read.** Under **Settings**, **Connections**, there's GitHub beside Jira and Azure
   DevOps: name a Project by its owner and number (`acme/1`) or paste its address, save a token to read it
   with, and its issues show in the list, the graph and the board, with the Project's Status as their column.
-  An issue labelled `bug` is a bug; **Mapping** has what else a label, an issue type or a Status means.
+  An issue goes by its type, and its labels change nothing; **Mapping** has what a type or a Status means.
+  Any issue can go under any other, as on GitHub.
   For now its issues are read only: a change you make stays a draft, and Apply says so. A scan for duplicates
   looks among its issues by meaning, as among Jira's and Azure DevOps's, and the agent knows them: it finds one
   by `owner/repo#12`, which is a link in its answer that opens the issue, and says that a draft for one can't be

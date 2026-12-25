@@ -198,11 +198,6 @@ export function KindsControl(props: SettingControlProps) {
   return <NamedList props={props} choices={KINDS} words={KIND_LABELS} first="bug" placeholder="Bug" add="Add a type" />;
 }
 
-/** Which kind an issue without a type is, by a label it has (GitHub; PLAN.md M34, choice 10). */
-export function KindLabelsControl(props: SettingControlProps) {
-  return <NamedList props={props} choices={KINDS} words={KIND_LABELS} first="bug" placeholder="bug" add="Add a label" />;
-}
-
 const STATUS_CATEGORIES = statusCategorySchema.options;
 const STATUS_CATEGORY_WORDS: Record<StatusCategory, string> = { todo: "To do", in_progress: "In progress", done: "Done" };
 

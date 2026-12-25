@@ -56,6 +56,15 @@ describe("a new item under a graph card", () => {
     expect(childChoice(meta, under("jira", "SHOP", "epic"))).toEqual({ system: "jira", project: "SHOP", type: "Story" });
   });
 
+  it("goes under any GitHub issue, whatever its type: they have no levels", () => {
+    const github = { projects: [{ source: "github", key: "acme/1", types: [type("Bug", "bug"), type("Feature", "feature"), type("Issue", "task")], lastPollAt: null, lastFullAt: null, lastError: null }] } as unknown as Meta;
+    for (const kind of ["task", "bug", "feature"] as const) {
+      const issue = { kind, source: { system: "github", project: "acme/1", type: "Issue" } } as unknown as WorkItem;
+      expect(childChoice(github, issue)).toEqual({ system: "github", project: "acme/1", type: "Issue" });
+      expect(childChoice(github, issue, { system: "github", project: "acme/1", type: "Feature" })?.type).toBe("Feature");
+    }
+  });
+
   it("keeps the type used last when it can sit under the card", () => {
     expect(childChoice(meta, under("jira", "SHOP", "epic"), { system: "jira", project: "OPS", type: "Bug" })).toEqual({ system: "jira", project: "SHOP", type: "Bug" });
     // An epic can't go under an epic.

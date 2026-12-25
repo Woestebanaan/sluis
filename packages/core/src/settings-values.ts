@@ -186,7 +186,7 @@ export function mappingOf(values: SettingsValues): Mapping {
         }
       : {}),
     ...(values["connections.github.projects"]
-      ? { github: { kinds: values["mapping.github.kinds"], kindLabels: values["mapping.github.kindLabels"], statuses: values["mapping.github.statuses"] } }
+      ? { github: { kinds: values["mapping.github.kinds"], statuses: values["mapping.github.statuses"] } }
       : {}),
     jiraBoards: values["mapping.jira.boards"],
   };

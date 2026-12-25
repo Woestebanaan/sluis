@@ -88,10 +88,11 @@ describe("a GitHub Project, from the settings to the database (PLAN.md M34)", ()
     const items = await db().select().from(workItems);
     expect(items).toHaveLength(8);
     for (const item of items) expect(item).toMatchObject({ source: "github", project: "acme/1", id: expect.stringMatching(/^gh:acme\/(shop|web)#\d+$/), url: expect.stringMatching(/^https:\/\/github\.com\/acme\//) });
-    // The label bug makes a bug with nothing set, and an issue type does by its name.
+    // An issue type makes a bug by its name, with nothing set. The label bug doesn't.
     const kinds = Object.fromEntries(items.map((item) => [item.id, item.kind]));
-    expect(kinds["gh:acme/shop#1"]).toBe("bug");
-    expect(items.filter((item) => item.kind === "bug").length).toBeGreaterThanOrEqual(2);
+    expect(items.find((item) => item.id === "gh:acme/shop#1")?.labels).toContain("bug");
+    expect(kinds["gh:acme/shop#1"]).toBe("task");
+    expect(items.filter((item) => item.kind === "bug").map((item) => item.type)).toEqual(["Bug"]);
     expect((await db().select().from(boards)).map((board) => [board.id, board.source, board.config.tool])).toEqual([["gh:acme/1", "github", "github"]]);
     expect(new Set((await db().select().from(placements)).map((row) => row.boardId))).toEqual(new Set(["gh:acme/1"]));
 

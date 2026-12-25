@@ -167,6 +167,25 @@ describe("checkDrafts", () => {
     ]);
   });
 
+  it("refuses a parent that is under the item itself, by what's stored, what waits and what's drafted along with it", () => {
+    const under = (itemId: string, parentId: string | null) => ({ kind: "update" as const, itemId, fields: { parentId } });
+    const parents = new Map([
+      ["jira:SHOP-14", "jira:SHOP-21"],
+      ["jira:SHOP-21", "jira:SHOP-1"],
+      ["jira:SHOP-1", null],
+    ]);
+    const loop = "SHOP-14 is under this item already, or a draft that waits puts it there, so it can't be its parent.";
+    expect(messages(checkDrafts([under("jira:SHOP-1", "jira:SHOP-14")], { ...facts, parents }))).toEqual([loop]);
+    expect(checkDrafts([under("jira:SHOP-26", "jira:SHOP-14")], { ...facts, parents })).toEqual([]);
+    // Another draft of the same batch takes it out from under the item first.
+    expect(checkDrafts([under("jira:SHOP-21", null), under("jira:SHOP-1", "jira:SHOP-14")], { ...facts, parents })).toEqual([]);
+    // Two that are fine on their own, and a loop together.
+    expect(messages(checkDrafts([under("jira:SHOP-14", "jira:SHOP-26"), under("jira:SHOP-26", "jira:SHOP-14")], { ...facts, parents: new Map() }))).toHaveLength(2);
+    // A loop that's in the data already doesn't hang the check.
+    const looped = new Map([["jira:SHOP-14", "jira:SHOP-21"], ["jira:SHOP-21", "jira:SHOP-14"]]);
+    expect(checkDrafts([under("jira:SHOP-1", "jira:SHOP-14")], { ...facts, parents: looped })).toEqual([]);
+  });
+
   it("checks boards and columns for a move", () => {
     expect(
       messages(

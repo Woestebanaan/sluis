@@ -282,7 +282,7 @@ On 2026-12-19, with the reader wired to the settings (PLAN.md M34, Reading):
   number), the token saved as the secret `github.read` in a database in memory, the worker's
   readers built from those, then the first sync of changes, the look, a full sync, the board's
   placements and a second sync of changes. 94 issues, 8 of them bugs by their label and 86
-  tasks, 35 comments on 16 issues, one board of three columns with all 94 cards placed, the
+  tasks (all 94 are tasks since 2026-12-25: a label says nothing), 35 comments on 16 issues, one board of three columns with all 94 cards placed, the
   token's owner found as me. Requests: 20 for the first read (3.4 s), 6 for the look, 23 for
   the full sync, 5 for a read with nothing new. That last one is 5 and not 2 because the
   sync's cursor overlaps by a minute: the issues that changed within the minute before the

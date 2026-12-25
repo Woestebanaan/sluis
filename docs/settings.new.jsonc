@@ -164,16 +164,10 @@
 
   // GitHub: kinds by issue type
   // Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by
-  // its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.
+  // its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise, as an issue
+  // without a type is.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // "mapping.github.kinds": {},
-
-  // GitHub: kinds by label
-  // Which kind an issue without a type is, by a label it has. The first of its labels that's
-  // named here counts; an issue with none of them is a task. To start with, the label bug makes
-  // a bug.
-  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.github.kindLabels": { "bug": "bug" },
 
   // GitHub: what a Status means
   // What a Project's Status option means in sluis, by the option's name: todo, in_progress or

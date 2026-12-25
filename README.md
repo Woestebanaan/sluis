@@ -242,7 +242,7 @@ There is one block per connected tool:
   names of your own, and the boards.
 - **Azure DevOps:** the Story points field (several when your projects use different processes), what Resolved
   counts as, the date fields with their time zone, the work item types that count as another kind, and the boards.
-- **GitHub:** the issue types and labels that count as a kind, and what a Status means (step 21).
+- **GitHub:** the issue types that count as a kind, and what a Status means (step 21).
 - **Jira: boards** and **Azure DevOps: boards** start with every board switched off. Switch on the ones you want in
   the board view. Items are synced from the whole project either way. A GitHub Project's board is read with the Project.
 
@@ -1188,10 +1188,10 @@ says it can't be sent yet. This is on the branch `github`, and not in a release.
 5. **Look at it.** The list and the graph have the issues, with ids as GitHub writes them (`acme/shop#12`).
    The board has a board for each Project, its Status options as the columns. In the filter, **Tool** has
    GitHub, and the query line takes `tool = github` and `id = acme/shop#12`.
-6. **What a label or a Status means** is under **Settings**, **Mapping**, **GitHub**. To start with, an issue
-   type is the kind its name says (Bug, Feature, Epic, Story, Task), an issue without a type that's labelled
-   `bug` is a bug, anything else is a task, and a Status option goes by its name ("In Progress", "Done").
-   Add a line for a label or a Status of your own, and everything is read again with it.
+6. **What an issue type or a Status means** is under **Settings**, **Mapping**, **GitHub**. To start with, an issue
+   type is the kind its name says (Bug, Feature, Epic, Story, Task), any other type is a task, as an issue
+   without one is, and a Status option goes by its name ("In Progress", "Done"). Labels say nothing about it.
+   Add a line for a type or a Status of your own, and everything is read again with it.
 
 Not there yet: changing an issue from the app, sub-issues as parents, links between issues, iterations as
 sprints, and the Project's other fields (priority, size, dates). An issue with no Status shows in the board's

@@ -6,8 +6,8 @@
  * parent at all and aren't epics go into a group per tool and kind ("Bugs without a
  * parent"), so they don't crowd the top level.
  *
- * Which parents an item may move under follows each tool's backlog levels. Everything
- * comes in as arguments, so this stays pure.
+ * Which parents an item may move under follows each tool's backlog levels, and in GitHub, which
+ * has none, it's any other issue. Everything comes in as arguments, so this stays pure.
  */
 import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { isTempId } from "./drafts/apply";
@@ -66,9 +66,12 @@ export function treeGroup(system: Source, kind: Kind, memberTypes: Iterable<stri
   return { id: groupIdFor(system, kind), system, kind, type, title: `${types.size === 1 ? plural(type) : PLURAL_KINDS[kind]} without a parent` };
 }
 
+/** The kinds by backlog level, the highest first. */
+const KINDS_BY_LEVEL = ["epic", "feature", "story", "bug", "task"] as const satisfies readonly Kind[];
+
 /** Every group there can be, in the graph's order: Jira's first, then by backlog level. */
 export const TREE_GROUP_IDS: readonly string[] = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]).flatMap((system) =>
-  (["epic", "feature", "story", "bug", "task"] as const).map((kind) => groupIdFor(system, kind)),
+  KINDS_BY_LEVEL.map((kind) => groupIdFor(system, kind)),
 );
 
 /** "group:jira:bug" to its tool and kind. Undefined for anything else. */
@@ -170,9 +173,14 @@ export interface HierarchyOptions {
 }
 
 /**
+ * How a tool's items nest: by backlog levels, or any under any other. GitHub's issues have no
+ * levels: any can be a sub-issue of any other, whatever its type, and most have no type.
+ */
+const NESTING: Record<Source, "levels" | "any"> = { jira: "levels", "azure-devops": "levels", github: "any" };
+
+/**
  * Each tool's usual levels: whether Feature sits between Epic and Story, and whether a bug may
- * sit under a story. GitHub lets any issue sit under any other and has Feature among its own
- * types; the levels sluis knows hold there too, so it gets the widest of them.
+ * sit under a story. GitHub's say nothing about where an issue may go (NESTING).
  */
 export const TOOL_HAS_FEATURES: Record<Source, boolean> = { jira: false, "azure-devops": true, github: true };
 const BUG_UNDER_STORY: Record<Source, boolean> = { jira: false, "azure-devops": true, github: true };
@@ -182,8 +190,10 @@ const defaultHasFeatures = (system: Source) => TOOL_HAS_FEATURES[system];
 /**
  * The kinds an item may sit under, one backlog level up. Bugs in Azure DevOps can also
  * go under a story ("bugs as tasks"); tasks go under a story or a bug. Epics stay at the top.
+ * In GitHub every kind: only an issue itself and what's under it can't be its parent.
  */
 export function allowedParentKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
+  if (NESTING[item.source.system] === "any") return [...KINDS_BY_LEVEL];
   const hasFeatures = (options.hasFeatures ?? defaultHasFeatures)(item.source.system, item.source.project);
   const requirementParent: Kind = hasFeatures ? "feature" : "epic";
   switch (item.kind) {
@@ -200,8 +210,9 @@ export function allowedParentKinds(item: Pick<WorkItem, "kind" | "source">, opti
   }
 }
 
-/** The kinds that may sit under an item, one backlog level down: the other side of allowedParentKinds. */
+/** The kinds that may sit under an item, one backlog level down, and in GitHub every kind: the other side of allowedParentKinds. */
 export function allowedChildKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
+  if (NESTING[item.source.system] === "any") return [...KINDS_BY_LEVEL];
   // A project without a Feature level has no Features to put under an Epic.
   const hasFeatures = (options.hasFeatures ?? defaultHasFeatures)(item.source.system, item.source.project);
   return kindSchema.options.filter((kind) => (kind !== "feature" || hasFeatures) && allowedParentKinds({ kind, source: item.source }, options).includes(item.kind));
@@ -220,14 +231,15 @@ const listKinds = (kinds: Kind[]): string =>
     "or",
   );
 
-/** "A User Story can only go under a Feature", "An Epic stays at the top level". */
+/** "A User Story can only go under a Feature", "An Epic stays at the top level", "An Issue can go under any other issue". */
 export function describeAllowedParents(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): string {
   const allowed = allowedParentKinds(item, options);
   const subject = capitalize(withArticle(item.source.type));
+  if (NESTING[item.source.system] === "any") return `${subject} can go under any other issue`;
   return allowed.length === 0 ? `${subject} stays at the top level` : `${subject} can only go under ${listKinds(allowed)}`;
 }
 
-/** Whether an item can have a parent at all. Epics can't. */
+/** Whether an item can have a parent at all. Epics can't, but in GitHub. */
 export function canHaveParent(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): boolean {
   return allowedParentKinds(item, options).length > 0;
 }
@@ -236,8 +248,8 @@ export type MoveCheck = { ok: true; parentId: string | null } | { ok: false; rea
 
 /**
  * Can `id` go under `target`? Null, or the item's own "without a parent" group, removes
- * its parent. A parent has to be in the same tool and project, one backlog level up,
- * and not the item itself or one of its descendants. A draft item can't be one until its
+ * its parent. A parent has to be in the same tool and project, one backlog level up where the
+ * tool has levels, and not the item itself or one of its descendants. A draft item can't be one until its
  * draft is applied (draftItemProblem).
  */
 export function checkMove(tree: WorkTree, id: string, target: string | null, options: HierarchyOptions = {}): MoveCheck {

@@ -222,7 +222,7 @@ describe("the tools with their tokens", () => {
     await secret("github.read", "read", "read-1");
     const read = await readToolAccess(db(), keys, valuesOf(github), "read");
     expect(read.github).toEqual({ projects: ["acme/1"], token: "read-1" });
-    expect(read.mapping?.github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+    expect(read.mapping?.github).toEqual({ kinds: {}, statuses: {} });
     expect(read.problems).toEqual([]);
 
     // The side that changes the tools gets no token for GitHub, and no complaint about one that can't be given.

@@ -272,7 +272,7 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
             names = [];
             errors.push(`The issue types of ${project} couldn't be read: ${errorText(error)}`);
           }
-          for (const name of [...names, NO_TYPE]) types.push({ source: "github", project, name, kind: kindOf(name === NO_TYPE ? undefined : name, [], mapping), states: withNone });
+          for (const name of [...names, NO_TYPE]) types.push({ source: "github", project, name, kind: kindOf(name === NO_TYPE ? undefined : name, mapping), states: withNone });
         } catch (error) {
           boardsComplete = false;
           errors.push(`${project} couldn't be read: ${errorText(error)}`);
@@ -320,7 +320,7 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
             : { label: `${project}: Status`, ok: false, detail: "The Project has no single select named Status, so its items have no column. Add one on GitHub." },
         );
         for (const option of options) if (!statuses.includes(option)) statuses.push(option);
-        const names = await check(`${project}: issue types`, () => typeNames(project), (found) => found.join(", ") || "none", "Issues are then read as tasks unless a label says otherwise.");
+        const names = await check(`${project}: issue types`, () => typeNames(project), (found) => found.join(", ") || "none", "Issues are then read as tasks.");
         for (const name of names ?? []) if (!types.includes(name)) types.push(name);
         await check(`${project}: its items`, () => this.countByType(project), (counts) => {
           const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
