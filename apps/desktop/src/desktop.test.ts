@@ -49,6 +49,9 @@ const change = (desktop: RunningDesktop, body: { set?: Record<string, unknown>; 
 const settingsOf = (desktop: RunningDesktop) => json<SettingsView>(desktop, "/api/settings");
 /** A secret saved as Settings › Secrets saves it. The value is a word that opens nothing. */
 const saveSecret = (desktop: RunningDesktop, name: string, use: "read" | "write", value = "not-a-real-token") => ask(desktop, `/api/secrets/${name}`, put({ value, use }));
+/** Turns AI on, as setting a chat model does: the chats, the memories and the skills aren't answered without one (CLAUDE.md, hard rule 10). Nothing listens at the address. */
+const CHAT_MODEL = { "ai.chat.address": "http://127.0.0.1:9/v1", "ai.chat.model": "a-model" };
+const turnAiOn = async (desktop: RunningDesktop) => expect((await change(desktop, { set: CHAT_MODEL })).status).toBe(200);
 const settingsFile = (folder: string) => path.join(folder, "settings.jsonc");
 /** The lines settings.jsonc holds, without the one that names its schema. Nothing while there's no file. */
 function linesIn(folder: string): Record<string, unknown> {
@@ -489,6 +492,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     let desktop = await startDesktop(options("reset-parts", { CONNECTORS_MODE: "fixtures" }));
     try {
       await until("the first full sync", async () => (await itemCount(desktop)) >= 10);
+      await turnAiOn(desktop);
       expect((await ask(desktop, "/api/chats/before-reset", put({ title: "Which items are blocked?", messages: [question] }))).status).toBe(200);
       expect(await chats(desktop)).toBe(1);
       const { url, key } = desktop;
@@ -581,6 +585,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     const folder = options("reset-memories").folder;
     const memoriesFile = path.join(folder, "memories.jsonc");
     try {
+      await turnAiOn(desktop);
       expect((await ask(desktop, "/api/memories/knowledge", patch({ entries: [{ text: "Sprints run two weeks." }] }))).status).toBe(200);
       expect((await ask(desktop, "/api/memories/title", patch({ entries: [{ text: "Titles are in Dutch." }] }))).status).toBe(200);
       expect((await change(desktop, { set: { "planning.days": "working" } })).status).toBe(200);
@@ -635,6 +640,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     const folder = options("reset-skills").folder;
     const skill = path.join(folder, "skills", "web", "SKILL.md");
     try {
+      await turnAiOn(desktop);
       mkdirSync(path.dirname(skill), { recursive: true });
       writeFileSync(skill, "---\nname: web\ndescription: Web pages.\n---\n\nRead it.\n");
       expect((await json<SkillsView>(desktop, "/api/skills")).skills).toMatchObject([{ name: "web", description: "Web pages." }]);
@@ -670,8 +676,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
         "connections.azureDevOps.organization": "example",
         "connections.azureDevOps.projects": ["Phoenix"],
         "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"],
-        "ai.chat.address": "http://127.0.0.1:9/v1",
-        "ai.chat.model": "a-model",
+        ...CHAT_MODEL,
         "planning.days": "working",
         "jobs.fullSync.at": "04:00",
       };
@@ -692,6 +697,9 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false, github: false });
       // The secrets are the Secrets part's, and the memories memories.jsonc's.
       expect((await listSecrets(desktop.db)).map((secret) => secret.name)).toEqual(["azure-devops.write", "chat.key", "work.jira.write"]);
+      // The chat model went with the settings, so AI is off and the memories aren't answered; they're there again once it's on.
+      expect((await ask(desktop, "/api/memories")).status).toBe(409);
+      await turnAiOn(desktop);
       expect((await json<MemoriesView>(desktop, "/api/memories")).knowledge.entries).toMatchObject([{ text: "Sprints run two weeks." }]);
 
       // With the file went my yes to its lines: the address I had set in the window, written by hand now, waits to be asked about.
@@ -716,6 +724,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     mkdirSync(path.join(copy, "db"), { recursive: true });
     const desktop = await startDesktop(options("reset-factory"));
     try {
+      await turnAiOn(desktop);
       expect((await ask(desktop, "/api/chats/before-reset", put({ title: "Which items are blocked?", messages: [question] }))).status).toBe(200);
       expect((await change(desktop, { set: { "planning.days": "working", "connections.jira.address": "https://example.atlassian.net" } })).status).toBe(200);
       expect((await saveSecret(desktop, "spare", "read")).status).toBe(200);
@@ -723,13 +732,15 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       const before = keysIn(folder);
 
       await reset(desktop, { kind: "factory" });
-      expect(await chats(desktop)).toBe(0);
       expect(keysIn(folder)[0]).not.toBe(before[0]);
       // settings.jsonc is gone with the rest: every setting is at its default, with no line waiting and no secret saved.
       expect(existsSync(settingsFile(folder))).toBe(false);
       const view = await settingsOf(desktop);
       expect([view.values["planning.days"], view.values["connections.jira.address"], view.held]).toEqual(["calendar", undefined, {}]);
       expect(await listSecrets(desktop.db)).toEqual([]);
+      // The chat model is gone too: with one set again, there's no chat left.
+      await turnAiOn(desktop);
+      expect(await chats(desktop)).toBe(0);
       // Written by hand afterwards, the address I had said yes to before the reset waits again: the yes went with the database.
       writeByHand(folder, { "connections.jira.address": "https://example.atlassian.net" });
       await until("the line to be held", async () => Object.keys((await settingsOf(desktop)).held).length > 0);

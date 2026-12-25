@@ -1,18 +1,21 @@
 /**
  * The start page at `/` (PLAN.md section 15, "The start page and the pages' shortcuts"): what
- * shows when sluis starts and when no page is open, as VS Code's empty window does. The app's
- * mark, faint, and under it a few things to do next, each with the keys that do it. What they
- * are follows how far I am: nothing connected, each tool to connect with what it needs; a tool
- * without its read token, that token; and then the pages, the command menu, and what isn't set up
- * yet (a board to switch on, the agent).
+ * shows when sluis starts and when no page is open. An island in a ruled sea behind it
+ * (island-background.tsx), the app's icon in its corner, and at the bottom what to do next. What
+ * isn't set up yet is a button each, by how far I am: nothing connected, each tool to connect
+ * with what it needs; a tool without its read token, that token; and then a board to switch on
+ * and the agent. Under them, once connected, a line with the pages and the command menu, each
+ * with its keys.
  */
-import { connectedTools, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, type SettingsValues, type Shortcut, type Source } from "@planner/core";
+import { connectedTools, shortcutAria, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, type SettingsValues, type Shortcut, type Source } from "@planner/core";
 import { useNavigate } from "@tanstack/react-router";
-import { Bot, KeyRound, Plug, Search, Shuffle, type LucideIcon } from "lucide-react";
+import { Bot, KeyRound, Plug, Shuffle, type LucideIcon } from "lucide-react";
+import { useState } from "react";
 import { openCommandMenu } from "@/components/command-menu";
+import { IslandBackground } from "@/components/island-background";
 import { KeyCaps } from "@/components/key-caps";
-import { MarkLine } from "@/components/logo";
-import { useAskAgent } from "@/lib/ask-agent";
+import { Logo } from "@/components/logo";
+import { isMac } from "@/lib/keys";
 import { usePageShortcuts } from "@/lib/page-shortcuts";
 import { useAiOn, useMeta, useSecrets, useSettings } from "@/lib/queries";
 import { valuesOf } from "@/lib/setting-rows";
@@ -33,49 +36,55 @@ const BOARD_READ: Record<Source, (values: SettingsValues) => boolean> = {
 /** The command menu's own keys, which aren't a setting. */
 const COMMANDS: Shortcut = { modifiers: ["mod"], key: "k" };
 
-interface Row {
+/** Something that isn't set up yet, and what it takes in a few words. */
+interface Setup {
   id: string;
   icon: LucideIcon;
   label: string;
-  /** At its end: its keys, or a few words. */
-  shortcut?: Shortcut | undefined;
-  note?: string;
+  note: string;
   run: () => void;
 }
 
-/** What to say above the rows, and the rows. Nothing until the settings are read: the page doesn't show one state and then another. */
-function useNextSteps(): { words: string; rows: Row[] } | undefined {
+/** A place to go, and its keys unless I took them off it. */
+interface Hint {
+  id: string;
+  label: string;
+  shortcut: Shortcut | undefined;
+  run: () => void;
+}
+
+/** What to say, what to set up, and where to go. Nothing until the settings are read: the page doesn't show one state and then another. */
+function useNextSteps(): { words: string; setup: Setup[]; hints: Hint[] } | undefined {
   const navigate = useNavigate();
   const { data: settings } = useSettings();
   const { data: meta } = useMeta();
   const secrets = useSecrets().data?.secrets;
   const shortcuts = usePageShortcuts();
   const ai = useAiOn();
-  const { showAgent } = useAskAgent();
   if (!settings || !meta || !secrets) return undefined;
 
   const values = valuesOf(settings);
   const connections = connectedTools(values);
   const connected = TOOLS_IN_SETTINGS.filter((tool) => connections[SOURCE_SLOT[tool]]);
   const toConnection = (tool: Source) => void navigate({ to: "/settings", search: partSearch("connections", SOURCE_SLOT[tool]) });
-  const commands: Row = { id: "commands", icon: Search, label: "Search or run a command", shortcut: COMMANDS, run: openCommandMenu };
+  const commands: Hint = { id: "commands", label: "Search or run a command", shortcut: COMMANDS, run: openCommandMenu };
 
   if (!settings.sampleData && connected.length === 0) {
     return {
       words: "Connect a tool to see its work here. Name a project and save a token that can read it: the first read starts by itself.",
-      rows: [...TOOLS_IN_SETTINGS.map((tool): Row => ({ id: tool, icon: Plug, label: `Connect ${SOURCE_LABELS[tool]}`, note: NEEDS[tool], run: () => toConnection(tool) })), commands],
+      setup: TOOLS_IN_SETTINGS.map((tool) => ({ id: tool, icon: Plug, label: `Connect ${SOURCE_LABELS[tool]}`, note: NEEDS[tool], run: () => toConnection(tool) })),
+      hints: [commands],
     };
   }
 
   const withoutToken = settings.sampleData ? [] : connected.filter((tool) => !secrets.some((secret) => secret.saved && secret.use === "read" && secret.name === tokenSecretOf(values, tool, "read")?.name));
-  const tokens = withoutToken.map((tool): Row => ({ id: `token-${tool}`, icon: KeyRound, label: `Save ${SOURCE_LABELS[tool]}'s read token`, note: "To read its items", run: () => toConnection(tool) }));
-  if (tokens.length > 0 && tokens.length === connected.length) return { words: "One step left: sluis reads nothing until it has a token.", rows: [...tokens, commands] };
+  const tokens = withoutToken.map((tool): Setup => ({ id: `token-${tool}`, icon: KeyRound, label: `Save ${SOURCE_LABELS[tool]}'s read token`, note: "To read its items", run: () => toConnection(tool) }));
+  if (tokens.length > 0 && tokens.length === connected.length) return { words: "One step left: sluis reads nothing until it has a token.", setup: tokens, hints: [commands] };
 
   const noBoard = !TOOLS_IN_SETTINGS.some((tool) => BOARD_READ[tool](values));
-  const view = (type: ViewType): Row => ({
+  const view = (type: ViewType): Hint => ({
     id: type,
-    icon: VIEWS[type].icon,
-    label: `Open ${type === "plan" ? VIEWS[type].label : `the ${VIEWS[type].label.toLowerCase()}`}`,
+    label: VIEWS[type].label,
     shortcut: shortcuts[VIEWS[type].page],
     // As the menu opens it: with my filters, and the view's own tools as I left them.
     run: () => {
@@ -85,42 +94,70 @@ function useNextSteps(): { words: string; rows: Row[] } | undefined {
   });
   return {
     words: meta.projects.length === 0 ? "The first read is under way. Your items show up as they come in." : "",
-    rows: [
+    setup: [
       ...tokens,
-      ...VIEW_TYPES.map(view),
-      commands,
       ...(noBoard ? [{ id: "boards", icon: Shuffle, label: "Switch on a board", note: "For the Board view", run: () => void navigate({ to: "/settings", search: settingsSearch("mapping") }) }] : []),
-      ai
-        ? { id: "agent", icon: Bot, label: "Ask the agent", note: "It drafts, you apply", run: showAgent }
-        : { id: "agent", icon: Bot, label: "Set up the agent", note: "Needs a chat model", run: () => void navigate({ to: "/settings", search: partSearch("ai", "chat") }) },
+      ...(ai ? [] : [{ id: "agent", icon: Bot, label: "Set up the agent", note: "Needs a chat model", run: () => void navigate({ to: "/settings", search: partSearch("ai", "chat") }) }]),
     ],
+    hints: [...VIEW_TYPES.map(view), commands],
   };
 }
 
 export function StartPage() {
   const next = useNextSteps();
+  // State, not a ref: the island is told once it's there.
+  const [logo, setLogo] = useState<HTMLElement | null>(null);
   return (
-    <div className="flex min-h-0 flex-1 overflow-y-auto">
-      <div className="m-auto flex w-full max-w-md flex-col items-center gap-10 px-6 py-8">
-        <h1 className="sr-only">Start</h1>
-        <MarkLine className="w-[min(18rem,70%)] max-h-[38vh] opacity-[0.07]" />
-        {next && (
-          <div className="flex w-full flex-col gap-4">
-            {next.words && <p className="text-center text-sm text-balance text-muted-foreground">{next.words}</p>}
-            <ul className="flex w-full flex-col gap-0.5">
-              {next.rows.map(({ id, icon: Icon, label, shortcut, note, run }) => (
+    <div data-slot="start-page" className="relative flex min-h-0 flex-1 overflow-hidden">
+      <h1 className="sr-only">Start</h1>
+      <IslandBackground logo={logo} />
+      <div aria-hidden data-slot="island-fades" className="pointer-events-none absolute inset-0" />
+      {/* Above the fades, so its red is the same in both themes. Its corners are the icon's own, 240 of 1024, which the sea lines bend around. */}
+      <span ref={setLogo} data-slot="start-logo" className="pointer-events-none absolute top-5 right-5 size-9 overflow-hidden rounded-[23.4375%]">
+        <Logo className="size-full" />
+      </span>
+      {next && (
+        // At the bottom; in a window too low for them they scroll.
+        <div className="absolute inset-x-0 bottom-0 flex max-h-full flex-col items-center gap-[13px] overflow-y-auto px-6 pt-6 pb-[26px]">
+          {/* On the page's own background, soft at its edges, as it can lie over the island. */}
+          {next.words && <p className="max-w-md rounded-md bg-background px-3 py-1 shadow-[0_0_14px_10px_var(--background)] text-center text-sm text-balance text-muted-foreground">{next.words}</p>}
+          {next.setup.length > 0 && (
+            <ul aria-label="To set up" className="flex flex-wrap justify-center gap-2">
+              {next.setup.map(({ id, icon: Icon, label, note, run }) => (
                 <li key={id}>
-                  <button type="button" onClick={run} className="flex min-h-9 w-full items-center gap-3 rounded-md px-2 py-1 text-left text-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                    <Icon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1">{label}</span>
-                    {shortcut ? <KeyCaps shortcut={shortcut} /> : note && <span className="shrink-0 text-xs text-muted-foreground">{note}</span>}
+                  <button
+                    type="button"
+                    onClick={run}
+                    className="flex min-h-7 items-center gap-2 rounded-md border bg-background pr-[11px] pl-[9px] text-left text-[12.5px] font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-[#111] dark:hover:bg-accent"
+                  >
+                    <Icon className="size-[15px] shrink-0 text-muted-foreground" />
+                    {label} <span className="font-normal text-muted-foreground">{note}</span>
                   </button>
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-      </div>
+          )}
+          <ul aria-label="Go to" className="flex flex-wrap justify-center gap-x-[22px] gap-y-2">
+            {next.hints.map(({ id, label, shortcut, run }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  onClick={run}
+                  aria-keyshortcuts={shortcut && shortcutAria(shortcut, isMac())}
+                  className="flex items-center gap-[7px] rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  {shortcut && (
+                    <span aria-hidden className="contents">
+                      <KeyCaps shortcut={shortcut} />
+                    </span>
+                  )}
+                  {label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

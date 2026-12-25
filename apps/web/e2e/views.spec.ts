@@ -41,7 +41,7 @@ const draftsHidden = (page: Page) => filters(page).getByRole("button", { name: "
 test.describe("opening views from their URLs", () => {
   test("the start page opens the graph", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("main").getByRole("button", { name: /^Open the graph/ }).click();
+    await page.getByRole("main").getByRole("button", { name: "Graph" }).click();
     await expect(page).toHaveURL(/\/views\/graph$/);
     await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
   });
@@ -1801,7 +1801,7 @@ test.describe("when things go wrong", () => {
     await page.goto(`/views/list?query=${search({ kinds: ["bug"] })}`);
     await expect(rows(page).first()).toBeVisible();
     await page.goto("/");
-    await page.getByRole("main").getByRole("button", { name: /^Open the list/ }).click();
+    await page.getByRole("main").getByRole("button", { name: "List" }).click();
     await expect(page).toHaveURL(/\/views\/list\?.*kinds/);
   });
 });
