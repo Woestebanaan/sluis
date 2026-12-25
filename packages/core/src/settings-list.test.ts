@@ -129,7 +129,6 @@ describe("the list of settings", () => {
       "ai.skills.enabled": true,
       "ai.skills.on": [],
       "ai.skills.askBeforeSaving": true,
-      "shortcuts.start": "mod+0",
       "shortcuts.graph": "mod+1",
       "shortcuts.board": "mod+2",
       "shortcuts.list": "mod+3",

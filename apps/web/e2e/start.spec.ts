@@ -208,7 +208,7 @@ test.describe("the pages' shortcuts", () => {
     test("open each page, also from the command menu and a field, and not from behind a dialog", async ({ page }) => {
       await page.goto("/");
       await expect(row(page, /^Graph$/)).toBeVisible();
-      for (const [key, address] of [["1", /\/views\/graph/], ["2", /\/views\/board/], ["3", /\/views\/list/], ["4", /\/views\/plan/], ["5", /\/activity/], ["7", /\/memories/], [",", /\/settings/], ["0", START]] as const) {
+      for (const [key, address] of [["1", /\/views\/graph/], ["2", /\/views\/board/], ["3", /\/views\/list/], ["4", /\/views\/plan/], ["5", /\/activity/], ["7", /\/memories/], [",", /\/settings/]] as const) {
         await page.keyboard.press(`Meta+${key}`);
         await expect(page).toHaveURL(address);
       }
@@ -230,6 +230,25 @@ test.describe("the pages' shortcuts", () => {
       await page.keyboard.press("Meta+1");
       await expect(page.getByRole("dialog", { name: /New item/ })).toBeVisible();
       await expect(page).toHaveURL(/\/views\/list/);
+    });
+
+    test("lead to the start page when their page is the one that's open", async ({ page }) => {
+      await page.goto("/views/list?focus=jira:SHOP-14");
+      await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+      for (const [key, address] of [["3", /\/views\/list/], ["5", /\/activity/], [",", /\/settings/]] as const) {
+        if (key !== "3") await page.keyboard.press(`Meta+${key}`);
+        await expect(page).toHaveURL(address);
+        await page.keyboard.press(`Meta+${key}`);
+        await expect(page).toHaveURL(START);
+      }
+      // And back again. The start page has no keys of its own.
+      await page.keyboard.press("Meta+3");
+      await expect(page).toHaveURL(/\/views\/list/);
+      await page.keyboard.press("Meta+0");
+      await expect(page).toHaveURL(/\/views\/list/);
+      await page.goto("/settings?section=shortcuts");
+      await expect(page.locator('[data-setting="shortcuts.graph"]')).toBeVisible();
+      await expect(page.locator('[data-setting="shortcuts.start"]')).toHaveCount(0);
     });
 
     test("show in the menu's tooltips", async ({ page }) => {

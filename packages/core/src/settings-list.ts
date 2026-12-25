@@ -185,7 +185,7 @@ const schedules = jobSchedulesSchema.shape;
 const pageShortcut = (page: ShortcutPage) =>
   setting({
     title: SHORTCUT_PAGE_LABELS[page],
-    description: `The keyboard shortcut that opens ${["start", "graph", "board", "list"].includes(page) ? `the ${SHORTCUT_PAGE_LABELS[page].toLowerCase()}` : SHORTCUT_PAGE_LABELS[page]}. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.`,
+    description: `The keyboard shortcut that opens ${["graph", "board", "list"].includes(page) ? `the ${SHORTCUT_PAGE_LABELS[page].toLowerCase()}` : SHORTCUT_PAGE_LABELS[page]}. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.`,
     schema: shortcutSchema.default(DEFAULT_SHORTCUTS[page]),
     examples: [DEFAULT_SHORTCUTS[page], "mod+shift+g"],
   });
@@ -662,7 +662,6 @@ export const SETTINGS = {
   // -------------------------------------------------------------------------
   // Keyboard shortcuts: the keys that open each page, in the menu's order.
   // -------------------------------------------------------------------------
-  "shortcuts.start": pageShortcut("start"),
   "shortcuts.graph": pageShortcut("graph"),
   "shortcuts.board": pageShortcut("board"),
   "shortcuts.list": pageShortcut("list"),

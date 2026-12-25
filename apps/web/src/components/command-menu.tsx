@@ -24,7 +24,8 @@
  *   Last, so they never stand before the items.
  *
  * It also listens for the pages' shortcuts (core's shortcuts.ts; Settings, Keyboard shortcuts),
- * each of which runs its page's command here, and shows them beside those commands.
+ * each of which runs its page's command here, and shows them beside those commands. The keys of
+ * the page that's open lead to the start page, as a click on its icon in the menu does (nav-menu.tsx).
  *
  * While AI is off nothing in it is for a model (CLAUDE.md, hard rule 10): no Memories, its
  * shortcut, Open memories.jsonc, Ask the agent, AI's parts that are, or a setting that is.
@@ -203,7 +204,7 @@ export function CommandMenu() {
       // Without the selected item, as from the menu: its details close.
       run: () => void navigate({ to: "/settings" }),
     },
-    { id: "start", label: "Start page", group: "Go to", icon: House, page: "start", keywords: ["home", "welcome", "get started", "connect", "begin"], run: () => void navigate({ to: "/" }) },
+    { id: "start", label: "Start page", group: "Go to", icon: House, keywords: ["home", "welcome", "get started", "connect", "begin"], run: () => void navigate({ to: "/" }) },
     // What the top bar's own buttons do: its Sync, and its two arrows.
     { id: "sync", label: "Sync now", group: "Run", icon: RefreshCw, keywords: ["refresh", "reload", "fetch"], run: startSync, ...(syncing ? { disabled: "Syncing now" } : {}) },
     { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
@@ -306,6 +307,7 @@ export function CommandMenu() {
   // A page's shortcut runs its command, from anywhere: also from this menu, which it closes, and from a field, where its
   // keys say nothing, unless they're Alt's, which write characters. What's read when a key is pressed is this render's.
   const shortcuts = usePageShortcuts();
+  const openPage = current ? VIEWS[current].page : SHORTCUT_PAGES.find((page) => pathname === `/${page}`);
   const commandOfKeys = (event: KeyboardEvent): MenuCommand | undefined => {
     const page = SHORTCUT_PAGES.find((one) => {
       const shortcut = shortcuts[one];
@@ -319,7 +321,8 @@ export function CommandMenu() {
     const command = commandOfKeys(event);
     if (!command) return;
     event.preventDefault();
-    run(command.run)();
+    // The keys of the page that's open leave it for the start page, as a click on its icon in the menu does.
+    run(command.page === openPage ? () => void navigate({ to: "/" }) : command.run)();
   };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => pressed.current(event);

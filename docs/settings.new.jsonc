@@ -405,11 +405,6 @@
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────────────────────────
 
-  // Start page
-  // The keyboard shortcut that opens the start page. Written as mod+1, where mod is ⌘ on a Mac
-  // and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
-  // "shortcuts.start": "mod+0",
-
   // Graph
   // The keyboard shortcut that opens the graph. Written as mod+1, where mod is ⌘ on a Mac and
   // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.

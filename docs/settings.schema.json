@@ -1590,16 +1590,6 @@
         24
       ]
     },
-    "shortcuts.start": {
-      "title": "Start page",
-      "description": "The keyboard shortcut that opens the start page. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
-      "default": "mod+0",
-      "type": "string",
-      "examples": [
-        "mod+0",
-        "mod+shift+g"
-      ]
-    },
     "shortcuts.graph": {
       "title": "Graph",
       "description": "The keyboard shortcut that opens the graph. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",

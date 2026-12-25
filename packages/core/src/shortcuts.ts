@@ -9,13 +9,12 @@
  */
 import { z } from "zod";
 
-/** The pages with a shortcut, in the menu's order, the start page first. A setting each: `shortcuts.<page>`. */
-export const SHORTCUT_PAGES = ["start", "graph", "board", "list", "planning", "activity", "terminals", "memories", "settings"] as const;
+/** The pages with a shortcut, in the menu's order. A setting each: `shortcuts.<page>`. The start page has none: the open page's own keys lead to it. */
+export const SHORTCUT_PAGES = ["graph", "board", "list", "planning", "activity", "terminals", "memories", "settings"] as const;
 export type ShortcutPage = (typeof SHORTCUT_PAGES)[number];
 
 /** What each page is called, in the settings. */
 export const SHORTCUT_PAGE_LABELS: Record<ShortcutPage, string> = {
-  start: "Start page",
   graph: "Graph",
   board: "Board",
   list: "List",
@@ -28,7 +27,6 @@ export const SHORTCUT_PAGE_LABELS: Record<ShortcutPage, string> = {
 
 /** The pages by number, in the menu's order, and Settings on the comma, as Mac apps have it. */
 export const DEFAULT_SHORTCUTS: Record<ShortcutPage, string> = {
-  start: "mod+0",
   graph: "mod+1",
   board: "mod+2",
   list: "mod+3",

@@ -1682,11 +1682,13 @@ lost, its canvas is hidden: an undrawn one is black. The shaders'
 constants and the drift rates are the look that was agreed, and what makes the motion loop: they
 aren't changed without asking.
 
-Clicking the page that's open in the menu on the left leaves it for the start page.
+Clicking the page that's open in the menu on the left leaves it for the start page, and so do that
+page's own keys.
 
 **Shortcuts** ("add shortcuts for every page", "make them configurable in the settingspage
-(settings.jsonc)"): ⌘1 to ⌘7 for Graph, Board, List, Planning, Activity, Terminals and Memories, ⌘0
-for the start page and ⌘, for Settings; Ctrl on Windows and Linux. Each is a setting,
+(settings.jsonc)"): ⌘1 to ⌘7 for Graph, Board, List, Planning, Activity, Terminals and Memories,
+and ⌘, for Settings; Ctrl on Windows and Linux. The start page has none (asked on 2026-12-25; it had
+⌘0): the keys of the page that's open lead to it. Each is a setting,
 `shortcuts.<page>`, written `mod+1`, where `mod` is ⌘ on a Mac and Ctrl elsewhere, or empty for
 none. Settings' section Keyboard shortcuts has a line for each: a click on its keys waits for
 others. Keys the app or its window has (⌘K, ⌘C, ⌘Q) and ones that would go off while typing are
