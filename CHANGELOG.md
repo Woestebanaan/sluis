@@ -34,6 +34,8 @@ shown beside it.
   issue's long id (`kaas-rs/kaas-consumer-canary#1024`) keeps to one line there, with its number always shown.
 - **New item from a card's + fits its window again.** Under an item with a long title the dialog ran out to the right,
   with **Save draft** out of sight. The title is cut off now, and so is a long file name.
+- **Run now works after a run failed.** Under **Settings**, **Background jobs**, it was greyed out until the job had
+  tried again by itself, minutes later. The job says when that is now.
 - **While AI is off, nothing of AI shows.** Without a chat model under **Settings**, **AI**, there's no Memories page,
   no Skills or MCP servers, no embeddings and no judge, and New terminal gives a terminal no MCP servers. AI's settings
   show only the chat model, which turns it on, and duplicate detection, which compares words then. Your memories,

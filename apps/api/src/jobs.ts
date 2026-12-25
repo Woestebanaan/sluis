@@ -32,6 +32,12 @@ export interface NotificationQueue {
   queueNotification(job: NotifyJob, key?: string): Promise<SyncRequest>;
 }
 
+/** What waits in one queue: runs for the worker, and when a run that failed is tried again. */
+export interface Waiting {
+  queued: number;
+  retryAt?: Date;
+}
+
 /** The settings page's jobs (PLAN.md section 12): start one now, put my schedules in place, and what waits. */
 export interface JobControl {
   runJob(key: RunnableJob): Promise<SyncRequest>;
@@ -39,8 +45,8 @@ export interface JobControl {
   stopJob(key: StoppableJob): Promise<JobStopStatus>;
   /** Puts the schedules in pg-boss, in the time zone. The worker reads them from the settings when it starts. */
   schedule(schedules: JobSchedules, timeZone: string): Promise<void>;
-  /** How many runs of each queue wait for the worker. */
-  queued(queues: readonly string[]): Promise<Map<string, number>>;
+  /** What waits in each queue. */
+  queued(queues: readonly string[]): Promise<Map<string, Waiting>>;
   /** When each scheduled job runs next, by queue. Pure arithmetic on the schedules: no query. */
   nextRuns(schedules: JobSchedules, timeZone: string): Map<string, Date>;
 }
@@ -88,6 +94,15 @@ export function latestScan(job: ItemScan, recorded: { scannedAt: Date; found: nu
   // Its own scan records itself before the judge answers, so it ends after the record.
   if (job.finishedAt !== undefined && Date.parse(job.finishedAt) >= recorded.scannedAt.getTime()) return job;
   return { state: "done", finishedAt: recorded.scannedAt.toISOString(), found: recorded.found };
+}
+
+/**
+ * What waits, from a queue's jobs that haven't started. One that failed waits minutes for its next
+ * try: it isn't about to run, and pg-boss takes another run beside it, so it doesn't count.
+ */
+function waitingOf(jobs: readonly Pick<JobWithMetadata, "state" | "startAfter">[], now: Date): Waiting {
+  const later = jobs.filter((job) => job.state === "retry" && job.startAfter > now).map((job) => job.startAfter.getTime());
+  return { queued: jobs.length - later.length, ...(later.length > 0 ? { retryAt: new Date(Math.min(...later)) } : {}) };
 }
 
 /** The most runs of one queue counted as waiting. A stately queue holds one; notifications can pile up. */
@@ -139,9 +154,9 @@ export function jobsOn(boss: PgBoss): Jobs {
     schedule: (schedules, timeZone) => reading("change the jobs' schedules", () => scheduleJobs(boss, schedules, timeZone)),
     queued: (queues) =>
       reading("read which jobs wait", async () => {
-        const counts = new Map<string, number>();
-        for (const queue of queues) counts.set(queue, (await boss.findJobs(queue, { queued: true, limit: QUEUED_COUNTED })).length);
-        return counts;
+        const waiting = new Map<string, Waiting>();
+        for (const queue of queues) waiting.set(queue, waitingOf(await boss.findJobs(queue, { queued: true, limit: QUEUED_COUNTED }), new Date()));
+        return waiting;
       }),
     nextRuns(schedules, timeZone) {
       const next = new Map<string, Date>();

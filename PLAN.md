@@ -768,7 +768,8 @@ idempotent and safe to retry.
 `packages/db/src/jobs.ts`). Every job with its icon (`components/job-icon.tsx`: the sync's arrows for
 `sync.poll`, with a small moon for `sync.full` and a small sun for `notify.daily`), what it does, when
 it runs, Running or Waiting, its last run (when, how long, and what it did, such as "Read 3, changed
-1.", or why it failed) and its next. **Run now** queues any of them but a scan (of one item) and
+1.", or why it failed) and its next. A run that failed says when it's tried again, and isn't one that
+waits: **Run now** starts another meanwhile. **Run now** queues any of them but a scan (of one item) and
 `notify` (about something). The scan of every open item says how far it got while it runs ("Running
 since 22:01, for 3 min: 312 of 1840 open items scanned.", `noteJobRun`), and has **Stop** in Run
 now's place (`POST /api/jobs/scanAll/stop`, which cancels its steps in pg-boss). The three on a clock can be changed and saved: how often the sync reads
