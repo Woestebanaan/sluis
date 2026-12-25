@@ -1,7 +1,8 @@
 # The product page
 
-What sluis is and where to get it, on one page, with recordings of the app itself. A prototype:
-it's published nowhere yet (`PLAN.md`, section 15, "The product page").
+What sluis is and where to get it, on one page, and twelve guides to using it on another
+(`guides.html`), with recordings of the app itself. A prototype: it's published nowhere yet
+(`PLAN.md`, section 15, "The product page").
 
 ```bash
 pnpm --filter @planner/website dev       # at localhost:5174
@@ -17,7 +18,7 @@ with a pointer drawn in. Record them again when what they show changes, and look
 1. Start the browser tests' four servers, as `webServer` in `apps/web/playwright.config.ts` has
    them: the api on 18080, the scripted model on 18099, the agent on 18090 and the built web app
    on 14173, each with its environment.
-2. Record, with an ffmpeg that has `libvpx-vp9` and `libwebp`. All nine take about six minutes.
+2. Record, with an ffmpeg that has `libvpx-vp9` and `libwebp`. All fourteen take about eleven minutes.
 
    ```bash
    pnpm --filter @planner/website record                  # all of them
@@ -31,6 +32,10 @@ with a pointer drawn in. Record them again when what they show changes, and look
 
 - Its words have to be true of the version it links to. GitHub's items and the pages' shortcuts
   came after 0.71.0: they need the release that has them.
+- The guides name the app's buttons and settings in bold. When one gets another name, or a step
+  goes another way, change it in `src/guides.tsx`.
+- "Have a poke around first" has the commands of the README's step 2. Tried on 2026-12-25 on a
+  fresh clone of `main`.
 - The lines under Get sluis say how each system's download stands: the Mac has none yet, and
   Windows' installer isn't signed.
 - `https://woestebanaan.github.io/sluis` serves the apt and dnf repositories

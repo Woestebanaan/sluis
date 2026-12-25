@@ -1,5 +1,5 @@
 /**
- * One of the page's recordings of the app (PLAN.md section 15, "The product page"), made by
+ * One of the website's recordings of the app (PLAN.md section 15, "The product page"), made by
  * scripts/record.mjs: a silent video that repeats while it's in view, with its last frame as the
  * still. It plays by itself unless the system asks for less motion, and has a button to stop it
  * either way.
@@ -16,6 +16,11 @@ const SIZES = {
   draft: [1600, 1000],
   terminal: [1600, 1000],
   commands: [1600, 1000],
+  connect: [1600, 1000],
+  filter: [1600, 1000],
+  create: [1600, 1000],
+  model: [1600, 1000],
+  shortcut: [1600, 1000],
   duplicates: [896, 1394],
   agent: [784, 1366],
 } as const;

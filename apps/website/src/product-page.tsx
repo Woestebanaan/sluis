@@ -4,24 +4,17 @@
  * be true of the version it's published with: README.md in this folder lists what to look at.
  */
 import { ArrowDown, ArrowUpRight } from "lucide-react";
-import type { ReactNode } from "react";
-import logo from "../../../docs/logo.svg";
 import { Clip } from "./clip.tsx";
 import { Island } from "./island.tsx";
+import { Bar, BottomLinks, Key, REPOSITORY, WIDTH } from "./parts.tsx";
 import { Views } from "./views.tsx";
 
-const REPOSITORY = "https://github.com/Woestebanaan/sluis";
 const RELEASE = `${REPOSITORY}/releases/latest`;
 const BUILD_ON_A_MAC = `${REPOSITORY}#15-build-the-desktop-app-on-a-mac-windows-installer-and-linuxs-packages`;
 
 const BAND = "px-[max(5vw,1rem)] py-[clamp(4rem,9vw,8rem)]";
-const WIDTH = "mx-auto w-full max-w-[1240px]";
 const TITLE = "text-[clamp(2rem,4.4vw,3.25rem)]";
 const LEAD = "mt-5 max-w-[60ch] text-[17px] leading-relaxed";
-
-function Key({ children }: { children: ReactNode }) {
-  return <kbd className="inline-grid h-8 min-w-8 place-items-center rounded-md border border-b-2 border-line bg-page px-2 font-sans text-sm font-medium">{children}</kbd>;
-}
 
 function Top() {
   return (
@@ -31,24 +24,7 @@ function Top() {
       {/* On a phone the island stands over the words: its sea ends before them. */}
       <div className="absolute inset-x-0 top-[32%] h-[14.5%] bg-linear-to-t from-red to-transparent sm:hidden" />
       <div className="relative px-[max(5vw,1rem)]">
-        <nav aria-label="Page" className={`${WIDTH} flex h-20 items-center gap-6 text-[15px] font-medium`}>
-          <a href="#top" className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
-            <img src={logo} alt="" className="size-9 rounded-[9px] ring-1 ring-cream/40" />
-            sluis
-          </a>
-          <a href="#views" className="ml-auto hidden py-3 hover:underline sm:block">
-            Views
-          </a>
-          <a href="#agent" className="hidden py-3 hover:underline sm:block">
-            Agent
-          </a>
-          <a href="#download" className="py-3 hover:underline max-sm:ml-auto">
-            Download
-          </a>
-          <a href={REPOSITORY} className="py-3 hover:underline">
-            GitHub
-          </a>
-        </nav>
+        <Bar home="" />
         <div className={`${WIDTH} pt-[clamp(15rem,58vw,18rem)] pb-14 sm:pt-[clamp(4rem,10vh,8rem)] sm:pb-20`}>
           <h1 className="max-w-[13ch] text-[clamp(2.6rem,6.2vw,4.75rem)] sm:max-w-[11ch]">All your work items on one map</h1>
           <p className="mt-6 max-w-[42ch] text-lg leading-relaxed sm:max-lg:max-w-[30ch]">sluis is a desktop app that puts Jira, Azure DevOps and GitHub side by side, and shows how their work hangs together.</p>
@@ -56,7 +32,13 @@ function Top() {
             <a href="#download" className="inline-flex h-12 items-center gap-2 rounded-full bg-cream px-6 font-semibold text-deep hover:bg-white">
               Get sluis <ArrowDown className="size-4" aria-hidden />
             </a>
-            <span className="text-[15px]">Free and open source, for Windows, Linux and macOS</span>
+            <span className="text-[15px]">
+              Free, and{" "}
+              <a href="#source" className="underline decoration-cream/50 underline-offset-4 hover:decoration-cream">
+                open source
+              </a>
+              , down to this island
+            </span>
           </div>
         </div>
       </div>
@@ -74,8 +56,16 @@ const KEPT = [
   ["It runs on your computer", "One app with its own database in a folder. There's no server of ours and no account to make."],
   ["Reading and writing have separate tokens", "Give it only the one that reads, and it can change nothing. Both are encrypted, with keys kept outside the database."],
   ["AI is off until you choose a model", "Any server that speaks OpenAI's API, one on your own machine too. Without a model there's no trace of AI in the app."],
-  ["You can read every line of it", "sluis is open source under Apache 2.0, and so is everything it's built from, under licences as free."],
 ] as const;
+
+const OPEN = [
+  { does: "Read it", why: "The code, the plan and a log of why things are the way they are.", action: "Browse the source", href: REPOSITORY },
+  { does: "Grumble about it", why: "Something broken, missing or just odd? Say so, no form to fill in.", action: "Open an issue", href: `${REPOSITORY}/issues/new` },
+  { does: "Run off with it", why: "Fork it, bend it to your own work, use it at your job. Apache 2.0 is fine with all of that.", action: "Read the licence", href: `${REPOSITORY}/blob/main/LICENSE` },
+] as const;
+
+/** README.md's first run (step 2), which reads the recorded sample data. */
+const FIRST_RUN = [`git clone ${REPOSITORY}`, "cd sluis", "pnpm install", "cp .env.example .env", "pnpm dev"];
 
 const SYSTEMS = [
   { name: "Windows", what: "An installer for 64-bit Windows 10 and 11. It isn't signed yet, so Windows asks before it runs.", action: "Get the installer", href: RELEASE },
@@ -92,6 +82,13 @@ export function ProductPage() {
           <div className={WIDTH}>
             <h2 className={`${TITLE} mb-8 max-w-[20ch]`}>The same work, four ways to look at it</h2>
             <Views />
+            <p className="mt-8 text-soft">
+              How each of them works is in the{" "}
+              <a href="guides.html" className="font-semibold text-ink underline underline-offset-4">
+                guides
+              </a>
+              , a short recording and a few steps at a time.
+            </p>
           </div>
         </section>
 
@@ -171,7 +168,7 @@ export function ProductPage() {
         <section className={`${BAND} bg-page`}>
           <div className={WIDTH}>
             <h2 className={`${TITLE} max-w-[18ch]`}>Your work stays yours</h2>
-            <dl className="mt-10 grid gap-x-14 sm:grid-cols-2">
+            <dl className="mt-10 grid gap-x-14 lg:grid-cols-3">
               {KEPT.map(([title, text]) => (
                 <div key={title} className="border-t border-line py-7">
                   <dt className="text-xl font-semibold tracking-tight">{title}</dt>
@@ -179,6 +176,35 @@ export function ProductPage() {
                 </div>
               ))}
             </dl>
+          </div>
+        </section>
+
+        <section id="source" className={`${BAND} bg-field`}>
+          <div className={`${WIDTH} grid grid-cols-[minmax(0,1fr)] gap-x-14 gap-y-12 lg:grid-cols-2`}>
+            <div>
+              <h2 className={TITLE}>It's open source. Help yourself.</h2>
+              <p className={`${LEAD} text-soft`}>
+                sluis began as one person's own planner, and it still is one. It turned out handy enough to leave the gate open, so the whole thing is on GitHub. No paid version, no “contact sales”.
+              </p>
+              <div className="mt-10">
+                <h3 className="font-semibold">Have a poke around first</h3>
+                <p className="mt-1 max-w-[60ch] text-soft">It starts on made-up work items, so you need no token and can't break anything. You do need Node 22.13 or newer, and pnpm. Then open localhost:5173.</p>
+                <pre className="mt-4 overflow-x-auto rounded-xl bg-night p-5 text-sm leading-7 text-cream" tabIndex={0} aria-label="Commands to run sluis from its source">
+                  <code>{FIRST_RUN.join("\n")}</code>
+                </pre>
+              </div>
+            </div>
+            <ul className="lg:mt-2">
+              {OPEN.map(({ does, why, action, href }) => (
+                <li key={does} className="border-t border-line py-7 last:border-b">
+                  <h3 className="text-2xl font-bold tracking-tight">{does}</h3>
+                  <p className="mt-2 max-w-[52ch] text-soft">{why}</p>
+                  <a href={href} className="mt-2 inline-flex items-center gap-1.5 py-2 font-semibold text-red underline-offset-4 hover:underline dark:text-ink">
+                    {action} <ArrowUpRight className="size-4" aria-hidden />
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
       </main>
@@ -198,17 +224,8 @@ export function ProductPage() {
               </li>
             ))}
           </ul>
-          <div className="mt-10 flex flex-wrap gap-x-8 gap-y-2 border-t border-cream/35 pt-8 text-[15px]">
-            <a href={REPOSITORY} className="py-2 underline-offset-4 hover:underline">
-              Source on GitHub
-            </a>
-            <a href={`${REPOSITORY}/blob/main/CHANGELOG.md`} className="py-2 underline-offset-4 hover:underline">
-              What's new
-            </a>
-            <a href={`${REPOSITORY}#getting-started`} className="py-2 underline-offset-4 hover:underline">
-              Guide
-            </a>
-            <p className="py-2 sm:ml-auto">Recorded in the app, on made-up work items and a scripted model.</p>
+          <div className="mt-10">
+            <BottomLinks />
           </div>
         </div>
       </footer>

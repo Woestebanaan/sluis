@@ -127,6 +127,31 @@ async function terminalsOn(page) {
   if (!answer.ok()) throw new Error(`Couldn't switch the pretend cluster on: ${await answer.text()}`);
 }
 
+const setting = (page, id) => page.locator(`[data-setting="${id}"]`);
+/** Fills one setting in by hand and saves it with Enter. */
+async function fillIn(page, hand, id, text) {
+  await hand.click(setting(page, id).getByRole("textbox").first(), { ms: 550 });
+  await hand.type(text);
+  await wait(200);
+  await page.keyboard.press("Enter");
+  await wait(500);
+}
+/** settings.jsonc without the lines that start with one of these. */
+async function without(page, ...starts) {
+  const { lines } = await (await page.request.get(`${API}/__test/settings-file`)).json();
+  const kept = Object.fromEntries(Object.entries(lines).filter(([id]) => !starts.some((start) => id.startsWith(start))));
+  const answer = await page.request.post(`${API}/__test/settings-file`, { data: { text: JSON.stringify(kept) } });
+  if (!answer.ok()) throw new Error(`Couldn't write the settings: ${await answer.text()}`);
+}
+/** As a sluis that reads real tools: the settings page says over every part when it's on sample data. */
+async function asOnRealTools(page) {
+  await page.route("**/api/settings", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), sampleData: false } });
+  });
+}
+
 /**
  * Each clip: where it starts, what's ready before the recording, and what's done in it. `only`
  * is the part of the window it shows, as the element that part is, and `width` the video's width
@@ -287,6 +312,110 @@ const CLIPS = {
       await wait(2300);
     },
   },
+  // The guides' own (src/guides.tsx).
+  connect: {
+    start: "/",
+    width: 1600,
+    from: { x: 700, y: 330 },
+    before: async (page) => {
+      await without(page, "connections.", "mapping.");
+      const gone = await page.request.delete(`${API}/api/secrets/azure-devops.read`);
+      if (!gone.ok()) throw new Error(`Couldn't take the sample's token out: ${await gone.text()}`);
+      await asOnRealTools(page);
+    },
+    play: async (page, hand) => {
+      await wait(700);
+      await hand.click(page.getByRole("main").getByRole("button", { name: /^Connect Azure DevOps/ }));
+      await setting(page, "connections.azureDevOps.organization").waitFor();
+      await wait(1000);
+      await fillIn(page, hand, "connections.azureDevOps.organization", "example");
+      await fillIn(page, hand, "connections.azureDevOps.projects", "Phoenix");
+      const slot = setting(page, "connections.azureDevOps.readToken");
+      await hand.click(slot.getByRole("button", { name: "Add azure-devops.read" }));
+      await wait(500);
+      await hand.type("not-a-real-token");
+      await wait(400);
+      await hand.click(slot.getByRole("button", { name: "Save in Secrets" }));
+      await wait(2600);
+    },
+  },
+  filter: {
+    start: "/views/list",
+    width: 1600,
+    from: { x: 420, y: 420 },
+    play: async (page, hand) => {
+      await wait(500);
+      await hand.click(page.getByRole("button", { name: "Filter", exact: true }));
+      await wait(500);
+      await hand.click(page.getByRole("option", { name: /^Kind/ }), { ms: 450 });
+      await wait(500);
+      await hand.click(page.getByRole("option", { name: "Bug", exact: true }), { ms: 500 });
+      await wait(700);
+      await page.keyboard.press("Escape");
+      await wait(1300);
+      await hand.click(page.getByRole("button", { name: "Query", exact: true }), { ms: 600 });
+      await wait(700);
+      await page.keyboard.press("Control+a");
+      await hand.type("assignee = me and status != done");
+      await wait(300);
+      await page.keyboard.press("Enter");
+      await wait(2400);
+    },
+  },
+  create: {
+    start: "/views/list",
+    width: 1600,
+    from: { x: 640, y: 560 },
+    play: async (page, hand) => {
+      await wait(500);
+      await page.keyboard.press("Meta+k");
+      await wait(400);
+      await hand.type("new item");
+      await wait(600);
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "New item" });
+      await dialog.getByRole("textbox", { name: "Title" }).waitFor();
+      await wait(800);
+      await hand.type("Show stored cards at checkout");
+      await page.keyboard.press("Enter"); // on to the description
+      await wait(300);
+      await hand.type("Pay again without typing the card's number.");
+      await wait(500);
+      await hand.click(dialog.getByRole("button", { name: "Save draft" }), { ms: 800 });
+      await wait(1700);
+      await hand.click(details(page).getByRole("group", { name: "Actions" }).getByRole("button", { name: /^(Apply|Create)/ }).first(), { ms: 900 });
+      await wait(2600);
+    },
+  },
+  model: {
+    start: "/settings?section=ai&part=chat",
+    width: 1600,
+    from: { x: 760, y: 560 },
+    before: (page) => without(page, "ai.chat."),
+    play: async (page, hand) => {
+      await wait(700);
+      await fillIn(page, hand, "ai.chat.address", "http://127.0.0.1:18099/v1");
+      await wait(900);
+      await hand.click(page.getByRole("combobox", { name: "Chat model: name", exact: true }), { ms: 700 });
+      await wait(500);
+      await hand.click(page.getByRole("option").first(), { ms: 400 });
+      await wait(2800);
+    },
+  },
+  shortcut: {
+    start: "/settings?section=shortcuts",
+    width: 1600,
+    from: { x: 720, y: 520 },
+    play: async (page, hand) => {
+      await wait(500);
+      await hand.click(setting(page, "shortcuts.board").getByRole("button", { name: /^Board/ }).first(), { ms: 800 });
+      await wait(1100);
+      await page.keyboard.press("Meta+Shift+B");
+      await wait(1700);
+      await page.keyboard.press("Meta+Shift+B");
+      await wait(2300);
+    },
+  },
 };
 
 async function record(browser, name, clip) {
@@ -326,11 +455,11 @@ async function record(browser, name, clip) {
     await clip.play(page, hand);
   } catch (error) {
     await page.screenshot({ path: path.join(tmpdir(), `sluis-clip-${name}-failed.png`) });
+    await context.close(); // no more frames for the folder that goes
     rmSync(folder, { recursive: true });
     throw error;
-  } finally {
-    await session.send("Page.stopScreencast");
   }
+  await session.send("Page.stopScreencast");
   const ended = Date.now() / 1000;
   await context.close();
 

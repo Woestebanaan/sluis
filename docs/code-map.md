@@ -888,7 +888,8 @@ with `shell/` is in `apps/desktop`; the others are in `apps/desktop/shell/src-ta
 ## The product page
 
 `apps/website` (`PLAN.md` section 15, "The product page"), no part of the app: `src/product-page.tsx`
-has its sections and words, `views.tsx` the four views, `clip.tsx` a recording, `island.tsx` the
+has its sections and words, `guides.tsx` the twelve guides (its second page, `guides.html`),
+`parts.tsx` what the two share, `views.tsx` the four views, `clip.tsx` a recording, `island.tsx` the
 start page's island in the icon's colours, and `scripts/record.mjs` makes `public/clips` from the
 web app on the browser tests' servers. Its `README.md` says how.
 

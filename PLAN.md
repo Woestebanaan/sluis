@@ -1703,9 +1703,19 @@ Asked on 2026-12-24: "a prototype of a product page with Gifs / animations of Sl
 published nowhere yet. The icon's red and cream are its fields, with the start page's island at its
 top in those colours, drawn by the app's own `lib/island-background.ts`. Then the four views, a
 draft and Apply, duplicates beside the agent, terminals, the command menu, what stays on the
-machine, and a line for each system's download.
+machine, that it's open source, and a line for each system's download.
 
-What it shows of the app is recorded in the app, never drawn: nine silent WebM videos of 6 to 11
+**Open source, said casually** (asked on 2026-12-25: "brand Sluis (casually) as an opensource tool").
+"It's open source. Help yourself": the code, an issue and the licence as three things to do, and
+the README's first run on sample data as commands to copy. It promises only what's so: Apache 2.0, a
+public repository with its issues open, and no paid version. It doesn't ask for pull requests, as
+nothing says yet how those are handled.
+
+**The guides** (asked on 2026-12-25: "documentation with guides with gifs") are the website's second
+page, `guides.html`: twelve, each one thing to do, with a recording of it in the app and a few steps
+in the app's own names. Setting sluis up in full stays in README.md, which they link to.
+
+What it shows of the app is recorded in the app, never drawn: fourteen silent WebM videos of 6 to 14
 seconds, by `scripts/record.mjs`, on the browser tests' sample data and scripted model, so none
 shows a real item, person or token. A video plays while it's in view and has a button to stop it;
 under the system's reduced-motion setting it waits for that button, on its last frame. The page has
