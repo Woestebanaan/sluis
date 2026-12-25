@@ -1626,6 +1626,30 @@ the web / kubernetes implementation." So: **go on, and the app replaces the clus
 - **What's next** is in PLAN.md under milestone 26, in order. The cluster keeps running until the
   app has changed a tool and holds the data: production is the only sluis that has done both.
 
+## The start page's island without a graphics card
+
+Measured on 2026-12-25 in WebKitGTK 2.52.6 on Ubuntu 24.04, in a container with 4 cores and no
+graphics card (under Xvfb), with the renderer alone on a page: the CPU of all of WebKit's processes
+over 8 seconds, from 4 seconds after the page opened.
+
+| Window | Hardware acceleration | Moving, before | Standing still | As it is now |
+| --- | --- | --- | --- | --- |
+| 1280 x 820 | always | 1.60 cores | 0.00 | 0.00 |
+| 1280 x 820 | never | 1.33 cores | not measured | 0.00 |
+| 1900 x 1150 | always | not measured | not measured | 0.00 |
+| 500 x 360 | always | not measured | not measured | 0.31 cores |
+
+- **WebKit doesn't say that it draws in software**: the renderer's name reads "Apple GPU", and
+  `failIfMajorPerformanceCaveat` gives a context all the same. Chromium 1243 gives one too, with
+  SwiftShader. So asking for a second context tells nothing, and the renderer times itself.
+- **One frame**, waited for by reading a pixel back: 4 to 7 ms at 500 x 360, 17 to 32 ms at
+  1280 x 820, 31 to 47 ms at 1900 x 1150. In Chromium, after its first: 14 to 21, 70 to 111 and
+  123 to 222 ms.
+- **What it does**: it times its first 8 frames, and stands still from then on if the fastest took
+  more than 8 ms. A small window drawn in software stays under that and moves, for a third of a core.
+- **Not measured**: a computer with a graphics card, a Mac or Windows. If the island stands still on
+  one that has a card, `TOO_SLOW` in `apps/web/src/lib/island-background.ts` is too low.
+
 ## Still open
 
 - ~~**A duplicate scan** end to end, with an embeddings server through a port-forward.~~

@@ -305,7 +305,7 @@ test("the outline stays put while the chart scrolls sideways", async ({ page }) 
 
 test("the command menu opens Planning", async ({ page }) => {
   await page.goto("/views/list");
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "Planning" }).click();
   await expect(page).toHaveURL(/\/views\/plan/);
   await expect(chart(page)).toBeVisible();

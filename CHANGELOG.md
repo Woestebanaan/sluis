@@ -21,9 +21,13 @@ shown beside it.
 - **How to get a token, where you need one.** Under **Settings**, **Connections**, each token of GitHub, Jira and Azure
   DevOps has **How to get it**: the tool's page to open, what to tick there, and what else it needs.
 - **A start page.** sluis opens on it, and it shows whenever no page is open: how to connect a tool while none is, and
-  where to go next once one is. Click the open page's icon in the menu to go back to it.
-- **Every page has a keyboard shortcut:** ⌘1 to ⌘7 in the menu's order, ⌘0 for the start page and ⌘, for Settings (Ctrl on
-  Windows and Linux). Change them in **Settings**, **Keyboard shortcuts**, or in `settings.jsonc`.
+  where to go next once one is. Behind it lies an island that slowly changes shape; it stands still if your system is
+  set to reduce motion. Click the open page's icon in the menu, or press its shortcut, to go back to it.
+- **Every page has a keyboard shortcut:** ⌘1 to ⌘7 in the menu's order and ⌘, for Settings (Ctrl on Windows
+  and Linux). Pressed again, it goes to the start page.
+- **Every keyboard shortcut can be changed**, the pages' and the others: search, find, filter, collapse the details,
+  go back, go forward, and save or send. Select one under **Settings**, **Keyboard shortcuts**, and press other keys,
+  or write it in `settings.jsonc`. On a Mac they go by ⌘ only: Ctrl+K, Ctrl+B and Ctrl+Enter no longer do the same.
 - **A long title stays inside its card in the graph.** On a Mac and on Linux a title of more than two lines ran
   out of its card, with its tags and its id over the card below. It's cut to two lines, as on Windows, and a GitHub
   issue's long id (`kaas-rs/kaas-consumer-canary#1024`) keeps to one line there, with its number always shown.

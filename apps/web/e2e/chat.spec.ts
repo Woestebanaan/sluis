@@ -400,7 +400,7 @@ test("the command menu asks the agent, which expands and answers", async ({ page
   await page.goto("/views/list");
   const panel = page.getByRole("complementary", { name: "Agent" });
   await expect(panel).toHaveAttribute("data-state", "collapsed");
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   const menu = page.getByRole("dialog", { name: "Search or run a command" });
   await menu.getByRole("combobox").fill("Find checkout");
   await menu.getByRole("option", { name: "Ask the agent “Find checkout”" }).click();
@@ -481,7 +481,7 @@ test("/clear starts a new conversation, keeps the last one in the history, and a
   await expect(panel.locator("[data-role=user]")).toContainText("Find checkout");
 
   // From the command menu too.
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   const menu = page.getByRole("dialog", { name: "Search or run a command" });
   await menu.getByRole("combobox").fill("/clear");
   await menu.getByRole("option", { name: "Ask the agent “/clear”" }).click();
@@ -649,7 +649,7 @@ test("the command menu's question queues behind an answer that's still coming", 
   await page.goto("/views/list");
   const panel = await ask(page, "Find checkout");
   await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   const menu = page.getByRole("dialog", { name: "Search or run a command" });
   await menu.getByRole("combobox").fill("List my items");
   await menu.getByRole("option", { name: "Ask the agent “List my items”" }).click();

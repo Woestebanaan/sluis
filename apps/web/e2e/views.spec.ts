@@ -41,7 +41,7 @@ const draftsHidden = (page: Page) => filters(page).getByRole("button", { name: "
 test.describe("opening views from their URLs", () => {
   test("the start page opens the graph", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("main").getByRole("button", { name: /^Open the graph/ }).click();
+    await page.getByRole("main").getByRole("button", { name: "Graph" }).click();
     await expect(page).toHaveURL(/\/views\/graph$/);
     await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
   });
@@ -1416,7 +1416,7 @@ test.describe("back and forward", () => {
 
 /** The command menu, from the search field in the top bar. */
 async function openCommandMenu(page: Page) {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await expect(commandMenu(page)).toBeVisible();
   return commandMenu(page);
 }
@@ -1513,7 +1513,8 @@ test.describe("the command menu", () => {
       ["settings ai", /^Settings: AI$/],
     ] as const) {
       await menu.getByRole("combobox").fill(typed);
-      await expect(menu.getByRole("option", { name: option }), typed).toBeVisible();
+      // The first: a shortcut's setting has its command's name, and comes after it.
+      await expect(menu.getByRole("option", { name: option }).first(), typed).toBeVisible();
     }
     await expect(menu).not.toContainText("Type for every other command");
 
@@ -1556,8 +1557,8 @@ test.describe("the command menu", () => {
     // Nowhere to go back to yet: it says so, and can't be picked.
     let menu = await openCommandMenu(page);
     await menu.getByRole("combobox").fill("go back");
-    await expect(menu.getByRole("option", { name: /^Go back/ })).toHaveAttribute("aria-disabled", "true");
-    await expect(menu.getByRole("option", { name: /^Go back/ })).toContainText("Nothing to go back to");
+    await expect(menu.getByRole("option", { name: /^Go back/ }).first()).toHaveAttribute("aria-disabled", "true");
+    await expect(menu.getByRole("option", { name: /^Go back/ }).first()).toContainText("Nothing to go back to");
 
     await menu.getByRole("combobox").fill("sync");
     await menu.getByRole("option", { name: "Sync now", exact: true }).click();
@@ -1801,7 +1802,7 @@ test.describe("when things go wrong", () => {
     await page.goto(`/views/list?query=${search({ kinds: ["bug"] })}`);
     await expect(rows(page).first()).toBeVisible();
     await page.goto("/");
-    await page.getByRole("main").getByRole("button", { name: /^Open the list/ }).click();
+    await page.getByRole("main").getByRole("button", { name: "List" }).click();
     await expect(page).toHaveURL(/\/views\/list\?.*kinds/);
   });
 });

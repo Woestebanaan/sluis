@@ -178,7 +178,7 @@ pnpm dev
 ```
 
 and open <http://localhost:5173>. A new data folder starts with nothing connected: the background jobs wait, and
-the app opens on a start page with a row for each tool to connect.
+the app opens on a start page with a button for each tool to connect.
 
 **c. Set your connections.** Select the gear at the bottom of the menu to open **Settings**. The settings are one
 list to scroll: **Connections**, **Mapping**, **AI**, **Terminals**, **Keyboard shortcuts**, **Planning**, **Notifications** and **Background jobs**. The menu

@@ -47,12 +47,11 @@ const patch = (body: unknown): RequestInit => ({ ...post(body), method: "PATCH" 
 /** A change of the settings as the window makes it: lines to write, by id, and ids to take out. */
 const change = (desktop: RunningDesktop, body: { set?: Record<string, unknown>; reset?: string[] }) => ask(desktop, "/api/settings", patch(body));
 const settingsOf = (desktop: RunningDesktop) => json<SettingsView>(desktop, "/api/settings");
-/** A chat model's lines. While none is set AI is off, and the routes that are for a model answer 409 (CLAUDE.md, hard rule 10). */
-const CHAT_MODEL = { "ai.chat.address": "http://127.0.0.1:9/v1", "ai.chat.model": "a-model" } as const;
-/** Turns AI on, as setting a chat model in the window does: chats, memories and skills answer from then on. */
-const turnAiOn = async (desktop: RunningDesktop) => expect((await change(desktop, { set: CHAT_MODEL })).status).toBe(200);
 /** A secret saved as Settings › Secrets saves it. The value is a word that opens nothing. */
 const saveSecret = (desktop: RunningDesktop, name: string, use: "read" | "write", value = "not-a-real-token") => ask(desktop, `/api/secrets/${name}`, put({ value, use }));
+/** Turns AI on, as setting a chat model does: the chats, the memories and the skills aren't answered without one (CLAUDE.md, hard rule 10). Nothing listens at the address. */
+const CHAT_MODEL = { "ai.chat.address": "http://127.0.0.1:9/v1", "ai.chat.model": "a-model" };
+const turnAiOn = async (desktop: RunningDesktop) => expect((await change(desktop, { set: CHAT_MODEL })).status).toBe(200);
 const settingsFile = (folder: string) => path.join(folder, "settings.jsonc");
 /** The lines settings.jsonc holds, without the one that names its schema. Nothing while there's no file. */
 function linesIn(folder: string): Record<string, unknown> {
@@ -641,9 +640,9 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     const folder = options("reset-skills").folder;
     const skill = path.join(folder, "skills", "web", "SKILL.md");
     try {
+      await turnAiOn(desktop);
       mkdirSync(path.dirname(skill), { recursive: true });
       writeFileSync(skill, "---\nname: web\ndescription: Web pages.\n---\n\nRead it.\n");
-      await turnAiOn(desktop);
       expect((await json<SkillsView>(desktop, "/api/skills")).skills).toMatchObject([{ name: "web", description: "Web pages." }]);
       expect((await change(desktop, { set: { "ai.skills.on": ["web"], "ai.skills.askBeforeSaving": false, "planning.days": "working" } })).status).toBe(200);
       expect((await ask(desktop, "/api/skills/web/use", { method: "POST" })).status).toBe(200);

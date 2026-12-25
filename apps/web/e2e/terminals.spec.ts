@@ -891,15 +891,25 @@ test.describe("Terminals", () => {
     await page.keyboard.press("Enter");
     await expect(screen(page)).toContainText("one");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // With ⌘ it's the app's, there as anywhere.
-    await page.keyboard.press("Meta+k");
-    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
+  test.describe("on a Mac", () => {
+    test.use({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15" });
+
+    test("a key pressed with ⌘ is the app's, in the terminal as anywhere", async ({ page, request }) => {
+      await switchOn(request);
+      await open(page);
+      await start(page);
+      await screen(page).click();
+      await page.keyboard.press("Meta+k");
+      await expect(page.getByRole("dialog")).toBeVisible();
+    });
   });
 
   test("the command menu has Terminals and New terminal while they're on", async ({ page, request }) => {
     await switchOn(request);
     await open(page, "/views/list");
-    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.press("Control+k");
     await page.getByRole("combobox").fill("new terminal");
     await page.getByRole("option", { name: "New terminal", exact: true }).click();
     await expect(dialog(page)).toBeVisible();

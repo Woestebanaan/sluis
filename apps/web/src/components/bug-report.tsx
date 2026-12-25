@@ -31,6 +31,7 @@ import { useMeta } from "@/lib/queries";
 import { recentErrors } from "@/lib/recent-errors";
 import { copyImage, copyText, takeScreenshot, withBoxes, type Screenshot as Taken } from "@/lib/screenshot";
 import type { Box } from "@/lib/screenshot-boxes";
+import { useSendKeys } from "@/lib/shortcuts";
 import { titleBar } from "@/lib/title-bar";
 
 /** The report's screenshot: none asked for yet in a new report, being taken, taken (with the boxes drawn on it), failed, or removed. */
@@ -190,7 +191,7 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
   });
   const taken = shot.state === "taken" ? shot : undefined;
   const address = issueAddress(fields, details, taken !== undefined);
-  const shortcut = `${isMac() ? "⌘" : "Ctrl+"}Enter`;
+  const send = useSendKeys();
 
   const set = (name: keyof BugReportFields) => (event: { target: { value: string } }) => {
     const value = event.target.value;
@@ -240,7 +241,7 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
         happenedRef.current?.focus();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        if (send.pressed(event)) {
           event.preventDefault();
           linkRef.current?.click();
         }
@@ -268,10 +269,12 @@ function BugReportDialog({ fields, setFields, shot, take, remove, setBoxes, disc
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="bug-happened">What happened?</Label>
-          <Textarea id="bug-happened" ref={happenedRef} value={fields.happened} onChange={set("happened")} placeholder="Describe the problem you saw" className="min-h-20" aria-describedby="bug-shortcut" />
-          <p id="bug-shortcut" className="text-xs text-muted-foreground">
-            {shortcut} opens GitHub's issue form.
-          </p>
+          <Textarea id="bug-happened" ref={happenedRef} value={fields.happened} onChange={set("happened")} placeholder="Describe the problem you saw" className="min-h-20" aria-describedby={send.words ? "bug-shortcut" : undefined} />
+          {send.words && (
+            <p id="bug-shortcut" className="text-xs text-muted-foreground">
+              {send.words} opens GitHub's issue form.
+            </p>
+          )}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">

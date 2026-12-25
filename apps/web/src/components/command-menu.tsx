@@ -1,6 +1,6 @@
 /**
- * The command menu, from the search field in the top bar, Ctrl/⌘+K or "/": one place to
- * find work items, to get around and to start every command. Opened with nothing typed, it
+ * The command menu, from the search field in the top bar or its shortcuts (Ctrl/⌘+K and "/" to
+ * start with; Settings, Keyboard shortcuts, as all of them are): one place to find work items, to get around and to start every command. Opened with nothing typed, it
  * shows only where to go and what to make: the views, the activity, the memories and Settings
  * (Go to), and New item (Create). As you type it offers, in this order:
  *
@@ -23,8 +23,9 @@
  *   settings-search.ts), each saying where it is (AI › MCP servers) and opening its row there.
  *   Last, so they never stand before the items.
  *
- * It also listens for the pages' shortcuts (core's shortcuts.ts; Settings, Keyboard shortcuts),
- * each of which runs its page's command here, and shows them beside those commands.
+ * A page's shortcut (Settings, Keyboard shortcuts; lib/shortcuts.ts listens for them) runs its
+ * page's command here, and the commands that have one show it. The keys of the page that's open
+ * lead to the start page, as a click on its icon in the menu does (nav-menu.tsx).
  *
  * While AI is off nothing in it is for a model (CLAUDE.md, hard rule 10): no Memories, its
  * shortcut, Open memories.jsonc, Ask the agent, AI's parts that are, or a setting that is.
@@ -34,7 +35,7 @@
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { displayIdOf, isAiOnlyPart, isAiOnlySetting, isPressed, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { displayIdOf, isAiOnlyPart, isAiOnlySetting, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Bot, Bug, CircleFadingArrowUp, FileJson, Filter, History, House, Loader2, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -55,11 +56,11 @@ import { useFocusId, useSelectItem } from "@/lib/details";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
 import { useAiOn, useMemories, useMeta, useSettings, useTerminalsOn } from "@/lib/queries";
+import { useShortcut, useShortcuts } from "@/lib/shortcuts";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, rememberedTools, VIEW_TYPES, VIEWS } from "@/lib/view-spec";
-import { isMac, isTyping } from "@/lib/keys";
-import { usePageShortcuts } from "@/lib/page-shortcuts";
+import { isMac } from "@/lib/keys";
 import { isListSection, partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
 
 /** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
@@ -103,41 +104,23 @@ export function CommandMenu() {
   const syncing = useSyncing();
   const terminalsOn = useTerminalsOn().value;
 
-  // Ctrl/⌘+K anywhere, and "/" when not typing, as in most apps with a menu like this.
-  // On the board and the list, Ctrl/⌘+F too: only the cards and rows on screen are in the page,
+  const shortcuts = useShortcuts();
+  const openedByFind = useRef(false);
+  useShortcut("search", () => {
+    openedByFind.current = false;
+    setOpen(!open);
+    return true;
+  });
+  // On the board and the list the find's (Ctrl/⌘+F) opens it too: only the cards and rows on screen are in the page,
   // so the browser's find would miss the rest. Pressed again while the menu it opened is open,
   // it closes the menu and lets the browser's own find through.
-  const findHere = useRef(false);
-  findHere.current = /^\/views\/(board|list)(\/|$)/.test(pathname);
-  const openedByFind = useRef(false);
-  const isOpen = useRef(open);
-  isOpen.current = open;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const command = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
-      if (event.key.toLowerCase() === "k" && command) {
-        event.preventDefault();
-        openedByFind.current = false;
-        setOpen((was) => !was);
-      } else if (event.key.toLowerCase() === "f" && command && findHere.current) {
-        if (isOpen.current && openedByFind.current) {
-          openedByFind.current = false;
-          setOpen(false);
-          return;
-        }
-        event.preventDefault();
-        openedByFind.current = true;
-        setOpen(true);
-      } else if (event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey && !isTyping(event.target)) {
-        event.preventDefault();
-        openedByFind.current = false;
-        setOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
+  useShortcut("find", () => {
+    if (!/^\/views\/(board|list)(\/|$)/.test(pathname)) return false;
+    const again = open && openedByFind.current;
+    openedByFind.current = !again;
+    setOpen(!again);
+    return !again;
+  });
   useEffect(() => {
     const opener = () => {
       openedByFind.current = false;
@@ -166,22 +149,22 @@ export function CommandMenu() {
         icon: VIEWS[type].icon,
         keywords: ["view", "open", VIEWS[type].alsoFoundBy],
         // Filters and the selected item carry over, as in the menu on the left.
-        page: VIEWS[type].page,
+        shortcut: VIEWS[type].page,
         run: () => void navigate({ to: "/views/$type", params: { type }, search: { ...rememberedTools(type), ...(Object.keys(query).length > 0 ? { query } : {}), ...focus } }),
       }),
     ),
-    { id: "activity", label: "Activity", group: "Go to", icon: History, page: "activity", keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
+    { id: "activity", label: "Activity", group: "Go to", icon: History, shortcut: "activity", keywords: ["history", "changes", "log"], run: () => void navigate({ to: "/activity", search: focus }) },
     // Terminals (PLAN.md M31), only while they're switched on. New terminal opens the page's own dialog: Start is my click there.
     ...(terminalsOn
       ? ([
-          { id: "terminals", label: "Terminals", group: "Go to", icon: SquareTerminal, page: "terminals", keywords: ["shell", "container", "kubernetes", "cluster"], run: () => void navigate({ to: "/terminals", search: focus }) },
+          { id: "terminals", label: "Terminals", group: "Go to", icon: SquareTerminal, shortcut: "terminals", keywords: ["shell", "container", "kubernetes", "cluster"], run: () => void navigate({ to: "/terminals", search: focus }) },
           { id: "new-terminal", label: "New terminal", group: "Create", icon: SquareTerminal, keywords: ["shell", "container", "start", "open"], run: () => void navigate({ to: "/terminals", search: { ...focus, new: true } }) },
         ] satisfies MenuCommand[])
       : []),
     // Memories, only while AI is on (CLAUDE.md, hard rule 10): off, its shortcut does nothing either.
     ...(ai
       ? ([
-          { id: "memories", label: "Memories", group: "Go to", icon: NotebookPen, page: "memories", keywords: ["memory", "field agent", "remember", "keep in mind", "task"], run: () => void navigate({ to: "/memories", search: focus }) },
+          { id: "memories", label: "Memories", group: "Go to", icon: NotebookPen, shortcut: "memories", keywords: ["memory", "field agent", "remember", "keep in mind", "task"], run: () => void navigate({ to: "/memories", search: focus }) },
         ] satisfies MenuCommand[])
       : []),
     {
@@ -198,16 +181,16 @@ export function CommandMenu() {
       label: "Settings",
       group: "Go to",
       icon: Settings,
-      page: "settings",
+      shortcut: "settings",
       keywords: ["version", "about", "preferences", "connections", "tokens", "models", "reset"],
       // Without the selected item, as from the menu: its details close.
       run: () => void navigate({ to: "/settings" }),
     },
-    { id: "start", label: "Start page", group: "Go to", icon: House, page: "start", keywords: ["home", "welcome", "get started", "connect", "begin"], run: () => void navigate({ to: "/" }) },
+    { id: "start", label: "Start page", group: "Go to", icon: House, keywords: ["home", "welcome", "get started", "connect", "begin"], run: () => void navigate({ to: "/" }) },
     // What the top bar's own buttons do: its Sync, and its two arrows.
     { id: "sync", label: "Sync now", group: "Run", icon: RefreshCw, keywords: ["refresh", "reload", "fetch"], run: startSync, ...(syncing ? { disabled: "Syncing now" } : {}) },
-    { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
-    { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
+    { id: "go-back", label: "Go back", group: "History", icon: ArrowLeft, shortcut: "back", keywords: ["previous page"], run: () => router.history.back(), ...(canGoBack ? {} : { disabled: "Nothing to go back to" }) },
+    { id: "go-forward", label: "Go forward", group: "History", icon: ArrowRight, shortcut: "forward", keywords: ["next page"], run: () => router.history.forward(), ...(canGoForward ? {} : { disabled: "Nothing ahead" }) },
     // Each of Settings' sections, by its name, as the page's own menu lists them, and after it each of its parts, named
     // as the page and settings.jsonc's headings name it: "Settings: AI › MCP servers" (M36, core's SETTING_PARTS).
     // "reset" finds About, where its button is.
@@ -303,30 +286,15 @@ export function CommandMenu() {
         ]
       : []),
   ];
-  // A page's shortcut runs its command, from anywhere: also from this menu, which it closes, and from a field, where its
-  // keys say nothing, unless they're Alt's, which write characters. What's read when a key is pressed is this render's.
-  const shortcuts = usePageShortcuts();
-  const commandOfKeys = (event: KeyboardEvent): MenuCommand | undefined => {
-    const page = SHORTCUT_PAGES.find((one) => {
-      const shortcut = shortcuts[one];
-      return shortcut && isPressed(shortcut, event, isMac()) && !(isTyping(event.target) && !shortcut.modifiers.some((modifier) => modifier === "mod" || modifier === "ctrl"));
-    });
-    return page && allCommands.find((command) => command.page === page);
-  };
-  const pressed = useRef<(event: KeyboardEvent) => void>(() => {});
-  pressed.current = (event) => {
-    if (event.defaultPrevented || event.isComposing || event.repeat || (!open && document.querySelector(DIALOG))) return;
-    const command = commandOfKeys(event);
-    if (!command) return;
-    event.preventDefault();
-    run(command.run)();
-  };
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => pressed.current(event);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  const shortcutOf = ({ page }: MenuCommand) => (page ? shortcuts[page] : undefined);
+  // A page's shortcut runs its command, from anywhere: also from this menu, which it closes, and from a field.
+  const openPage = current ? VIEWS[current].page : SHORTCUT_PAGES.find((page) => pathname === `/${page}`);
+  useShortcut(SHORTCUT_PAGES, (page) => {
+    const command = allCommands.find((one) => one.shortcut === page);
+    if (!command || (!open && document.querySelector(DIALOG))) return false;
+    // The keys of the page that's open leave it for the start page, as a click on its icon in the menu does.
+    run(page === openPage ? () => void navigate({ to: "/" }) : command.run)();
+    return true;
+  });
   const search = useCommandSearch(text, allCommands);
   const { commands, words, typedId } = search;
   const viewType = current ?? "list";
@@ -353,12 +321,17 @@ export function CommandMenu() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-keyshortcuts="Control+K Meta+K /"
+        aria-keyshortcuts={shortcutAria(shortcuts.search, isMac())}
         className="flex h-9 w-full min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5 text-sm text-muted-foreground shadow-xs outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:max-w-sm md:max-w-none title-bar:h-6 title-bar:gap-1.5 title-bar:px-2 title-bar:text-xs title-bar:shadow-none"
       >
         <Search className="size-4 shrink-0 title-bar:size-3.5" />
         <span className="min-w-0 flex-1 truncate text-left">Search or run a command</span>
-        <kbd className="pointer-events-none hidden h-5 items-center rounded border bg-muted px-1.5 font-mono text-[11px] font-medium sm:inline-flex title-bar:h-4 title-bar:px-1 title-bar:text-[10px]">{isMac() ? "⌘K" : "Ctrl K"}</kbd>
+        {/* The first of its shortcuts; the field has room for one. */}
+        {shortcuts.search.length > 0 && (
+          <kbd className="pointer-events-none hidden h-5 items-center rounded border bg-muted px-1.5 font-mono text-[11px] font-medium sm:inline-flex title-bar:h-4 title-bar:px-1 title-bar:text-[10px]">
+            {shortcutWords(shortcuts.search.slice(0, 1), isMac())}
+          </kbd>
+        )}
       </button>
 
       <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
@@ -391,9 +364,9 @@ export function CommandMenu() {
                 return (
                   <CommandGroup key={group} heading={group}>
                     {inGroup.map((command) => {
-                      const shortcut = shortcutOf(command);
+                      const keys = command.shortcut ? shortcuts[command.shortcut] : [];
                       return (
-                        <CommandItem key={command.id} value={command.id} disabled={!!command.disabled} onSelect={run(command.run)} aria-keyshortcuts={shortcut && shortcutAria(shortcut, isMac())}>
+                        <CommandItem key={command.id} value={command.id} disabled={!!command.disabled} onSelect={run(command.run)} aria-keyshortcuts={shortcutAria(keys, isMac())}>
                           <command.icon />
                           {command.label}
                           {command.disabled && <CommandShortcut className="tracking-normal">{command.disabled}</CommandShortcut>}
@@ -401,9 +374,10 @@ export function CommandMenu() {
                             <CommandShortcut className="tracking-normal">Open now</CommandShortcut>
                           ) : (
                             // To the eye only: a screen reader has them from aria-keyshortcuts, not as part of the command's name.
-                            shortcut && (
+                            !command.disabled &&
+                            keys.length > 0 && (
                               <CommandShortcut aria-hidden className="tracking-normal">
-                                {shortcutWords(shortcut, isMac())}
+                                {shortcutWords(keys, isMac())}
                               </CommandShortcut>
                             )
                           )}

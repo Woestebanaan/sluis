@@ -62,7 +62,7 @@ const topBar = (page: Page) => page.locator('[data-slot="top-bar"]');
 const about = (page: Page) => page.getByRole("region", { name: "About sluis" });
 const menu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
 const openMenu = async (page: Page, words: string) => {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await menu(page).getByRole("combobox").fill(words);
 };
 
@@ -192,7 +192,7 @@ test.describe("What's new", () => {
     await expect(dialog).toBeHidden();
     // Closed, it doesn't come back for this version.
     await page.reload();
-    await expect(page.getByRole("button", { name: "Search or run a command" })).toBeVisible();
+    await expect(page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" })).toBeVisible();
     await page.waitForTimeout(500);
     await expect(dialog).toBeHidden();
     // The command menu opens it again.
@@ -205,13 +205,13 @@ test.describe("What's new", () => {
   test("doesn't show on a first start, nor when the version is the same", async ({ page }) => {
     await after(page, undefined);
     await page.goto("/views/list");
-    await expect(page.getByRole("button", { name: "Search or run a command" })).toBeVisible();
+    await expect(page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" })).toBeVisible();
     await page.waitForTimeout(500);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.unroute("**/api/version");
     await after(page, version);
     await page.reload();
-    await expect(page.getByRole("button", { name: "Search or run a command" })).toBeVisible();
+    await expect(page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" })).toBeVisible();
     await page.waitForTimeout(500);
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });

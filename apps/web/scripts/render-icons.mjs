@@ -4,9 +4,8 @@
  * fills its 1024 box). It's the one drawing everywhere since 2026-12-18 ("use the desktop icon
  * everywhere"); until then the web's mark was a drawing of its own, a navy wave on a coral sky.
  * From it come the Mac's icon.png beside it (milestone 25), public/app-icon.svg (a copy as it is,
- * which the top bar shows, components/logo.tsx, and the title bar on Windows and Linux,
- * components/window-buttons.tsx), public/mark.svg (its line alone, behind the start page),
- * public/favicon.svg and docs/logo.svg (the drawing with its
+ * which the top bar and the start page show, components/logo.tsx, and the title bar on Windows and
+ * Linux, components/window-buttons.tsx), public/favicon.svg and docs/logo.svg (the drawing with its
  * corners cut round). Run it after changing icon.svg:
  *
  *   pnpm --filter @planner/web exec node scripts/render-icons.mjs
@@ -44,20 +43,12 @@ const mac =
   `<defs><clipPath id="tile"><rect x="${macEdge}" y="${macEdge}" width="${MAC.tile}" height="${MAC.tile}" rx="${MAC.corner * MAC.tile}"/></clipPath></defs>` +
   `<g clip-path="url(#tile)">${macDrawing.replace("<svg ", `<svg x="${macEdge}" y="${macEdge}" `).replace(/width="1024" height="1024"/, `width="${MAC.tile}" height="${MAC.tile}"`)}</g></svg>`;
 
-/** The desktop app's icon for the top bar in a browser (components/logo.tsx) and the title bar on
- * Windows and Linux (components/window-buttons.tsx, TitleBarMark): icon.svg as it is, with a line
+/** The desktop app's icon for the top bar in a browser and the start page (components/logo.tsx) and
+ * the title bar on Windows and Linux (components/window-buttons.tsx, TitleBarMark): icon.svg as it is, with a line
  * that says where it comes from. The web may not import the desktop's files (dependency-cruiser's
  * desktop-is-a-leaf), so it gets a copy. */
 const appIcon = `${macDrawing.replace(/^<svg[^>]*>/, (open) => `${open}\n  <!-- The desktop app's icon, a copy of apps/desktop/shell/src-tauri/icons/icon.svg for the top bar and the title bar. Written by scripts/render-icons.mjs. -->`)}\n`;
 
-/** The drawing's line alone, without its square, cut to the line's own box: the start page's faint mark, which gives it a colour (components/logo.tsx, MarkLine). */
-const line = macDrawing
-  .replace(/^<svg[^>]*>/, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="152 227 702 566">\n  <!-- The line of the app's icon, for the start page. Written by apps/web/scripts/render-icons.mjs from apps/desktop/shell/src-tauri/icons/icon.svg. -->`)
-  .replace(/\n\s*<title>.*?<\/title>/, "")
-  .replace(/\n\s*<rect [^>]*\/>/, "");
-if (line.includes("<rect")) throw new Error("The desktop app's icon.svg has more than one <rect>: the start page's mark should be its line alone.");
-
-writeFileSync(resolve(web, "public/mark.svg"), `${line}\n`);
 writeFileSync(resolve(web, "public/favicon.svg"), rounded(1 / 4, "The app's icon in the browser's tab."));
 writeFileSync(resolve(web, "public/app-icon.svg"), appIcon);
 writeFileSync(resolve(web, "../../docs/logo.svg"), rounded(15 / 64, "sluis's icon: a wave over a line, cream on red."));
@@ -72,4 +63,4 @@ const png = async (name, size, svg) => {
 };
 await png(resolve(web, "../desktop/shell/src-tauri/icons/icon.png"), 1024, mac);
 await browser.close();
-console.log("Wrote mark.svg, favicon.svg, app-icon.svg, docs/logo.svg and the desktop app's icon.png.");
+console.log("Wrote favicon.svg, app-icon.svg, docs/logo.svg and the desktop app's icon.png.");

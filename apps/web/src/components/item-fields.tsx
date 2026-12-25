@@ -51,6 +51,7 @@ import { dateTime, dayDate, errorMessage, shortDate } from "@/lib/format";
 import { useMe } from "@/lib/me";
 import { useAskAgent, useHandedSuggestion } from "@/lib/ask-agent";
 import { useFieldAgent, useFieldAgentOn, useMeta } from "@/lib/queries";
+import { useSendKeys } from "@/lib/shortcuts";
 import { useFilterByTag } from "@/lib/tags";
 import { DESCRIPTION_FORMAT, labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
 
@@ -679,7 +680,7 @@ export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
 /**
  * The description, in place: its Markdown, rendered, which a click turns into a text area with the
  * text as written, in the details' own type (a link in it still opens, and selecting text to copy
- * doesn't start an edit). Ctrl+Enter, Save draft or
+ * doesn't start an edit). Save or send's shortcut (⌘Enter or Ctrl+Enter), Save draft or
  * leaving it keeps the text in the draft; Escape and Cancel put it back. Escape is marked
  * handled, so the details stay. Going to another window (to copy a screenshot, say) isn't leaving it.
  *
@@ -818,12 +819,13 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
     if (editing) finish(true);
   };
   useEffect(() => () => leave.current(), []);
+  const send = useSendKeys();
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
       finish(false);
     }
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    if (send.pressed(event)) {
       event.preventDefault();
       finish(true);
     }

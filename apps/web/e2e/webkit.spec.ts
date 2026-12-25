@@ -4,7 +4,8 @@
  * report's screenshot selected the whole of it there, blue, instead of drawing a box
  * (components/screenshot-editor.tsx); the window itself mustn't scroll (index.css); and a long
  * title ran out of a graph card over the card below, since WebKit cuts no lines on a button
- * (components/work-item-graph/work-item-node.tsx).
+ * (components/work-item-graph/work-item-node.tsx). A click there doesn't focus a button either, so
+ * a page's shortcut waited for keys it never got (components/shortcut-control.tsx).
  */
 import type { Page } from "@playwright/test";
 import { API, expect, test } from "./support";
@@ -65,4 +66,21 @@ test("a long title stays inside its card in the graph: two lines, and nothing of
   expect(sizes.lines).toBeGreaterThan(1.5);
   expect(sizes.lines).toBeLessThan(2.1);
   expect(sizes.below).toBeLessThanOrEqual(1);
+});
+
+test("a page's shortcut, clicked in Settings, takes the keys pressed next", async ({ page }) => {
+  await page.goto("/settings?section=shortcuts");
+  const setting = page.locator('[data-setting="shortcuts.activity"]');
+  const keys = setting.getByRole("button", { name: /^Activity/ }).first();
+  await keys.click();
+  await expect(setting).toContainText("Press the keys…");
+  await page.keyboard.press("Escape");
+  await expect(setting).not.toContainText("Press the keys…");
+  await keys.click();
+  await page.keyboard.press("Meta+Shift+Y");
+  await expect(setting).toContainText("Saved.");
+  await expect(setting).not.toContainText("Press the keys…");
+  await keys.click();
+  await page.keyboard.press("Backspace");
+  await expect(keys).toContainText("None");
 });

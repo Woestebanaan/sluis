@@ -33,7 +33,7 @@ import { NOTIFICATION_KIND_LABELS, type NotificationKind } from "./notifications
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
 import { adoConnectionSchema, aiSettingsSchema, githubConnectionSchema, jiraConnectionSchema } from "./settings";
-import { DEFAULT_SHORTCUTS, SHORTCUT_PAGE_LABELS, shortcutSchema, type ShortcutPage } from "./shortcuts";
+import { DEFAULT_SHORTCUTS, SHORTCUT_WORDS, shortcutSchema, type ShortcutId } from "./shortcuts";
 import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
 import { skillsOnSchema } from "./skills";
 import { DEFAULT_KUBECONFIG, DEFAULT_MEMORY_GB, DEFAULT_REMOVE_AFTER_HOURS, enabledContextsSchema, kindsOfToday, kubeconfigFilesSchema, removeAfterHoursSchema, terminalProfilesSchema } from "./terminals";
@@ -181,13 +181,13 @@ const embeddingsModel = aiSettingsSchema.shape.embeddings.unwrap().shape;
 const personId = z.string().trim().min(1, { error: "Give the person's id as sluis reads it from the tool, or leave this out to go by the read token." });
 const schedules = jobSchedulesSchema.shape;
 
-/** A page's shortcut (shortcuts.ts): its keys, or an empty text for none. */
-const pageShortcut = (page: ShortcutPage) =>
+/** A shortcut (shortcuts.ts): its keys, or an empty text for none. */
+const shortcut = (id: ShortcutId) =>
   setting({
-    title: SHORTCUT_PAGE_LABELS[page],
-    description: `The keyboard shortcut that opens ${["start", "graph", "board", "list"].includes(page) ? `the ${SHORTCUT_PAGE_LABELS[page].toLowerCase()}` : SHORTCUT_PAGE_LABELS[page]}. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.`,
-    schema: shortcutSchema.default(DEFAULT_SHORTCUTS[page]),
-    examples: [DEFAULT_SHORTCUTS[page], "mod+shift+g"],
+    title: SHORTCUT_WORDS[id].label,
+    description: `The keyboard shortcut that ${SHORTCUT_WORDS[id].does}. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.`,
+    schema: shortcutSchema(id).default(DEFAULT_SHORTCUTS[id]),
+    examples: [DEFAULT_SHORTCUTS[id], "mod+shift+g"],
   });
 
 /** Whether a kind of notification shows (notifications.ts): on to start with. */
@@ -668,17 +668,23 @@ export const SETTINGS = {
   }),
 
   // -------------------------------------------------------------------------
-  // Keyboard shortcuts: the keys that open each page, in the menu's order.
+  // Keyboard shortcuts: the keys that open each page, in the menu's order, and then what else has keys.
   // -------------------------------------------------------------------------
-  "shortcuts.start": pageShortcut("start"),
-  "shortcuts.graph": pageShortcut("graph"),
-  "shortcuts.board": pageShortcut("board"),
-  "shortcuts.list": pageShortcut("list"),
-  "shortcuts.planning": pageShortcut("planning"),
-  "shortcuts.activity": pageShortcut("activity"),
-  "shortcuts.terminals": pageShortcut("terminals"),
-  "shortcuts.memories": pageShortcut("memories"),
-  "shortcuts.settings": pageShortcut("settings"),
+  "shortcuts.graph": shortcut("graph"),
+  "shortcuts.board": shortcut("board"),
+  "shortcuts.list": shortcut("list"),
+  "shortcuts.planning": shortcut("planning"),
+  "shortcuts.activity": shortcut("activity"),
+  "shortcuts.terminals": shortcut("terminals"),
+  "shortcuts.memories": shortcut("memories"),
+  "shortcuts.settings": shortcut("settings"),
+  "shortcuts.search": shortcut("search"),
+  "shortcuts.find": shortcut("find"),
+  "shortcuts.filter": shortcut("filter"),
+  "shortcuts.details": shortcut("details"),
+  "shortcuts.back": shortcut("back"),
+  "shortcuts.forward": shortcut("forward"),
+  "shortcuts.send": shortcut("send"),
 
   // -------------------------------------------------------------------------
   // Planning

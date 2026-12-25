@@ -62,7 +62,7 @@ async function pick(page: Page, label: string) {
 }
 /** New item is in the command menu, from the search field in the top bar. */
 const openCommandMenu = async (page: Page) => {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await expect(commandMenu(page)).toBeVisible();
   return commandMenu(page);
 };

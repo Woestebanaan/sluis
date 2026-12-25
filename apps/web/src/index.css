@@ -207,6 +207,16 @@
   --xy-attribution-background-color: color-mix(in oklab, var(--card) 70%, transparent);
 }
 
+/*
+ * Over the start page's island (start-page.tsx), in the page's own background: it settles the
+ * bottom, so the hints sit on calm ground, and lets the lines thin out toward the frame.
+ */
+[data-slot="island-fades"] {
+  background:
+    linear-gradient(to top, var(--background) 0, color-mix(in oklab, var(--background) 86%, transparent) 9%, transparent 24%),
+    radial-gradient(ellipse 72% 84% at 50% 46%, transparent 68%, color-mix(in oklab, var(--background) 60%, transparent) 100%);
+}
+
 /* Toasts stay above dialogs and sheets, which also sit at z-50 and open later. */
 [data-slot="toast-viewport"] {
   z-index: 100;
