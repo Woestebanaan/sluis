@@ -55,7 +55,9 @@ export function ShortcutControl({ id, value, pending, controlId, labelId, descri
         aria-invalid={invalid ? true : undefined}
         className="min-w-24 justify-center data-[waiting=true]:border-ring data-[waiting=true]:ring-[3px] data-[waiting=true]:ring-ring/50"
         data-waiting={waiting}
-        onClick={() => {
+        onClick={(event) => {
+          // WebKit, the window on a Mac and Linux, doesn't focus a clicked button, and the keys go to what has the focus.
+          event.currentTarget.focus();
           touched();
           setWaiting(true);
         }}
