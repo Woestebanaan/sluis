@@ -20,7 +20,7 @@ import { KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "./board";
 import { isDay } from "./dates";
 import { itemRef } from "./notifications";
 import { UNASSIGNED } from "./query";
-import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, SOURCE_PREFIX, systemOfItemId, type Condition, type DayComparison, type Query, type Where } from "./schemas";
+import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, systemOfItemId, typedItemId, type Condition, type DayComparison, type Query, type Where } from "./schemas";
 
 /** The names a query's ids go by on screen, so the text can say "Sanne" and "Sprint 12". All optional: without them, ids stay ids. */
 export interface QueryNames {
@@ -166,10 +166,8 @@ function idsNamed(what: "person" | "sprint", known: readonly { id: string; name:
 function itemIdOf(token: Token): string {
   const value = token.text.trim();
   if (systemOfItemId(value) !== undefined || /^(new|group):./.test(value)) return value;
-  if (/^#?[0-9]+$/.test(value)) return `${SOURCE_PREFIX["azure-devops"]}:${value.replace(/^#/, "")}`;
-  if (/^[A-Za-z][A-Za-z0-9_]*-[0-9]+$/.test(value)) return `${SOURCE_PREFIX.jira}:${value.toUpperCase()}`;
-  // A GitHub issue as GitHub writes it: its repository with its owner, and its number.
-  if (/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+#[0-9]+$/.test(value)) return `${SOURCE_PREFIX.github}:${value}`;
+  const typed = typedItemId(value);
+  if (typed !== undefined) return typed;
   throw new QueryTextError(`"${token.text}" isn't an item's id. An id looks like SHOP-14 or #1207.`, token.at);
 }
 

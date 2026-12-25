@@ -11,7 +11,7 @@
  * connection's and its part of the mapping, since field ids chosen for one site are wrong for
  * another. Its secrets stay saved.
  */
-import { connectedTools, connectionNeeds, hasTokenSetting, listWords, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
+import { connectedTools, connectionNeeds, hasTokenSetting, listWords, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, TOOLS, unfinishedConnections, type SecretView, type SettingsValues, type Source } from "@planner/core";
 import { useState } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
@@ -28,12 +28,6 @@ import { nothingConnected, TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 /** A tool as its settings' ids start. */
 const PREFIX = SOURCE_SLOT;
 
-/** What I do in the app that changes a tool's items. An issue isn't deleted from here in GitHub (PLAN.md M34, choice 5). */
-const CHANGED_BY: Record<Source, string> = {
-  jira: "save, drag, create, delete or apply",
-  "azure-devops": "save, drag, create, delete or apply",
-  github: "save, drag, create or apply",
-};
 
 /** "Connected", "Read-only", or what's still missing, also when only a token was given. The secrets are left out of it until they're read. */
 function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
@@ -53,6 +47,8 @@ function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] 
     };
   }
   const projects = `${connection.projects.length === 1 ? "Project" : "Projects"} ${connection.projects.join(", ")}`;
+  // What I do in the app that changes its items: no delete where sluis offers none (a GitHub issue; PLAN.md M34, choice 5).
+  const changedBy = TOOLS[tool].delete.offered ? "save, drag, create, delete or apply" : "save, drag, create or apply";
   if (!secrets) return { label: "Connected", detail: `${projects}.`, connected: true };
   const saved = (token: "read" | "write") => {
     const named = tokenSecretOf(values, tool, token);
@@ -62,7 +58,7 @@ function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] 
   // A tool whose items sluis can't change yet has no write token to save.
   if (!hasTokenSetting(tool, "write")) return { label: "Read-only", detail: `${projects}. Read by the sync. Changing ${name}'s items from the app isn't built yet.`, connected: true };
   return saved("write")
-    ? { label: "Connected", detail: `${projects}. Read by the sync, and changed when you ${CHANGED_BY[tool]}.`, connected: true }
+    ? { label: "Connected", detail: `${projects}. Read by the sync, and changed when you ${changedBy}.`, connected: true }
     : { label: "Read-only", detail: `${projects}. Read by the sync. Without a write token the app can't change its items.`, connected: true };
 }
 

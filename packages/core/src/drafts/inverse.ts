@@ -4,7 +4,7 @@
  * so revert isn't special: it just writes the draft for you.
  */
 import type { Placement } from "../board";
-import { SOURCE_LABELS } from "../board";
+import { TOOLS } from "../tools";
 import type { DraftOp, EditableFields, ItemAttachment, ItemComment, Relation, Source, WorkItem } from "../schemas";
 
 /** What applied_changes holds about one applied draft. */
@@ -107,27 +107,12 @@ function restoredFields(changed: EditableFields, before: WorkItem): EditableFiel
   return fields;
 }
 
-/**
- * What a delete does in each tool: what reverting a create comes to, and why a delete can't be
- * reverted here. Null where sluis deletes nothing: a GitHub issue (PLAN.md M34, choice 5).
- */
-const DELETE_DOES: Record<Source, string | null> = {
-  jira: "Jira deletes are permanent.",
-  "azure-devops": "It goes to the Azure DevOps Recycle Bin.",
-  github: null,
-};
-const DELETED: Record<Source, string> = {
-  jira: `${SOURCE_LABELS.jira} deletes are permanent, so this can't be reverted.`,
-  "azure-devops": `The item is in the ${SOURCE_LABELS["azure-devops"]} Recycle Bin. Restore it there.`,
-  github: `${SOURCE_LABELS.github} deletes are permanent, so this can't be reverted.`,
-};
-
 /** Works out the draft that undoes an applied change, or says why there can't be one. */
 export function inverseOf(change: AppliedChange): InverseResult {
   const { op, before, after } = change;
   // A change to this app's own tables has no tool; none of those creates, deletes, comments or attaches.
   const tool = change.system === "app" ? undefined : change.system;
-  const toolName = tool ? SOURCE_LABELS[tool] : "the tool";
+  const toolName = tool ? TOOLS[tool].label : "the tool";
   const baseRevision = after.item?.source.revision;
   const withBase = baseRevision !== undefined ? { baseRevision } : {};
 
@@ -168,17 +153,18 @@ export function inverseOf(change: AppliedChange): InverseResult {
       };
     }
     case "create":
-      if (tool && DELETE_DOES[tool] === null) {
-        return { revertible: false, reason: `Reverting this would delete the item, and sluis deletes nothing in ${SOURCE_LABELS[tool]}. Close it, or delete it in ${SOURCE_LABELS[tool]} itself.` };
+      // Where sluis deletes nothing: a GitHub issue (PLAN.md M34, choice 5).
+      if (tool && TOOLS[tool].delete.offered === null) {
+        return { revertible: false, reason: `Reverting this would delete the item, and sluis deletes nothing in ${TOOLS[tool].label}. Close it, or delete it in ${TOOLS[tool].label} itself.` };
       }
       return {
         revertible: true,
         op: { kind: "delete", itemId: change.itemId },
-        reason: `Deletes the item created by this change.${tool ? ` ${DELETE_DOES[tool]}` : ""}`,
+        reason: `Deletes the item created by this change.${tool ? ` ${TOOLS[tool].delete.offered?.does ?? ""}` : ""}`,
         ...withBase,
       };
     case "delete":
-      return { revertible: false, reason: tool ? DELETED[tool] : "A deleted item can't be brought back from here." };
+      return { revertible: false, reason: tool ? TOOLS[tool].delete.done : "A deleted item can't be brought back from here." };
     case "add-link":
     case "local-link":
       // The tool may have given the link an id when it was created. Removing it needs that id.

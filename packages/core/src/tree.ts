@@ -13,6 +13,7 @@
 import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { isTempId } from "./drafts/apply";
 import { kindSchema, sourceSchema, type Kind, type Source, type WorkItem } from "./schemas";
+import { byTool, type ParentRule } from "./tools";
 import { listWords } from "./words";
 
 /** A group of items without a parent, such as Jira's bugs without an epic. */
@@ -170,30 +171,8 @@ export interface HierarchyOptions {
   hasFeatures?: (system: Source, project: string) => boolean;
 }
 
-/**
- * What a tool holds a parent to, in a table keyed by the tool so a new tool has to say its own.
- *
- * - `levels`: the kinds decide. A parent is one backlog level up (Epic, Feature, Story, Task), as
- *   Jira enforces and Azure DevOps' backlog expects. `features`: whether Feature usually sits
- *   between Epic and Story, until a project's own types say (HierarchyOptions); `bugUnderStory`:
- *   whether a bug may also sit under a story, as Azure DevOps' "bugs as tasks" has it.
- * - `any`: any item under any other, whatever their kinds, as GitHub's sub-issues are.
- *
- * `sameProject`: whether a parent has to be in the item's own project. `maxChildren` and
- * `maxLevelsBelow` are the tool's own limits, where it has them: GitHub takes 100 sub-issues
- * under one issue and eight levels of them under the top one (docs/notes/github-api.md).
- */
-export type ParentRule = ({ kinds: "levels"; features: boolean; bugUnderStory: boolean } | { kinds: "any" }) & {
-  sameProject: boolean;
-  maxChildren?: number;
-  maxLevelsBelow?: number;
-};
-
-export const PARENT_RULES: Record<Source, ParentRule> = {
-  jira: { kinds: "levels", features: false, bugUnderStory: false, sameProject: true },
-  "azure-devops": { kinds: "levels", features: true, bugUnderStory: true, sameProject: true },
-  github: { kinds: "any", sameProject: false, maxChildren: 100, maxLevelsBelow: 8 },
-};
+/** What each tool holds a parent to: its description's (tools/tool.ts, ParentRule). */
+export const PARENT_RULES: Record<Source, ParentRule> = byTool((tool) => tool.parents);
 
 /** Whether a tool's projects usually have a Feature level, for a project whose types aren't known yet. */
 export function toolHasFeatures(system: Source): boolean {

@@ -72,7 +72,7 @@ import { useChanges } from "@/lib/changes";
 import { dayDate, errorMessage, shortDate } from "@/lib/format";
 import { GOAL_PAGES, pageToReach } from "@/lib/go-to";
 import { TagPickContext, withTagFilter } from "@/lib/tags";
-import { SOURCE_DOT } from "@/lib/tools";
+import { SOURCE_DOT } from "@/components/tool-style";
 import { showsDrafts, type ListSpec } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
 

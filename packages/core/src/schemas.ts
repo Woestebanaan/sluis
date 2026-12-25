@@ -7,6 +7,7 @@
  * that doesn't exist is an error to fix, not something to drop silently.
  */
 import { z } from "zod";
+import { byTool, TOOLS } from "./tools";
 
 const timestamp = z.iso.datetime({ offset: true });
 /** A calendar day, "2026-11-19": a planning date has no time and no time zone (dates.ts). */
@@ -21,10 +22,23 @@ export const sourceSchema = z.enum(["jira", "azure-devops", "github"]);
 export type Source = z.infer<typeof sourceSchema>;
 
 /** How an item's id starts, by its tool: `jira:SHOP-14`, `ado:1207`, `gh:owner/repo#12`. A tool's own field's key starts the same (tool-fields.ts). */
-export const SOURCE_PREFIX: Record<Source, string> = { jira: "jira", "azure-devops": "ado", github: "gh" };
+export const SOURCE_PREFIX: Record<Source, string> = byTool((tool) => tool.id.prefix);
 
 /** The tool an item's id names, by how it starts; undefined for anything else, such as a draft's new item or an address. */
 export const systemOfItemId = (id: string): Source | undefined => sourceSchema.options.find((source) => id.startsWith(`${SOURCE_PREFIX[source]}:`));
+
+/**
+ * An item's id from what I typed as its tool writes it: "SHOP-14" or "shop-14", "#1207" or
+ * "1207", "acme/shop#12". Undefined for a text that is no tool's id. Each tool says what its own
+ * looks like (tools/), and no two take the same text.
+ */
+export function typedItemId(text: string): string | undefined {
+  for (const [name, tool] of Object.entries(TOOLS)) {
+    const externalId = tool.id.typed(text);
+    if (externalId !== undefined) return `${SOURCE_PREFIX[name as Source]}:${externalId}`;
+  }
+  return undefined;
+}
 
 /**
  * The tools that can be connected, and so the ones the app offers: in the filter's Tool, the

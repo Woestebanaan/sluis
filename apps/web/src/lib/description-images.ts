@@ -8,24 +8,16 @@
  *
  * While an image uploads, a placeholder holds its place in the text, and saving waits.
  */
-import { ATTACHMENT_SIZE_LIMIT, storedImageMarkdown, type Source } from "@planner/core";
+import { ATTACHMENT_SIZE_LIMIT, storedImageMarkdown, TOOLS, type Source } from "@planner/core";
 import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { api } from "./api";
 import { errorMessage } from "./format";
 
 const LIMIT_MB = Math.round(ATTACHMENT_SIZE_LIMIT / (1024 * 1024));
 
-/** Why each tool's descriptions take no images from here; undefined for a tool whose descriptions do. */
-const IMAGES_REFUSED: Record<Source, string | undefined> = {
-  jira: "Images can't go into a Jira description from here yet. Add the image as a file under Attachments instead.",
-  "azure-devops": undefined,
-  // PLAN.md M34, choice 6.
-  github: "Images can't go into a GitHub description from here: GitHub's API takes no file. Add the image on GitHub itself.",
-};
-
 /** Why a tool's descriptions take no images from here, or undefined when they do. */
 export function imagesRefusal(system: Source | "" | undefined): string | undefined {
-  return system ? IMAGES_REFUSED[system] : undefined;
+  return system ? TOOLS[system].imagesRefused : undefined;
 }
 
 export const STILL_ADDING = "An image is still being added to the description. Save once it's in.";

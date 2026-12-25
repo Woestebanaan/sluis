@@ -28,7 +28,7 @@
  * memory says they may ask first, the question they ask goes to the agent's sidebar, and what
  * the chat agent writes from my answer opens in the same places (lib/ask-agent.tsx).
  */
-import { displayIdOf, END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
+import { displayIdOf, END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, TOOLS, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
 import { Loader2, Pencil, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -53,7 +53,7 @@ import { useAskAgent, useHandedSuggestion } from "@/lib/ask-agent";
 import { useFieldAgent, useFieldAgentOn, useMeta } from "@/lib/queries";
 import { useSendKeys } from "@/lib/shortcuts";
 import { useFilterByTag } from "@/lib/tags";
-import { DESCRIPTION_FORMAT, labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
+import { labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
 
 /** Radix's Select can't hold an empty value, so "none" gets a name of its own. */
 const NONE = "__none";
@@ -860,7 +860,7 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
           </Button>
           <p className="text-xs text-muted-foreground">
             {improved ? "The agent's version: Save draft keeps it, Cancel keeps yours. " : ""}
-            Markdown{imagesRefusal(system) ? "" : ", and paste or drop an image to put it in"}. {SOURCE_LABELS[system]} gets it as {DESCRIPTION_FORMAT[system]}.
+            Markdown{imagesRefusal(system) ? "" : ", and paste or drop an image to put it in"}. {SOURCE_LABELS[system]} gets it as {TOOLS[system].words.descriptionFormat}.
           </p>
         </div>
         {images.problem && (

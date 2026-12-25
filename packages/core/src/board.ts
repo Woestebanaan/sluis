@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import { SOURCE_PREFIX, sourceSchema, statusCategorySchema, systemOfItemId, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
+import { byTool, TOOLS } from "./tools";
 import { listWords } from "./words";
 
 // ---------------------------------------------------------------------------
@@ -91,11 +92,8 @@ export function unifiedConfigFor(boards: readonly NativeBoard[], options: { stat
   };
 }
 
-export const SOURCE_LABELS = {
-  jira: "Jira",
-  "azure-devops": "Azure DevOps",
-  github: "GitHub",
-} as const satisfies Record<Source, string>;
+/** What each tool is called. The tables below are each tool's own description, by the tool's name (tools/, PLAN.md M40). */
+export const SOURCE_LABELS: Record<Source, string> = byTool((tool) => tool.label);
 
 export const KIND_LABELS: Record<Kind, string> = {
   epic: "Epic",
@@ -120,27 +118,20 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
 };
 
 /** What each tool calls where an item stands, and the sprint it's in. */
-export const STATE_WORD: Record<Source, string> = { jira: "status", "azure-devops": "state", github: "status" };
-export const SPRINT_WORD: Record<Source, string> = { jira: "sprint", "azure-devops": "iteration", github: "iteration" };
+export const STATE_WORD: Record<Source, string> = byTool((tool) => tool.words.state);
+export const SPRINT_WORD: Record<Source, string> = byTool((tool) => tool.words.sprint);
 /** What each tool calls a link to a web address, as its own link type. GitHub has none: an issue's links are to other issues. */
-export const WEB_LINK_TYPE: Record<Source, string | null> = { jira: "Remote link", "azure-devops": "Hyperlink", github: null };
-
-/** How each tool writes an item's own id. */
-const SHOWN_ID: Record<Source, (externalId: string) => string> = {
-  jira: (externalId) => externalId,
-  "azure-devops": (externalId) => `#${externalId}`,
-  github: (externalId) => externalId,
-};
+export const WEB_LINK_TYPE: Record<Source, string | null> = byTool((tool) => tool.links.toAddress);
 
 /** "SHOP-14" for Jira, "#1207" for Azure DevOps, "owner/repo#12" for GitHub. */
 export function displayId(item: Pick<WorkItem, "source">): string {
-  return SHOWN_ID[item.source.system](item.source.externalId);
+  return TOOLS[item.source.system].id.shown(item.source.externalId);
 }
 
 /** The same from an item's id alone ("jira:SHOP-14", "ado:1207", "gh:owner/repo#12"). Anything else, such as an address or a draft's new item, as it is. */
 export function displayIdOf(itemId: string): string {
   const system = systemOfItemId(itemId);
-  return system ? SHOWN_ID[system](itemId.slice(SOURCE_PREFIX[system].length + 1)) : itemId;
+  return system ? TOOLS[system].id.shown(itemId.slice(SOURCE_PREFIX[system].length + 1)) : itemId;
 }
 
 /**
@@ -293,7 +284,7 @@ function compareRank(a: string, b: string): number {
 }
 
 /** The order the tools come in wherever they're shown side by side: Jira's first. */
-export const SOURCE_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1, github: 2 };
+export const SOURCE_ORDER: Record<Source, number> = byTool((tool) => tool.order);
 
 const TOOLS_IN_ORDER = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]).map((tool) => SOURCE_LABELS[tool]);
 /** The tools in a sentence that's about every one: "Jira, Azure DevOps and GitHub". */

@@ -8028,7 +8028,8 @@ a second rewrite.
 
 1. **How far "extension" goes**: (a) in the repository, (b) with a switch, or (c) from
    outside. *Proposed: (a) now, shaped for (c); (c) its own milestone with the rules' new
-   words; no switch.*
+   words; no switch.* **Answered 2026-12-25: "Inside Sluis for now."** So (a), and (c) waits
+   for its own asking.
 2. **A connection in the id** of a Jira and an Azure DevOps item (`jira:work/SHOP-14`), with
    one migration of what's stored and the old form read for good. The other way: the three
    connections of today keep the short form and only a new one is written out, which needs no
@@ -8048,9 +8049,29 @@ a second rewrite.
 **The steps**, each leaving the app working, and each with `pnpm typecheck`, `pnpm lint` and
 `pnpm test`:
 
-- [ ] **The choices**: my answers to the six.
-- [ ] **A tool in one place**, with no change in what the app does: the description in core,
+- [ ] **The choices**: my answers to the six. *So far: choice 1 (2026-12-25). Choices 2 to 6
+  wait, and with them the steps from "Connections by name" on.*
+- [x] **A tool in one place**, with no change in what the app does: the description in core,
   the tables folded into it, the web's parts made from it. The tests stay as they are.
+  *Built 2026-12-25.* `packages/core/src/tools/`: `tool.ts` says what a description holds
+  (`ToolDescription`: the name and place, how an id starts, shows and is typed, the words,
+  what a parent is held to, whether sprints nest, the links, the most labels, what a delete
+  is, why a description takes no image), `jira.ts`, `azure-devops.ts` and `github.ts` are the
+  three, and `index.ts` lists them (`TOOLS`) with `byTool`, which gives one thing of each by
+  the tool's name. 21 tables read from them or are gone: core's names keep working
+  (`SOURCE_LABELS`, `SOURCE_PREFIX`, `SOURCE_ORDER`, `STATE_WORD`, `SPRINT_WORD`,
+  `WEB_LINK_TYPE`, `LABELS_WORD`, `END_DATE_LABELS`, `PARENT_RULES`), each now one line of
+  `byTool`. A typed id is each tool's own pattern (`typedItemId`), in the query line and the
+  command menu, which so finds a GitHub issue by `acme/shop#12` too: the one thing the app
+  does that it didn't. Each layer keeps one list of tools for what a description can't hold:
+  the readers (`LIVE_READER`), the writers (`LIVE_WRITER` in `apps/api/src/apply/writers.ts`,
+  an if for each tool before), the looks (`TOOL_STYLES`, which took the dot's color in) and
+  how ids sort (`ID_KEYS`). Four tables wait for the steps they belong to: a connection's
+  token settings, its slot's name and whether its board is read (`TOKEN_SETTINGS`,
+  `SOURCE_SLOT`, `BOARD_READ`: connections by name), and a person's account (`ACCOUNT`: the
+  database). The 13 switches stay: they're worked out step by step, not looked up. Every test
+  there was passes unchanged; `tools/tools.test.ts` holds the three to having their own name,
+  place, id start and typed id. `CLAUDE.md`'s convention says a description first.
 - [ ] **Only what's connected shows**: the tools in use in place of `OFFERED_SOURCES`, and one
   tool alone as part 2 says. A browser test with one tool connected.
 - [ ] **Connections by name in the settings and the code**: the pattern in the list of

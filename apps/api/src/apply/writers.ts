@@ -7,8 +7,8 @@
  *
  * With CONNECTORS_MODE=fixtures, changes go to a pretend tool in memory instead.
  */
-import { writerConfig, writerEnvSchema } from "@planner/connectors";
-import { githubMappingSchema, SOURCE_LABELS, sourceSchema, type SettingsValues, type ToolAccess } from "@planner/core";
+import { writerConfig, writerEnvSchema, type ToolWriter, type WriterConfig } from "@planner/connectors";
+import { githubMappingSchema, SOURCE_LABELS, sourceSchema, type SettingsValues, type Source, type ToolAccess } from "@planner/core";
 import { createAdoWriter } from "@planner/connectors/azure-devops/writer";
 import { createGithubWriter } from "@planner/connectors/github/writer";
 import { createJiraWriter } from "@planner/connectors/jira/writer";
@@ -36,16 +36,28 @@ function createWriters(access: ToolAccess, env: Record<string, string | undefine
 
   const config = writerConfig(access);
   const writers: Writers = {};
-  // The item read again after a change keeps its own fields' values (PLAN.md M35).
-  const ownFields = (source: "jira" | "azure-devops") => (project: string) => readToolFields(db, source, project);
-  if (config.jira && config.mapping?.jira) writers.jira = createJiraWriter({ ...config.jira, mapping: config.mapping.jira, ownFields: ownFields("jira") });
-  if (config.azureDevOps && config.mapping?.azureDevOps) {
-    writers["azure-devops"] = createAdoWriter({ ...config.azureDevOps, mapping: config.mapping.azureDevOps, ownFields: ownFields("azure-devops") });
+  for (const tool of sourceSchema.options) {
+    const writer = LIVE_WRITER[tool](config, db);
+    if (writer) writers[tool] = writer;
   }
-  // GitHub's part of the mapping has an answer for everything left out, so a Project is changed before sluis looked in it.
-  if (config.github) writers.github = createGithubWriter({ ...config.github, mapping: config.mapping?.github ?? githubMappingSchema.parse({}) });
   return { writers, mode: "live", notes: config.notes };
 }
+
+/** The item read again after a change keeps its own fields' values (PLAN.md M35). */
+const ownFields = (db: Db, source: "jira" | "azure-devops") => (project: string) => readToolFields(db, source, project);
+
+/**
+ * Each tool's writer, from its connection with a write token and its part of the mapping: the
+ * api's one list of tools, and the only place a writer is made (CLAUDE.md, hard rule 2;
+ * PLAN.md M40, part 3). None for a tool that isn't connected with one.
+ */
+const LIVE_WRITER: Record<Source, (config: WriterConfig, db: Db) => ToolWriter | undefined> = {
+  jira: (config, db) => (config.jira && config.mapping?.jira ? createJiraWriter({ ...config.jira, mapping: config.mapping.jira, ownFields: ownFields(db, "jira") }) : undefined),
+  "azure-devops": (config, db) =>
+    config.azureDevOps && config.mapping?.azureDevOps ? createAdoWriter({ ...config.azureDevOps, mapping: config.mapping.azureDevOps, ownFields: ownFields(db, "azure-devops") }) : undefined,
+  // GitHub's part of the mapping has an answer for everything left out, so a Project is changed before sluis looked in it.
+  github: (config) => (config.github ? createGithubWriter({ ...config.github, mapping: config.mapping?.github ?? githubMappingSchema.parse({}) }) : undefined),
+};
 
 export interface FollowingWriters {
   /** The object the applier keeps: the tools in it change as the settings do. */

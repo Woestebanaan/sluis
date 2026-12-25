@@ -7,7 +7,7 @@
  * and the agent. Under them, once connected, a line with the pages and the command menu, each
  * with its keys.
  */
-import { connectedTools, shortcutAria, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, type SettingsValues, type Shortcut, type Source } from "@planner/core";
+import { connectedTools, shortcutAria, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, TOOLS, type SettingsValues, type Shortcut, type Source } from "@planner/core";
 import { useNavigate } from "@tanstack/react-router";
 import { Bot, KeyRound, Plug, Shuffle, type LucideIcon } from "lucide-react";
 import { useState } from "react";
@@ -22,9 +22,6 @@ import { partSearch, settingsSearch } from "@/lib/settings-sections";
 import { useShortcuts } from "@/lib/shortcuts";
 import { TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 import { rememberedFilters, rememberedTools, VIEW_TYPES, VIEWS, type ViewType } from "@/lib/view-spec";
-
-/** What connecting each tool takes, in a few words. */
-const NEEDS: Record<Source, string> = { "azure-devops": "Organization, project, token", github: "Project, token", jira: "Address, email, project, token" };
 
 /** Whether a board of the tool is read: Jira's and Azure DevOps's are each switched on, a GitHub Project's is read with it. */
 const BOARD_READ: Record<Source, (values: SettingsValues) => boolean> = {
@@ -69,7 +66,7 @@ function useNextSteps(): { words: string; setup: Setup[]; hints: Hint[] } | unde
   if (!settings.sampleData && connected.length === 0) {
     return {
       words: "Connect a tool to see its work here. Name a project and save a token that can read it: the first read starts by itself.",
-      setup: TOOLS_IN_SETTINGS.map((tool) => ({ id: tool, icon: Plug, label: `Connect ${SOURCE_LABELS[tool]}`, note: NEEDS[tool], run: () => toConnection(tool) })),
+      setup: TOOLS_IN_SETTINGS.map((tool) => ({ id: tool, icon: Plug, label: `Connect ${SOURCE_LABELS[tool]}`, note: TOOLS[tool].words.connectionNeeds, run: () => toConnection(tool) })),
       hints: [commands],
     };
   }

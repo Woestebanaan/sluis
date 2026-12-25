@@ -6,6 +6,7 @@
  * Messages say what's wrong and what to use instead, in words the agent can act on.
  * Nothing here reaches a tool: the facts are what the last sync stored.
  */
+import { TOOLS } from "../tools";
 import { listUpTo } from "../words";
 import { dayText, END_DATE_LABELS } from "../dates";
 import { SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD, type Placement } from "../board";
@@ -40,13 +41,6 @@ export interface DraftProblem {
   index: number;
   message: string;
 }
-
-const LINK_TYPES_BY_TOOL: Record<Source, ReadonlySet<Relation["type"]>> = {
-  jira: new Set(["blocks", "duplicates", "relates", "clones", "link"]),
-  "azure-devops": new Set(["blocks", "duplicates", "relates", "tests", "link"]),
-  // An issue blocks, relates to, or is closed as a duplicate of another (docs/notes/github-api.md). No link to an address.
-  github: new Set(["blocks", "duplicates", "relates"]),
-};
 
 class Checker {
   constructor(private readonly facts: DraftFacts) {}
@@ -221,8 +215,8 @@ class Checker {
           if (relation.from === relation.to) problems.push("An item can't link to itself.");
         }
         const system = systemOfItemId(relation.from);
-        if (op.kind === "add-link" && relation.source.system !== "app" && system && !LINK_TYPES_BY_TOOL[system].has(relation.type)) {
-          problems.push(`${SOURCE_LABELS[system]} has no "${relation.type}" link. Use one of: ${[...LINK_TYPES_BY_TOOL[system]].join(", ")}.`);
+        if (op.kind === "add-link" && relation.source.system !== "app" && system && !TOOLS[system].links.types.includes(relation.type)) {
+          problems.push(`${SOURCE_LABELS[system]} has no "${relation.type}" link. Use one of: ${TOOLS[system].links.types.join(", ")}.`);
         }
         const inTool = op.kind === "add-link" && relation.source.system !== "app" ? relation.source.system : undefined;
         if (problems.length === 0 && this.linkExists(relation, inTool)) problems.push(`That link already exists: ${relation.from} ${relation.type} ${relation.to}.`);

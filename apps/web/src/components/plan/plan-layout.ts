@@ -4,7 +4,7 @@
  * geometry in the chart's own pixels (x from the axis' first day, y from the first row), so it
  * can be tested without a page.
  */
-import { addDays, dayNumber, sprintGroup, type Meta, type PlanSpan, type Source } from "@planner/core";
+import { addDays, dayNumber, sprintGroup, TOOLS, type Meta, type PlanSpan } from "@planner/core";
 import { xOfDay, type TimeScale } from "./time-scale";
 
 export const ROW_HEIGHT = 34;
@@ -87,9 +87,6 @@ export interface SprintStrip {
   bands: SprintBand[];
 }
 
-/** Whether a tool's sprints hold other sprints: Azure DevOps' iterations do, as "Release 1" holds "Release 1\Sprint 3". */
-const SPRINTS_NEST: Record<Source, boolean> = { jira: false, "azure-devops": true, github: false };
-
 /**
  * The sprints to draw, a strip per project in view: only sprints with both dates, and of Azure
  * DevOps' iterations only the leaves ("Release 1\Sprint 3", not "Release 1"). A sprint's days are
@@ -100,7 +97,7 @@ export function sprintStrips(sprints: Meta["sprints"], inView: ReadonlySet<strin
   const strips = new Map<string, SprintStrip>();
   for (const sprint of sprints) {
     if (!sprint.start || !sprint.end) continue;
-    if (SPRINTS_NEST[sprint.source] && ids.some((other) => other.startsWith(`${sprint.id}\\`))) continue;
+    if (TOOLS[sprint.source].sprintsNest && ids.some((other) => other.startsWith(`${sprint.id}\\`))) continue;
     const { key, label } = sprintGroup(sprint);
     if (!inView.has(key)) continue;
     const start = dayNumber(sprint.start.slice(0, 10));

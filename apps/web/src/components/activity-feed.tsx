@@ -24,7 +24,7 @@ import { byDay, type ActivityEntry, type DraftRow } from "@/lib/activity";
 import { useChanges } from "@/lib/changes";
 import { dateTime, timeOfDay } from "@/lib/format";
 import { JOB_WORDS, VERSION_JOB_WORDS } from "@/lib/jobs";
-import { SOURCE_DOT } from "@/lib/tools";
+import { SOURCE_DOT } from "@/components/tool-style";
 import { cn } from "@/lib/utils";
 
 const DROPPED_LABELS: Record<string, string> = {

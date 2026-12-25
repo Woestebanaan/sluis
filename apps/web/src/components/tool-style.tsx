@@ -3,7 +3,7 @@
  * Azure Boards' colored type icons and state dots, and Jira's square type icons and
  * status lozenges.
  */
-import type { ItemStatus, Kind, Source, WorkItem } from "@planner/core";
+import { byTool, type ItemStatus, type Kind, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
 import {
   Bookmark,
@@ -78,18 +78,33 @@ const JIRA_KINDS: Record<Kind, TypeStyle> = {
  * for its status, and Azure Boards' card with its type's color down the edge and a dot for its state.
  */
 export type ToolLook = "flat" | "edged";
-export const TOOL_LOOK: Record<Source, ToolLook> = { jira: "flat", "azure-devops": "edged", github: "flat" };
 
-// GitHub's items borrow the flat look and Jira's icons by kind until its own look is settled with its reader (PLAN.md M34, docs/notes/tool-styles.md).
-const TYPE_STYLES: Record<Source, { types: Record<string, TypeStyle>; kinds: Record<Kind, TypeStyle> }> = {
-  jira: { types: JIRA_TYPES, kinds: JIRA_KINDS },
-  "azure-devops": { types: ADO_TYPES, kinds: ADO_KINDS },
-  github: { types: {}, kinds: JIRA_KINDS },
+/**
+ * How each tool's items look: the web's one list of tools (PLAN.md M40, part 3). What a tool is
+ * otherwise is its description in core (`packages/core/src/tools`).
+ */
+interface ToolStyle {
+  look: ToolLook;
+  /** The dot that stands for the tool, where its items are beside another's. */
+  dot: string;
+  /** Its types by their names in the tool, and by kind for a type it doesn't know. */
+  types: Record<string, TypeStyle>;
+  kinds: Record<Kind, TypeStyle>;
+}
+
+const TOOL_STYLES: Record<Source, ToolStyle> = {
+  jira: { look: "flat", dot: "bg-blue-500", types: JIRA_TYPES, kinds: JIRA_KINDS },
+  "azure-devops": { look: "edged", dot: "bg-teal-500", types: ADO_TYPES, kinds: ADO_KINDS },
+  // GitHub's items borrow the flat look and Jira's icons by kind until its own look is settled with its reader (PLAN.md M34, docs/notes/tool-styles.md).
+  github: { look: "flat", dot: "bg-violet-500", types: {}, kinds: JIRA_KINDS },
 };
+
+export const TOOL_LOOK: Record<Source, ToolLook> = byTool((_, name) => TOOL_STYLES[name].look);
+export const SOURCE_DOT: Record<Source, string> = byTool((_, name) => TOOL_STYLES[name].dot);
 
 /** The tool's style for a type, by its name in the tool, or by kind for a type it doesn't know. */
 function typeStyle(system: Source, type: string, kind: Kind): TypeStyle {
-  const styles = TYPE_STYLES[system];
+  const styles = TOOL_STYLES[system];
   return styles.types[type] ?? styles.kinds[kind];
 }
 
