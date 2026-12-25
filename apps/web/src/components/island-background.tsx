@@ -1,8 +1,9 @@
 /**
  * The island behind the start page (PLAN.md section 15, "The start page and the pages'
  * shortcuts"): the canvas that lib/island-background.ts draws on, for as long as this is on the
- * page, in the theme's colours. Decoration: it takes no click and isn't announced. Without WebGL
- * nothing is drawn, and the page's plain background shows.
+ * page, in the theme's colours, and still while the window isn't the one in use. Decoration: it
+ * takes no click and isn't announced. Without WebGL nothing is drawn, and the page's plain
+ * background shows.
  */
 import { useEffect, useRef } from "react";
 import { createIslandBackground, ISLAND_COLORS, type IslandBackground as Island } from "@/lib/island-background";
@@ -20,7 +21,13 @@ export function IslandBackground({ logo }: { logo: Element | null }) {
     // The last frame is kept, or the bug report's drawing of the page (lib/screenshot.ts), which copies canvases between two frames, has nothing here.
     const made = createIslandBackground(element, { colors: ISLAND_COLORS[theme], logo, preserveDrawingBuffer: true });
     island.current = made;
+    const rest = () => made?.setPaused(true);
+    const move = () => made?.setPaused(false);
+    window.addEventListener("blur", rest);
+    window.addEventListener("focus", move);
     return () => {
+      window.removeEventListener("blur", rest);
+      window.removeEventListener("focus", move);
       made?.destroy();
       island.current = undefined;
       // Off the page for good: give its WebGL context back now, as a browser keeps only a few and frees them late. Not when React's development mode mounts this twice, on the same canvas.

@@ -1673,7 +1673,12 @@ motion repeating after about 30 hours, and a still under the system's reduced-mo
 `lib/island-background.ts` draws it and `components/island-background.tsx` owns its canvas, only while
 the page shows. Two fades in the page's background settle the bottom and the frame (index.css,
 `island-fades`). The app's icon is in the top right corner, 36 pixels, and the sea lines flow around
-it. The island takes no click and isn't announced, and without WebGL the page is plain. The shaders'
+it. The island takes no click and isn't announced, and without WebGL the page is plain. It
+stands still under the system's reduced-motion setting, also when that's switched on while the page
+is open; while the window isn't the one in use; and on a computer that takes more than 8 ms to draw
+it, which has no graphics card for it and would keep a core or more busy (`docs/notes/desktop.md`,
+"The start page's island without a graphics card"). While it can't be drawn, or its WebGL context is
+lost, its canvas is hidden: an undrawn one is black. The shaders'
 constants and the drift rates are the look that was agreed, and what makes the motion loop: they
 aren't changed without asking.
 

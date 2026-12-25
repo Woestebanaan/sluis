@@ -15,7 +15,7 @@ const START = /:14173\/$/;
 const goTo = (page: Page) => main(page).getByRole("list", { name: "Go to" }).getByRole("listitem");
 const toSetUp = (page: Page) => main(page).getByRole("list", { name: "To set up" }).getByRole("listitem");
 
-// The island stands still, at its first moment.
+// The island stands still, at its first moment, but in the tests of its motion.
 test.use({ contextOptions: { reducedMotion: "reduce" } });
 
 /** settings.jsonc with these lines alone, on a sluis that reads real tools: the tests' own says it runs on sample data. */
@@ -98,6 +98,77 @@ test.describe("the start page", () => {
     const preview = '[data-slot="dialog-content"] img';
     await expect(page.locator(preview).first()).toBeVisible({ timeout: 15_000 });
     expect((await looks(`${preview} >> nth=0`)).greys).toBeGreaterThan(5);
+  });
+
+  test.describe("the island's motion", () => {
+    /** Counts what's drawn. `wait`: how long the machine takes for a frame, in ms, whatever this one's graphics are. */
+    const countDraws = (page: Page, wait: number) =>
+      page.addInitScript((ms) => {
+        const { drawArrays } = WebGLRenderingContext.prototype;
+        const counted = Object.assign(window, { draws: 0 });
+        WebGLRenderingContext.prototype.drawArrays = function (...how) {
+          counted.draws++;
+          drawArrays.apply(this, how);
+        };
+        // Reading a pixel is what waits for a frame to be drawn.
+        WebGLRenderingContext.prototype.readPixels = () => {
+          for (const until = performance.now() + ms; performance.now() < until; );
+        };
+      }, wait);
+    const draws = (page: Page) => page.evaluate(() => (window as unknown as { draws: number }).draws);
+    /** How many times it draws in half a second. */
+    const pace = async (page: Page) => {
+      const before = await draws(page);
+      await page.waitForTimeout(500);
+      return (await draws(page)) - before;
+    };
+
+    test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "no-preference" }));
+
+    test("follows the system's reduced-motion setting while the page is open, and rests while the window isn't in use", async ({ page }) => {
+      await countDraws(page, 0);
+      await page.goto("/");
+      await expect.poll(() => pace(page)).toBeGreaterThan(2);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect.poll(() => pace(page)).toBe(0);
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await expect.poll(() => pace(page)).toBeGreaterThan(2);
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await expect.poll(() => pace(page)).toBe(0);
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect.poll(() => pace(page)).toBeGreaterThan(2);
+    });
+
+    test("ends after a few frames on a computer that draws it slowly, and the island stays", async ({ page }) => {
+      await countDraws(page, 30);
+      await page.goto("/");
+      await expect.poll(() => draws(page)).toBeGreaterThan(2);
+      await expect.poll(() => pace(page)).toBe(0);
+      await expect(page.locator('[data-slot="island"]')).toBeVisible();
+    });
+  });
+
+  test("shows its plain background, not a black canvas, where the island can't be drawn", async ({ page }) => {
+    await page.addInitScript(() => {
+      const { getProgramParameter } = WebGLRenderingContext.prototype;
+      WebGLRenderingContext.prototype.getProgramParameter = function (program, name) {
+        return name === this.LINK_STATUS ? false : getProgramParameter.call(this, program, name);
+      };
+    });
+    await page.goto("/");
+    await expect(goTo(page)).toHaveCount(5);
+    await expect(page.locator('[data-slot="island"]')).toBeHidden();
+  });
+
+  test("hides the island while its WebGL context is lost, and draws it again once it's back", async ({ page }) => {
+    await page.goto("/");
+    const island = page.locator('[data-slot="island"]');
+    await expect(island).toBeVisible();
+    const lose = await island.evaluateHandle((canvas: HTMLCanvasElement) => canvas.getContext("webgl")!.getExtension("WEBGL_lose_context")!);
+    await lose.evaluate((context) => context.loseContext());
+    await expect(island).toBeHidden();
+    await lose.evaluate((context) => context.restoreContext());
+    await expect(island).toBeVisible();
   });
 
   test("keeps what's to set up within reach in a low window", async ({ page }) => {

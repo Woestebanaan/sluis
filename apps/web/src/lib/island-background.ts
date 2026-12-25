@@ -45,7 +45,7 @@ export interface IslandOptions {
   speed?: number;
   /** Frames per second. The island changes slowly, so more would only cost power. Default 15. */
   fps?: number;
-  /** Start without motion. Default: whatever the system's reduced-motion setting says. */
+  /** Start without motion. Default false. The system's reduced-motion setting stops it either way. */
   paused?: boolean;
   /** An element laid over the canvas that the sea lines should flow around, such as the logo. */
   logo?: Element | null;
@@ -60,7 +60,10 @@ export interface IslandBackground {
   setColors(colors: IslandColors): void;
   /** Set or clear the element the sea lines flow around. Redraws. */
   setLogo(logo: Element | null): void;
-  /** Stop or resume the motion. A paused island still redraws when its size or colours change. */
+  /**
+   * Stop or resume the motion. It also stands still under the system's reduced-motion setting, and
+   * on a computer that takes too long to draw it. A still island redraws when its size or colours change.
+   */
   setPaused(paused: boolean): void;
   /** Draw now, in this task. With a time in seconds, draw that exact moment (for stills and tests). */
   draw(seconds?: number): void;
@@ -73,6 +76,15 @@ export const ISLAND_COLORS = {
   dark: { background: "#0a0a0a", shade: "#22211f", light: "#423f39", ink: "#0a0a0a" },
   light: { background: "#ffffff", shade: "#e1ded7", light: "#f1efeb", ink: "#c3bfb5" },
 } as const satisfies Record<"dark" | "light", IslandColors>;
+
+/**
+ * A frame that takes longer than this, in milliseconds, is drawn by the processor and not by a
+ * graphics card, or by one too slow for this: moving would then keep a core or more busy
+ * (docs/notes/desktop.md, "The start page's island without a graphics card"). WebKit doesn't say
+ * which it is, so the first frames are timed, and the fastest of them counts.
+ */
+const TOO_SLOW = 8;
+const TIMED_FRAMES = 8;
 
 /** Seconds until the motion repeats. Must match LOOP in the terrain shader. */
 const LOOP_SECONDS = 64 / 0.0006;
@@ -436,7 +448,10 @@ export function createIslandBackground(canvas: HTMLCanvasElement, options: Islan
 
   let colors = tones(options.colors);
   let logo = options.logo ?? null;
-  let paused = options.paused ?? window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let paused = options.paused ?? false;
+  let timed = 0;
+  let fastest = Infinity;
   let renderer: Renderer | undefined;
   let clock = 0;
   let last = 0;
@@ -447,6 +462,9 @@ export function createIslandBackground(canvas: HTMLCanvasElement, options: Islan
   function tones(from: IslandColors): Record<keyof IslandColors, Rgb> {
     return { background: rgb(from.background), shade: rgb(from.shade), light: rgb(from.light), ink: rgb(from.ink) };
   }
+
+  const tooSlow = () => timed >= TIMED_FRAMES && fastest > TOO_SLOW;
+  const still = () => paused || reducedMotion.matches || tooSlow();
 
   function start(): Renderer | undefined {
     const gl = canvas.getContext("webgl", {
@@ -564,12 +582,26 @@ export function createIslandBackground(canvas: HTMLCanvasElement, options: Islan
     gl.uniform1f(at(print, "seaTone"), seaTone);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     stale = false;
+    canvas.style.visibility = "";
+  }
+
+  /** Draws a frame of the motion, and times the first ones: reading a pixel back waits until it's drawn. */
+  function step(): void {
+    if (timed >= TIMED_FRAMES || !renderer) return paint();
+    const from = performance.now();
+    stale = true;
+    paint();
+    if (stale) return; // nothing was drawn: the canvas has no size yet, or its context is gone
+    const { gl } = renderer;
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    fastest = Math.min(fastest, performance.now() - from);
+    timed++;
   }
 
   function tick(now: number): void {
     frame = 0;
     if (destroyed) return;
-    if (paused) {
+    if (still()) {
       if (stale) paint();
       return;
     }
@@ -579,7 +611,7 @@ export function createIslandBackground(canvas: HTMLCanvasElement, options: Islan
       clock = (clock + Math.min((now - last) / 1000, 0.1) * speed) % LOOP_SECONDS;
       last = now;
     }
-    if (due || stale) paint();
+    if (due || stale) step();
   }
 
   function wake(): void {
@@ -590,6 +622,7 @@ export function createIslandBackground(canvas: HTMLCanvasElement, options: Islan
   function lost(event: Event): void {
     event.preventDefault(); // says the context may be given back
     renderer = undefined;
+    canvas.style.visibility = "hidden";
   }
 
   function restored(): void {
@@ -597,11 +630,14 @@ export function createIslandBackground(canvas: HTMLCanvasElement, options: Islan
     wake();
   }
 
+  // An opaque canvas is black until it's drawn: it's hidden then, and stays so if it can't be drawn.
+  canvas.style.visibility = "hidden";
   renderer = start();
   if (!renderer) return undefined;
 
   const resized = new ResizeObserver(wake);
   resized.observe(canvas);
+  reducedMotion.addEventListener("change", wake);
   canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", restored);
   wake();
@@ -627,6 +663,7 @@ export function createIslandBackground(canvas: HTMLCanvasElement, options: Islan
       destroyed = true;
       if (frame) cancelAnimationFrame(frame);
       resized.disconnect();
+      reducedMotion.removeEventListener("change", wake);
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
       const r = renderer;
