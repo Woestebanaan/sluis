@@ -48,7 +48,7 @@
  *   the search (core's isAiOnlySetting; CLAUDE.md, hard rule 10).
  * - Terminals (PLAN.md M31): the switch for terminals as a whole, the clusters, the kinds of
  *   terminal and how long an ended one stays (terminals/terminal-settings.tsx).
- * - Keyboard shortcuts: the keys that open each page (shortcut-settings.tsx).
+ * - Keyboard shortcuts: the keys that open each page, and every other shortcut's (shortcut-settings.tsx).
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
@@ -164,7 +164,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.shortcuts,
     icon: Keyboard,
     title: "Keyboard shortcuts",
-    description: "The keys that open each page. Select one to press other keys for it.",
+    description: "Select a shortcut to press other keys for it. A page's keys pressed again go to the start page.",
     words: "shortcut shortcuts hotkey hotkeys keybinding keybindings key keys keyboard",
     content: () => <ShortcutSettings />,
   },

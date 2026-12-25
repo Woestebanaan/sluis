@@ -40,7 +40,7 @@ const give = async (request: APIRequestContext, name: string, change: Record<str
   expect((await request.patch(`${API}/api/memories/${name}`, { data: change })).ok()).toBe(true);
 const mayAsk = async (request: APIRequestContext, name: string) => ((await (await request.get(`${API}/api/memories/${name}`)).json()) as { memory: { mayAsk: boolean } }).memory.mayAsk;
 const openNewItem = async (page: Page) => {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
   return page.getByRole("dialog", { name: "New item" });
 };

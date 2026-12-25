@@ -1,7 +1,8 @@
 /**
  * The start page at `/` and the pages' shortcuts (PLAN.md section 15): what the page offers with
  * nothing connected, without a token and once connected; the island behind it, in both themes and
- * in the bug report's screenshot; the keys that open each page; and changing them in Settings.
+ * in the bug report's screenshot; the keys that open each page; and changing them
+ * and every other shortcut's in Settings.
  */
 import type { Page } from "@playwright/test";
 import { API, expect, test } from "./support";
@@ -267,10 +268,14 @@ test.describe("the pages' shortcuts", () => {
       await page.keyboard.press("Meta+Shift+B");
       await expect(setting("board")).toContainText("Saved.");
       await expect.poll(() => lineOf(page, "shortcuts.board")).toBe("mod+shift+b");
-      // The command menu's: refused, and the menu stays closed.
+      // Copying's: refused.
+      await keys("list", "List").click();
+      await page.keyboard.press("Meta+C");
+      await expect(setting("list").getByRole("alert")).toHaveText("mod+c already copies. Pick other keys.");
+      // The command menu's: both say so, and the menu stays closed while the keys are being set.
       await keys("list", "List").click();
       await page.keyboard.press("Meta+K");
-      await expect(setting("list").getByRole("alert")).toHaveText("mod+k already opens the command menu. Pick other keys.");
+      await expect(setting("list")).toContainText("Search or run a command has the same keys.");
       await expect(page.getByRole("dialog")).toHaveCount(0);
       // Another page's: both say so.
       await keys("planning", "Planning").click();
@@ -291,6 +296,66 @@ test.describe("the pages' shortcuts", () => {
       await expect(page).toHaveURL(/\/settings/);
       await page.keyboard.press("Meta+Shift+B");
       await expect(page).toHaveURL(/\/views\/board/);
+    });
+
+    test("so are the other shortcuts, and the old keys do nothing any more", async ({ page }) => {
+      await page.goto("/settings?section=shortcuts");
+      const setting = (id: string) => page.locator(`[data-setting="shortcuts.${id}"]`);
+      await expect(setting("back").getByRole("button").first()).toHaveText("⌘[or⌥←");
+      const change = async (id: string, keys: string, written: string) => {
+        await setting(id).getByRole("button").first().click();
+        await page.keyboard.press(keys);
+        await expect.poll(() => lineOf(page, `shortcuts.${id}`)).toBe(written);
+        await expect(setting(id)).toContainText("Saved.");
+      };
+      await change("back", "Meta+ArrowLeft", "mod+left");
+      await change("search", "Meta+p", "mod+p");
+      await change("find", "Meta+Shift+f", "mod+shift+f");
+      await change("filter", "g", "g");
+      await change("details", "Meta+j", "mod+j");
+      await change("send", "Alt+Enter", "alt+enter");
+
+      // Back, with its new keys.
+      await page.keyboard.press("Meta+3");
+      await expect(page).toHaveURL(/\/views\/list/);
+      await expect(page.getByRole("group", { name: "Page history" }).getByRole("button", { name: "Go back" })).toHaveAttribute("aria-keyshortcuts", "Meta+ArrowLeft");
+      await page.keyboard.press("Meta+[");
+      await expect(page).toHaveURL(/\/views\/list/);
+      await page.keyboard.press("Meta+ArrowLeft");
+      await expect(page).toHaveURL(/\/settings/);
+
+      await page.goto("/views/list?focus=jira:SHOP-14");
+      await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+      const details = page.locator('[data-side="right"]').first();
+      await expect(details).toHaveAttribute("data-state", "expanded");
+      await page.keyboard.press("Meta+b");
+      await expect(details).toHaveAttribute("data-state", "expanded");
+      await page.keyboard.press("Meta+j");
+      await expect(details).toHaveAttribute("data-state", "collapsed");
+
+      const commands = page.getByRole("dialog", { name: "Search or run a command" });
+      for (const keys of ["Meta+k", "/", "Meta+f", "f"]) await page.keyboard.press(keys);
+      await expect(commands).toHaveCount(0);
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^Search or run a command/ })).toContainText("⌘P");
+      for (const keys of ["Meta+p", "Meta+Shift+f"]) {
+        await page.keyboard.press(keys);
+        await expect(commands).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(commands).toHaveCount(0);
+      }
+
+      // Save or send, in a field.
+      await page.keyboard.press("Meta+p");
+      await commands.getByRole("option", { name: "New item" }).click();
+      const newItem = page.getByRole("dialog", { name: "New item" });
+      await newItem.getByRole("textbox", { name: "Title" }).fill("Keys of my own");
+      await newItem.getByRole("textbox", { name: "Description" }).fill("Set on the settings page.");
+      await expect(newItem.locator('button[type="submit"]')).toHaveAttribute("title", "⌥Enter");
+      await page.keyboard.press("Meta+Enter");
+      await expect(newItem).toBeVisible();
+      await page.keyboard.press("Alt+Enter");
+      await expect(newItem).toHaveCount(0);
     });
   });
 });

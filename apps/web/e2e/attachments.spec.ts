@@ -46,7 +46,7 @@ test("a file the tool doesn't take waits, outlined with the tool's words, to try
 
 test("a draft item keeps its files here until Apply creates it, and then they're in the tool", async ({ page }) => {
   await page.goto("/views/list");
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
   const dialog = page.getByRole("dialog", { name: "New item" });
   await dialog.getByRole("textbox", { name: "Title" }).fill("Pay with stored cards");
@@ -79,7 +79,7 @@ test("a draft item keeps its files here until Apply creates it, and then they're
 async function openNewItem(page: Page) {
   await page.addInitScript(() => localStorage.setItem("planner.newItem.last", JSON.stringify({ system: "azure-devops", project: "Phoenix", type: "User Story" })));
   await page.goto("/views/list");
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
   const dialog = page.getByRole("dialog", { name: "New item" });
   await expect(dialog).toContainText("Azure DevOps · Phoenix");

@@ -41,7 +41,7 @@ async function reset(page: Page, title: string) {
 /** A secret in Secrets' table. */
 /** The command menu, from the top bar's search field: where Open settings.jsonc is started. */
 async function openCommandMenu(page: Page) {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await expect(commandMenu(page)).toBeVisible();
   return commandMenu(page);
 }
@@ -1531,7 +1531,7 @@ test.describe("AI on the Settings page", () => {
     await expect(ai(page).getByRole("region", { name: "Embeddings model" })).toHaveCount(0);
     for (const part of ["Memories", "Skills", "MCP servers"]) await expect(ai(page).getByRole("region", { name: part, exact: true })).toHaveCount(0);
     await page.goto("/views/list");
-    await expect(page.getByRole("button", { name: "Search or run a command" })).toBeVisible();
+    await expect(page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" })).toBeVisible();
     await expect(page.getByRole("complementary", { name: "Agent" })).toHaveCount(0);
 
     // The address alone is no model yet.
@@ -1597,7 +1597,7 @@ test.describe("AI on the Settings page", () => {
     await expect(details.getByRole("button", { name: /^(Edit the description|No description\. Click to add one\.)$/ })).toHaveCount(1);
     await expect(details.getByRole("button", { name: "Improve the description with the agent" })).toHaveCount(0);
     await expect(page.getByRole("complementary", { name: "Agent" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Search or run a command" }).click();
+    await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
     const menu = page.getByRole("dialog", { name: "Search or run a command" });
     await menu.getByRole("combobox").fill("checkout");
     await expect(menu.getByRole("option", { name: /^Filter the list by/ })).toBeVisible();
@@ -1621,7 +1621,7 @@ test.describe("AI on the Settings page", () => {
     await expect(page).toHaveURL(/\/$/);
     // Nor the Memories page's shortcut, the agent's notification or the embeddings job in Settings.
     await page.goto("/settings?section=shortcuts");
-    await expect(page.getByRole("region", { name: "Keyboard shortcuts" }).getByText("Memories", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Pages", exact: true }).getByText("Memories", { exact: true })).toHaveCount(0);
     await page.goto("/settings?section=notifications");
     await expect(page.getByRole("region", { name: "What sluis tells you about" })).not.toContainText("agent");
     await page.goto("/settings?section=jobs");

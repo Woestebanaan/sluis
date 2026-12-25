@@ -10,7 +10,7 @@
  * (the type itself, the state, assignee, sprint…) is filled in afterwards in
  * the draft item's details, which open once it's saved, and nothing reaches the tool until
  * Apply there. Both fields are needed. Enter in the title goes on to the description while
- * that's empty; Ctrl+Enter or ⌘Enter saves from either field.
+ * that's empty; Save or send's shortcut (⌘Enter or Ctrl+Enter) saves from either field.
  *
  * The fields' agents (PLAN.md M30): each field whose agent is on has the agent's button inside
  * it, at its right end, and nothing else of the agent's, since the dialog lies over the sidebar.
@@ -61,13 +61,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
 import { useSelectItem } from "@/lib/details";
-import { isMac } from "@/lib/keys";
 import { hierarchyOptions } from "@/lib/editing";
 import { childChoice, newItemSubject, readLastChoice, startingChoice } from "@/lib/new-item";
 import { useFieldAgentOn, useMeta } from "@/lib/queries";
 import { suggestNewTitle, writeNewDescription } from "@/lib/agent-writing";
 import { errorMessage, fileSize } from "@/lib/format";
 import { imagesRefusal, STILL_ADDING, useDescriptionImages } from "@/lib/description-images";
+import { useSendKeys } from "@/lib/shortcuts";
 
 type FieldName = "title" | "description";
 
@@ -426,7 +426,7 @@ export function NewItemDialog({
     event.preventDefault();
     titleRef.current?.focus();
   };
-  const shortcut = `${isMac() ? "⌘" : "Ctrl+"}Enter`;
+  const send = useSendKeys();
 
   const fields = (
     <>
@@ -445,7 +445,7 @@ export function NewItemDialog({
                 onBlur={field.handleBlur}
                 onKeyDown={(event) => {
                   // On to the description while it's empty; saving needs both.
-                  if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !form.state.values.description.trim()) {
+                  if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !send.pressed(event) && !form.state.values.description.trim()) {
                     event.preventDefault();
                     descriptionRef.current?.focus();
                   }
@@ -599,7 +599,7 @@ export function NewItemDialog({
   const save = (
     <form.Subscribe selector={(state) => state.isSubmitting}>
       {(saving) => (
-        <Button type="submit" form="new-item" disabled={saving || !where} title={shortcut}>
+        <Button type="submit" form="new-item" disabled={saving || !where} title={send.words || undefined}>
           {saving ? "Saving the draft…" : "Save draft"}
         </Button>
       )}
@@ -617,7 +617,7 @@ export function NewItemDialog({
         void form.handleSubmit();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        if (send.pressed(event)) {
           event.preventDefault();
           void form.handleSubmit();
         }

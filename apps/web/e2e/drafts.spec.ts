@@ -60,7 +60,7 @@ test.describe("drafting by hand", () => {
   test("the New item dialog and a link can be saved as drafts too", async ({ page }) => {
     await page.goto("/views/list");
     // New item is in the command menu, from the search field in the top bar.
-    await page.getByRole("button", { name: "Search or run a command" }).click();
+    await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
     await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
     const dialog = page.getByRole("dialog", { name: "New item" });
     await dialog.getByRole("textbox", { name: "Title" }).fill("Show stored cards at checkout");

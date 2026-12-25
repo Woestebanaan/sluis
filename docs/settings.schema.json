@@ -1592,7 +1592,7 @@
     },
     "shortcuts.graph": {
       "title": "Graph",
-      "description": "The keyboard shortcut that opens the graph. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "description": "The keyboard shortcut that opens the graph. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
       "default": "mod+1",
       "type": "string",
       "examples": [
@@ -1602,7 +1602,7 @@
     },
     "shortcuts.board": {
       "title": "Board",
-      "description": "The keyboard shortcut that opens the board. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "description": "The keyboard shortcut that opens the board. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
       "default": "mod+2",
       "type": "string",
       "examples": [
@@ -1612,7 +1612,7 @@
     },
     "shortcuts.list": {
       "title": "List",
-      "description": "The keyboard shortcut that opens the list. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "description": "The keyboard shortcut that opens the list. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
       "default": "mod+3",
       "type": "string",
       "examples": [
@@ -1622,7 +1622,7 @@
     },
     "shortcuts.planning": {
       "title": "Planning",
-      "description": "The keyboard shortcut that opens Planning. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "description": "The keyboard shortcut that opens Planning. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
       "default": "mod+4",
       "type": "string",
       "examples": [
@@ -1632,7 +1632,7 @@
     },
     "shortcuts.activity": {
       "title": "Activity",
-      "description": "The keyboard shortcut that opens Activity. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "description": "The keyboard shortcut that opens Activity. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
       "default": "mod+5",
       "type": "string",
       "examples": [
@@ -1642,7 +1642,7 @@
     },
     "shortcuts.terminals": {
       "title": "Terminals",
-      "description": "The keyboard shortcut that opens Terminals. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "description": "The keyboard shortcut that opens Terminals. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
       "default": "mod+6",
       "type": "string",
       "examples": [
@@ -1652,7 +1652,7 @@
     },
     "shortcuts.memories": {
       "title": "Memories",
-      "description": "The keyboard shortcut that opens Memories. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "description": "The keyboard shortcut that opens Memories. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
       "default": "mod+7",
       "type": "string",
       "examples": [
@@ -1662,11 +1662,81 @@
     },
     "shortcuts.settings": {
       "title": "Settings",
-      "description": "The keyboard shortcut that opens Settings. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.",
+      "description": "The keyboard shortcut that opens Settings. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
       "default": "mod+,",
       "type": "string",
       "examples": [
         "mod+,",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.search": {
+      "title": "Search or run a command",
+      "description": "The keyboard shortcut that opens the command menu. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
+      "default": "mod+k or /",
+      "type": "string",
+      "examples": [
+        "mod+k or /",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.find": {
+      "title": "Find on the board or the list",
+      "description": "The keyboard shortcut that searches from the board or the list, where the window's own find sees only what's on screen. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
+      "default": "mod+f",
+      "type": "string",
+      "examples": [
+        "mod+f",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.filter": {
+      "title": "Filter",
+      "description": "The keyboard shortcut that opens the Filter menu of the view that's open. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
+      "default": "f",
+      "type": "string",
+      "examples": [
+        "f",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.details": {
+      "title": "Collapse or expand the details",
+      "description": "The keyboard shortcut that collapses and expands the selected item's details. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
+      "default": "mod+b",
+      "type": "string",
+      "examples": [
+        "mod+b",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.back": {
+      "title": "Go back",
+      "description": "The keyboard shortcut that goes back to the page before. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
+      "default": "mod+[ or alt+left",
+      "type": "string",
+      "examples": [
+        "mod+[ or alt+left",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.forward": {
+      "title": "Go forward",
+      "description": "The keyboard shortcut that goes forward again after going back. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
+      "default": "mod+] or alt+right",
+      "type": "string",
+      "examples": [
+        "mod+] or alt+right",
+        "mod+shift+g"
+      ]
+    },
+    "shortcuts.send": {
+      "title": "Save or send",
+      "description": "The keyboard shortcut that saves or sends what you're writing: a description, a comment, a new item or a bug report. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.",
+      "default": "mod+enter",
+      "type": "string",
+      "examples": [
+        "mod+enter",
         "mod+shift+g"
       ]
     },

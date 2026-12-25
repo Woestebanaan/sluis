@@ -16,10 +16,10 @@ import { IslandBackground } from "@/components/island-background";
 import { KeyCaps } from "@/components/key-caps";
 import { Logo } from "@/components/logo";
 import { isMac } from "@/lib/keys";
-import { usePageShortcuts } from "@/lib/page-shortcuts";
 import { useAiOn, useMeta, useSecrets, useSettings } from "@/lib/queries";
 import { valuesOf } from "@/lib/setting-rows";
 import { partSearch, settingsSearch } from "@/lib/settings-sections";
+import { useShortcuts } from "@/lib/shortcuts";
 import { TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 import { rememberedFilters, rememberedTools, VIEW_TYPES, VIEWS, type ViewType } from "@/lib/view-spec";
 
@@ -32,9 +32,6 @@ const BOARD_READ: Record<Source, (values: SettingsValues) => boolean> = {
   "azure-devops": (values) => values["mapping.azureDevOps.boards"].length > 0,
   github: (values) => connectedTools(values).github !== null,
 };
-
-/** The command menu's own keys, which aren't a setting. */
-const COMMANDS: Shortcut = { modifiers: ["mod"], key: "k" };
 
 /** Something that isn't set up yet, and what it takes in a few words. */
 interface Setup {
@@ -49,7 +46,7 @@ interface Setup {
 interface Hint {
   id: string;
   label: string;
-  shortcut: Shortcut | undefined;
+  shortcuts: readonly Shortcut[];
   run: () => void;
 }
 
@@ -59,7 +56,7 @@ function useNextSteps(): { words: string; setup: Setup[]; hints: Hint[] } | unde
   const { data: settings } = useSettings();
   const { data: meta } = useMeta();
   const secrets = useSecrets().data?.secrets;
-  const shortcuts = usePageShortcuts();
+  const shortcuts = useShortcuts();
   const ai = useAiOn();
   if (!settings || !meta || !secrets) return undefined;
 
@@ -67,7 +64,7 @@ function useNextSteps(): { words: string; setup: Setup[]; hints: Hint[] } | unde
   const connections = connectedTools(values);
   const connected = TOOLS_IN_SETTINGS.filter((tool) => connections[SOURCE_SLOT[tool]]);
   const toConnection = (tool: Source) => void navigate({ to: "/settings", search: partSearch("connections", SOURCE_SLOT[tool]) });
-  const commands: Hint = { id: "commands", label: "Search or run a command", shortcut: COMMANDS, run: openCommandMenu };
+  const commands: Hint = { id: "commands", label: "Search or run a command", shortcuts: shortcuts.search, run: openCommandMenu };
 
   if (!settings.sampleData && connected.length === 0) {
     return {
@@ -85,7 +82,7 @@ function useNextSteps(): { words: string; setup: Setup[]; hints: Hint[] } | unde
   const view = (type: ViewType): Hint => ({
     id: type,
     label: VIEWS[type].label,
-    shortcut: shortcuts[VIEWS[type].page],
+    shortcuts: shortcuts[VIEWS[type].page],
     // As the menu opens it: with my filters, and the view's own tools as I left them.
     run: () => {
       const query = rememberedFilters();
@@ -138,17 +135,18 @@ export function StartPage() {
             </ul>
           )}
           <ul aria-label="Go to" className="flex flex-wrap justify-center gap-x-[22px] gap-y-2">
-            {next.hints.map(({ id, label, shortcut, run }) => (
+            {next.hints.map(({ id, label, shortcuts, run }) => (
               <li key={id}>
                 <button
                   type="button"
                   onClick={run}
-                  aria-keyshortcuts={shortcut && shortcutAria(shortcut, isMac())}
+                  aria-keyshortcuts={shortcutAria(shortcuts, isMac())}
                   className="flex items-center gap-[7px] rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
-                  {shortcut && (
+                  {/* With several, the first: the line has room for one. */}
+                  {shortcuts[0] && (
                     <span aria-hidden className="contents">
-                      <KeyCaps shortcut={shortcut} />
+                      <KeyCaps shortcut={shortcuts[0]} />
                     </span>
                   )}
                   {label}

@@ -8,7 +8,7 @@
  * "More": the ones where the rest decides what I'd pick. A tool's token says how to get it
  * (token-help.tsx).
  */
-import { SHORTCUT_PAGES, type SettingId } from "@planner/core";
+import { SHORTCUTS, type SettingId } from "@planner/core";
 import { EffortControl, ModelControl } from "@/components/ai-controls";
 import { AdoBoardsControl, AdoPointsControl, JiraBoardsControl, JiraFieldControl, KindLabelsControl, KindsControl, PrioritiesControl, StatusesControl } from "@/components/mapping-controls";
 import { McpServersControl, McpToolsControl } from "@/components/mcp-servers/mcp-settings";
@@ -49,7 +49,7 @@ const OWN_CONTROLS: Partial<Record<SettingId, SettingControl>> = {
   "ai.mcp.tools": McpToolsControl,
   "ai.mcp.sluisToolsOff": SluisToolsControl,
   "ai.skills.on": SkillsControl,
-  ...Object.fromEntries(SHORTCUT_PAGES.map((page) => [`shortcuts.${page}`, ShortcutControl])),
+  ...Object.fromEntries(SHORTCUTS.map((id) => [`shortcuts.${id}`, ShortcutControl])),
 };
 
 /**
@@ -66,7 +66,7 @@ const WHOLE: ReadonlySet<SettingId> = new Set<SettingId>([
   "mapping.azureDevOps.timeZone",
 ]);
 
-/** The rows of one line each: the pages' shortcuts, nine alike under a heading that says what they are. */
+/** The rows of one line each: the shortcuts, all alike under a heading that says what they are. */
 const isCompact = (id: SettingId): boolean => id.startsWith("shortcuts.");
 
 export function Setting({ id }: { id: SettingId }) {

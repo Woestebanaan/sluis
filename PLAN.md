@@ -1214,8 +1214,8 @@ every route the layout has:
 
 - **A top bar**, on one row at every width: the two arrows to go back and forward through the trail
   behind (`components/nav-history.tsx`, as VS Code's command center has them, each sitting disabled
-  at its end of the trail; Alt+Left and Alt+Right, and Cmd+[ and Cmd+] on a Mac, the keys kept out
-  of text fields), the **command menu**'s search field beside them (the menu starts every
+  at its end of the trail; their shortcuts are settings, to start with Ctrl/⌘+[ and ], and Alt+Left
+  and Alt+Right, kept out of text fields), the **command menu**'s search field beside them (the menu starts every
   command: opened with nothing typed it shows only where to go and what to make, Go to and
   Create, and everything else is there once it's typed for: Sync now, Go back and Go forward,
   each of Settings' sections, the updates, Report a bug, and below the items the settings a
@@ -1642,7 +1642,7 @@ type a choice too; nothing is outlined there, since all of it is drafted.
 ### Command menu
 
 The search field in the middle of the top bar opens it, and so do Ctrl/⌘+K anywhere and `/`
-outside a text field (`components/command-menu.tsx`, shadcn's Command on cmdk in a
+outside a text field, unless I set other keys (`components/command-menu.tsx`, shadcn's Command on cmdk in a
 Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Planning, Activity, Memories, keeping the
 filters and the selected item like the menu on the left, then Settings and the start page, each with its shortcut) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
 (SHOP-14, #1207); the commands whose names match; **Filter the <view> by "…"** (from a page that isn't a view, the list opens), shown in the filter bar as a chip
@@ -1688,15 +1688,30 @@ page's own keys.
 **Shortcuts** ("add shortcuts for every page", "make them configurable in the settingspage
 (settings.jsonc)"): ⌘1 to ⌘7 for Graph, Board, List, Planning, Activity, Terminals and Memories,
 and ⌘, for Settings; Ctrl on Windows and Linux. The start page has none (asked on 2026-12-25; it had
-⌘0): the keys of the page that's open lead to it. Each is a setting,
-`shortcuts.<page>`, written `mod+1`, where `mod` is ⌘ on a Mac and Ctrl elsewhere, or empty for
-none. Settings' section Keyboard shortcuts has a line for each: a click on its keys waits for
-others. Keys the app or its window has (⌘K, ⌘C, ⌘Q) and ones that would go off while typing are
-refused with why (`packages/core/src/shortcuts.ts`); two pages with the same keys say so, and the
-first in the list opens. The command menu listens for them and runs its own command for the page, so
-filters and the selected item are kept the same way; not while a dialog is open. In a terminal on
-Windows and Linux, Ctrl's keys are the terminal's. The menu's tooltips, the command menu and the
-start page show them.
+⌘0): the keys of the page that's open lead to it. Since 2026-12-25 ("all keyboard shortcuts should be
+configurable like go back and go forward, etc") every other shortcut is one too:
+
+| Setting | To start with | What it does |
+| --- | --- | --- |
+| `shortcuts.search` | `mod+k or /` | the command menu, from anywhere |
+| `shortcuts.find` | `mod+f` | the command menu, on the board and the list |
+| `shortcuts.filter` | `f` | the view's Filter menu |
+| `shortcuts.details` | `mod+b` | collapses and expands the details |
+| `shortcuts.back`, `shortcuts.forward` | `mod+[ or alt+left`, `mod+] or alt+right` | the trail behind |
+| `shortcuts.send` | `mod+enter` | saves a description or a new item, posts a comment, opens a bug report's form |
+
+Each is a setting, `shortcuts.<name>`, written `mod+1`, where `mod` is ⌘ on a Mac and Ctrl elsewhere,
+with `or` between two that both do, or empty for none. Settings' section Keyboard shortcuts has a line
+for each: a click on its keys waits for others, which take the place of all it had. Keys a text field
+or the window has (⌘C, ⌘Q) and ones that would go off while typing are refused with why
+(`packages/core/src/shortcuts.ts`); only the search and the filter can be a key alone, which says
+nothing in a text field. Two with the same keys say so, and the first in the list counts. What isn't a
+shortcut stays as it is: Escape, Enter, Tab and the arrows by themselves, and ⌘Z.
+
+The top bar listens once for all of them (`apps/web/src/lib/shortcuts.ts`), and each part says what
+its own does. A page's runs the command menu's command for it, so filters and the selected item are
+kept the same way; not while a dialog is open. In a terminal on Windows and Linux, Ctrl's keys are the
+terminal's. The tooltips, the command menu and the start page show them.
 
 ### Discussion
 

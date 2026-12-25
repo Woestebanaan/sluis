@@ -137,7 +137,7 @@ test("in the app's window the shell takes the screenshot, with tooltips hidden, 
 test("the command menu's Report a bug starts a report, once the menu has gone from the screenshot", async ({ page }) => {
   await withShell(page);
   await openList(page);
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   const menu = page.getByRole("dialog", { name: "Search or run a command" });
   await menu.getByRole("combobox").fill("report a bug");
   await menu.getByRole("option", { name: "Report a bug", exact: true }).click();
@@ -255,7 +255,7 @@ test("closing keeps the report, Discard empties it, and the shortcut opens the f
   await expect(dialog(page).getByText("No screenshot: the report goes without one.")).toBeVisible();
 
   const popup = page.waitForEvent("popup");
-  await happened(page).press("ControlOrMeta+Enter");
+  await happened(page).press("Control+Enter");
   const body = new URL((await popup).url()).searchParams.get("body") ?? "";
   expect(body).toContain("The board's columns overlap.");
   expect(body).not.toContain("### Screenshot");

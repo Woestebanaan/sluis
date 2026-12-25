@@ -10,7 +10,7 @@
  * The items come from the api's search, which also matches descriptions, so only the
  * commands are filtered here.
  */
-import type { ShortcutPage, ViewItem } from "@planner/core";
+import type { ShortcutId, ViewItem } from "@planner/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import { api } from "./api";
@@ -30,8 +30,8 @@ export interface MenuCommand {
   run: () => void;
   /** Why it can't run now, shown beside it. */
   disabled?: string;
-  /** The page it opens, whose shortcut starts it too (Settings, Keyboard shortcuts). */
-  page?: ShortcutPage;
+  /** The shortcut that does the same (Settings, Keyboard shortcuts), shown beside it. */
+  shortcut?: ShortcutId;
   /** Beside it, such as "Open now". */
   note?: string;
 }

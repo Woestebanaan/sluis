@@ -407,43 +407,93 @@
 
   // Graph
   // The keyboard shortcut that opens the graph. Written as mod+1, where mod is ⌘ on a Mac and
-  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
   // "shortcuts.graph": "mod+1",
 
   // Board
   // The keyboard shortcut that opens the board. Written as mod+1, where mod is ⌘ on a Mac and
-  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
   // "shortcuts.board": "mod+2",
 
   // List
   // The keyboard shortcut that opens the list. Written as mod+1, where mod is ⌘ on a Mac and
-  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
   // "shortcuts.list": "mod+3",
 
   // Planning
   // The keyboard shortcut that opens Planning. Written as mod+1, where mod is ⌘ on a Mac and
-  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
   // "shortcuts.planning": "mod+4",
 
   // Activity
   // The keyboard shortcut that opens Activity. Written as mod+1, where mod is ⌘ on a Mac and
-  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
   // "shortcuts.activity": "mod+5",
 
   // Terminals
   // The keyboard shortcut that opens Terminals. Written as mod+1, where mod is ⌘ on a Mac and
-  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
   // "shortcuts.terminals": "mod+6",
 
   // Memories
   // The keyboard shortcut that opens Memories. Written as mod+1, where mod is ⌘ on a Mac and
-  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
   // "shortcuts.memories": "mod+7",
 
   // Settings
   // The keyboard shortcut that opens Settings. Written as mod+1, where mod is ⌘ on a Mac and
-  // Ctrl elsewhere; ctrl, alt and shift go in front too. Empty for none.
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
   // "shortcuts.settings": "mod+,",
+
+  // Search or run a command
+  // The keyboard shortcut that opens the command menu. Written as mod+1, where mod is ⌘ on a
+  // Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that
+  // both do. Empty for none.
+  // "shortcuts.search": "mod+k or /",
+
+  // Find on the board or the list
+  // The keyboard shortcut that searches from the board or the list, where the window's own find
+  // sees only what's on screen. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere;
+  // ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.
+  // "shortcuts.find": "mod+f",
+
+  // Filter
+  // The keyboard shortcut that opens the Filter menu of the view that's open. Written as mod+1,
+  // where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or
+  // goes between two that both do. Empty for none.
+  // "shortcuts.filter": "f",
+
+  // Collapse or expand the details
+  // The keyboard shortcut that collapses and expands the selected item's details. Written as
+  // mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and
+  // or goes between two that both do. Empty for none.
+  // "shortcuts.details": "mod+b",
+
+  // Go back
+  // The keyboard shortcut that goes back to the page before. Written as mod+1, where mod is ⌘
+  // on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two
+  // that both do. Empty for none.
+  // "shortcuts.back": "mod+[ or alt+left",
+
+  // Go forward
+  // The keyboard shortcut that goes forward again after going back. Written as mod+1, where mod
+  // is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between
+  // two that both do. Empty for none.
+  // "shortcuts.forward": "mod+] or alt+right",
+
+  // Save or send
+  // The keyboard shortcut that saves or sends what you're writing: a description, a comment, a
+  // new item or a bug report. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere;
+  // ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.
+  // "shortcuts.send": "mod+enter",
 
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 
