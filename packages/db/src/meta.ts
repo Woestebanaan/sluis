@@ -8,7 +8,7 @@ import type { Db } from "./client";
 import { boards, people, sprints, syncState, workItemTypes } from "./schema";
 
 /** Everything GET /api/meta returns except the token dates, which come from the environment. */
-export async function readMeta(db: Db): Promise<Omit<Meta, "tokenExpiry" | "writable" | "duplicates" | "ai" | "me">> {
+export async function readMeta(db: Db): Promise<Omit<Meta, "tools" | "tokenExpiry" | "writable" | "duplicates" | "ai" | "me">> {
   const [typeRows, stateRows, boardRows, sprintRows, peopleRows] = await Promise.all([
     db.select().from(workItemTypes).orderBy(workItemTypes.source, workItemTypes.project, workItemTypes.name),
     db.select().from(syncState).orderBy(syncState.source, syncState.project),

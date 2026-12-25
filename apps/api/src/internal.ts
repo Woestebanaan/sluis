@@ -114,6 +114,9 @@ import {
   type SkillProposalResponse,
   type SkillRead,
   type SkillsAccess,
+  connectedTools,
+  toolsInUse,
+  type AgentMeta,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -263,7 +266,11 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.use("*", async (c, next) => (c.req.path === MODEL_ROUTE || aiOn(aiSettingsOf(values())) ? next() : c.json({ error: AI_IS_OFF }, 409)));
 
   // Who's asking ("me" in the agent's queries and its catalog) is whom the settings page names: the read tokens' owner, unless I chose someone.
-  app.get("/internal/meta", async (c) => c.json(await agentMeta(db, myIdsOf(values()))));
+  // With the tools in use, which the settings and the projects say together: the prompt speaks only of those (PLAN.md M40, part 2).
+  app.get("/internal/meta", async (c) => {
+    const meta = await agentMeta(db, myIdsOf(values()));
+    return c.json({ ...meta, tools: toolsInUse(connectedTools(values()), meta.projects.map((project) => project.source)) } satisfies AgentMeta);
+  });
 
   // The kinds of terminal, while terminals are on (PLAN.md M31): the agent then has the tool that proposes one. Their names and commands, never their secrets.
   app.get("/internal/terminal-kinds", (c) => {

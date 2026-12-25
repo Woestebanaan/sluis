@@ -8,6 +8,9 @@
 export const listWords = (words: readonly string[], joiner: "and" | "or" = "and"): string =>
   words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} ${joiner} ${words.at(-1)}`;
 
+/** A word with its article, where the word is one this app says: "a sprint", "an iteration". */
+export const withArticle = (word: string): string => `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
+
 /** A long list cut short: the first twelve, "and 5 more". */
 export const listUpTo = (values: readonly string[], most = 12): string =>
   values.length > most ? `${values.slice(0, most).join(", ")} and ${values.length - most} more` : values.join(", ");

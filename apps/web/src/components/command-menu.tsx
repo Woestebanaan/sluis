@@ -62,6 +62,7 @@ import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, rememberedTools, VIEW_TYPES, VIEWS } from "@/lib/view-spec";
 import { isMac } from "@/lib/keys";
 import { isListSection, partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
+import { useTellsToolsApart } from "@/lib/tools-in-use";
 
 /** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
 const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Memories", "Updates", "Help"] as const;
@@ -456,12 +457,14 @@ function Quoted({ before, text }: { before: string; text: string }): ReactNode {
 }
 
 function ItemResult({ item, onSelect }: { item: ViewItem; onSelect: () => void }) {
+  // Whose the item is, while items of more than one tool are found together (PLAN.md M40, part 2).
+  const tellsApart = useTellsToolsApart();
   return (
     <CommandItem value={`item-${item.id}`} onSelect={onSelect}>
       <ItemTypeIcon item={item} />
       <span className="shrink-0 font-mono text-xs text-muted-foreground">{shownId(item)}</span>
       <span className="min-w-0 flex-1 truncate">{item.title}</span>
-      <CommandShortcut className="tracking-normal">{SOURCE_LABELS[item.source.system]}</CommandShortcut>
+      {tellsApart && <CommandShortcut className="tracking-normal">{SOURCE_LABELS[item.source.system]}</CommandShortcut>}
     </CommandItem>
   );
 }

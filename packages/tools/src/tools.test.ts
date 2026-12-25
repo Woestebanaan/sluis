@@ -55,7 +55,7 @@ function fakeApi(overrides: Partial<InternalApi> = {}): InternalApi & { proposed
     skills: async () => ({ enabled: true, asks: true, skills: [] }),
     skill: async () => ({ error: "No skill in this test." }),
     proposeSkillChange: async () => ({ error: "No skill in this test." }),
-    meta: async () => ({ projects: [], boards: [], sprints: [], people: [], me: [] }),
+    meta: async () => ({ tools: [], projects: [], boards: [], sprints: [], people: [], me: [] }),
     query: async (query) => {
       queries.push(query);
       return { rows: [], truncated: false };

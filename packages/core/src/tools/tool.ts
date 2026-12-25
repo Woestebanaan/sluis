@@ -42,6 +42,8 @@ export interface ToolDescription {
     prefix: string;
     /** An item's own id as the tool writes it: "SHOP-14", "#1207", "owner/repo#12". */
     shown(externalId: string): string;
+    /** An item's own id as the tool keeps it, for an example of one: "SHOP-14", "1207", "acme/shop#12". No item is meant by it. */
+    example: string;
     /** The tool's own id for what I typed, as "#1207" or "shop-14"; undefined when it isn't one of this tool's. No two tools take the same text. */
     typed(text: string): string | undefined;
   };
@@ -99,4 +101,11 @@ export interface ToolDescription {
 
   /** Why its descriptions take no image from here; left out where they do. */
   imagesRefused?: string;
+
+  /**
+   * What an agent is told of this tool alone, where nothing else here says it (apps/agent's
+   * prompt, while the tool is in use): `about` as a line of its own, `retyping` after how an
+   * item's type is changed.
+   */
+  agent: { about?: string; retyping?: string };
 }

@@ -28,6 +28,10 @@ describe("the tools' descriptions", () => {
     for (const not of ["", "checkout", "SHOP", "#", "acme/shop", "https://example.com/1", "new:1"]) expect(typedItemId(not), not).toBeUndefined();
   });
 
+  it("has an example id that is one of its own, typed as the tool writes it", () => {
+    for (const tool of all) expect(typedItemId(tool.id.shown(tool.id.example)), tool.label).toBe(`${tool.id.prefix}:${tool.id.example}`);
+  });
+
   it("says what a delete is wherever one is offered, and why it can't be taken back everywhere", () => {
     expect(byTool((tool) => tool.delete.offered !== null)).toEqual({ jira: true, "azure-devops": true, github: false });
     for (const tool of all) expect(tool.delete.done).not.toBe("");

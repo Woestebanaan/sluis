@@ -222,6 +222,12 @@ export interface ToolCatalog {
 // ---------------------------------------------------------------------------
 
 export const metaSchema = z.object({
+  /**
+   * The tools in use, in the app's order (tools-in-use.ts): those connected on the settings page
+   * and those whose items are here. The app speaks only of these (PLAN.md M40, part 2). An api
+   * from before it says nothing, which is every tool, as the app showed then.
+   */
+  tools: z.array(sourceSchema).default(() => [...sourceSchema.options]),
   projects: z.array(
     z.object({
       source: sourceSchema,

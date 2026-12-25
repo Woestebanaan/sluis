@@ -26,6 +26,7 @@ import {
   type ListGroupField,
   type ListPageRequest,
   type ListSort,
+  type Source,
   type WorkItem,
 } from "@planner/core";
 import {
@@ -71,7 +72,8 @@ import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
 import { dayDate, errorMessage, shortDate } from "@/lib/format";
 import { GOAL_PAGES, pageToReach } from "@/lib/go-to";
-import { TagPickContext, withTagFilter } from "@/lib/tags";
+import { TagPickContext, useLabelsHeading, withTagFilter } from "@/lib/tags";
+import { useSprintHeading, useTellsToolsApart } from "@/lib/tools-in-use";
 import { SOURCE_DOT } from "@/components/tool-style";
 import { showsDrafts, type ListSpec } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
@@ -95,6 +97,35 @@ function TagsCell({ item }: { item: WorkItem }) {
   return <TagChips labels={item.labels} source={item.source.system} project={item.source.project} max={3} {...(pick ? { onPick: pick } : {})} />;
 }
 
+/** The dot that says whose an item is, while items of more than one tool can be side by side (PLAN.md M40, part 2). */
+function ToolDot({ system }: { system: Source }) {
+  if (!useTellsToolsApart()) return null;
+  return <span aria-hidden title={SOURCE_LABELS[system]} className={cn("size-1.5 shrink-0 rounded-full", SOURCE_DOT[system])} />;
+}
+
+/** An item's kind with its type's icon; its type is in the tip, and its tool while there's more than one. */
+function KindCell({ item }: { item: WorkItem }) {
+  const tool = useTellsToolsApart() ? ` in ${SOURCE_LABELS[item.source.system]}` : "";
+  return (
+    <span className="flex min-w-0 items-center gap-1.5" title={`${item.source.type}${tool}`}>
+      <ItemTypeIcon item={item} />
+      <span className="truncate">{KIND_LABELS[item.kind]}</span>
+    </span>
+  );
+}
+
+/** A column's name where it follows the tools in use: the tools' own word for a sprint and for labels. */
+function ColumnName({ id }: { id: "sprint" | "labels" }) {
+  return useColumnNames()[id];
+}
+
+/** The names that follow the tools in use, by column. The other columns' names are their own (ALL_COLUMNS). */
+function useColumnNames(): Record<"sprint" | "labels", string> {
+  const sprint = useSprintHeading();
+  const labels = useLabelsHeading();
+  return useMemo(() => ({ sprint, labels }), [sprint, labels]);
+}
+
 const columns = column.columns([
   column.accessor((item) => displayId(item), {
     id: "id",
@@ -106,7 +137,7 @@ const columns = column.columns([
       const item = row.original;
       return (
         <span className="flex items-center gap-1.5 font-mono text-xs">
-          <span aria-hidden title={SOURCE_LABELS[item.source.system]} className={cn("size-1.5 shrink-0 rounded-full", SOURCE_DOT[item.source.system])} />
+          <ToolDot system={item.source.system} />
           {shownId(item)}
           <DraftBadge mark={draftOf(item)} className="px-1 py-0 font-sans text-[10px]" />
         </span>
@@ -119,15 +150,7 @@ const columns = column.columns([
     header: "Kind",
     size: 110,
     sortFn: "text",
-    cell: ({ row }) => {
-      const item = row.original;
-      return (
-        <span className="flex min-w-0 items-center gap-1.5" title={`${item.source.type} in ${SOURCE_LABELS[item.source.system]}`}>
-          <ItemTypeIcon item={item} />
-          <span className="truncate">{KIND_LABELS[item.kind]}</span>
-        </span>
-      );
-    },
+    cell: ({ row }) => <KindCell item={row.original} />,
   }),
   column.accessor("title", {
     id: "title",
@@ -148,7 +171,7 @@ const columns = column.columns([
     sortFn: "text",
     cell: ({ row }) => (row.original.priority ? PRIORITY_LABELS[row.original.priority] : NONE),
   }),
-  column.accessor((item) => item.sprint?.name ?? NONE, { id: "sprint", header: "Sprint", size: 130, sortFn: "text" }),
+  column.accessor((item) => item.sprint?.name ?? NONE, { id: "sprint", header: () => <ColumnName id="sprint" />, size: 130, sortFn: "text" }),
   column.accessor((item) => item.estimate?.points ?? -1, {
     id: "points",
     header: "Points",
@@ -168,7 +191,7 @@ const columns = column.columns([
   // Planning dates (PLAN.md M20). Days sort as text.
   column.accessor((item) => item.startDate ?? "", { id: "start", header: "Start", size: 110, sortFn: "text", enableGrouping: false, cell: ({ row }) => (row.original.startDate ? dayDate(row.original.startDate) : NONE) }),
   column.accessor((item) => item.endDate ?? "", { id: "end", header: "End", size: 110, sortFn: "text", enableGrouping: false, cell: ({ row }) => (row.original.endDate ? dayDate(row.original.endDate) : NONE) }),
-  column.accessor((item) => item.labels.join(", "), { id: "labels", header: "Tags", size: 180, sortFn: "text", enableGrouping: false, cell: ({ row }) => <TagsCell item={row.original} /> }),
+  column.accessor((item) => item.labels.join(", "), { id: "labels", header: () => <ColumnName id="labels" />, size: 180, sortFn: "text", enableGrouping: false, cell: ({ row }) => <TagsCell item={row.original} /> }),
   column.accessor((item) => item.source.project, { id: "project", header: "Project", size: 120, sortFn: "text" }),
   column.accessor((item) => SOURCE_LABELS[item.source.system], { id: "tool", header: "Tool", size: 110, sortFn: "text" }),
   column.accessor("parentId", { id: "parent", header: "Parent", size: 130, sortFn: "text", enableGrouping: true, cell: ({ row }) => row.original.parentId?.split(":").slice(1).join(":") ?? NONE }),
@@ -190,7 +213,11 @@ const columns = column.columns([
   }),
 ]);
 
-const ALL_COLUMNS: { id: string; label: string }[] = columns.map((c) => ({ id: c.id as string, label: c.header as string }));
+/** Every column with its name as written here. Two are written by the tools in use instead (useColumnNames), and start as the app's own word. */
+const OWN_NAMES: Record<string, string> = { sprint: "Sprint", labels: "Tags" };
+const ALL_COLUMNS: { id: string; label: string }[] = columns.map((c) => ({ id: c.id as string, label: typeof c.header === "string" ? c.header : (OWN_NAMES[c.id as string] ?? (c.id as string)) }));
+/** The one column that says whose an item is: not offered while one tool is in use. */
+const TOOL_COLUMN = "tool";
 const DEFAULT_COLUMNS = ["id", "kind", "title", "state", "assignee", "priority", "sprint", "points", "labels", "updated"];
 /** Columns a list can be grouped by, in the order the menu shows them. */
 const GROUP_COLUMNS = ["kind", "type", "state", "status", "assignee", "priority", "sprint", "project", "tool", "parent"];
@@ -437,6 +464,12 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
     return entries.map((entry) => (entry.kind === "row" || entry.kind === "group" ? ++rowNumber : 0));
   }, [entries]);
 
+  // The tools in use say two columns' names, and whether a Tool column is worth offering: with one tool it's offered only while it's on, to take it off.
+  const names: Record<string, string> = useColumnNames();
+  const labelOf = (id: string) => names[id] ?? ALL_COLUMNS.find((c) => c.id === id)?.label;
+  const tellsApart = useTellsToolsApart();
+  const offered = (id: string) => id !== TOOL_COLUMN || tellsApart || visible.includes(id) || groupBy === id;
+
   const setColumns = (id: string, on: boolean) => {
     const next = on ? [...visible, id] : visible.filter((c) => c !== id);
     const ordered = ALL_COLUMNS.map((c) => c.id).filter((c) => next.includes(c));
@@ -458,13 +491,13 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
       <Select value={groupBy ?? NO_GROUP} onValueChange={setGroup}>
         <SelectTrigger size="sm" aria-label="Group by" className="gap-1.5 px-2.5">
           <span className="text-muted-foreground">Group by</span>
-          <SelectValue>{groupBy ? ALL_COLUMNS.find((c) => c.id === groupBy)?.label : "None"}</SelectValue>
+          <SelectValue>{groupBy ? labelOf(groupBy) : "None"}</SelectValue>
         </SelectTrigger>
         <SelectContent align="end">
           <SelectItem value={NO_GROUP}>No grouping</SelectItem>
-          {GROUP_COLUMNS.map((id) => (
+          {GROUP_COLUMNS.filter(offered).map((id) => (
             <SelectItem key={id} value={id}>
-              {ALL_COLUMNS.find((c) => c.id === id)?.label}
+              {labelOf(id)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -478,7 +511,7 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
           <DropdownMenuLabel>Columns to show</DropdownMenuLabel>
-          {ALL_COLUMNS.map((c) => (
+          {ALL_COLUMNS.filter((c) => offered(c.id)).map((c) => (
             <DropdownMenuCheckboxItem
               key={c.id}
               checked={visible.includes(c.id)}
@@ -486,7 +519,7 @@ export function ListView({ spec, onChange }: { spec: ListSpec; onChange: (spec: 
               onSelect={(event) => event.preventDefault()}
               onCheckedChange={(on) => setColumns(c.id, on === true)}
             >
-              {c.label}
+              {labelOf(c.id)}
             </DropdownMenuCheckboxItem>
           ))}
         </DropdownMenuContent>

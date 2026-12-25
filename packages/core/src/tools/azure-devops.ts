@@ -7,6 +7,7 @@ export const azureDevOps: ToolDescription = {
   id: {
     prefix: "ado",
     shown: (externalId) => `#${externalId}`,
+    example: "1207",
     // A number, with or without its #.
     typed: (text) => (/^#?[0-9]+$/.test(text) ? text.replace(/^#/, "") : undefined),
   },
@@ -32,4 +33,5 @@ export const azureDevOps: ToolDescription = {
     },
     done: "The item is in the Azure DevOps Recycle Bin. Restore it there.",
   },
+  agent: {},
 };

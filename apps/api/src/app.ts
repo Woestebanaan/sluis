@@ -13,7 +13,7 @@
  * While AI is off, the routes that are for a model (AI_ROUTES) answer that it's off, whoever's
  * they are (CLAUDE.md, hard rule 10).
  */
-import { AI_IS_OFF, aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
+import { AI_IS_OFF, connectedTools, toolsInUse, aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
 import {
   countView,
   decodeActivityCursor,
@@ -159,6 +159,7 @@ export function createPublicApp(deps: AppDeps): Hono {
     const settings = values();
     const meta: Meta = {
       ...stored,
+      tools: toolsInUse(connectedTools(settings), stored.projects.map((project) => project.source)),
       tokenExpiry: tokenExpiryOf(tokenDatesOf(settings, secrets)),
       writable: deps.applier.writable(),
       duplicates: settings["ai.duplicates.enabled"],

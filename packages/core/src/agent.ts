@@ -232,6 +232,8 @@ export type AgentDraftEditResponse = z.infer<typeof agentDraftEditResponseSchema
 
 /** GET /internal/meta: projects, their types and states, boards, sprints and people, for the system prompt. */
 export const agentMetaSchema = z.object({
+  /** The tools in use (tools-in-use.ts): the prompt speaks only of these. Every tool, from an api that doesn't say. */
+  tools: z.array(sourceSchema).default(() => [...sourceSchema.options]),
   projects: z.array(
     z.object({
       source: sourceSchema,

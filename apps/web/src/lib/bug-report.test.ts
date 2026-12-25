@@ -5,6 +5,7 @@ import { CUT_NOTE, EMPTY_REPORT, issueAddress, LONGEST_ADDRESS, NEW_ISSUE_URL, r
 const report = (fields: Partial<typeof EMPTY_REPORT>) => ({ ...EMPTY_REPORT, ...fields });
 
 const meta: Meta = {
+  tools: ["jira"],
   projects: [
     { source: "jira", key: "SHOP", types: [], lastPollAt: "2026-12-11T09:00:00.000Z", lastFullAt: null, lastError: null },
     { source: "jira", key: "OPS", types: [], lastPollAt: "2026-12-11T09:10:00.000Z", lastFullAt: null, lastError: "Jira answered 401: the read token was refused." },
@@ -105,6 +106,13 @@ describe("issueAddress", () => {
 });
 
 describe("technicalDetails", () => {
+  it("has a line for each tool in use, and says so when none is", () => {
+    const two = technicalDetails({ ...facts, meta: { ...meta, tools: ["jira", "github"] } });
+    expect(two).toContain("- Jira: 2 projects, with write token; GitHub: nothing read yet\n");
+    expect(two).not.toContain("Azure DevOps");
+    expect(technicalDetails({ ...facts, meta: { ...meta, tools: [], projects: [] } })).toContain("- No tool connected\n");
+  });
+
   it("says the version, the window, the page and the tools, and the errors", () => {
     expect(technicalDetails(facts)).toBe(
       [
@@ -114,7 +122,7 @@ describe("technicalDetails", () => {
         "- Size: 1280 × 820 at 2×",
         "- Page: /views/board",
         "- Time zone: Europe/Amsterdam",
-        "- Jira: 2 projects, with write token; Azure DevOps: not connected; GitHub: not connected",
+        "- Jira: 2 projects, with write token",
         "- AI: on; duplicate detection: off",
         "- Last sync: 2026-12-11T09:10:00.000Z",
         "",

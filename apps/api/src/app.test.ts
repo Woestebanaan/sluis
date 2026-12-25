@@ -492,3 +492,13 @@ describe("while AI is off (CLAUDE.md, hard rule 10)", () => {
     expect(metaSchema.parse(await (await ask(on, "GET", "/api/meta")).json()).ai).toBe(true);
   });
 });
+
+describe("the tools in use (PLAN.md M40, part 2)", () => {
+  it("are those whose items are here, and one connected before anything is read from it", async () => {
+    const tools = async (values: Parameters<typeof testSettings>[0]) =>
+      metaSchema.parse(await (await createPublicApp({ ...testAppDeps(db), values: () => testSettings(values).values() }).request("/api/meta")).json()).tools;
+    // The sample data is Jira's and Azure DevOps', with nothing connected.
+    expect(await tools({})).toEqual(["jira", "azure-devops"]);
+    expect(await tools({ "connections.github.projects": ["acme/1"] })).toEqual(["jira", "azure-devops", "github"]);
+  });
+});

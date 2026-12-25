@@ -7,6 +7,7 @@ export const jira: ToolDescription = {
   id: {
     prefix: "jira",
     shown: (externalId) => externalId,
+    example: "SHOP-14",
     // A key, in whatever case: "shop-14" is SHOP-14.
     typed: (text) => (/^[A-Za-z][A-Za-z0-9_]*-[0-9]+$/.test(text) ? text.toUpperCase() : undefined),
   },
@@ -33,4 +34,5 @@ export const jira: ToolDescription = {
     done: "Jira deletes are permanent, so this can't be reverted.",
   },
   imagesRefused: "Images can't go into a Jira description from here yet. Add the image as a file under Attachments instead.",
+  agent: { retyping: "Jira only changes the type when the new type has the issue's status." },
 };

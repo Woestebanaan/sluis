@@ -6,7 +6,7 @@
  * Reports are public, so the details name no project, person or item, and the page goes in
  * without its filters.
  */
-import { lastSyncAt, OFFERED_SOURCES, SOURCE_LABELS, SOURCE_SLOT, type Meta, type Source } from "@planner/core";
+import { lastSyncAt, SOURCE_LABELS, SOURCE_SLOT, type Meta, type Source } from "@planner/core";
 import type { RecentError } from "./recent-errors";
 import type { TitleBar } from "./title-bar";
 
@@ -109,7 +109,7 @@ const onOff = (on: boolean) => (on ? "on" : "off");
 function toolLine(meta: Meta, tool: Source): string {
   const projects = meta.projects.filter((project) => project.source === tool).length;
   const writes = meta.writable[SOURCE_SLOT[tool]];
-  if (projects === 0 && !writes) return `${SOURCE_LABELS[tool]}: not connected`;
+  if (projects === 0 && !writes) return `${SOURCE_LABELS[tool]}: nothing read yet`;
   return `${SOURCE_LABELS[tool]}: ${projects} ${projects === 1 ? "project" : "projects"}, ${writes ? "with" : "no"} write token`;
 }
 
@@ -132,7 +132,7 @@ export function technicalDetails(facts: ReportFacts): string {
     `- Time zone: ${facts.timeZone}`,
   ];
   if (meta) {
-    lines.push(`- ${OFFERED_SOURCES.map((tool) => toolLine(meta, tool)).join("; ")}`);
+    lines.push(`- ${meta.tools.length > 0 ? meta.tools.map((tool) => toolLine(meta, tool)).join("; ") : "No tool connected"}`);
     lines.push(`- AI: ${onOff(meta.ai)}; duplicate detection: ${onOff(meta.duplicates)}`);
     lines.push(`- Last sync: ${lastSyncAt(meta) ?? "none yet"}`);
   } else {

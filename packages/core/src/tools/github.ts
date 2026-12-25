@@ -7,6 +7,7 @@ export const github: ToolDescription = {
   id: {
     prefix: "gh",
     shown: (externalId) => externalId,
+    example: "acme/shop#12",
     // An issue as GitHub writes it: its repository with its owner, and its number.
     typed: (text) => (/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+#[0-9]+$/.test(text) ? text : undefined),
   },
@@ -30,4 +31,9 @@ export const github: ToolDescription = {
   delete: { offered: null, done: "GitHub deletes are permanent, so this can't be reverted." },
   // PLAN.md M34, choice 6.
   imagesRefused: "Images can't go into a GitHub description from here: GitHub's API takes no file. Add the image on GitHub itself.",
+  // What the writer takes so far and what it refuses (packages/connectors/src/github/writer.ts; PLAN.md M34, "Writing").
+  agent: {
+    about:
+      "A GitHub issue is changed from this app in part: its title, description, labels, type, assignees, status and parent. Its priority, points, sprint, dates, links, files and place in a column aren't yet, a new issue needs a parent, which says its repository, and none is deleted from here. A draft for one of those waits like any other, but applying it is refused: say so when you draft one.",
+  },
 };

@@ -19,6 +19,7 @@ export function useQueryNames(): QueryNames | undefined {
         people: meta.people.map((person) => ({ id: person.id, name: person.name })),
         sprints: meta.sprints.map((sprint) => ({ id: sprint.id, name: sprint.name })),
         me,
+        tools: meta.tools,
       },
     [meta, me],
   );

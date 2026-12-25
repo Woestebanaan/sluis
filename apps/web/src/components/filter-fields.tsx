@@ -8,7 +8,7 @@
  * (`DraftsMode` in lib/view-spec.ts), and, while duplicate detection is on, Possible duplicates,
  * three buttons the same (`DuplicatesMode`).
  */
-import { KIND_LABELS, kindSchema, OFFERED_SOURCES, SOURCE_LABELS, STATUS_LABELS, itemStatusSchema, tagFinds, UNASSIGNED, type Query, type TagColor } from "@planner/core";
+import { KIND_LABELS, kindSchema, SOURCE_LABELS, STATUS_LABELS, itemStatusSchema, tagFinds, tellsToolsApart, UNASSIGNED, withArticle, type Query, type TagColor } from "@planner/core";
 import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, Eye, EyeOff, Focus, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ import { useMeta, useTags } from "@/lib/queries";
 import { draftsPatch, duplicatesPatch, nextShowMode, type DraftsMode, type DuplicatesMode, type ShowMode } from "@/lib/view-spec";
 import { sprintOptions } from "@/lib/sprints";
 import { tagOptions, useLabelsHeading } from "@/lib/tags";
+import { useSprintHeading, useToolsInUse } from "@/lib/tools-in-use";
 import { cn } from "@/lib/utils";
 
 export type FieldId = "tool" | "project" | "kind" | "status" | "assignee" | "sprint" | "tags";
@@ -90,11 +91,16 @@ function listField<T extends string>(field: Pick<Field, "id" | "label" | "find" 
   };
 }
 
-/** The seven fields for this query, in the bar's order. */
+/**
+ * The fields for this query, in the bar's order: seven, or six without Tool while one tool is
+ * in use (PLAN.md M40, part 2). A query that names a tool keeps the field, so it can be cleared.
+ */
 export function useFilterFields(query: Query): Field[] {
   const { data: meta } = useMeta();
   const { data: tagData } = useTags();
   const heading = useLabelsHeading();
+  const sprint = useSprintHeading();
+  const inUse = useToolsInUse();
   const me = useMe().ids;
 
   return useMemo(() => {
@@ -161,13 +167,15 @@ export function useFilterFields(query: Query): Field[] {
       limit: 200,
     };
 
+    const tool = listField(
+      { id: "tool", label: "Tool", find: "a tool", icon: Plug },
+      inUse.map((value) => ({ value, label: SOURCE_LABELS[value] })),
+      query.sources,
+      (sources) => ({ sources }),
+    );
+
     return [
-      listField(
-        { id: "tool", label: "Tool", find: "a tool", icon: Plug },
-        OFFERED_SOURCES.map((value) => ({ value, label: SOURCE_LABELS[value] })),
-        query.sources,
-        (sources) => ({ sources }),
-      ),
+      ...(tellsToolsApart(inUse) || (query.sources ?? []).length > 0 ? [tool] : []),
       listField({ id: "project", label: "Project", find: "a project", icon: FolderKanban }, projectOptions, query.projects, (values) => ({ projects: values })),
       listField(
         { id: "kind", label: "Kind", find: "a kind", icon: Shapes },
@@ -182,10 +190,10 @@ export function useFilterFields(query: Query): Field[] {
         (status) => ({ status }),
       ),
       assignee,
-      listField({ id: "sprint", label: "Sprint", find: "a sprint", icon: IterationCw }, sprintOptions(meta?.sprints ?? []), query.sprintIds, (sprintIds) => ({ sprintIds })),
+      listField({ id: "sprint", label: sprint, find: withArticle(sprint.toLowerCase()), icon: IterationCw }, sprintOptions(meta?.sprints ?? []), query.sprintIds, (sprintIds) => ({ sprintIds })),
       tagField,
     ];
-  }, [query, meta, tagData, heading, me]);
+  }, [query, meta, tagData, heading, sprint, inUse, me]);
 }
 
 const finds = (field: Field, label: string, text: string) => (field.finds ? field.finds(label, text) : label.toLowerCase().includes(text.toLowerCase()));

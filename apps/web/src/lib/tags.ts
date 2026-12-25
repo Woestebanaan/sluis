@@ -8,7 +8,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { createContext, useCallback, useMemo } from "react";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
-import { useMeta, useTags } from "@/lib/queries";
+import { useTags } from "@/lib/queries";
+import { useToolsInUse } from "@/lib/tools-in-use";
 import { cleanQuery, rememberedTools } from "@/lib/view-spec";
 
 /** A tag's color on the boards of its project, if it has one. Stable between renders while the tags don't change. */
@@ -21,10 +22,9 @@ export function useTagColors(): (source: Source, project: string, tag: string) =
   }, [data]);
 }
 
-/** "Tags", or "Labels" when only Jira is read. */
+/** "Tags", or "Labels" where every tool in use calls them that (lib/tools-in-use.ts). */
 export function useLabelsHeading(): string {
-  const { data } = useMeta();
-  return labelsHeading([...new Set((data?.projects ?? []).map((project) => project.source))]);
+  return labelsHeading(useToolsInUse());
 }
 
 /** One tag across tools and projects, for the filter, which goes by name: how many items have it, and a color it has somewhere. */

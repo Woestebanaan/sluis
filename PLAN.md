@@ -8072,8 +8072,44 @@ a second rewrite.
   database). The 13 switches stay: they're worked out step by step, not looked up. Every test
   there was passes unchanged; `tools/tools.test.ts` holds the three to having their own name,
   place, id start and typed id. `CLAUDE.md`'s convention says a description first.
-- [ ] **Only what's connected shows**: the tools in use in place of `OFFERED_SOURCES`, and one
+- [x] **Only what's connected shows**: the tools in use in place of `OFFERED_SOURCES`, and one
   tool alone as part 2 says. A browser test with one tool connected.
+  *Built 2026-12-25.* **The tools in use** are those connected on the settings page and those
+  whose items are here (`toolsInUse` in `packages/core/src/tools-in-use.ts`): so the sample
+  data's two are in use with nothing connected, and a tool I disconnected is while its items
+  remain. The api says them in `GET /api/meta` (`tools`) and to the agent's port
+  (`/internal/meta`); an api that doesn't say means every tool, as before.
+  **With one in use** (`tellsToolsApart`) the app names no tool beside an item: no Tool in the
+  filter (it stays while a query names one, to be cleared), no Tool column or grouping in the
+  list (they stay while they're on), no dot before an id in the list and the activity, no Tool
+  field in an item's details or on a new item, no tool's name on a found item in the command
+  menu, on a graph's group ("No parent") or in the tip of a kind. A card keeps its tool's look:
+  that is how the tool draws it, not a mark to tell tools apart. Sentences that name the tool
+  an item lives in ("Open in Jira", "Keep what Jira has") stay.
+  **The words** are the tools' own where every tool in use agrees: "Iteration" for a sprint
+  with Azure DevOps or GitHub or both (`sprintHeading`), in the filter and the list's column,
+  and "Labels" for tags with Jira or GitHub or both (`labelsHeading`, which went by the
+  projects before and now by the tools in use, and which the list's column follows too).
+  **Not built, and why**: the list's State column keeps its name with Jira or GitHub alone,
+  whose word for it is "status", since the list has a Status column of its own; and "work
+  item" isn't turned into "issue" in the app's own sentences, where it's the app's word for
+  what it shows.
+  **The lists**: the filter's Tool and the problem report go by the tools in use (the report
+  says "No tool connected" for none). The query line reads any tool sluis knows, so a line
+  from before still reads, and answers a wrong name with the tools in use. The start page and
+  the settings keep every tool: that's where one is connected.
+  **The agent's prompt** is about the tools in use (`rulesFor` in `apps/agent/src/prompt.ts`):
+  their names, an example id of each (`id.example` in a tool's description), the kinds of
+  link they have (`linkTypesInWords`), what holds between tools only while there's more than
+  one, and what holds for one alone (`agent.about`, `agent.retyping` in its description) only
+  while it's in use. With all three it reads as it did, but for GitHub's line, which was
+  out of date: it said a GitHub issue can't be changed from the app, and now says what the
+  writer's first part changes and what it refuses. The agent's tools' own descriptions, which
+  are written once and not for each question, still name every tool.
+  **Tests**: `tools-in-use.test.ts` in core; the api's meta; the prompt with one, two and no
+  tool; the problem report; and `apps/web/e2e/one-tool.spec.ts` in a browser, which answers
+  the api's meta as it is but for the tools in use, on the sample data (so Azure DevOps'
+  items are still in the list there: what the test holds is what the app names and offers).
 - [ ] **Connections by name in the settings and the code**: the pattern in the list of
   settings, the list of connections handed to the worker and the apply path, a reader and a
   writer for each, the page with Add connection. Still one connection for each tool, refused

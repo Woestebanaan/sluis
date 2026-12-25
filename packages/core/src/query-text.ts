@@ -20,7 +20,7 @@ import { KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "./board";
 import { isDay } from "./dates";
 import { itemRef } from "./notifications";
 import { UNASSIGNED } from "./query";
-import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, systemOfItemId, typedItemId, type Condition, type DayComparison, type Query, type Where } from "./schemas";
+import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, systemOfItemId, typedItemId, type Condition, type DayComparison, type Query, type Source, type Where } from "./schemas";
 
 /** The names a query's ids go by on screen, so the text can say "Sanne" and "Sprint 12". All optional: without them, ids stay ids. */
 export interface QueryNames {
@@ -30,6 +30,8 @@ export interface QueryNames {
   sprints?: readonly { id: string; name: string }[];
   /** The people that are me, for `assignee = me`. */
   me?: readonly string[];
+  /** The tools in use (tools-in-use.ts): the ones a wrong name is answered with. Any tool sluis knows is read all the same, so a line written before one went still reads. */
+  tools?: readonly Source[];
 }
 
 /** Text that isn't a query. `at` is where, counted from 0, for a mark under the line. */
@@ -135,11 +137,11 @@ function tokens(text: string): Token[] {
 /** Letters and digits only, lowercased: "In progress", "in_progress" and "in-progress" are one value. */
 const plain = (value: string) => value.toLowerCase().replace(/[\s_-]+/g, "");
 
-function oneOf<T extends string>(what: string, options: readonly T[], labels: Record<T, string>, extra: Record<string, T>, token: Token): T {
+function oneOf<T extends string>(what: string, options: readonly T[], labels: Record<T, string>, extra: Record<string, T>, token: Token, offered: readonly T[] = options): T {
   const wanted = plain(token.text);
   const found = options.find((option) => plain(option) === wanted || plain(labels[option]) === wanted) ?? extra[wanted];
   if (found) return found;
-  throw new QueryTextError(`"${token.text}" isn't ${what}. It's one of: ${options.map((option) => writeValue(labels[option].toLowerCase())).join(", ")}.`, token.at);
+  throw new QueryTextError(`"${token.text}" isn't ${what}. It's one of: ${offered.map((option) => writeValue(labels[option].toLowerCase())).join(", ")}.`, token.at);
 }
 
 /** The ids a name stands for: everyone (or every sprint) called exactly that, or the one name it's part of. */
@@ -200,7 +202,7 @@ function yesOrNo(field: Field, token: Token): boolean {
 function valuesOf(field: Field, token: Token, names: QueryNames): string[] {
   switch (field) {
     case "tool":
-      return [oneOf("a tool", OFFERED_SOURCES, SOURCE_LABELS, { ado: "azure-devops", azure: "azure-devops", devops: "azure-devops" }, token)];
+      return [oneOf("a tool", OFFERED_SOURCES, SOURCE_LABELS, { ado: "azure-devops", azure: "azure-devops", devops: "azure-devops" }, token, names.tools && names.tools.length > 0 ? names.tools : OFFERED_SOURCES)];
     case "kind":
       return [oneOf("a kind", kindSchema.options, KIND_LABELS, {}, token)];
     case "status":

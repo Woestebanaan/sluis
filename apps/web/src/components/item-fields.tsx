@@ -54,6 +54,7 @@ import { useFieldAgent, useFieldAgentOn, useMeta } from "@/lib/queries";
 import { useSendKeys } from "@/lib/shortcuts";
 import { useFilterByTag } from "@/lib/tags";
 import { labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
+import { useTellsToolsApart } from "@/lib/tools-in-use";
 
 /** Radix's Select can't hold an empty value, so "none" gets a name of its own. */
 const NONE = "__none";
@@ -554,6 +555,8 @@ export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
   );
   // A draft item moves to another tool, project or type until it's applied; a synced item can't.
   const { setTarget } = fields;
+  // Whose the item is goes unsaid, and unasked of a new one, while one tool is in use (PLAN.md M40, part 2).
+  const tellsApart = useTellsToolsApart();
   const tools = [...new Set((meta?.projects ?? []).map((project) => project.source))];
   const projects = (meta?.projects ?? []).filter((project) => project.source === system).map((project) => project.key);
   const types = typesOf(meta, system, item.source.project).map((type) => type.name);
@@ -571,14 +574,16 @@ export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
     <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5">
       {setTarget ? (
         <>
-          <Field label="Tool">
-            <ChoiceField
-              label="Tool"
-              value={system}
-              options={withCurrent(tools, system).map((one) => ({ value: one, label: SOURCE_LABELS[one as Source] }))}
-              onChoose={(next) => setTarget({ system: next as Source })}
-            />
-          </Field>
+          {(tellsApart || tools.length > 1) && (
+            <Field label="Tool">
+              <ChoiceField
+                label="Tool"
+                value={system}
+                options={withCurrent(tools, system).map((one) => ({ value: one, label: SOURCE_LABELS[one as Source] }))}
+                onChoose={(next) => setTarget({ system: next as Source })}
+              />
+            </Field>
+          )}
           <Field label="Project">
             <ChoiceField label="Project" value={item.source.project} options={withCurrent(projects, item.source.project).map((key) => ({ value: key, label: key }))} onChoose={(project) => setTarget({ project })} />
           </Field>
@@ -589,7 +594,7 @@ export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
         </>
       ) : (
         <>
-          <Field label="Tool">{tool}</Field>
+          {tellsApart && <Field label="Tool">{tool}</Field>}
           <Field label="Project">{item.source.project}</Field>
           <Field label="Type" field="type" fields={fields} keepAlso={keepWithType}>
             <ChoiceField

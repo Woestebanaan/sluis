@@ -378,7 +378,7 @@ export async function countView(db: Db, query: Query): Promise<ViewCount> {
 }
 
 /** GET /internal/meta: the catalog, compact, so drafts use real names. `mine`: my person ids from the settings, for who "me" is. */
-export async function agentMeta(db: Db, mine: readonly string[] = []): Promise<AgentMeta> {
+export async function agentMeta(db: Db, mine: readonly string[] = []): Promise<Omit<AgentMeta, "tools">> {
   const meta = await readMeta(db);
   return {
     projects: meta.projects.map((project) => ({

@@ -59,6 +59,7 @@ import { hierarchyOptions } from "@/lib/editing";
 import { useItemDrafts, type ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, safeUrl, shortDate } from "@/lib/format";
 import { labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
+import { useTellsToolsApart } from "@/lib/tools-in-use";
 
 function Field({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
@@ -73,9 +74,11 @@ function Field({ label, className, children }: { label: string; className?: stri
 function Fields({ item, drafted = false, className }: { item: WorkItem; drafted?: boolean; className?: string }) {
   const { system } = item.source;
   const tool = SOURCE_LABELS[item.source.system];
+  // Whose the item is goes unsaid while one tool is in use (PLAN.md M40, part 2).
+  const tellsApart = useTellsToolsApart();
   return (
     <dl className={cn("grid grid-cols-2 gap-3", className)}>
-      <Field label="Tool">{SOURCE_LABELS[item.source.system]}</Field>
+      {tellsApart && <Field label="Tool">{tool}</Field>}
       <Field label="Project">{item.source.project}</Field>
       <Field label="Type">
         <span className="flex items-center gap-1.5">

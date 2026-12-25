@@ -25,6 +25,7 @@ import { useChanges } from "@/lib/changes";
 import { dateTime, timeOfDay } from "@/lib/format";
 import { JOB_WORDS, VERSION_JOB_WORDS } from "@/lib/jobs";
 import { SOURCE_DOT } from "@/components/tool-style";
+import { useTellsToolsApart } from "@/lib/tools-in-use";
 import { cn } from "@/lib/utils";
 
 const DROPPED_LABELS: Record<string, string> = {
@@ -52,10 +53,12 @@ function Time({ at, when }: { at: string; when: When }) {
 
 /** On the activity page, the item an entry is about, as a link to its details. In the details there's none to show. */
 function Subject({ item, children }: { item: ActivityItem | undefined; children: ReactNode }) {
+  const tellsApart = useTellsToolsApart();
   if (!item) return children;
   return (
     <>
-      <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 self-start rounded-full", SOURCE_DOT[item.system])} />
+      {/* Whose the item is, while items of more than one tool are here (PLAN.md M40, part 2). */}
+      {tellsApart && <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 self-start rounded-full", SOURCE_DOT[item.system])} />}
       <FocusLink id={item.id} className="rounded-sm underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
         {children}
       </FocusLink>

@@ -136,6 +136,7 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
       return { id: "mch_1", field, label: memoryLabel(field), words: `Keep in mind for ${memoryLabel(field)}: "${request.text ?? ""}"`, waits: true };
     },
     meta: async () => ({
+      tools: ["jira", "azure-devops", "github"],
       projects: [{ source: "jira", key: "SHOP", types: [{ name: "Story", kind: "story", states: ["To Do", "In Progress", "Done"] }] }],
       boards: [{ id: "jira:42", source: "jira", name: "SHOP board", columns: ["To Do", "In Progress", "Done"] }],
       sprints: [],

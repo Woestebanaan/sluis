@@ -164,6 +164,12 @@ inactive. The sync uses it all the time, so this only matters if the app has bee
 This step has five parts: the keys, starting the app on live data, saving your connections on the Settings page,
 a look at the mapping sluis made for them, and who you are in each tool.
 
+**One tool is enough.** Connect only the tools you use, and skip the steps for the others: step 3 without Jira,
+step 4 without Azure DevOps, step 21 without GitHub. The app speaks only of the tools in use: the ones you connected,
+and any whose items are still here. With one in use there's no **Tool** to filter or group by, no Tool column and no
+dot beside an item's id, the agent is told of that tool alone, and a sprint and a label are called what that tool
+calls them ("Iteration" with Azure DevOps or GitHub alone, "Labels" with Jira or GitHub alone).
+
 **a. The keys.** The app seals every token it stores (AES-256-GCM), so the database never holds one in the
 clear. It makes the two keys itself, the first time it starts on a data folder: `settings.key` seals the read tokens
 and the models' keys, and `write.key` seals the write tokens (step 11). The background jobs get the first alone,
