@@ -208,7 +208,7 @@ export function allowedChildKinds(item: Pick<WorkItem, "kind" | "source">, optio
 }
 
 /** "a Feature", "an Epic". */
-function withArticle(word: string): string {
+export function withArticle(word: string): string {
   return `${/^[aeio]/i.test(word) ? "an" : "a"} ${word}`;
 }
 

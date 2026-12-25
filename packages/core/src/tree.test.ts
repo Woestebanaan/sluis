@@ -11,11 +11,18 @@ import {
   isGroupId,
   parseGroupId,
   TREE_GROUP_IDS,
+  withArticle,
   type HierarchyOptions,
   type WorkTree,
 } from "./tree";
 
 const tree = buildTree(sampleItems);
+
+describe("withArticle", () => {
+  it("puts a or an before a type's name, by how it's said", () => {
+    expect(["Issue", "Epic", "Story", "User Story"].map(withArticle)).toEqual(["an Issue", "an Epic", "a Story", "a User Story"]);
+  });
+});
 const item = (id: string) => sampleItems.find((i) => i.id === id)!;
 const withChange = (id: string, change: Partial<WorkItem>) => sampleItems.map((i) => (i.id === id ? { ...i, ...change } : i));
 const itemsOnly = (ids: string[]) => ids.filter((id) => !isGroupId(id));

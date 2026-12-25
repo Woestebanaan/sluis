@@ -39,6 +39,7 @@ import {
   displayId,
   newItemId,
   SOURCE_LABELS,
+  withArticle,
   type AttachmentFile,
   type FieldAsked,
   type HierarchyOptions,
@@ -417,7 +418,7 @@ export function NewItemDialog({
     onOtherFiles: (dropped) => void addFiles(dropped),
   });
 
-  const where = target.type ? `a ${target.type} in ${tool} · ${target.project}` : "";
+  const where = target.type ? `${withArticle(target.type)} in ${tool} · ${target.project}` : "";
   const description = !where
     ? "There's no project to draft it in yet: the app hasn't synced one."
     : `Saved as a draft: ${where}. Its details open next, to fill in the rest and change the type; Apply there creates it in ${tool}.`;
@@ -610,7 +611,8 @@ export function NewItemDialog({
     <form
       id="new-item"
       aria-label="New item"
-      className="flex flex-col gap-4"
+      // No wider than the dialog, a grid that would grow with a long parent's title or file name: those are cut off instead.
+      className="flex min-w-0 flex-col gap-4"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();

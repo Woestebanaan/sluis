@@ -31,6 +31,8 @@ shown beside it.
 - **A long title stays inside its card in the graph.** On a Mac and on Linux a title of more than two lines ran
   out of its card, with its tags and its id over the card below. It's cut to two lines, as on Windows, and a GitHub
   issue's long id (`kaas-rs/kaas-consumer-canary#1024`) keeps to one line there, with its number always shown.
+- **New item from a card's + fits its window again.** Under an item with a long title the dialog ran out to the right,
+  with **Save draft** out of sight. The title is cut off now, and so is a long file name.
 - **While AI is off, nothing of AI shows.** Without a chat model under **Settings**, **AI**, there's no Memories page,
   no Skills or MCP servers, no embeddings and no judge, and New terminal gives a terminal no MCP servers. AI's settings
   show only the chat model, which turns it on, and duplicate detection, which compares words then. Your memories,
