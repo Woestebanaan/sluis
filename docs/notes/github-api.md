@@ -315,7 +315,9 @@ Read in GitHub's pages on 2026-12-20, not tried:
 - **A classic token needs `read:project`**, "read only access to user and organization projects"
   ([scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)).
   `GET /orgs/{org}/issue-types`, which the reader asks too, needs `read:org`
-  ([issue types](https://docs.github.com/en/rest/orgs/issue-types)). Private repositories need
+  ([issue types](https://docs.github.com/en/rest/orgs/issue-types)): seen on 2026-12-25, a token that
+  reads the Project gets a 404 "Not Found" there, and one with `read:org` the list, whose
+  `X-Accepted-OAuth-Scopes` says `admin:org, read:org, write:org`. Private repositories need
   `repo`, which can write as well; there's no smaller scope.
 - An organization can refuse classic tokens (403), and one with SAML single sign-on wants the token
   authorized for it.

@@ -186,12 +186,21 @@ export function createGithubReader(options: GithubReaderOptions): ToolReader {
     return client.get("/user", githubUserSchema);
   }
 
-  /** The issue types an organization has. A person's repositories have GitHub's own three, which REST doesn't list. */
+  /**
+   * The issue types an organization has. A person's repositories have GitHub's own three, which
+   * REST doesn't list. The organization is there, as ownerOf found it, so a 404 is a token without
+   * the scope: the only read here that needs read:org (docs/notes/github-api.md).
+   */
   async function typeNames(project: string): Promise<string[]> {
     const { owner } = parseProjectRef(project);
     const found = await ownerOf(owner);
     if (!found.organization) return ["Task", "Bug", "Feature"];
-    const types = await client.get(`${found.path}/issue-types`, issueTypesSchema);
+    const types = await client.getOrNull(`${found.path}/issue-types`, issueTypesSchema);
+    if (types === null) {
+      throw new Error(
+        `GitHub shows them only to a token with the scope read:org, and the read token doesn't seem to have it. On GitHub, under Settings, Developer settings, Personal access tokens, Tokens (classic), open the token, tick read:org and select Update token. It stays the same token, so nothing changes in sluis.`,
+      );
+    }
     return types.filter((type) => type.is_enabled !== false).map((type) => type.name);
   }
 

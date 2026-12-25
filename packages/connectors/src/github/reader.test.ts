@@ -263,6 +263,17 @@ describe("the catalog", () => {
     ]);
   });
 
+  it("names the scope to tick when the token may not list the organization's issue types, and has the rest", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const fetch: FetchLike = async (url, init) => (url.endsWith("/orgs/acme/issue-types") ? new Response(JSON.stringify({ message: "Not Found" }), { status: 404 }) : replay(url, init));
+    const catalog = await setup({ fetch }).reader.readCatalog();
+    expect(catalog.errors).toHaveLength(1);
+    expect(catalog.errors[0]).toMatch(/^The issue types of acme\/1 couldn't be read: .*tick read:org and select Update token/);
+    expect(catalog.types.map((type) => type.name)).toEqual(["Issue"]);
+    expect(catalog.boards).toHaveLength(1);
+    expect(catalog.boardsComplete).toBe(true);
+  });
+
   it("puts each card in its Status option's column, and one without a Status in none", async () => {
     const { reader } = setup();
     const { boards } = await reader.readCatalog();
