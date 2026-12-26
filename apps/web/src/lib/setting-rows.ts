@@ -16,6 +16,7 @@ import {
   FIELD_AGENT_CALLS,
   DEFAULT_SETTINGS,
   listWords,
+  OWN_CONNECTIONS,
   sameValue,
   secretNameOf,
   settingFilePath,
@@ -33,6 +34,7 @@ import {
   type SettingsChange,
   type SettingsValues,
   type SettingsView,
+  type Source,
 } from "@planner/core";
 import { z } from "zod";
 import { scheduleWords } from "./jobs";
@@ -376,3 +378,14 @@ export const mappingSettings = (name: string, list: SettingList): SettingId[] =>
  * connection" takes out of the file, since field ids chosen for one site are wrong for another.
  */
 export const everyLineOf = (name: string, list: SettingList): SettingId[] => (Object.keys(list) as SettingId[]).filter((id) => connectionNameOf(id) === name);
+
+/**
+ * The tools a connection can be added for (Add connection; PLAN.md M40): those with no
+ * connection in settings.jsonc yet, in the settings' order. sluis reads one connection of a
+ * tool for now, so a tool that has one gets no second.
+ */
+export function toolsToAdd(view: SettingsView): Source[] {
+  const written = new Set(Object.keys(view.lineNumbers).flatMap((id) => connectionNameOf(id) ?? []));
+  const taken = new Set(view.connections.filter((one) => written.has(one.name)).map((one) => one.tool));
+  return OWN_CONNECTIONS.map((own) => own.tool).filter((tool) => !taken.has(tool));
+}

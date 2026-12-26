@@ -60,7 +60,8 @@ function useNextSteps(): { words: string; setup: Setup[]; hints: Hint[] } | unde
   const values = valuesOf(settings);
   const connections = connectedTools(values);
   const connected = TOOLS_IN_SETTINGS.filter((tool) => connections[SOURCE_SLOT[tool]]);
-  const toConnection = (tool: Source) => void navigate({ to: "/settings", search: partSearch("connections", SOURCE_SLOT[tool]) });
+  // A tool's connection is the part of Connections under its name, which is the tool's own unless I gave it one.
+  const toConnection = (tool: Source) => void navigate({ to: "/settings", search: partSearch("connections", settings.connections.find((one) => one.tool === tool)?.name ?? SOURCE_SLOT[tool]) });
   const commands: Hint = { id: "commands", label: "Search or run a command", shortcuts: shortcuts.search, run: openCommandMenu };
 
   if (!settings.sampleData && connected.length === 0) {

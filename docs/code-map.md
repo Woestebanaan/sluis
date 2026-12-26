@@ -751,6 +751,20 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
   tool; the page draws a box for each (`components/connection-settings.tsx`,
   `mapping-settings.tsx`) with the rows its list has (`lib/setting-rows.ts`, `listOf`,
   `connectionSettings`, `everyLineOf`).
+- **Add connection** (M40): `apps/web/src/components/add-connection.tsx`, beside
+  Connections' title; the tools it offers, `toolsToAdd` in `lib/setting-rows.ts`; what a
+  name of my own may be and what's wrong with one, `isConnectionName` and
+  `newConnectionNameProblem` in `connection-settings.ts`, where `noSettingWords` says why a
+  line the api is sent is no setting's.
+- **The connections handed past the settings** (M40): `ToolAccess.connections` in
+  `packages/core/src/settings.ts` (`Connected`, `ConnectionAccess`), made by `connectedOf`
+  in `settings-values.ts` and given each one's own token by `readToolAccess` in
+  `packages/db/src/settings.ts`. What can be read and written of them, and why not:
+  `packages/connectors/src/config.ts` (`liveConfig`, `writerConfig`, `ReadyConnection`,
+  `placeOf`). A reader for each: `createReaders` in `packages/connectors/src/readers.ts`. A
+  writer for each, kept by tool for the applier: `createWriters` in
+  `apps/api/src/apply/writers.ts`. For tests, connections under their tools' own names:
+  `packages/connectors/src/test-access.ts`.
 - **Where each is shown**, read from its id: `SETTING_SECTIONS`, `SETTING_PARTS` (each part's
   title), `settingSection`, `settingPart` and `settingPlaceWords` there, which the page
   (`apps/web/src/lib/settings-sections.ts`, `partsOf`; `components/settings-part.tsx`), the command

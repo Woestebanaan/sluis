@@ -155,7 +155,7 @@ describe("PUT /api/secrets/:name", () => {
   it("is the token a connection reads with when it's saved under the name the setting names", async () => {
     await store.change({ set: jira });
     expect((await send(app(), "PUT", "/api/secrets/jira.read", { value: "saved-under-secrets", use: "read" })).status).toBe(200);
-    expect((await readToolAccess(db, keys, store.state().values, "read")).jira?.token).toBe("saved-under-secrets");
+    expect((await readToolAccess(db, keys, store.state().values, "read")).connections.map((one) => [one.name, one.token])).toEqual([["jira", "saved-under-secrets"]]);
     // The connections follow, as after a change of the connection's own settings.
     expect(followed).toEqual([["connections"]]);
   });
@@ -193,10 +193,10 @@ describe("PUT /api/secrets/:name", () => {
     const values = store.state().values;
     expect((await send(app(), "PUT", "/api/secrets/jira.write", { value: "to-change-with", use: "write" })).status).toBe(200);
     expect((await db.select().from(appSecrets)).find((row) => row.name === "jira.write")?.key).toBe("write");
-    expect((await readToolAccess(db, keys, values, "write")).jira?.token).toBe("to-change-with");
+    expect((await readToolAccess(db, keys, values, "write")).connections.map((one) => [one.name, one.token])).toEqual([["jira", "to-change-with"]]);
     // What the jobs hold opens no write token.
     const jobs = await readToolAccess(db, { settings: keys.settings! }, values, "write");
-    expect(jobs.jira?.token).toBeUndefined();
+    expect(jobs.connections.map((one) => [one.name, one.token])).toEqual([["jira", undefined]]);
   });
 
   it("refuses a use the setting that names the secret can't take, and saves nothing", async () => {

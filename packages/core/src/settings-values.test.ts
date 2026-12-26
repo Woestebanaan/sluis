@@ -24,6 +24,7 @@ import {
   connectionNeeds,
   hasTokenSetting,
   unfinishedConnections,
+  connectedOf,
   readSettings,
 } from "./settings-values";
 
@@ -91,6 +92,26 @@ describe("what a connection still needs", () => {
     expect(connectionNeeds(valuesOf({ "connections.azureDevOps.organization": "example" }))).toMatchObject({ azureDevOps: ["a project"] });
     expect(connectionNeeds(valuesOf({ ...JIRA }))).toMatchObject({ jira: [] });
     expect(connectionNeeds(valuesOf(GITHUB))).toMatchObject({ github: [] });
+  });
+});
+
+describe("the connections in use", () => {
+  it("are one for each connected tool, with its name, what it's called, its tool and where it is (M40)", () => {
+    expect(connectedOf(DEFAULT_SETTINGS)).toEqual([]);
+    expect(connectedOf(valuesOf({ ...JIRA, ...ADO, ...GITHUB, "connections.azureDevOps.title": "Ops" }))).toEqual([
+      { name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] },
+      { name: "azureDevOps", title: "Ops", tool: "azure-devops", org: "example", projects: ["Phoenix"] },
+      { name: "github", title: "GitHub", tool: "github", projects: ["acme/1"] },
+    ]);
+  });
+
+  it("have a connection under a name of my own by that name, and none that isn't finished", () => {
+    const work = { "connections.work.tool": "jira", "connections.work.address": "https://example.atlassian.net", "connections.work.email": "me@example.com" } as const;
+    expect(connectedOf(valuesOf(work))).toEqual([]);
+    expect(unfinishedConnections(valuesOf(work))).toEqual(["work isn't connected yet: it still needs a project. Add it in Settings, under Connections."]);
+    expect(connectedOf(valuesOf({ ...work, "connections.work.title": "Work", "connections.work.projects": ["SHOP"] }))).toEqual([
+      { name: "work", title: "Work", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] },
+    ]);
   });
 });
 

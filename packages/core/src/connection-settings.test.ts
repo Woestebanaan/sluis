@@ -13,6 +13,7 @@ import {
   hasToolsName,
   isConnectionName,
   MAPPING_LINE_NAMES,
+  newConnectionNameProblem,
   mappingLines,
   mappingSettingsOf,
   OWN_CONNECTIONS,
@@ -38,9 +39,22 @@ const WORK: ConnectionRef = { name: "work", tool: "jira", title: "Work" };
 const names = (refs: readonly ConnectionRef[]) => refs.map((ref) => `${ref.name}: ${ref.tool} (${ref.title})`);
 
 describe("a connection's name", () => {
-  it("is letters, digits and hyphens, starting with a letter: no dot, which parts an id", () => {
-    expect(["work", "Work-2", "a", "azureDevOps"].every(isConnectionName)).toBe(true);
-    expect(["", "2work", "-work", "my.work", "my work", "work_1", "a".repeat(41)].some(isConnectionName)).toBe(false);
+  it("is a tool's own, or lower-case letters, digits and hyphens, starting with a letter: no dot, which parts an id, and no capital, which an id wouldn't tell apart", () => {
+    expect(["work", "work-2", "a", "client-acme", "azureDevOps", "jira", "github"].every(isConnectionName)).toBe(true);
+    expect(["", "2work", "-work", "my.work", "my work", "work_1", "Work", "a".repeat(41)].some(isConnectionName)).toBe(false);
+    // Not what a tool is called in an id and in its secrets' names: its tokens would be this connection's to start with.
+    expect(isConnectionName("azure-devops")).toBe(false);
+    expect(connectionRefsIn({ "connections.azure-devops.tool": "jira" })).toMatchObject({ written: [], toolless: [{ name: "azure-devops" }] });
+  });
+
+  it("is checked for a connection I add: the rule, a tool's own name, and one that's taken", () => {
+    const there = [{ name: "work" }];
+    expect(newConnectionNameProblem("home", there)).toBeUndefined();
+    expect(newConnectionNameProblem("", there)).toBe("Give the connection a name, such as work.");
+    expect(newConnectionNameProblem("Home", there)).toBe("A connection's name is lower-case letters, digits and hyphens, starting with a letter, 40 at most, and no tool's name: work, client-acme.");
+    expect(newConnectionNameProblem("jira", there)).toBe("jira is a tool's own name. Give this connection a name of your own, such as work.");
+    expect(newConnectionNameProblem("azure-devops", there)).toMatch(/^azure-devops is a tool's own name\./);
+    expect(newConnectionNameProblem("work", there)).toBe("There's a connection named work already. Give this one another name.");
   });
 
   it("is its tool's own for the three every sluis starts with, which need no line to say which tool they're of", () => {
@@ -140,7 +154,7 @@ describe("the connections a file's lines have", () => {
       { name: "odd", message: 'The connection odd says a tool sluis doesn\'t know, so none of its lines are read. Give it a "tool" line in settings.jsonc, with one of "jira", "azure-devops", "github".' },
       {
         name: "9lives",
-        message: '"9lives" can\'t be a connection\'s name, so none of its lines are read. A connection\'s name is letters, digits and hyphens, starting with a letter, 40 at most. Give it another name in settings.jsonc.',
+        message: '"9lives" can\'t be a connection\'s name, so none of its lines are read. A connection\'s name is lower-case letters, digits and hyphens, starting with a letter, 40 at most, and no tool\'s name: work, client-acme. Give it another name in settings.jsonc.',
       },
     ]);
   });

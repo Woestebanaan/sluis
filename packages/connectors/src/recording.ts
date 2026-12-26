@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import type { ToolField } from "@planner/core";
 import { join } from "node:path";
 import { createAdoReader } from "./azure-devops/reader";
-import { mappingSection, type LiveConfig } from "./config";
+import { mappingSection, placeOf, type LiveConfig, type ReadyConnection } from "./config";
 import { createRecordingFetch, type Exchange, type FixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
 import { createJiraReader } from "./jira/reader";
@@ -74,7 +74,8 @@ function writeRecording(dir: string, file: string, recording: FixtureFile, optio
   return true;
 }
 
-export async function recordJira(config: NonNullable<LiveConfig["jira"]>, mapping: LiveConfig["mapping"], realFetch: FetchLike, dir: string): Promise<boolean> {
+export async function recordJira(connection: ReadyConnection<"jira">, mapping: LiveConfig["mapping"], realFetch: FetchLike, dir: string): Promise<boolean> {
+  const config = placeOf(connection);
   const log: Exchange[] = [];
   const own = catalogFields();
   const reader = createJiraReader({
@@ -108,7 +109,9 @@ export async function recordJira(config: NonNullable<LiveConfig["jira"]>, mappin
   );
 }
 
-export async function recordAdo(config: NonNullable<LiveConfig["azureDevOps"]>, mapping: LiveConfig["mapping"], realFetch: FetchLike, dir: string): Promise<boolean> {
+export async function recordAdo(connection: ReadyConnection<"azure-devops">, mapping: LiveConfig["mapping"], realFetch: FetchLike, dir: string): Promise<boolean> {
+  const { token: pat, ...place } = placeOf(connection);
+  const config = { ...place, pat };
   const log: Exchange[] = [];
   const adoMapping = mappingSection(mapping, "azureDevOps");
   const baseUrl = `https://dev.azure.com/${encodeURIComponent(config.org)}`;

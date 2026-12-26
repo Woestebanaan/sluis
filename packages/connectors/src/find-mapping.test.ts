@@ -1,7 +1,8 @@
-import type { Mapping, MappingFound, ToolAccess } from "@planner/core";
+import type { Mapping, MappingFound } from "@planner/core";
 import { foundSettings, mappingOf, readSettings } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { findMapping } from "./find-mapping";
+import { findMapping as findMappingIn } from "./find-mapping";
+import { accessOf, type AccessByTool } from "./test-access";
 import { createReplayFetch, loadFixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
 import { FIXTURE_ADO_ORG, FIXTURE_JIRA_BASE_URL } from "./readers";
@@ -20,8 +21,9 @@ const mappingFrom = (found: MappingFound): Mapping => mappingOf(readSettings({ f
 const fetch: FetchLike = (url, init) => (url.startsWith(FIXTURE_JIRA_BASE_URL) ? replayJira(url, init) : url.startsWith(GITHUB_BASE) ? replayGithub(url, init) : replayAdo(url, init));
 
 const NOW = new Date("2030-01-01T08:00:00.000Z");
+const findMapping = (access: AccessByTool, ...rest: Parameters<typeof findMappingIn> extends [unknown, ...infer Rest] ? Rest : never) => findMappingIn(accessOf(access), ...rest);
 /** Connected, with read tokens, and no mapping saved: a new installation after its first connection. */
-const access: ToolAccess = {
+const access: AccessByTool = {
   jira: { baseUrl: FIXTURE_JIRA_BASE_URL, email: "me@example.com", projects: jiraFixture.config?.projects ?? [], token: "not-a-token" },
   azureDevOps: { org: FIXTURE_ADO_ORG, projects: adoFixture.config?.projects ?? [], token: "not-a-token" },
   problems: [],

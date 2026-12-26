@@ -45,6 +45,7 @@ import {
   type SettingsView,
   settingsWith,
   settingValueWords,
+  noSettingWords,
   siteSettingsAmong,
 } from "@planner/core";
 import {
@@ -189,10 +190,14 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     const fields: Record<string, string> = {};
     const after: Record<string, unknown> = { ...state.values };
     for (const id of reset) {
-      if (!isSettingId(id)) fields[id] = `There's no setting ${id}.`;
+      if (!isSettingId(id)) fields[id] = noSettingWords(id, list);
       else after[id] = state.withoutFile[id];
     }
     for (const [id, value] of Object.entries(set)) {
+      if (!isSettingId(id)) {
+        fields[id] = noSettingWords(id, list);
+        continue;
+      }
       const checked = checkSetting(list, id, value, state.variables);
       if ("problem" in checked) fields[id] = checked.problem.startsWith(`${id}: `) ? checked.problem.slice(id.length + 2) : checked.problem;
       else after[id] = checked.value ?? (isSettingId(id) ? state.withoutFile[id] : undefined);

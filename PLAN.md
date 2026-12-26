@@ -2330,9 +2330,9 @@ Still open:
       speaks only of the tools that are connected. A tool is one description and its reader and
       writer, added and removed as one. All six choices are answered (2026-12-26). Built: a
       tool in one place, only what's connected shows, settings.jsonc's one list of
-      connections, and a connection under a name of my own in the settings. Open: Add
-      connection on the page, a reader and a writer for each connection, and the connection
-      in the database and the ids, which changes stored data.
+      connections, a connection under a name of my own in the settings, Add connection on
+      the page, and a reader and a writer for each connection. Open: the connection in the
+      database and the ids, which changes stored data, and with it several of one tool.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -8178,8 +8178,9 @@ a second rewrite.
   its tool, and nothing of it is read, connected or sent anywhere meanwhile. A connection's
   tool never changes: the window refuses it, and in the file it's a new line to say yes to,
   which drops what I said yes to for that name under the other tool. A name that says no
-  tool, a tool sluis doesn't know, or that no connection can have (letters, digits and
-  hyphens, starting with a letter, 40 at most) is said once as something wrong in the file,
+  tool, a tool sluis doesn't know, or that no connection can have (lower-case letters,
+  digits and hyphens, starting with a letter, 40 at most: the next step's rule) is said once
+  as something wrong in the file,
   and none of its lines are settings.
   **Still one connection of a tool is read**: the one under the tool's own name, else the
   first by name. A second one is refused from the window, and written in the file it's said
@@ -8197,13 +8198,38 @@ a second rewrite.
   same list, and can't propose a connection into being: a setting of one that isn't there is
   no setting. The JSON Schema takes a connection under any other name as one of a tool, by
   its `tool` line.
-- [ ] **Connections by name in the code**: the page's Add connection (a tool, a name, a
-  title), the list of connections handed to the worker and the apply path, a reader and a
-  writer for each, and what sluis found kept by connection. Still one connection for each
-  tool, refused beyond that, until the next step.
+- [x] **Connections by name in the code**: the page's Add connection, the list of
+  connections handed to the worker and the apply path, and a reader and a writer for each.
+  *Built 2026-12-26.* **Add connection**, beside Connections' title, asks which tool, the
+  name and what it's shown as, and writes the connection's `tool` line and its title as any
+  change in the window is written, so nothing waits for a yes: adding it there is my yes.
+  Its box then shows with its tool's rows to fill in. Only a tool with no connection in the
+  file is offered, since one of a tool is read for now, and the form says so. **A name of my
+  own is lower-case letters, digits and hyphens, starting with a letter, 40 at most**
+  (lower case, since it goes into its items' ids, where two that differ by a capital would
+  read as one), and never what a tool is called in an id and in its secrets' names
+  (`azure-devops`): that tool's own tokens would be this connection's to start with. The
+  form says what's wrong with a name as it's typed (`newConnectionNameProblem`), and the api
+  says the same of a line it's sent for a name that can't be one, and "There's no connection
+  side. Add it first" for a line of one that isn't there.
+  **What's handed past the settings is a list of connections** (`ToolAccess.connections`,
+  made by `connectedOf` in core and given its tokens by `readToolAccess`): each with its
+  name, what it's called, its tool, where it is and, when one is saved and this side may
+  open it, its token, which is the secret that connection's own setting names. The readers
+  are one for each connection that can be read (`createReaders`), and the writers one for
+  each that can be changed (`createWriters`), each built by its tool in a `switch`. What's
+  said about a connection (no token, a token saved for the other use, an address that isn't
+  https, "Changes go to: …") says it by what it's called.
+  *Still by tool, until the next step:* the applier's writers are keyed by tool, since an
+  item doesn't say which connection it's from yet, so the first connection of a tool is the
+  one written to; the mapping the readers take; and what sluis found in a tool (its mapping,
+  who I am), which is rows in the database and moves with them. One connection of a tool is
+  still all that's read.
 - [ ] **The connection in the database and the ids** (choice 2): the columns, the keys, a
-  person's accounts, the migration, tried on a copy of my own data folder first. Then several
-  connections of one tool, and the guard on changing an organization goes.
+  person's accounts, what sluis found in a tool kept by connection, the migration, tried on
+  a copy of my own data folder first. Then several connections of one tool (Add connection
+  offers every tool, two to the same site refused: choice 4), the writers by connection, and
+  the guard on changing an organization goes.
 - [ ] **Tried by me**: two connections of one tool side by side, and the app with one tool
   alone.
 

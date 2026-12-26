@@ -33,7 +33,6 @@ import {
   type SecretView,
   type SettingList,
   type SettingsValues,
-  type Source,
 } from "@planner/core";
 import { useState } from "react";
 import { Problem } from "@/components/item-actions";
@@ -52,12 +51,11 @@ import { nothingConnected } from "@/lib/tools-in-settings";
 const PREFIX = SOURCE_SLOT;
 
 /** "Connected", "Read-only", or what's still missing, also when only a token was given. The secrets are left out of it until they're read. */
-function stateWords(tool: Source, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
-  const name = SOURCE_LABELS[tool];
+function stateWords({ tool, title: name }: ConnectionRef, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
   const connection = connectedTools(values)[PREFIX[tool]];
   if (!connection) {
     // Begun and not finished: what it still needs, in the words the rest of sluis says it with.
-    const unfinished = unfinishedConnections(values).find((sentence) => sentence.startsWith(name));
+    const unfinished = unfinishedConnections(values).find((sentence) => sentence.startsWith(`${name} isn't connected yet`));
     if (unfinished) return { label: "Not connected", detail: unfinished, connected: false };
     // Not begun, yet a token is saved for it (given first, or left by a connection that was removed): a token alone connects nothing, so say what does.
     const tokenSaved = secrets?.some((secret) => secret.saved && (["read", "write"] as const).some((token) => tokenSecretOf(values, tool, token)?.name === secret.name)) ?? false;
@@ -95,7 +93,7 @@ function Connection({ connection, values, list, changed }: { connection: Connect
   const { tool, name, title } = connection;
   const ids = connectionSettings(name, list);
   const secrets = useSecrets().data?.secrets;
-  const state = connectionOfTool(values, tool)?.name === name ? stateWords(tool, values, secrets) : notRead(connection, values);
+  const state = connectionOfTool(values, tool)?.name === name ? stateWords(connection, values, secrets) : notRead(connection, values);
   const [confirming, setConfirming] = useState(false);
   const remove = useChangeSettings();
   // What goes with the connection: its own settings, and its part of the mapping.

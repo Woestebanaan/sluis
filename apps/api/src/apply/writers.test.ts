@@ -67,6 +67,21 @@ describe("the writers follow the settings", () => {
     expect(said.at(-1)).toBe("Changes go to: nowhere: no tool is connected with a write token.");
   });
 
+  it("builds the writer of a connection under a name of my own from its own write token, and says it by what it's called (M40)", async () => {
+    const { writers, follow } = following();
+    settings.set({ "connections.ops.tool": "azure-devops", "connections.ops.title": "Ops", "connections.ops.organization": "example", "connections.ops.projects": ["Phoenix"], "mapping.ops.storyPointsField": "Microsoft.VSTS.Scheduling.StoryPoints" });
+    // The tool's own secret isn't this connection's.
+    await saveToken("azure-devops.write");
+    await follow();
+    expect(writers).toEqual({});
+    expect(said.join("\n")).toMatch(/Ops has no write token, so its items are read-only here\. Save one in Settings, under Secrets, as ops\.write, for changing/);
+
+    await saveToken("ops.write");
+    await follow();
+    expect(writers["azure-devops"]).toBeDefined();
+    expect(said.at(-1)).toBe("Changes go to: Ops.");
+  });
+
   it("builds GitHub's writer from its Projects and a write token alone: its mapping has its answers without a look (PLAN.md M34)", async () => {
     const { writers, follow } = following();
     settings.set({ "connections.github.projects": ["acme/1"] });

@@ -10,6 +10,7 @@
  */
 import { z } from "zod";
 import type { Mapping, MappingFound } from "./mapping";
+import type { Source } from "./schemas";
 
 // ---------------------------------------------------------------------------
 // The connections
@@ -208,15 +209,31 @@ export const llamaPropsSchema = z.object({
  */
 export type SettingsKeyName = "settings" | "write";
 
+/** Where a connection of each tool is, and what it reads there. */
+export interface ConnectionPlace {
+  jira: JiraConnection;
+  "azure-devops": AdoConnection;
+  github: GithubConnection;
+}
+
+/**
+ * A connection that's connected (PLAN.md M40): its name in settings.jsonc, what it's called,
+ * the tool it's of, and where that is. What the readers and the writers are built from, one
+ * for each.
+ */
+export type Connected<Tool extends Source = Source> = { [One in Tool]: { name: string; title: string; tool: One } & ConnectionPlace[One] }[Tool];
+
+/** A connection with its token of one kind: missing when none is saved or this process can't open it. */
+export type ConnectionAccess<Tool extends Source = Source> = Connected<Tool> & { token?: string };
+
 /**
  * The connections with one kind of token opened: the read tokens for the worker, the write
- * tokens for the api's apply routes. A tool that isn't connected is left out; `token` is missing
+ * tokens for the api's apply routes. One that isn't connected is left out; `token` is missing
  * when none is saved or this process can't open it, and `problems` says which and what to do.
  */
 export interface ToolAccess {
-  jira?: { baseUrl: string; email: string; projects: string[]; token?: string };
-  azureDevOps?: { org: string; projects: string[]; token?: string };
-  github?: { projects: string[]; token?: string };
+  /** The connections that are read, one of a tool for now, each with its token where one opened. */
+  connections: ConnectionAccess[];
   /** The mapping saved on the settings page. Without it no connected tool has a part. */
   mapping?: Mapping;
   /** What the worker found in the tools, for saying why a part is missing. */

@@ -8,7 +8,8 @@
  * menu following it, and what isn't a setting on its own. Every row is in the section and the
  * part its id names, and Rename them gives a line under an earlier id its id of today (M36)
  * and writes a connection's lines inside the file's list of connections (M40). A connection
- * under a name of my own, written in the file: its box, its yes, its title and its removal (M40).
+ * under a name of my own, written in the file: its box, its yes, its title and its removal, and
+ * one added with Add connection (M40).
  * About's Reset (M37), with the desktop app's reset route stood in for: this api has none.
  * A token is never here: its setting names a secret, and its row is a window on that secret,
  * where the token is added or replaced. The e2e api keeps a real settings.jsonc in
@@ -789,6 +790,57 @@ test.describe("settings.jsonc and the page", () => {
     await expect(box("Jira")).toContainText("Not connected");
     await expect(box("Day job")).toHaveCount(0);
     expect(await fileLines(request)).toEqual(others);
+  });
+
+  test("Add connection adds one under a name of my own for a tool that has none, and it's in use at once: I added it here (M40)", async ({ page, request }) => {
+    const before = await fileLines(request);
+    const box = (name: string) => connections(page).getByRole("region", { name, exact: true });
+    await page.goto("/settings");
+    await expect(box("GitHub")).toContainText("Not connected");
+    await page.getByRole("button", { name: "Add connection" }).click();
+    const dialog = page.getByRole("dialog", { name: "A new connection" });
+    // Jira and Azure DevOps have a connection, so only GitHub can get one, and it's picked.
+    await expect(dialog.getByRole("radio")).toHaveText(["GitHub"]);
+    await expect(dialog.getByRole("radio", { name: "GitHub" })).toBeChecked();
+    await expect(dialog).toContainText("Azure DevOps and Jira have a connection already, and sluis reads one connection of a tool for now.");
+    const add = dialog.getByRole("button", { name: "Add connection" });
+    await expect(add).toBeDisabled();
+
+    // The name is checked as it's typed: what one looks like, a tool's own, and one that's taken.
+    const name = dialog.getByLabel("Name");
+    await name.fill("Side Projects");
+    await expect(dialog).toContainText("A connection's name is lower-case letters, digits and hyphens, starting with a letter, 40 at most, and no tool's name: work, client-acme.");
+    await expect(add).toBeDisabled();
+    await name.fill("jira");
+    await expect(dialog).toContainText("jira is a tool's own name. Give this connection a name of your own, such as work.");
+    await name.fill("side");
+    await dialog.getByLabel("Shown as").fill("Side projects");
+    await add.click();
+
+    // Its box takes the place of GitHub's own, with the tool beside its title, and its lines are in the file's list.
+    await expect(dialog).toHaveCount(0);
+    await expect(box("Side projects")).toContainText("Not connected");
+    await expect(box("Side projects").getByText("GitHub", { exact: true })).toBeVisible();
+    await expect(box("GitHub")).toHaveCount(0);
+    await expect(page).toHaveURL(/part=side/);
+    await expect(box("Side projects").getByRole("heading", { name: "Side projects" })).toBeInViewport();
+    expect(await fileLines(request)).toEqual({ ...before, "connections.side.tool": "github", "connections.side.title": "Side projects" });
+    expect(await fileText(request)).toMatch(/"side": \{\s*"tool": "github",\s*"title": "Side projects"\s*\}/);
+    // Nothing waits: adding it in the window is my yes to it.
+    await expect(waiting(page)).toHaveCount(0);
+    expect((await inUse(request))["connections.side.tool"]).toBe("github");
+
+    // Its rows are GitHub's, and its token is a secret of its own.
+    const projects = control(page, "Side projects Projects");
+    await projects.fill("acme/1");
+    await projects.press("Enter");
+    await expect(box("Side projects")).toContainText("Project acme/1. Nothing can be read until the secret its read token names is saved.");
+    await expect(row(page, "connections.side.readToken")).toContainText("side.read");
+
+    // Now every tool has one, and the form says so.
+    await page.getByRole("button", { name: "Add connection" }).click();
+    await expect(dialog).toContainText("Azure DevOps, GitHub and Jira each have a connection, and sluis reads one connection of a tool for now.");
+    await expect(dialog.getByLabel("Name")).toHaveCount(0);
   });
 
   test("a second connection of a tool written in the file is said, and isn't read (M40)", async ({ page, request }) => {

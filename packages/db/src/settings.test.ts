@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_SETTINGS, myIdsOf, NO_AI, type AdoFound, type JiraFound, type SettingId, type SettingsValues } from "@planner/core";
+import { DEFAULT_SETTINGS, myIdsOf, NO_AI, type AdoFound, type JiraFound, type SettingId, type SettingsValues, type ToolAccess, type Source } from "@planner/core";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Connection } from "./client";
@@ -56,6 +56,13 @@ const workerKeys: SettingsKeys = { settings: keys.settings! };
 
 /** The settings in use for a settings.jsonc with these lines. */
 const valuesOf = (lines: Partial<Record<SettingId, unknown>> = {}): SettingsValues => testSettings(lines).values();
+/** Where a tool's connection is and its token, of those an access has: without the connection's name and what it's called. Undefined when the tool has none. */
+function of(access: ToolAccess, tool: Source) {
+  const one = access.connections.find((connection) => connection.tool === tool);
+  if (!one) return undefined;
+  const { name: _name, title: _title, tool: _tool, ...place } = one;
+  return place;
+}
 const JIRA = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] } as const;
 const ADO = { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } as const;
 /** Saves a secret for reading, or for changing. The values are made up: no test holds a token. */
@@ -163,10 +170,10 @@ describe("secrets by name", () => {
 
 describe("the tools with their tokens", () => {
   it("are none until a tool is connected in the settings", async () => {
-    expect(await readToolAccess(db(), keys, DEFAULT_SETTINGS, "read")).toEqual({ mapping: { jiraBoards: [] }, mappingFound: {}, problems: [] });
+    expect(await readToolAccess(db(), keys, DEFAULT_SETTINGS, "read")).toEqual({ connections: [], mapping: { jiraBoards: [] }, mappingFound: {}, problems: [] });
     // A saved token alone connects nothing, and isn't opened.
     await secret("jira.read", "read", "read-1");
-    expect(await readToolAccess(db(), keys, DEFAULT_SETTINGS, "read")).toEqual({ mapping: { jiraBoards: [] }, mappingFound: {}, problems: [] });
+    expect(await readToolAccess(db(), keys, DEFAULT_SETTINGS, "read")).toEqual({ connections: [], mapping: { jiraBoards: [] }, mappingFound: {}, problems: [] });
   });
 
   it("take each token from the secret its setting names, sealed, and hand it only to the side that needs it", async () => {
@@ -177,13 +184,13 @@ describe("the tools with their tokens", () => {
     expect(JSON.stringify(rows)).not.toMatch(/read-1|write-1/);
 
     expect(await readToolAccess(db(), keys, valuesOf(JIRA), "read")).toEqual({
-      jira: { baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], token: "read-1" },
+      connections: [{ name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], token: "read-1" }],
       mapping: { jiraBoards: [] },
       mappingFound: {},
       problems: [],
     });
     const write = await readToolAccess(db(), keys, valuesOf(JIRA), "write");
-    expect(write.jira?.token).toBe("write-1");
+    expect(of(write, "jira")?.token).toBe("write-1");
     expect(JSON.stringify(write)).not.toContain("read-1");
   });
 
@@ -191,48 +198,48 @@ describe("the tools with their tokens", () => {
     await secret("jira.read", "read", "the-usual-one");
     await secret("work-laptop", "read", "mine");
     const jira = await readToolAccess(db(), keys, valuesOf({ ...JIRA, "connections.jira.readToken": "${secret:work-laptop}" }), "read");
-    expect(jira.jira?.token).toBe("mine");
+    expect(of(jira, "jira")?.token).toBe("mine");
     expect(JSON.stringify(jira)).not.toContain("the-usual-one");
 
     // One secret may serve both tools, when both settings name it.
     const both = await readToolAccess(db(), keys, valuesOf({ ...JIRA, ...ADO, "connections.jira.readToken": "${secret:work-laptop}", "connections.azureDevOps.readToken": "${secret:work-laptop}" }), "read");
-    expect([both.jira?.token, both.azureDevOps?.token, both.problems]).toEqual(["mine", "mine", []]);
+    expect([of(both, "jira")?.token, of(both, "azure-devops")?.token, both.problems]).toEqual(["mine", "mine", []]);
   });
 
   it("never take a token to change with from a secret the jobs can open, and say what to do", async () => {
     await secret("jira.read", "read", "read-1");
     await secret("jira.write", "read", "sealed-with-the-jobs-key");
     const access = await readToolAccess(db(), keys, valuesOf(JIRA), "write");
-    expect(access.jira).toEqual({ baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] });
+    expect(of(access, "jira")).toEqual({ baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] });
     expect(JSON.stringify(access)).not.toContain("sealed-with-the-jobs-key");
     expect(access.problems).toEqual(["Jira's write token is the secret jira.write, which is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing."]);
 
     // Nor when a line of settings.jsonc names the read token as the one to change with.
     const named = await readToolAccess(db(), keys, valuesOf({ ...JIRA, "connections.jira.writeToken": "${secret:jira.read}" }), "write");
-    expect(named.jira).not.toHaveProperty("token");
+    expect(of(named, "jira")).not.toHaveProperty("token");
     expect(named.problems).toEqual(["Jira's write token is the secret jira.read, which is saved for reading, and it's needed for changing. Save it again in Settings, under Secrets, for changing."]);
   });
 
   it("take GitHub's read token as any other, and its write token only on the side that changes the tools (PLAN.md M34)", async () => {
     const github = { "connections.github.projects": ["acme/1"] } as const;
     const without = await readToolAccess(db(), keys, valuesOf(github), "read");
-    expect(without.github).toEqual({ projects: ["acme/1"] });
+    expect(of(without, "github")).toEqual({ projects: ["acme/1"] });
     expect(without.problems).toEqual(["GitHub has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as github.read."]);
 
     await secret("github.read", "read", "read-1");
     const read = await readToolAccess(db(), keys, valuesOf(github), "read");
-    expect(read.github).toEqual({ projects: ["acme/1"], token: "read-1" });
+    expect(of(read, "github")).toEqual({ projects: ["acme/1"], token: "read-1" });
     expect(read.mapping?.github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
     expect(read.problems).toEqual([]);
 
     // The side that changes the tools never gets the read token, and says what's missing until a write token is saved.
     const write = await readToolAccess(db(), keys, valuesOf(github), "write");
-    expect(write.github).toEqual({ projects: ["acme/1"] });
+    expect(of(write, "github")).toEqual({ projects: ["acme/1"] });
     expect(write.problems).toEqual(["GitHub has no write token, so its items are read-only here. Save one in Settings, under Secrets, as github.write, for changing, to change them from the app."]);
     expect(JSON.stringify(write)).not.toContain("read-1");
 
     await secret("github.write", "write", "write-1");
-    expect((await readToolAccess(db(), keys, valuesOf(github), "write")).github).toEqual({ projects: ["acme/1"], token: "write-1" });
+    expect(of(await readToolAccess(db(), keys, valuesOf(github), "write"), "github")).toEqual({ projects: ["acme/1"], token: "write-1" });
     // The jobs' side still reads with its own token, and never sees the one for changing.
     expect(JSON.stringify(await readToolAccess(db(), keys, valuesOf(github), "read"))).not.toContain("write-1");
   });
@@ -240,7 +247,7 @@ describe("the tools with their tokens", () => {
   it("never take a token to read with from a secret saved for changing, though this side could open it", async () => {
     await secret("jira.read", "write", "sealed-with-the-write-key");
     const access = await readToolAccess(db(), keys, valuesOf(JIRA), "read");
-    expect(access.jira).not.toHaveProperty("token");
+    expect(of(access, "jira")).not.toHaveProperty("token");
     expect(JSON.stringify(access)).not.toContain("sealed-with-the-write-key");
     expect(access.problems).toEqual(["Jira's read token is the secret jira.read, which is saved for changing, and it's needed for reading. Save it again in Settings, under Secrets, for reading."]);
   });
@@ -248,16 +255,30 @@ describe("the tools with their tokens", () => {
   it("the worker can't open a write token, whichever setting names it", async () => {
     await secret("azure-devops.read", "read", "read-1");
     await secret("azure-devops.write", "write", "write-1");
-    expect((await readToolAccess(db(), workerKeys, valuesOf(ADO), "read")).azureDevOps?.token).toBe("read-1");
+    expect(of(await readToolAccess(db(), workerKeys, valuesOf(ADO), "read"), "azure-devops")?.token).toBe("read-1");
     const write = await readToolAccess(db(), workerKeys, valuesOf(ADO), "write");
-    expect(write.azureDevOps).toEqual({ org: "example", projects: ["Phoenix"] });
+    expect(of(write, "azure-devops")).toEqual({ org: "example", projects: ["Phoenix"] });
     expect(write.problems).toEqual(["Azure DevOps's write token is saved, but this part of sluis has no key to open it."]);
 
     // A line of settings.jsonc that names the write token as the one to read with gets the jobs nothing.
     const read = await readToolAccess(db(), workerKeys, valuesOf({ ...ADO, "connections.azureDevOps.readToken": "${secret:azure-devops.write}" }), "read");
-    expect(read.azureDevOps).toEqual({ org: "example", projects: ["Phoenix"] });
+    expect(of(read, "azure-devops")).toEqual({ org: "example", projects: ["Phoenix"] });
     expect(JSON.stringify(read)).not.toContain("write-1");
     expect(read.problems).toEqual(["Azure DevOps's read token is the secret azure-devops.write, which is saved for changing, and it's needed for reading. Save it again in Settings, under Secrets, for reading."]);
+  });
+
+  it("take a connection under a name of my own with its own secrets, and say it by what it's called (M40)", async () => {
+    const work = { "connections.work.tool": "jira", "connections.work.title": "Work", "connections.work.address": "https://example.atlassian.net", "connections.work.email": "me@example.com", "connections.work.projects": ["SHOP"] };
+    const without = await readToolAccess(db(), keys, valuesOf(work), "read");
+    expect(without.connections).toEqual([{ name: "work", title: "Work", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] }]);
+    expect(without.problems).toEqual(["Work has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as work.read."]);
+    // Jira's own secret isn't this connection's: it reads with the one under its own name.
+    await secret("jira.read", "read", "the-tool's-own");
+    await secret("work.read", "read", "work-1");
+    const read = await readToolAccess(db(), keys, valuesOf(work), "read");
+    expect(read.connections.map((one) => [one.name, one.token])).toEqual([["work", "work-1"]]);
+    expect(JSON.stringify(read)).not.toContain("the-tool's-own");
+    expect((await readToolAccess(db(), keys, valuesOf(work), "write")).problems).toEqual(["Work has no write token, so its items are read-only here. Save one in Settings, under Secrets, as work.write, for changing, to change them from the app."]);
   });
 
   it("say which token is missing, and under which name to save it", async () => {
@@ -270,14 +291,14 @@ describe("the tools with their tokens", () => {
   it("say so when a token was sealed with a key that has since changed", async () => {
     await secret("jira.read", "read", "read-1");
     const access = await readToolAccess(db(), { settings: randomBytes(32) }, valuesOf(JIRA), "read");
-    expect(access.jira).not.toHaveProperty("token");
+    expect(of(access, "jira")).not.toHaveProperty("token");
     expect(access.problems).toEqual(["Jira's read token (the secret jira.read) was sealed with another key than this data folder's, so it can't be opened. Save it again in Settings, under Secrets."]);
   });
 
   it("say what a connection I began still needs, and leave that tool out", async () => {
     await secret("jira.read", "read", "read-1");
     const access = await readToolAccess(db(), keys, valuesOf({ "connections.jira.address": JIRA["connections.jira.address"], ...ADO }), "read");
-    expect(access.jira).toBeUndefined();
+    expect(of(access, "jira")).toBeUndefined();
     expect(JSON.stringify(access)).not.toContain("read-1");
     expect(access.problems).toEqual([
       "Jira isn't connected yet: it still needs the account's email and a project. Add them in Settings, under Connections.",
@@ -628,7 +649,7 @@ describe("the move to settings.jsonc", () => {
     expect(await readSettingsRevision(db())).toBe(1);
     expect(await listSecrets(db())).toEqual([{ name: "jira.read", use: "read", savedAt: NOW.toISOString(), expiresAt: "2027-03-01" }]);
     // And the token still opens for the setting that names it to start with.
-    expect((await readToolAccess(db(), keys, valuesOf(JIRA), "read")).jira?.token).toBe("read-1");
+    expect(of(await readToolAccess(db(), keys, valuesOf(JIRA), "read"), "jira")?.token).toBe("read-1");
   });
 
   it("comes after the move of the Models section's row to AI (0024), which still reads a database from before", async () => {

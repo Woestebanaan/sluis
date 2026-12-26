@@ -30,19 +30,39 @@ export interface ConnectionRef {
   title: string;
 }
 
-/** A connection's name: letters, digits and hyphens, starting with a letter. No dot, which parts an id. */
-const CONNECTION_NAME = /^[A-Za-z][A-Za-z0-9-]{0,39}$/;
-export const isConnectionName = (name: string): boolean => CONNECTION_NAME.test(name);
-const CONNECTION_NAME_WORDS = "A connection's name is letters, digits and hyphens, starting with a letter, 40 at most.";
-
 /** The tool a name is the own name of: `jira` is Jira's. Undefined for a name of my own. */
 export const toolNamed = (name: string): Source | undefined => sourceSchema.options.find((tool) => SOURCE_SLOT[tool] === name);
+
+/**
+ * A name of my own for a connection: lower-case letters, digits and hyphens, starting with a
+ * letter. No dot, which parts an id. Lower case, because the name goes into its items' ids
+ * (PLAN.md M40, choice 2) and two that differ by a capital would read as one. And not what a
+ * tool is called in an id or a secret's name (`azure-devops`): that tool's own secrets would
+ * be this connection's to start with.
+ */
+const NAME_OF_MY_OWN = /^[a-z][a-z0-9-]{0,39}$/;
+const isToolsWord = (name: string): boolean => toolNamed(name) !== undefined || sourceSchema.safeParse(name).success;
+/** Whether a connection can go by this name: a tool's own name for its connection, or a name of my own. */
+export const isConnectionName = (name: string): boolean => toolNamed(name) !== undefined || (NAME_OF_MY_OWN.test(name) && !isToolsWord(name));
+const CONNECTION_NAME_WORDS = "A connection's name is lower-case letters, digits and hyphens, starting with a letter, 40 at most, and no tool's name: work, client-acme.";
+
+/**
+ * What's wrong with a name for a connection I add, in words, or nothing: the rule above, a
+ * tool's own name, which is that tool's connection already, and a name another connection has.
+ */
+export function newConnectionNameProblem(name: string, connections: readonly Pick<ConnectionRef, "name">[]): string | undefined {
+  if (name === "") return "Give the connection a name, such as work.";
+  if (isToolsWord(name)) return `${name} is a tool's own name. Give this connection a name of your own, such as work.`;
+  if (!NAME_OF_MY_OWN.test(name)) return CONNECTION_NAME_WORDS;
+  if (connections.some((one) => one.name === name)) return `There's a connection named ${name} already. Give this one another name.`;
+  return undefined;
+}
 /** Whether a connection goes by its tool's own name. */
 export const hasToolsName = (ref: Pick<ConnectionRef, "name" | "tool">): boolean => SOURCE_SLOT[ref.tool] === ref.name;
 /** What a connection is called while it has no title of its own: its tool's name for the one under the tool's own name, else its own name, which tells it from another of that tool. */
 const untitled = (ref: Pick<ConnectionRef, "name" | "tool">): string => (hasToolsName(ref) ? SOURCE_LABELS[ref.tool] : ref.name);
 /** The connection a tool has under its own name. */
-export const ownConnection = (tool: Source): ConnectionRef => ({ name: SOURCE_SLOT[tool], tool, title: SOURCE_LABELS[tool] });
+export const ownConnection = <Tool extends Source>(tool: Tool): ConnectionRef & { tool: Tool } => ({ name: SOURCE_SLOT[tool], tool, title: SOURCE_LABELS[tool] });
 
 const setting = <Schema extends z.ZodType>(declaration: Setting<Schema>): Setting<Schema> => declaration;
 const personId = z.string().trim().min(1, { error: "Give the person's id as sluis reads it from the tool, or leave this out to go by the read token." });
@@ -408,6 +428,17 @@ export const siteSettingOf = (ref: Pick<ConnectionRef, "name" | "tool">): `conne
 export function settingsWith(connections: readonly ConnectionRef[], set: Readonly<Record<string, unknown>>): SettingList {
   const there = Object.fromEntries(connections.flatMap((ref) => [[connectionSettingId(ref.name, "tool"), ref.tool], [connectionSettingId(ref.name, "title"), ref.title]]));
   return settingsFor(connectionRefsIn({ ...there, ...set }).refs);
+}
+
+/**
+ * Why an id is no setting's, in words: a connection's name that can't be one, a connection
+ * that isn't there, or no such setting.
+ */
+export function noSettingWords(id: string, list: SettingList): string {
+  const name = connectionNameOf(id);
+  if (name === undefined || Object.hasOwn(list, connectionSettingId(name, "tool"))) return `There's no setting ${id}.`;
+  if (!isConnectionName(name)) return `${JSON.stringify(name)} can't be a connection's name. ${CONNECTION_NAME_WORDS}`;
+  return `There's no connection ${name}. Add it first, in Settings, under Connections.`;
 }
 
 /** The tool of the connection a setting is a line of, among these connections. Undefined for a setting that's no connection's. */

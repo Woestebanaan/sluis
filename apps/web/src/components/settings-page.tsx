@@ -69,6 +69,7 @@ import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { AddConnectionButton } from "@/components/add-connection";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
 import { Problem } from "@/components/item-actions";
@@ -126,6 +127,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Plug,
     title: "Connections",
     description: "Where sluis reads your work. A token is kept in Secrets: its row here says which secret it is, and takes the token.",
+    action: () => <AddConnectionButton />,
     content: () => <ConnectionSettings />,
   },
   mapping: {

@@ -313,7 +313,10 @@ describe("PATCH /api/settings", () => {
     expect(second.status).toBe(409);
     expect((await refusal(second)).error).toBe("jira would be a second connection of Jira, which has one, work, and sluis reads one connection of a tool for now. Change work, or remove it first. Nothing was saved.");
     expect((await refusal(await change({ set: { "connections.work.tool": "github" } }))).error).toBe("work is a connection of Jira, and stays one. Add another connection for GitHub, under another name. Nothing was saved.");
-    expect((await refusal(await change({ set: { "connections.side.projects": ["acme/1"] } }))).fields).toEqual({ "connections.side.projects": "There's no setting connections.side.projects." });
+    expect((await refusal(await change({ set: { "connections.side.projects": ["acme/1"] } }))).fields).toEqual({ "connections.side.projects": "There's no connection side. Add it first, in Settings, under Connections." });
+    expect((await refusal(await change({ set: { "connections.Side.tool": "github" } }))).fields).toEqual({
+      "connections.Side.tool": '"Side" can\'t be a connection\'s name. A connection\'s name is lower-case letters, digits and hyphens, starting with a letter, 40 at most, and no tool\'s name: work, client-acme.',
+    });
 
     // Its tool line can't go alone: every line of it goes, as Remove connection sends them.
     expect((await refusal(await change({ reset: ["connections.work.tool"] }))).error).toMatch(/^The connection work doesn't say which tool it's of, so none of its lines are read\./);

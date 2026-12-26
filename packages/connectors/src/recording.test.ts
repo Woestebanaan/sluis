@@ -1,3 +1,4 @@
+import { ownConnection } from "@planner/core";
 /**
  * The whole recording pipeline, against a fake tool with realistic names: record,
  * scrub, check for leaks, write, then replay the file the way the "recorded" tests
@@ -80,6 +81,9 @@ const mapping = {
 
 const fetchOf = (tool: FixtureFile, base: string): FetchLike => createReplayFetch(tool.exchanges, base);
 
+/** Jira's connection as the recorder is handed it: under the tool's own name. */
+const JIRA = { ...ownConnection("jira"), baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"] };
+
 describe("recording", () => {
   let dir: string;
   let jiraText: string;
@@ -89,10 +93,10 @@ describe("recording", () => {
     dir = mkdtempSync(join(tmpdir(), "planner-recording-"));
     vi.spyOn(console, "log").mockImplementation(() => {});
     await expect(
-      recordJira({ baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"] }, mapping, fetchOf(jiraTool, JIRA_BASE), dir),
+      recordJira(JIRA, mapping, fetchOf(jiraTool, JIRA_BASE), dir),
     ).resolves.toBe(true);
     await expect(
-      recordAdo({ org: "contoso-labs", pat: ADO_PAT, projects: ["Contoso Web"] }, mapping, fetchOf(adoTool, ADO_BASE), dir),
+      recordAdo({ ...ownConnection("azure-devops"), org: "contoso-labs", token: ADO_PAT, projects: ["Contoso Web"] }, mapping, fetchOf(adoTool, ADO_BASE), dir),
     ).resolves.toBe(true);
     jiraText = readFileSync(join(dir, "jira.json"), "utf8");
     adoText = readFileSync(join(dir, "azure-devops.json"), "utf8");
@@ -308,7 +312,7 @@ describe("what it refuses", () => {
 
     // A real project name inside the settings the file carries, where the scrubber doesn't reach.
     const ok = await recordJira(
-      { baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"] },
+      JIRA,
       { ...mapping, jiraBoards: [], jira: { ...mapping.jira, kinds: { "ACME Special": "bug" } } },
       fetchOf(jiraTool, JIRA_BASE),
       dir,
@@ -327,7 +331,7 @@ describe("the other tool's names", () => {
   it("stay out of each recording's settings", async () => {
     const dir = mkdtempSync(join(tmpdir(), "planner-recording-"));
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    await recordJira({ baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"] }, mapping, fetchOf(jiraTool, JIRA_BASE), dir);
+    await recordJira(JIRA, mapping, fetchOf(jiraTool, JIRA_BASE), dir);
     log.mockRestore();
     const text = readFileSync(join(dir, "jira.json"), "utf8");
     expect(text).not.toContain("Team Rocket");

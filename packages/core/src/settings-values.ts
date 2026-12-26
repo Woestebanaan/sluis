@@ -19,6 +19,7 @@ import { z } from "zod";
 import type { JobSchedules } from "./jobs";
 import { mappingFoundSchema, USUAL_KINDS, type Mapping, type MappingFound } from "./mapping";
 import type { NotificationSettings, TokenExpiry } from "./notifications";
+import { SOURCE_LABELS } from "./board";
 import {
   CONNECTION_LINE_NAMES,
   connectionLines,
@@ -41,7 +42,7 @@ import {
 } from "./connection-settings";
 import { SOURCE_SLOT, sourceSchema, type Source } from "./schemas";
 import { secretNameOf, type SavedSecret, type SecretUse } from "./secrets";
-import type { AdoConnection, AiSettings, GithubConnection, JiraConnection } from "./settings";
+import type { AdoConnection, AiSettings, Connected, GithubConnection, JiraConnection } from "./settings";
 import { resolveSettings, type ResolvedSettings, type SettingsLayers } from "./settings-layers";
 import { OWN_SETTINGS, type Setting, type SettingId, type SettingList, type SettingsValues } from "./settings-list";
 import { earliestDate, type Meta } from "./sync";
@@ -157,6 +158,23 @@ export function connectedTools(values: SettingsValues): Connections {
 }
 
 /**
+ * The connections that are read, each with its name, what it's called and where it is (PLAN.md
+ * M40): the one in use of each tool that's connected, since sluis reads one of a tool until an
+ * item says which connection it's from. What a reader and a writer are built from.
+ */
+export function connectedOf(values: SettingsValues): Connected[] {
+  const places = connectedTools(values);
+  return sourceSchema.options.flatMap((tool) => {
+    const ref = connectionOfTool(values, tool);
+    const place = places[SOURCE_SLOT[tool]];
+    return ref && place ? [{ ...place, name: ref.name, title: ref.title, tool } as Connected] : [];
+  });
+}
+
+/** What a tool's connection in use is called: its title, or the tool's own name while it has none. */
+const calledOf = (values: SettingsValues, tool: Source): string => connectionOfTool(values, tool)?.title ?? SOURCE_LABELS[tool];
+
+/**
  * What each tool's connection still needs before anything is read from it, in the order its
  * rows are on the page: nothing for a tool that's connected, all of it for one not begun. A
  * token isn't among them: a saved token connects nothing by itself, and the page says so
@@ -175,8 +193,8 @@ export function connectionNeeds(values: SettingsValues): { jira: string[]; azure
 export function unfinishedConnections(values: SettingsValues): string[] {
   const { jira, azureDevOps } = connectionNeeds(values);
   return [
-    ...(jira.length > 0 && jira.length < 3 ? [`Jira isn't connected yet: it still needs ${listWords(jira)}. Add ${jira.length === 1 ? "it" : "them"} in Settings, under Connections.`] : []),
-    ...(azureDevOps.length === 1 ? [`Azure DevOps isn't connected yet: it still needs ${listWords(azureDevOps)}. Add it in Settings, under Connections.`] : []),
+    ...(jira.length > 0 && jira.length < 3 ? [`${calledOf(values, "jira")} isn't connected yet: it still needs ${listWords(jira)}. Add ${jira.length === 1 ? "it" : "them"} in Settings, under Connections.`] : []),
+    ...(azureDevOps.length === 1 ? [`${calledOf(values, "azure-devops")} isn't connected yet: it still needs ${listWords(azureDevOps)}. Add it in Settings, under Connections.`] : []),
   ];
 }
 

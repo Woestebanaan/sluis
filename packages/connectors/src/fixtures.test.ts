@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { ItemPage } from "@planner/core";
+import type { ItemPage, ToolAccess } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { createAdoReader } from "./azure-devops/reader";
 import { createRecordingFetch, createReplayFetch, fixturePath, loadFixtureFile, requestKey, type Exchange, type FixtureFile } from "./fixtures";
@@ -71,7 +71,7 @@ describe("recording", () => {
 
 describe("CONNECTORS_MODE=fixtures", () => {
   it("builds both readers with no settings and no token", () => {
-    const { readers, mode } = createReaders({ problems: [] }, { CONNECTORS_MODE: "fixtures" });
+    const { readers, mode } = createReaders({ connections: [], problems: [] }, { CONNECTORS_MODE: "fixtures" });
     expect(mode).toBe("fixtures");
     expect(readers.map((reader) => reader.system)).toEqual(["jira", "azure-devops"]);
   });
@@ -87,8 +87,28 @@ describe("CONNECTORS_MODE=fixtures", () => {
     }
   });
 
+  it("builds one reader in live mode for each connection, on that connection's own projects (M40)", () => {
+    const access: ToolAccess = {
+      connections: [
+        { name: "ops", title: "Ops", tool: "azure-devops", org: "example", projects: ["Phoenix"], token: "not-a-token" },
+        { name: "side", title: "Side projects", tool: "github", projects: ["acme/1"], token: "not-a-token" },
+        // One without a token is read by nothing, and the others are.
+        { name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] },
+      ],
+      mapping: FIXTURE_MAPPING,
+      problems: ["Jira has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as jira.read."],
+    };
+    const { readers, mode, problems } = createReaders(access, {});
+    expect(mode).toBe("live");
+    expect(readers.map((reader) => [reader.system, reader.projects])).toEqual([
+      ["azure-devops", ["Phoenix"]],
+      ["github", ["acme/1"]],
+    ]);
+    expect(problems).toEqual(access.problems);
+  });
+
   it("has no reader in live mode until a tool is connected, and says where to connect one", () => {
-    const { readers, mode, problems } = createReaders({ problems: [] }, {});
+    const { readers, mode, problems } = createReaders({ connections: [], problems: [] }, {});
     expect(mode).toBe("live");
     expect(readers).toEqual([]);
     expect(problems[0]).toMatch(/Nothing is connected yet.*Settings, under Connections/);

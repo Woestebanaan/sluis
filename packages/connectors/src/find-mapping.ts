@@ -9,7 +9,7 @@
  * part of the mapping, so a tool that has none yet gets a stand-in for the look (`withStandIns`
  * in config.ts); nothing is read with it but what `discover` reads.
  */
-import { errorText, mappingFoundSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type MappingFound, type ToolAccess } from "@planner/core";
+import { errorText, mappingFoundSchema, NO_MAPPING, SOURCE_SLOT, type MappingFound, type ToolAccess } from "@planner/core";
 import { withStandIns } from "./config";
 import type { FetchLike } from "./http";
 import { type Discovery } from "./reader";
@@ -30,7 +30,7 @@ function problemsOf(discovery: Discovery, standIn: boolean): string[] {
 export async function findMapping(access: ToolAccess, env: Record<string, string | undefined>, deps: { now: Date; fetch?: FetchLike }): Promise<MappingFound> {
   const at = deps.now.toISOString();
   const saved = access.mapping ?? NO_MAPPING;
-  const asked = sourceSchema.options.filter((tool) => access[SOURCE_SLOT[tool]]?.token);
+  const asked = access.connections.filter((connection) => connection.token).map((connection) => connection.tool);
   if (asked.length === 0) return {};
   // Each tool that was asked, with why and nothing found: the lists are empty unless they're given.
   const nothing = (problem: string): MappingFound => mappingFoundSchema.parse(Object.fromEntries(asked.map((tool) => [SOURCE_SLOT[tool], { at, problems: [problem] }])));

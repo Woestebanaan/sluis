@@ -1,8 +1,9 @@
 /**
- * What the readers and the writers are built from. Which tool, which projects, which token and
- * the mapping all come from the Settings page (ToolAccess, read by packages/db/src/settings.ts;
- * PLAN.md milestone 24, and core's mapping.ts for the mapping). The environment only says how
- * the process runs: live or on fixtures, how long finished work is kept.
+ * What the readers and the writers are built from: the connections, a reader and a writer for
+ * each (PLAN.md M40). Which tool, which projects, which token and the mapping all come from the
+ * Settings page (ToolAccess, read by packages/db/src/settings.ts; PLAN.md milestone 24, and
+ * core's mapping.ts for the mapping). The environment only says how the process runs: live or
+ * on fixtures, how long finished work is kept.
  */
 import {
   ANY_TOOL,
@@ -15,8 +16,11 @@ import {
   SETTINGS_CONNECTIONS,
   SOURCE_SLOT,
   sourceSchema,
+  type Connected,
+  type ConnectionAccess,
   type Mapping,
   type MappingPart,
+  type Source,
   type ToolAccess,
 } from "@planner/core";
 import { z } from "zod";
@@ -53,15 +57,19 @@ const JIRA_PROJECT_KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
 /** What the sync says when no tool is connected. Not an error: a new installation starts like this. */
 const NOTHING_CONNECTED = `Nothing is connected yet, so there's nothing to read. Add ${ANY_TOOL} in ${SETTINGS_CONNECTIONS}.`;
 
+/** A connection with the token it's read or changed with. */
+export type ReadyConnection<Tool extends Source = Source> = Connected<Tool> & { token: string };
+
+/** Where a connection is and its token, as its tool's reader and writer take them: without its name and what it's called. */
+export const placeOf = <Tool extends Source>({ name: _name, title: _title, tool: _tool, ...place }: ReadyConnection<Tool>) => place;
+
 export interface LiveConfig {
-  jira?: { baseUrl: string; email: string; token: string; projects: string[] };
-  azureDevOps?: { org: string; pat: string; projects: string[] };
-  /** The Projects, each as its owner and number. */
-  github?: { token: string; projects: string[] };
+  /** The connections that are read: those with a read token. */
+  connections: ReadyConnection[];
   mapping: Mapping;
   /** Days a finished item keeps being synced. Undefined: all of them. */
   doneDays?: number;
-  /** Why a connected tool isn't read, or that none is connected. The sync's run says so. */
+  /** Why a connection isn't read, or that none is connected. The sync's run says so. */
   problems: string[];
 }
 
@@ -79,10 +87,34 @@ const STAND_IN: { [Part in MappingPart]: (() => NonNullable<Mapping[Part]>) | un
   github: undefined,
 };
 
+/** A connection with its token, when it has one. */
+const ready = (connection: ConnectionAccess): ReadyConnection[] => (connection.token ? [{ ...connection, token: connection.token }] : []);
+
 /** The parts of the mapping that tools with a token need and don't have. A tool without a token is left out anyway. */
 export function missingParts(access: ToolAccess): MappingPart[] {
   const mapping = access.mapping ?? NO_MAPPING;
-  return PARTS.filter((part) => STAND_IN[part] && access[part]?.token && !mapping[part]);
+  const withToken = new Set(access.connections.flatMap(ready).map((connection) => SOURCE_SLOT[connection.tool]));
+  return PARTS.filter((part) => STAND_IN[part] && withToken.has(part) && !mapping[part]);
+}
+
+/**
+ * What's wrong with where a connection is, as it would be used: checked when it was saved, and
+ * again here, because a project's key goes into JQL or a path and a token must never travel in
+ * the clear. `so` ends the sentence for whoever asks.
+ */
+function placeProblems(connection: Connected): string[] {
+  switch (connection.tool) {
+    case "jira":
+      return [
+        ...(connection.baseUrl.startsWith("https://") ? [] : [`${connection.title}'s address must start with https://.`]),
+        ...connection.projects.filter((key) => !JIRA_PROJECT_KEY.test(key)).map((key) => `"${key}" doesn't look like a Jira project key, such as SHOP.`),
+      ];
+    case "azure-devops":
+      return [];
+    case "github":
+      // A Project's owner and number go into a path on api.github.com, so only that shape gets through.
+      return githubConnectionSchema.safeParse({ projects: connection.projects }).success ? [] : ["A GitHub Project is named by its owner and number, such as acme/1."];
+  }
 }
 
 /** The mapping with a stand-in for each part it lacks, to look with: `findMapping`, and `pnpm sync:check`. */
@@ -104,34 +136,16 @@ export function withStandIns(mapping: Mapping): Mapping {
  */
 export function liveConfig(access: ToolAccess, env: ReaderEnv): LiveConfig {
   const doneDays = env.SYNC_DONE_DAYS === "all" ? {} : { doneDays: env.SYNC_DONE_DAYS };
-  if (PARTS.every((part) => !access[part])) return { mapping: mappingSchema.parse({}), ...doneDays, problems: [NOTHING_CONNECTED] };
+  if (access.connections.length === 0) return { connections: [], mapping: mappingSchema.parse({}), ...doneDays, problems: [NOTHING_CONNECTED] };
 
-  const problems: string[] = [];
-  if (access.jira) {
-    if (!access.jira.baseUrl.startsWith("https://")) problems.push(`Jira's address must start with https://. Change it in ${SETTINGS_CONNECTIONS}.`);
-    for (const key of access.jira.projects) {
-      if (!JIRA_PROJECT_KEY.test(key)) problems.push(`"${key}" doesn't look like a Jira project key, such as SHOP. Change it in ${SETTINGS_CONNECTIONS}.`);
-    }
-  }
-  // A Project's owner and number go into a path on api.github.com, so only that shape gets through.
-  if (access.github && !githubConnectionSchema.safeParse({ projects: access.github.projects }).success) {
-    problems.push(`A GitHub Project is named by its owner and number, such as acme/1. Change it in ${SETTINGS_CONNECTIONS}.`);
-  }
+  const problems = access.connections.flatMap(placeProblems).map((problem) => `${problem} Change it in ${SETTINGS_CONNECTIONS}.`);
   if (problems.length > 0) throw new Error(`The connections can't be used as they are:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
 
   const mapping = access.mapping ?? NO_MAPPING;
   const missing = missingParts(access);
   if (missing.length > 0) throw new Error(missing.map((part) => missingMapping(part, access.mappingFound)).join("\n"));
 
-  const { jira, azureDevOps, github } = access;
-  return {
-    ...(jira?.token ? { jira: { baseUrl: jira.baseUrl, email: jira.email, token: jira.token, projects: jira.projects } } : {}),
-    ...(azureDevOps?.token ? { azureDevOps: { org: azureDevOps.org, pat: azureDevOps.token, projects: azureDevOps.projects } } : {}),
-    ...(github?.token ? { github: { token: github.token, projects: github.projects } } : {}),
-    mapping,
-    ...doneDays,
-    problems: [...access.problems],
-  };
+  return { connections: access.connections.flatMap(ready), mapping, ...doneDays, problems: [...access.problems] };
 }
 
 /** What the api's writers take from the environment. The write tokens come from Settings, and only the api can open them. */
@@ -140,12 +154,10 @@ export const writerEnvSchema = z.object({
 });
 
 export interface WriterConfig {
-  jira?: { baseUrl: string; email: string; token: string; projects: string[] };
-  azureDevOps?: { org: string; pat: string; projects: string[] };
-  /** The Projects, each as its owner and number. */
-  github?: { token: string; projects: string[] };
+  /** The connections the api can change: those with a write token, and their tool's part of the mapping where it needs one. */
+  connections: ReadyConnection[];
   mapping?: Mapping;
-  /** Why a tool can't be written to, for the api's log. Not having a write token is a choice, not an error. */
+  /** Why a connection can't be written to, for the api's log. Not having a write token is a choice, not an error. */
   notes: string[];
 }
 
@@ -156,30 +168,21 @@ export interface WriterConfig {
  */
 export function writerConfig(access: ToolAccess): WriterConfig {
   const notes = [...access.problems];
-  const { jira: jiraAccess, azureDevOps: adoAccess, github: githubAccess } = access;
-  const mapping = jiraAccess?.token || adoAccess?.token || githubAccess?.token ? (access.mapping ?? NO_MAPPING) : undefined;
-
-  let jira: WriterConfig["jira"];
-  if (jiraAccess?.token && mapping) {
-    if (!jiraAccess.baseUrl.startsWith("https://")) notes.push(`Jira's address must start with https://, so the api doesn't write to it. Change it in ${SETTINGS_CONNECTIONS}.`);
-    else if (!mapping.jira) notes.push(`Jira has a write token, but it can't be changed from here yet. ${missingMapping("jira", access.mappingFound)}`);
-    else jira = { baseUrl: jiraAccess.baseUrl, email: jiraAccess.email, token: jiraAccess.token, projects: jiraAccess.projects };
-  }
-
-  let azureDevOps: WriterConfig["azureDevOps"];
-  if (adoAccess?.token && mapping) {
-    if (!mapping.azureDevOps) notes.push(`Azure DevOps has a write token, but it can't be changed from here yet. ${missingMapping("azureDevOps", access.mappingFound)}`);
-    else azureDevOps = { org: adoAccess.org, pat: adoAccess.token, projects: adoAccess.projects };
-  }
-
-  // GitHub's part of the mapping has an answer for everything left out, so it's never missing (STAND_IN). A
-  // Project's owner and number go into a path on api.github.com, so only that shape gets through.
-  let github: WriterConfig["github"];
-  if (githubAccess?.token) {
-    if (!githubConnectionSchema.safeParse({ projects: githubAccess.projects }).success) {
-      notes.push(`A GitHub Project is named by its owner and number, such as acme/1, so the api doesn't write to GitHub. Change it in ${SETTINGS_CONNECTIONS}.`);
-    } else github = { token: githubAccess.token, projects: githubAccess.projects };
-  }
-
-  return { ...(jira ? { jira } : {}), ...(azureDevOps ? { azureDevOps } : {}), ...(github ? { github } : {}), ...(mapping ? { mapping } : {}), notes };
+  const withToken = access.connections.flatMap(ready);
+  const mapping = withToken.length > 0 ? (access.mapping ?? NO_MAPPING) : undefined;
+  const connections = withToken.filter((connection) => {
+    const [wrong] = placeProblems(connection);
+    if (wrong) {
+      notes.push(`${wrong.slice(0, -1)}, so the api doesn't write to ${connection.title}. Change it in ${SETTINGS_CONNECTIONS}.`);
+      return false;
+    }
+    // A tool whose part of the mapping has an answer for everything left out is never missing one (STAND_IN).
+    const part = SOURCE_SLOT[connection.tool];
+    if (STAND_IN[part] && !mapping?.[part]) {
+      notes.push(`${connection.title} has a write token, but it can't be changed from here yet. ${missingMapping(part, access.mappingFound)}`);
+      return false;
+    }
+    return true;
+  });
+  return { connections, ...(mapping ? { mapping } : {}), notes };
 }

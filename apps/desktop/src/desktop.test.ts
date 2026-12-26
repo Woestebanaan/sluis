@@ -309,7 +309,7 @@ describe("sluis as one process, connected to nothing yet", () => {
     // What the jobs and the agent's port are handed is the first key alone, which doesn't open it.
     const values = readSettings({ file: linesIn(folder) }).values;
     const forJobs = await readToolAccess(desktop.db, { settings: settingsKey(folder) }, values, "write");
-    expect(forJobs.azureDevOps).toEqual({ org: "example", projects: ["Phoenix"] });
+    expect(forJobs.connections).toEqual([{ name: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", org: "example", projects: ["Phoenix"] }]);
     expect(forJobs.problems[0]).toMatch(/Azure DevOps's write token is saved, but this part of sluis has no key to open it/);
 
     // The secret taken away again, and so is the writer; then the connection's lines.

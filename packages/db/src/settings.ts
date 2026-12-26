@@ -24,7 +24,6 @@
 import {
   type AgentModel,
   aiSettingsOf,
-  connectedTools,
   type FoundInTools,
   foundSettings,
   hasTokenSetting,
@@ -45,11 +44,11 @@ import {
   type SettingsReader,
   type SettingsValues,
   type Source,
-  SOURCE_LABELS,
   SOURCE_SLOT,
-  sourceSchema,
   tokenSecretOf,
   type ToolAccess,
+  type Connected,
+  connectedOf,
   unfinishedConnections,
   useOfKey,
 } from "@planner/core";
@@ -272,36 +271,33 @@ export async function removeNamedSecret(db: Db, name: string, now: Date): Promis
 // ---------------------------------------------------------------------------
 
 /**
- * The connections with the read tokens (the worker's sync) or the write tokens (the api's apply
- * routes), each taken from the secret its setting names. A tool without that token still comes
- * back, without one, and `problems` says why.
+ * The connections that are read, with the read tokens (the worker's sync) or the write tokens
+ * (the api's apply routes), each taken from the secret its own setting names. A connection
+ * without that token still comes back, without one, and `problems` says why, by what the
+ * connection is called.
  */
 export async function readToolAccess(db: Db, keys: SettingsKeys, values: SettingsValues, kind: SecretUse): Promise<ToolAccess> {
-  const connections = connectedTools(values);
-  const { jira, azureDevOps, github } = connections;
-  const tools = sourceSchema.options.filter((tool) => connections[SOURCE_SLOT[tool]]);
-  const named = tools.flatMap((tool) => {
-    const secret = tokenSecretOf(values, tool, kind);
-    return secret ? [{ ...secret, tool, what: `${SOURCE_LABELS[tool]}'s ${kind} token` }] : [];
+  const connected = connectedOf(values);
+  const named = connected.flatMap((one) => {
+    const secret = tokenSecretOf(values, one.tool, kind);
+    return secret ? [{ ...secret, connection: one.name, what: `${one.title}'s ${kind} token` }] : [];
   });
   const opened = await openSecrets(db, keys, named);
   const problems: string[] = unfinishedConnections(values);
-  const token = (tool: Source): { token?: string } => {
+  const token = (one: Connected): { token?: string } => {
     // A tool with no setting for this kind of token has none, and that's no problem to report: its items are read-only until its writer is built.
-    if (!hasTokenSetting(tool, kind)) return {};
-    const secret = named.find((one) => one.tool === tool);
+    if (!hasTokenSetting(one.tool, kind)) return {};
+    const secret = named.find((other) => other.connection === one.name);
     const result = secret ? opened.get(secret.id) : undefined;
     if (result && "value" in result) return { token: result.value };
     const where = `${SETTINGS_SECRETS}${secret ? `, as ${secret.name}` : ""}`;
     if (result) problems.push(result.problem);
-    else if (kind === "read") problems.push(`${SOURCE_LABELS[tool]} has no read token, so nothing can be read from it. Save one in ${where}.`);
-    else problems.push(`${SOURCE_LABELS[tool]} has no write token, so its items are read-only here. Save one in ${where}, for changing, to change them from the app.`);
+    else if (kind === "read") problems.push(`${one.title} has no read token, so nothing can be read from it. Save one in ${where}.`);
+    else problems.push(`${one.title} has no write token, so its items are read-only here. Save one in ${where}, for changing, to change them from the app.`);
     return {};
   };
   return {
-    ...(jira ? { jira: { ...jira, ...token("jira") } } : {}),
-    ...(azureDevOps ? { azureDevOps: { ...azureDevOps, ...token("azure-devops") } } : {}),
-    ...(github ? { github: { ...github, ...token("github") } } : {}),
+    connections: connected.map((one) => ({ ...one, ...token(one) })),
     mapping: mappingOf(values),
     mappingFound: await readMappingFound(db),
     problems,

@@ -21,7 +21,7 @@ export {
   type WriteOutcome,
 } from "./writing";
 export { createFakeTool, type FakeTool } from "./fake-tool";
-export { liveConfig, missingParts, readerEnvSchema, withStandIns, writerConfig, writerEnvSchema, type WriterConfig } from "./config";
+export { liveConfig, mappingSection, missingParts, placeOf, readerEnvSchema, withStandIns, writerConfig, writerEnvSchema, type ReadyConnection, type WriterConfig } from "./config";
 /** For `pnpm fixtures:record` (apps/desktop/src/cli/record-fixtures.ts), which reads the connections from Settings. */
 export { recordAdo, recordJira } from "./recording";
 export { fixturePath } from "./fixtures";
