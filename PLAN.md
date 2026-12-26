@@ -8034,23 +8034,27 @@ a second rewrite.
    one migration of what's stored and the old form read for good. The other way: the three
    connections of today keep the short form and only a new one is written out, which needs no
    migration and leaves two forms. *Proposed: in every id.* This changes stored data, so it
-   waits for my yes.
+   waits for my yes. **Answered 2026-12-25: "Connection in ids."** So in every id, with the
+   one migration, tried on a copy of my own data folder first.
 3. **The settings' shape**: lines by the connection's name (`connections.work.address`), so
    today's file stays as it is, or one line `connections` that holds them all, as
-   `ai.mcp.servers` does. *Proposed: lines by name.*
+   `ai.mcp.servers` does. *Proposed: lines by name.* **Asked 2026-12-26, and I asked back
+   for an example of how each looks: open until I've seen them.**
 4. **Two connections to the same site** (the same Jira address, the same organization):
    refused, with "add the project to the connection there is". *Proposed: refused.* GitHub is
-   the one tool where two make sense, an account each.
+   the one tool where two make sense, an account each. **Answered 2026-12-26: refused.**
 5. **A GitHub issue two connections read** is one item, of the first connection in the list
-   that holds it, as choice 3 of M34 has it for two Projects. *Proposed: so.*
+   that holds it, as choice 3 of M34 has it for two Projects. *Proposed: so.* **Answered
+   2026-12-26: one item.** So GitHub's ids stay as they are.
 6. **A connection's name can't be changed**, since it's in the ids; its title can. *Proposed:
-   so.*
+   so.* **Answered 2026-12-26: fixed, with a title that can change.**
 
 **The steps**, each leaving the app working, and each with `pnpm typecheck`, `pnpm lint` and
 `pnpm test`:
 
-- [ ] **The choices**: my answers to the six. *So far: choice 1 (2026-12-25). Choices 2 to 6
-  wait, and with them the steps from "Connections by name" on.*
+- [ ] **The choices**: my answers to the six. *So far: choices 1 and 2 (2026-12-25), and 4,
+  5 and 6 (2026-12-26). Choice 3, the settings' shape, waits for me, and with it the steps
+  from "Connections by name" on.*
 - [x] **A tool in one place**, with no change in what the app does: the description in core,
   the tables folded into it, the web's parts made from it. The tests stay as they are.
   *Built 2026-12-25.* `packages/core/src/tools/`: `tool.ts` says what a description holds
