@@ -125,18 +125,14 @@ describe("reading a Project whole", () => {
     expect(stateOf("acme/web#1")).toEqual(["No Status", "todo"]);
   });
 
-  it("takes a kind from the issue's type, else from a label Mapping names, else a task", async () => {
-    // With nothing set, the label bug makes a bug: that's where Mapping's labels start.
+  it("takes a kind from the issue's type, else a task: its labels say nothing", async () => {
     const { reader } = setup();
     const items = byId(await all(reader.readItems(PROJECT, null)));
     const kindAndType = (id: string) => [the(items, id).workItem.kind, the(items, id).workItem.source.type];
     expect(kindAndType("acme/web#2")).toEqual(["bug", "Bug"]);
-    expect(kindAndType("acme/web#3")).toEqual(["bug", "Issue"]);
+    expect(the(items, "acme/web#3").workItem.labels).toContain("bug");
+    expect(kindAndType("acme/web#3")).toEqual(["task", "Issue"]);
     expect(kindAndType("acme/web#4")).toEqual(["task", "Issue"]);
-    // The labels are mine to say: with none under Mapping, a label says nothing, and a type still does.
-    const plain = byId(await all(setup({ mapping: { kindLabels: {} } }).reader.readItems(PROJECT, null)));
-    expect(the(plain, "acme/web#3").workItem.kind).toBe("task");
-    expect(the(plain, "acme/web#2").workItem.kind).toBe("bug");
   });
 
   it("knows a person by their public email when they show one, and writes a description's line ends one way", async () => {
@@ -343,6 +339,17 @@ describe("the catalog", () => {
     ]);
   });
 
+  it("names the scope to tick when the token may not list the organization's issue types, and has the rest", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const fetch: FetchLike = async (url, init) => (url.endsWith("/orgs/acme/issue-types") ? new Response(JSON.stringify({ message: "Not Found" }), { status: 404 }) : replay(url, init));
+    const catalog = await setup({ fetch }).reader.readCatalog();
+    expect(catalog.errors).toHaveLength(1);
+    expect(catalog.errors[0]).toMatch(/^The issue types of acme\/1 couldn't be read: .*tick read:org and select Update token/);
+    expect(catalog.types.map((type) => type.name)).toEqual(["Issue"]);
+    expect(catalog.boards).toHaveLength(1);
+    expect(catalog.boardsComplete).toBe(true);
+  });
+
   it("puts each card in its Status option's column, and one without a Status in none", async () => {
     const { reader } = setup();
     const { boards } = await reader.readCatalog();
@@ -403,12 +410,10 @@ describe("the parts", () => {
   });
 
   it("names a kind by the type's own name when Mapping doesn't", () => {
-    const mapping = mappingWith({ kinds: { Incident: "bug" }, kindLabels: { epic: "epic" } });
-    expect(["Bug", "Feature", "Epic", "Story", "Task", "Incident", "Question"].map((type) => kindOf(type, [], mapping))).toEqual(["bug", "feature", "epic", "story", "task", "bug", "task"]);
-    // A type wins over a label, and the first label Mapping knows wins among labels.
-    expect(kindOf("Task", ["epic"], mapping)).toBe("task");
-    expect(kindOf(undefined, ["later", "epic"], mapping)).toBe("epic");
-    expect(kindOf(undefined, ["later"], mapping)).toBe("task");
+    const mapping = mappingWith({ kinds: { Incident: "bug" } });
+    expect(["Bug", "Feature", "Epic", "Story", "Task", "Incident", "Question"].map((type) => kindOf(type, mapping))).toEqual(["bug", "feature", "epic", "story", "task", "bug", "task"]);
+    // No type at all.
+    expect(kindOf(undefined, mapping)).toBe("task");
   });
 
   it("reads what a state means", () => {

@@ -76,7 +76,7 @@ function nextWords(iso: string, now: number): string {
 /** How the job is doing: running, waiting, or how its last run went; and when it runs next. */
 function JobState({ status, now }: { status: JobStatus | undefined; now: number }) {
   if (!status) return null;
-  const { running, queued, last, next } = status;
+  const { running, queued, retryAt, last, next } = status;
   const lines: ReactNode[] = [];
   if (running) {
     lines.push(
@@ -109,6 +109,8 @@ function JobState({ status, now }: { status: JobStatus | undefined; now: number 
   } else if (!running) {
     lines.push(<span key="never">No run recorded yet.</span>);
   }
+  // Once a run I started went well, the next try is only a sync more.
+  if (retryAt && !running && queued === 0 && last?.outcome !== "succeeded") lines.push(<span key="retry">Tries again by itself {nextWords(retryAt, now)}.</span>);
   if (next && !running) lines.push(<span key="next">Next run {nextWords(next, now)}.</span>);
   return <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">{lines}</div>;
 }
@@ -169,7 +171,9 @@ function JobRow({
   part?: string;
 }) {
   const words = JOB_WORDS[job];
-  const busy = Boolean(status?.running) || (status?.queued ?? 0) > 0;
+  // A run that failed and waits for its next try doesn't keep me from starting one now. The scan of every
+  // open item is one run over many steps, so a step's next try is the run still going, and can be stopped.
+  const busy = Boolean(status?.running) || (status?.queued ?? 0) > 0 || (isStoppableJob(job) && status?.retryAt !== undefined);
   return (
     <Item role="listitem" variant="outline" size="sm" className="items-start" data-job={job} {...(part ? { id: partAnchor("jobs", part), [ANCHOR]: "" } : {})}>
       <ItemMedia variant="icon">

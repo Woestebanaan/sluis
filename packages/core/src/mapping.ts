@@ -70,19 +70,14 @@ export const adoMappingSchema = z.strictObject({
   boards: z.array(adoBoardRefSchema).default([]),
 });
 
-/** The label every new GitHub repository has for a bug: what makes an issue without a type a bug, until I say otherwise. */
-const USUAL_KIND_LABELS = { bug: "bug" } as const;
-
 /**
  * GitHub's part (PLAN.md M34). Every setting has an answer when it's left out, so a Project is
  * read before anything is filled in, and before sluis looked in it. The Project's fields for sprints, priority, points and dates
  * come later, each a step of its own.
  */
 export const githubMappingSchema = z.strictObject({
-  /** An issue type's name to its kind. A type that isn't named is a task, and Bug a bug (USUAL_KINDS). */
+  /** An issue type's name to its kind. A type that isn't named is a task, and Bug a bug (USUAL_KINDS). Its labels say nothing about its kind, as in the other tools (choice 10). */
   kinds: kindsSchema.default({}),
-  /** A label's name to the kind an issue without a type gets from it, such as { bug: "bug", epic: "epic" } (choice 10). Left out, the label `bug` is a bug. */
-  kindLabels: kindsSchema.default(USUAL_KIND_LABELS),
   /** A Status option's name to what it means, for an option whose name doesn't say (statusCategoryByName). */
   statuses: z.record(z.string(), statusCategorySchema).default({}),
 });

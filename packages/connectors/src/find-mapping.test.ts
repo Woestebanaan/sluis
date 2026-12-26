@@ -73,8 +73,8 @@ describe("looking in the tools for the mapping", () => {
 
     // Nothing found is needed to read it: its part of the mapping has an answer for everything, with or without a look.
     const lines = { "connections.github.projects": github.projects };
-    expect(mappingOf(readSettings({ file: lines, found: foundSettings({ mapping: found, me: {} }) }).values).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
-    expect(mappingOf(readSettings({ file: lines }).values).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+    expect(mappingOf(readSettings({ file: lines, found: foundSettings({ mapping: found, me: {} }) }).values).github).toEqual({ kinds: {}, statuses: {} });
+    expect(mappingOf(readSettings({ file: lines }).values).github).toEqual({ kinds: {}, statuses: {} });
   });
 
   it("says why when GitHub can't be asked, and looks in the other tools all the same", async () => {

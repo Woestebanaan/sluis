@@ -14,7 +14,7 @@ import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS, SOURCE_ORDER } fro
 import { isTempId } from "./drafts/apply";
 import { kindSchema, sourceSchema, type Kind, type Source, type WorkItem } from "./schemas";
 import { byTool, type ParentRule } from "./tools";
-import { listWords } from "./words";
+import { listWords, withArticle } from "./words";
 
 /** A group of items without a parent, such as Jira's bugs without an epic. */
 export interface TreeGroup {
@@ -68,9 +68,12 @@ export function treeGroup(system: Source, kind: Kind, memberTypes: Iterable<stri
   return { id: groupIdFor(system, kind), system, kind, type, title: `${types.size === 1 ? plural(type) : PLURAL_KINDS[kind]} without a parent` };
 }
 
+/** The kinds by backlog level, the highest first. */
+const KINDS_BY_LEVEL = ["epic", "feature", "story", "bug", "task"] as const satisfies readonly Kind[];
+
 /** Every group there can be, in the graph's order: Jira's first, then by backlog level. */
 export const TREE_GROUP_IDS: readonly string[] = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]).flatMap((system) =>
-  (["epic", "feature", "story", "bug", "task"] as const).map((kind) => groupIdFor(system, kind)),
+  KINDS_BY_LEVEL.map((kind) => groupIdFor(system, kind)),
 );
 
 /** "group:jira:bug" to its tool and kind. Undefined for anything else. */
@@ -185,9 +188,6 @@ export function toolHasFeatures(system: Source): boolean {
   }
 }
 
-/** The kinds from the top of a backlog down. */
-const KINDS_BY_LEVEL = ["epic", "feature", "story", "bug", "task"] as const satisfies readonly Kind[];
-
 /**
  * The kinds an item may sit under. By levels, that's one backlog level up: bugs in Azure DevOps
  * can also go under a story ("bugs as tasks"); tasks go under a story or a bug; epics stay at the
@@ -229,11 +229,6 @@ export function allowedChildKinds(item: Pick<WorkItem, "kind" | "source">, optio
       return kindSchema.options.filter((kind) => (kind !== "feature" || hasFeatures) && allowedParentKinds({ kind, source: item.source }, options).includes(item.kind));
     }
   }
-}
-
-/** "a Feature", "an Epic". */
-function withArticle(word: string): string {
-  return `${/^[aeio]/i.test(word) ? "an" : "a"} ${word}`;
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

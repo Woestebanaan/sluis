@@ -224,12 +224,21 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
     return client.get("/user", githubUserSchema);
   }
 
-  /** The issue types an organization has. A person's repositories have GitHub's own three, which REST doesn't list. */
+  /**
+   * The issue types an organization has. A person's repositories have GitHub's own three, which
+   * REST doesn't list. The organization is there, as ownerOf found it, so a 404 is a token without
+   * the scope: the only read here that needs read:org (docs/notes/github-api.md).
+   */
   async function typeNames(project: string): Promise<string[]> {
     const { owner } = parseProjectRef(project);
     const found = await ownerOf(owner);
     if (!found.organization) return ["Task", "Bug", "Feature"];
-    const types = await client.get(`${found.path}/issue-types`, issueTypesSchema);
+    const types = await client.getOrNull(`${found.path}/issue-types`, issueTypesSchema);
+    if (types === null) {
+      throw new Error(
+        `GitHub shows them only to a token with the scope read:org, and the read token doesn't seem to have it. On GitHub, under Settings, Developer settings, Personal access tokens, Tokens (classic), open the token, tick read:org and select Update token. It stays the same token, so nothing changes in sluis.`,
+      );
+    }
     return types.filter((type) => type.is_enabled !== false).map((type) => type.name);
   }
 
@@ -321,7 +330,7 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
             names = [];
             errors.push(`The issue types of ${project} couldn't be read: ${errorText(error)}`);
           }
-          for (const name of [...names, NO_TYPE]) types.push({ source: "github", project, name, kind: kindOf(name === NO_TYPE ? undefined : name, [], mapping), states: withNone });
+          for (const name of [...names, NO_TYPE]) types.push({ source: "github", project, name, kind: kindOf(name === NO_TYPE ? undefined : name, mapping), states: withNone });
         } catch (error) {
           boardsComplete = false;
           errors.push(`${project} couldn't be read: ${errorText(error)}`);
@@ -369,7 +378,7 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
             : { label: `${project}: Status`, ok: false, detail: "The Project has no single select named Status, so its items have no column. Add one on GitHub." },
         );
         for (const option of options) if (!statuses.includes(option)) statuses.push(option);
-        const names = await check(`${project}: issue types`, () => typeNames(project), (found) => found.join(", ") || "none", "Issues are then read as tasks unless a label says otherwise.");
+        const names = await check(`${project}: issue types`, () => typeNames(project), (found) => found.join(", ") || "none", "Issues are then read as tasks.");
         for (const name of names ?? []) if (!types.includes(name)) types.push(name);
         await check(`${project}: its items`, () => this.countByType(project), (counts) => {
           const total = Object.values(counts).reduce((sum, count) => sum + count, 0);

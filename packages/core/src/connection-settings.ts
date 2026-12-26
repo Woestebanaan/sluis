@@ -324,19 +324,11 @@ const MAPPING_LINES = {
   github: (ref: ConnectionRef) => ({
     kinds: setting({
       title: `${ref.title}: kinds by issue type`,
-      description: "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.",
+      description: "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise, as an issue without a type is.",
       schema: githubMappingSchema.shape.kinds,
       follows: "mapping",
       restricted: true,
       examples: [{ Incident: "bug" }],
-    }),
-    kindLabels: setting({
-      title: `${ref.title}: kinds by label`,
-      description: "Which kind an issue without a type is, by a label it has. The first of its labels that's named here counts; an issue with none of them is a task. To start with, the label bug makes a bug.",
-      schema: githubMappingSchema.shape.kindLabels,
-      follows: "mapping",
-      restricted: true,
-      examples: [{ bug: "bug", epic: "epic" }],
     }),
     statuses: setting({
       title: `${ref.title}: what a Status means`,

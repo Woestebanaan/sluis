@@ -10,7 +10,7 @@ import { ITEM_ID_EXAMPLES_OR } from "../ids";
 import { TOOLS } from "../tools";
 import { listUpTo } from "../words";
 import { dayText, END_DATE_LABELS } from "../dates";
-import { SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD, type Placement } from "../board";
+import { displayIdOf, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD, type Placement } from "../board";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
 import { systemOfItemId, type AttachmentFile, type DraftOp, type EditableFields, type Relation, type Source, type WorkItem } from "../schemas";
 import type { BoardSnapshot, WorkflowState } from "../sync";
@@ -33,6 +33,11 @@ export interface DraftFacts {
   /** People by id, with the tools they've been seen in. Only those tools can assign them. */
   people: ReadonlyMap<string, { name: string; tools: readonly Source[] }>;
   sprints: ReadonlyMap<string, { source: Source; name: string }>;
+  /**
+   * The parent of each item from the parents the drafts name up to the top, as the drafts that
+   * already wait would leave it (null for none). Without it, a loop of parents isn't looked for.
+   */
+  parents?: ReadonlyMap<string, string | null>;
   /** The ids of the files stored here that the drafts attach. Without it, the files aren't checked. */
   files?: ReadonlySet<string>;
 }
@@ -44,7 +49,27 @@ export interface DraftProblem {
 }
 
 class Checker {
-  constructor(private readonly facts: DraftFacts) {}
+  /** What the checked drafts themselves make of an item's parent: they're saved together. */
+  private readonly drafted = new Map<string, string | null>();
+
+  constructor(
+    private readonly facts: DraftFacts,
+    ops: readonly DraftOp[],
+  ) {
+    for (const op of ops) if (op.kind === "update" && op.fields.parentId !== undefined) this.drafted.set(op.itemId, op.fields.parentId);
+  }
+
+  /** Whether `id` is above `from`, so `from` can't be its parent. Bad data can hold a loop already: each item is passed once. */
+  private isAbove(id: string, from: string): boolean {
+    const passed = new Set<string>();
+    let next: string | null | undefined = from;
+    while (next && !passed.has(next)) {
+      passed.add(next);
+      next = this.drafted.has(next) ? this.drafted.get(next) : this.facts.parents?.get(next);
+      if (next === id) return true;
+    }
+    return false;
+  }
 
   /** Null when the id names an item that can be changed. A draft item can't be: it isn't in the tool yet. */
   item(id: string): string | null {
@@ -106,6 +131,9 @@ class Checker {
       else {
         const parent = this.item(fields.parentId);
         if (parent) problems.push(`The parent: ${parent}`);
+        else if (ownId && this.isAbove(ownId, fields.parentId)) {
+          problems.push(`${displayIdOf(fields.parentId)} is under this item already, or a draft that waits puts it there, so it can't be its parent.`);
+        }
       }
     }
     return problems;
@@ -247,7 +275,7 @@ class Checker {
  * item, not even one made in the same batch. Empty when they're fine.
  */
 export function checkDrafts(ops: readonly DraftOp[], facts: DraftFacts): DraftProblem[] {
-  const checker = new Checker(facts);
+  const checker = new Checker(facts, ops);
   return ops.flatMap((op, index) => checker.check(op).map((message) => ({ index, message })));
 }
 

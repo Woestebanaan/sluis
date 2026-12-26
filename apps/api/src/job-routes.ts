@@ -11,7 +11,7 @@
 import { AI_IS_OFF, aiOn, aiSettingsOf, JOB_KEYS, JOB_QUEUES, jobSchedulesOf, runnableJobSchema, SETTINGS_AI, stoppableJobSchema, type JobsOverview, type SettingsValues } from "@planner/core";
 import { readJobRuns, type Db } from "@planner/db";
 import type { Hono } from "hono";
-import { SyncUnavailableError, type JobControl } from "./jobs";
+import { SyncUnavailableError, type JobControl, type Waiting } from "./jobs";
 
 export interface JobRouteDeps {
   db: Db;
@@ -31,10 +31,10 @@ export function registerJobRoutes(app: Hono, deps: JobRouteDeps): void {
     const [schedules, duplicates] = [jobSchedulesOf(settings), settings["ai.duplicates.enabled"]];
     const runs = await readJobRuns(deps.db, queues);
     // A queue that isn't answering leaves the page its schedules and runs, and says so.
-    let queued = new Map<string, number>();
+    let waiting = new Map<string, Waiting>();
     let connected = true;
     try {
-      queued = await deps.jobs.queued(queues);
+      waiting = await deps.jobs.queued(queues);
     } catch (error) {
       if (!(error instanceof SyncUnavailableError)) throw error;
       connected = false;
@@ -49,7 +49,8 @@ export function registerJobRoutes(app: Hono, deps: JobRouteDeps): void {
         const queue = JOB_QUEUES[key];
         const run = runs.get(queue);
         const at = next.get(queue);
-        return { key, queued: queued.get(queue) ?? 0, ...(run?.running ? { running: run.running } : {}), ...(run?.last ? { last: run.last } : {}), ...(at ? { next: at.toISOString() } : {}) };
+        const { queued = 0, retryAt } = waiting.get(queue) ?? {};
+        return { key, queued, ...(retryAt ? { retryAt: retryAt.toISOString() } : {}), ...(run?.running ? { running: run.running } : {}), ...(run?.last ? { last: run.last } : {}), ...(at ? { next: at.toISOString() } : {}) };
       }),
     };
     return c.json(overview);

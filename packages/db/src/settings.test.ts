@@ -229,7 +229,7 @@ describe("the tools with their tokens", () => {
     await secret("github.read", "read", "read-1");
     const read = await readToolAccess(db(), keys, valuesOf(github), "read");
     expect(of(read, "github")).toEqual({ projects: ["acme/1"], token: "read-1" });
-    expect(read.mapping?.github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+    expect(read.mapping?.github).toEqual({ kinds: {}, statuses: {} });
     expect(read.problems).toEqual([]);
 
     // The side that changes the tools never gets the read token, and says what's missing until a write token is saved.

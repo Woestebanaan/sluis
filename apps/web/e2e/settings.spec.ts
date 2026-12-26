@@ -222,11 +222,11 @@ test.describe("the connections on the Settings page", () => {
     await expect(tool(page, "GitHub")).toContainText("Project acme/1. Read by the sync, and changed when you save, drag, create or apply.");
     expect(await page.content()).not.toContain("not-a-write-token");
 
-    // Its part of the mapping is there once it's connected, in use from the start: the label bug makes a bug.
+    // Its part of the mapping is there once it's connected, in use from the start: a type is the kind its name says.
     await sections(page).getByRole("link", { name: "Mapping" }).click();
     await expect(mapping(page, "GitHub")).toContainText("In use");
-    await expect(mapping(page, "GitHub").locator("[data-setting]")).toHaveCount(3);
-    await expect(row(page, "mapping.github.kindLabels").getByRole("textbox").first()).toHaveValue("bug");
+    // An issue's labels say nothing about its kind, as in the other tools.
+    await expect(mapping(page, "GitHub").locator("[data-setting]")).toHaveCount(2);
 
     // Removing the connection takes its lines out of the file, the mapping's with it.
     await sections(page).getByRole("link", { name: "Connections" }).click();

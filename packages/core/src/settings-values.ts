@@ -292,7 +292,7 @@ export function mappingOf(values: SettingsValues): Mapping {
           },
         }
       : {}),
-    ...(connectedTools(values).github && github.kinds && github.kindLabels && github.statuses ? { github: { kinds: github.kinds, kindLabels: github.kindLabels, statuses: github.statuses } } : {}),
+    ...(connectedTools(values).github && github.kinds && github.statuses ? { github: { kinds: github.kinds, statuses: github.statuses } } : {}),
     jiraBoards: jira.boards ?? [],
   };
 }

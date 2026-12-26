@@ -13,7 +13,7 @@
  */
 import { connectionLineOf, settingSection, SHORTCUTS, toolOfSetting, type SettingId, type Source } from "@planner/core";
 import { EffortControl, ModelControl } from "@/components/ai-controls";
-import { AdoBoardsControl, AdoPointsControl, JiraBoardsControl, JiraFieldControl, KindLabelsControl, KindsControl, PrioritiesControl, StatusesControl } from "@/components/mapping-controls";
+import { AdoBoardsControl, AdoPointsControl, JiraBoardsControl, JiraFieldControl, KindsControl, PrioritiesControl, StatusesControl } from "@/components/mapping-controls";
 import { McpServersControl, McpToolsControl } from "@/components/mcp-servers/mcp-settings";
 import { SluisToolsControl } from "@/components/mcp-servers/sluis-server";
 import { MeControl } from "@/components/me-control";
@@ -43,7 +43,7 @@ const MAPPING_LINES: Record<Source, OwnLines> = {
     controls: { storyPointsField: JiraFieldControl, sprintField: JiraFieldControl, rankField: JiraFieldControl, startDateField: JiraFieldControl, kinds: KindsControl, priorities: PrioritiesControl, boards: JiraBoardsControl },
   },
   "azure-devops": { controls: { storyPointsField: AdoPointsControl, kinds: KindsControl, boards: AdoBoardsControl }, whole: ["timeZone"] },
-  github: { controls: { kinds: KindsControl, kindLabels: KindLabelsControl, statuses: StatusesControl } },
+  github: { controls: { kinds: KindsControl, statuses: StatusesControl } },
 };
 
 const OWN_CONTROLS: Partial<Record<SettingId, SettingControl>> = {

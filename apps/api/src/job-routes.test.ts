@@ -29,6 +29,7 @@ afterEach(async () => {
 
 const down = () => new SyncUnavailableError("The worker hasn't set up the job queue yet. Start the worker, then try again.");
 const NEXT = new Date("2030-01-01T02:17:00.000Z");
+const RETRY = new Date("2030-01-01T00:05:00.000Z");
 const jobs: JobControl = {
   runJob: async (key) => {
     if (queueDown) throw down();
@@ -48,7 +49,7 @@ const jobs: JobControl = {
   },
   queued: async (queues) => {
     if (queueDown) throw down();
-    return new Map(queues.map((queue) => [queue, queue === JOB_QUEUES.full ? 1 : 0]));
+    return new Map(queues.map((queue) => [queue, queue === JOB_QUEUES.reconcile ? { queued: 0, retryAt: RETRY } : { queued: queue === JOB_QUEUES.full ? 1 : 0 }]));
   },
   nextRuns: () => new Map([[JOB_QUEUES.full, NEXT]]),
 };
@@ -70,6 +71,8 @@ describe("GET /api/jobs", () => {
     const job = (key: string) => overview.jobs.find((entry) => entry.key === key);
     expect(job("poll")).toEqual({ key: "poll", queued: 0, last: { startedAt: "2030-01-01T00:00:00.000Z", finishedAt: "2030-01-01T00:00:02.000Z", outcome: "succeeded", summary: "Read 3, changed 1." } });
     expect(job("full")).toEqual({ key: "full", queued: 1, next: NEXT.toISOString() });
+    // One that failed waits for its next try, which isn't a run that waits.
+    expect(job("reconcile")).toEqual({ key: "reconcile", queued: 0, retryAt: RETRY.toISOString() });
     expect(job("placements")).toEqual({ key: "placements", queued: 0, running: { since: "2030-01-01T00:00:03.000Z" } });
   });
 

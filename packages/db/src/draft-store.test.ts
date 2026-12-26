@@ -71,6 +71,31 @@ describe("saveDrafts", () => {
     expect((await listDrafts(db())).drafts.length).toBe(2);
   });
 
+  it("lets GitHub issues go under each other whatever their labels, and refuses a loop that waiting drafts would make", async () => {
+    const { parentId: _none, ...own } = shop14;
+    const issue = (n: number, labels: string[]): WorkItem => ({
+      ...own,
+      id: `gh:acme/shop#${n}`,
+      kind: "task",
+      labels,
+      source: { system: "github", project: "acme/1", externalId: `acme/shop#${n}`, url: `https://github.com/acme/shop/issues/${n}`, type: "Issue", state: "Todo", revision: "2026-12-19T10:00:00.000Z" },
+    });
+    await upsertSyncedItems(db(), [issue(1, ["bug"]), issue(2, ["enhancement"]), issue(3, [])].map(synced), clock.now(), "poll");
+    const under = (n: number, parent: number | null) =>
+      saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "update", itemId: `gh:acme/shop#${n}`, fields: { parentId: parent === null ? null : `gh:acme/shop#${parent}` } } }] }, clock);
+
+    // 3 under 2, and 2 under 1: only drafts say so.
+    expect(await under(3, 2)).toMatchObject({ ok: true });
+    expect(await under(2, 1)).toMatchObject({ ok: true });
+    expect(await under(1, 3)).toEqual({
+      ok: false,
+      problems: [{ index: 0, message: "acme/shop#3 is under this item already, or a draft that waits puts it there, so it can't be its parent." }],
+    });
+    // The newest draft of an item counts: with 2 out from under 1 again, 1 can go under 3.
+    expect(await under(2, null)).toMatchObject({ ok: true });
+    expect(await under(1, 3)).toMatchObject({ ok: true });
+  });
+
   it("takes a draft for an item of any tool, a GitHub issue too (PLAN.md M34)", async () => {
     const source = { system: "github" as const, project: "acme/1", externalId: "acme/shop#12", url: "https://github.com/acme/shop/issues/12", type: "Issue", state: "Todo", revision: "2026-12-19T10:00:00.000Z" };
     const { parentId: _parent, sprint: _sprint, ...own } = shop14;

@@ -318,7 +318,7 @@
               "properties": {
                 "kinds": {
                   "title": "GitHub: kinds by issue type",
-                  "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.",
+                  "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise, as an issue without a type is.",
                   "default": {},
                   "type": "object",
                   "propertyNames": {
@@ -337,33 +337,6 @@
                   "examples": [
                     {
                       "Incident": "bug"
-                    }
-                  ]
-                },
-                "kindLabels": {
-                  "title": "GitHub: kinds by label",
-                  "description": "Which kind an issue without a type is, by a label it has. The first of its labels that's named here counts; an issue with none of them is a task. To start with, the label bug makes a bug.",
-                  "default": {
-                    "bug": "bug"
-                  },
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": {
-                    "type": "string",
-                    "enum": [
-                      "epic",
-                      "feature",
-                      "story",
-                      "task",
-                      "bug"
-                    ]
-                  },
-                  "examples": [
-                    {
-                      "bug": "bug",
-                      "epic": "epic"
                     }
                   ]
                 },
@@ -898,7 +871,7 @@
                 "properties": {
                   "kinds": {
                     "title": "GitHub: kinds by issue type",
-                    "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.",
+                    "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise, as an issue without a type is.",
                     "default": {},
                     "type": "object",
                     "propertyNames": {
@@ -917,33 +890,6 @@
                     "examples": [
                       {
                         "Incident": "bug"
-                      }
-                    ]
-                  },
-                  "kindLabels": {
-                    "title": "GitHub: kinds by label",
-                    "description": "Which kind an issue without a type is, by a label it has. The first of its labels that's named here counts; an issue with none of them is a task. To start with, the label bug makes a bug.",
-                    "default": {
-                      "bug": "bug"
-                    },
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {
-                      "type": "string",
-                      "enum": [
-                        "epic",
-                        "feature",
-                        "story",
-                        "task",
-                        "bug"
-                      ]
-                    },
-                    "examples": [
-                      {
-                        "bug": "bug",
-                        "epic": "epic"
                       }
                     ]
                   },
@@ -1566,28 +1512,6 @@
       },
       "deprecated": true,
       "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"kinds\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
-    },
-    "mapping.github.kindLabels": {
-      "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"kindLabels\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
-      "default": {
-        "bug": "bug"
-      },
-      "type": "object",
-      "propertyNames": {
-        "type": "string"
-      },
-      "additionalProperties": {
-        "type": "string",
-        "enum": [
-          "epic",
-          "feature",
-          "story",
-          "task",
-          "bug"
-        ]
-      },
-      "deprecated": true,
-      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"kindLabels\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.github.statuses": {
       "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"statuses\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",

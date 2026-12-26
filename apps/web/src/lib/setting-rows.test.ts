@@ -41,7 +41,6 @@ describe("controlOf", () => {
       "mapping.azureDevOps.kinds",
       "mapping.azureDevOps.boards",
       "mapping.github.kinds",
-      "mapping.github.kindLabels",
       "mapping.github.statuses",
       "mapping.jira.kinds",
       "mapping.jira.priorities",
@@ -254,7 +253,7 @@ describe("what the page lists", () => {
     ]);
     // GitHub has Projects and no address (PLAN.md M34).
     expect(connectionSettings("github", SETTINGS)).toEqual(["connections.github.title", "connections.github.projects", "connections.github.readToken", "connections.github.writeToken", "connections.github.me"]);
-    expect(mappingSettings("github", SETTINGS)).toEqual(["mapping.github.kinds", "mapping.github.kindLabels", "mapping.github.statuses"]);
+    expect(mappingSettings("github", SETTINGS)).toEqual(["mapping.github.kinds", "mapping.github.statuses"]);
     // None has another's, and every mapping setting is one tool's.
     expect([...mappingSettings("azureDevOps", SETTINGS), ...mappingSettings("github", SETTINGS), ...mappingSettings("jira", SETTINGS)]).toEqual(SETTING_IDS.filter((id) => id.startsWith("mapping.")));
   });

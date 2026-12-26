@@ -205,7 +205,7 @@ in the data folder, and a token or a key is a secret that line names, kept seale
 The field mapping is on the settings page too, since 2026-12-04 (it was a file, `mapping.yaml`,
 mounted from a ConfigMap): per connected tool, the story points, sprint, rank and date fields,
 kinds by type name, priorities, what Resolved means, and the Jira and Azure DevOps boards to read
-placements from; for GitHub, what a label, an issue type and a Status option mean (M34). Nobody
+placements from; for GitHub, what an issue type and a Status option mean (M34). Nobody
 copies a field id: before a tool's first read the worker looks in it
 (the reads `pnpm sync:check` does), keeps what the tool offers for the page to pick from, and
 fills that tool's part in; no board is switched on for me. What I save on the page counts, and
@@ -771,7 +771,8 @@ idempotent and safe to retry.
 `packages/db/src/jobs.ts`). Every job with its icon (`components/job-icon.tsx`: the sync's arrows for
 `sync.poll`, with a small moon for `sync.full` and a small sun for `notify.daily`), what it does, when
 it runs, Running or Waiting, its last run (when, how long, and what it did, such as "Read 3, changed
-1.", or why it failed) and its next. **Run now** queues any of them but a scan (of one item) and
+1.", or why it failed) and its next. A run that failed says when it's tried again, and isn't one that
+waits: **Run now** starts another meanwhile. **Run now** queues any of them but a scan (of one item) and
 `notify` (about something). The scan of every open item says how far it got while it runs ("Running
 since 22:01, for 3 min: 312 of 1840 open items scanned.", `noteJobRun`), and has **Stop** in Run
 now's place (`POST /api/jobs/scanAll/stop`, which cancels its steps in pg-boss). The three on a clock can be changed and saved: how often the sync reads
@@ -1802,8 +1803,9 @@ state of that type, in the same draft: the item's own when the new type has it, 
 type's first in the same category, else its first (`stateForNewType`); the State list then offers
 the new type's states, and Keep on the type takes the state out too when the tool's type doesn't
 have it. Parent and children: Change (by searching, where the tool's own rule takes a parent
-from, `PARENT_RULES`: one backlog level up, or for GitHub any issue) and Remove draft the parent
-the same way; Add a child opens the New item dialog
+from, `PARENT_RULES`: one backlog level up, or for GitHub any issue; a parent that's under the
+item itself is refused, the drafts that wait counted, `packages/core/src/drafts/validate.ts`) and
+Remove draft the parent the same way; Add a child opens the New item dialog
 under it, as a graph card's + does; Add an existing child (by searching, one level
 down) and a child's Take out draft that child's parent, into the child's drafts, and the item's
 details carry those drafts (`readItemDetail`), outlined or struck through with Keep. Links: adding
@@ -7085,8 +7087,10 @@ to confirm):
    leave closing to the project's own workflows.
 10. *(new)* **A kind without issue types.** Issue types are an organization's, so a personal
     account's repositories may have none (the spike says). Proposed: the kind comes from the
-    type by its name, mapped under Mapping as for the other two; else from a label named there
-    (`bug`, `epic`); else task, GitHub's own first type.
+    type by its name, mapped under Mapping as for the other two; else task, GitHub's own first
+    type. It proposed a label too (`bug`, `epic`), between those two: dropped on 2026-12-25 ("sluis
+    shouldn't change the behaviour based on tags"). No item is treated differently for its tags,
+    in any tool: they're shown, searched, filtered and edited.
 
 **What goes where:**
 
@@ -7240,8 +7244,7 @@ closing when its Status becomes Done, which is tried from the app's window.
 - [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
   naming GitHub. So far: choice 1, and the first version as it's written above, which takes
   choices 2, 4, 5, 6, 8 and 10 as they stand and choice 9's other way (2026-12-19). Within
-  choice 10, the label `bug` makes a bug to start with: built as it was recommended, asked on
-  2026-12-19 and not answered, and a line under Mapping to change. Open: choice 3 and choice 7
+  choice 10, a label says nothing about an issue's kind (2026-12-25). Open: choice 3 and choice 7
   (only a classic token with `repo`, `read:org` and `project` was tried). The rules' words:
   hard rules 1 to 3 name GitHub since 2026-12-23, at my word, so the writer no longer waits
   for them.
@@ -7342,10 +7345,9 @@ closing when its Status becomes Done, which is tried from the app's window.
   - **The comments are read an issue at a time**, four at once, for issues that have any, as
     Azure DevOps' are. That's a request for each such issue on a whole read, so the budget of
     60 requests for 2,000 items doesn't hold as it was proposed; it's for me to set again.
-  - **The mapping** has `kinds`, `kindLabels` and `statuses`: a type is the kind its name says
-    (Bug, Feature, Epic, Story, Task), a Status option means what its name says
-    (`statusCategoryByName`), and the label `bug` makes an issue without a type a bug, which
-    is `kindLabels`' start and mine to change. Every line has an answer when it's left out, so
+  - **The mapping** has `kinds` and `statuses`: a type is the kind its name says (Bug, Feature,
+    Epic, Story, Task), an issue without one is a task whatever its labels, and a Status option
+    means what its name says (`statusCategoryByName`). Every line has an answer when it's left out, so
     GitHub's part is never missing and a Project is read before sluis looked in it.
   - **The connection** is `connections.github.projects`, `.readToken` and `.me`, under
     **Settings**, **Connections**, **GitHub**. A Project is named by its owner and number

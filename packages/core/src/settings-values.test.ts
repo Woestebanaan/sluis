@@ -265,10 +265,10 @@ describe("the mapping the readers and writers take", () => {
     expect(mine.jira).toBeUndefined();
   });
 
-  it("has GitHub's part as soon as a Project is set: every line has an answer when it's left out, the label bug a bug", () => {
-    expect(mappingOf(valuesOf(GITHUB)).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
-    const mine = { "mapping.github.kinds": { Incident: "bug" }, "mapping.github.kindLabels": { epic: "epic" }, "mapping.github.statuses": { Triage: "todo" } } as const;
-    expect(mappingOf(valuesOf({ ...GITHUB, ...mine })).github).toEqual({ kinds: { Incident: "bug" }, kindLabels: { epic: "epic" }, statuses: { Triage: "todo" } });
+  it("has GitHub's part as soon as a Project is set: every line has an answer when it's left out", () => {
+    expect(mappingOf(valuesOf(GITHUB)).github).toEqual({ kinds: {}, statuses: {} });
+    const mine = { "mapping.github.kinds": { Incident: "bug" }, "mapping.github.statuses": { Triage: "todo" } } as const;
+    expect(mappingOf(valuesOf({ ...GITHUB, ...mine })).github).toEqual({ kinds: { Incident: "bug" }, statuses: { Triage: "todo" } });
     // A tool that isn't connected has no part, whatever its lines say.
     expect(mappingOf(valuesOf(mine)).github).toBeUndefined();
   });

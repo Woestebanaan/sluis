@@ -263,6 +263,8 @@ const JOB_START_MS = 300;
 /** Long enough for the settings page, which reads the jobs every second while one runs, to see it running. */
 const JOB_RUN_MS = 2_500;
 const waitingJobs = new Set<JobKey>();
+/** When a failed run is tried again, by queue: what /__test/failed-full-sync left. */
+const retries = new Map<string, Date>();
 /**
  * The scan of every open item, as the worker's steps record it: one run that says how far it got,
  * an item a second, until Stop or the last item. The run's id, its timer, and how far it got.
@@ -338,7 +340,13 @@ const jobs: JobControl = {
   schedule: async () => {
     if (!preparing) schedulesTaken += 1;
   },
-  queued: async (queues) => new Map(queues.map((queue) => [queue, [...waitingJobs].some((key) => JOB_QUEUES[key] === queue) ? 1 : 0])),
+  queued: async (queues) =>
+    new Map(
+      queues.map((queue) => {
+        const retryAt = retries.get(queue);
+        return [queue, { queued: [...waitingJobs].some((key) => JOB_QUEUES[key] === queue) ? 1 : 0, ...(retryAt ? { retryAt } : {}) }];
+      }),
+    ),
   // What pg-boss would work out from the crons: the next whole interval, or the next time of day in the zone.
   nextRuns: (schedules) => {
     const now = Date.now();
@@ -398,6 +406,7 @@ app.post("/__test/reset", async (c) => {
   await prepare(db);
   scanStates.clear();
   waitingJobs.clear();
+  retries.clear();
   if (scanningAll) clearInterval(scanningAll.timer);
   scanningAll = undefined;
   Object.assign(writers, createFakeWriters(db));
@@ -420,6 +429,14 @@ app.post("/__test/synced-change", async (c) => {
   await upsertSyncedItems(db, [changed], new Date(), versionJobSchema.parse(body.job ?? "poll"));
   events.publish({ type: "sync.finished", changed: true });
   return c.json({ revision: item.workItem.source.revision });
+});
+// A full sync that failed just now, and that pg-boss tries again in a few minutes.
+app.post("/__test/failed-full-sync", async (c) => {
+  const { problem } = (await c.req.json()) as { problem: string };
+  const id = await startJobRun(db, JOB_QUEUES.full, new Date(Date.now() - 2_000));
+  await finishJobRun(db, id, { outcome: "failed", problem, now: new Date() });
+  retries.set(JOB_QUEUES.full, new Date(Date.now() + 5 * 60_000));
+  return c.json({ ok: true });
 });
 app.get("/__test/schedules-taken", (c) => c.json({ count: schedulesTaken }));
 app.post("/__test/settings-file", async (c) => {

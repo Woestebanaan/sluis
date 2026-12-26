@@ -16,8 +16,15 @@ import {
   type HierarchyOptions,
   type WorkTree,
 } from "./tree";
+import { withArticle } from "./words";
 
 const tree = buildTree(sampleItems);
+
+describe("withArticle", () => {
+  it("puts a or an before a type's name, by how it's said", () => {
+    expect(["Issue", "Epic", "Story", "User Story"].map(withArticle)).toEqual(["an Issue", "an Epic", "a Story", "a User Story"]);
+  });
+});
 const item = (id: string) => sampleItems.find((i) => i.id === id)!;
 const withChange = (id: string, change: Partial<WorkItem>) => sampleItems.map((i) => (i.id === id ? { ...i, ...change } : i));
 const itemsOnly = (ids: string[]) => ids.filter((id) => !isGroupId(id));
@@ -196,6 +203,8 @@ describe("each tool's own rule for a parent (PARENT_RULES)", () => {
     for (const kind of ["epic", "feature", "story", "bug", "task"] as const) {
       expect(allowedParentKinds(issue(2, { kind }))).toEqual(["epic", "feature", "story", "bug", "task"]);
       expect(allowedChildKinds(issue(2, { kind }))).toEqual(["epic", "feature", "story", "bug", "task"]);
+      // Whether the Project has a type for features makes no difference: these aren't levels.
+      expect(allowedChildKinds(issue(2, { kind }), { hasFeatures: () => false })).toEqual(["epic", "feature", "story", "bug", "task"]);
     }
     expect(describeAllowedParents(issue(2))).toBe("An Issue can go under any other item");
     const flat = buildTree([epic, issue(2), issue(3), issue(4, { kind: "bug", type: "Bug" })]);
