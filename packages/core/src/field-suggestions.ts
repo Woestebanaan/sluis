@@ -15,6 +15,7 @@
  * (drafts/validate.ts) comes after this one, where the database is
  * (packages/db/src/field-presses.ts).
  */
+import { ITEM_ID_EXAMPLES, ITEM_ID_EXAMPLES_OR } from "./ids";
 import { z } from "zod";
 import { compactItemSchema, type CompactItem } from "./agent";
 import { ALL_TOOLS, displayId, KIND_LABELS, PRIORITY_LABELS, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD } from "./board";
@@ -349,7 +350,7 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
       if (allowed.length === 0) return refused(`${rule}, so it has no parent to suggest.`);
       if (text === item.id) return refused("An item can't be its own parent.");
       const parent = facts.parent;
-      if (!parent || parent.status === "removed") return refused(`There's no item ${text}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.`);
+      if (!parent || parent.status === "removed") return refused(`There's no item ${text}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.`);
       if (parent.source.system !== item.source.system) return refused(`A parent has to be in the same tool: ${displayId(parent)} is in ${SOURCE_LABELS[parent.source.system]}, and this item in ${tool}.`);
       if (!allowed.includes(parent.kind)) return refused(`${displayId(parent)} is ${KIND_LABELS[parent.kind]}. ${rule}.`);
       return { ok: true, fields: { parentId: parent.id }, shown: `${displayId(parent)} ${parent.title}`, same: item.parentId === parent.id };
@@ -475,7 +476,7 @@ function takesWords(takes: FieldTakes): string {
     case "day":
       return "a day, as year-month-day (2026-11-19).";
     case "item":
-      return takes.kinds.length > 0 ? `the id of another item, one that is ${takes.kinds.map((kind) => KIND_LABELS[kind]).join(" or ")}, as the tools give it (jira:SHOP-14, ado:1207, gh:acme/shop#12).` : "nothing: an item of this kind stays at the top. Say that you have nothing to suggest.";
+      return takes.kinds.length > 0 ? `the id of another item, one that is ${takes.kinds.map((kind) => KIND_LABELS[kind]).join(" or ")}, as the tools give it (${ITEM_ID_EXAMPLES}).` : "nothing: an item of this kind stays at the top. Say that you have nothing to suggest.";
   }
 }
 

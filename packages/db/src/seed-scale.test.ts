@@ -49,8 +49,8 @@ describe("the generator for measuring at scale", () => {
 
   it("tells its own items from real ones, so a run never deletes real ones unasked", async () => {
     expect(await countRealItems(test.db)).toBe(0);
-    await test.db.update(workItems).set({ raw: { key: "SHOP-1" } }).where(eq(workItems.id, "jira:K1-1"));
+    await test.db.update(workItems).set({ raw: { key: "SHOP-1" } }).where(eq(workItems.id, "jira:jira/K1-1"));
     expect(await countRealItems(test.db)).toBe(1);
-    await test.db.update(workItems).set({ raw: { generated: true } }).where(eq(workItems.id, "jira:K1-1"));
+    await test.db.update(workItems).set({ raw: { generated: true } }).where(eq(workItems.id, "jira:jira/K1-1"));
   });
 });

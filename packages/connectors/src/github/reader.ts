@@ -18,6 +18,8 @@ import { checkList, plainMappingError, type Discovery, type ToolReader } from ".
 import { githubCommentSchema, githubItemId, githubPerson, githubUserSchema, issueRefSchema, kindOf, mapGithubComments, mapProjectItem, NO_STATUS, NO_TYPE, parseIssueRef, projectFieldSchema, repositoryOfUrl, type ProjectField } from "./map";
 
 export interface GithubReaderOptions {
+  /** The connection's name: what's read is stored as its. A GitHub id says no connection (core's ids.ts). */
+  connection: string;
   token: string;
   /** The Projects to read, each as its owner and number: "acme/1". */
   projects: readonly string[];
@@ -233,6 +235,7 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
 
   return {
     system: "github",
+    connection: options.connection,
     projects,
     projectPath,
     statusField: async (project) => statusFieldOf(await fieldsOf(project)),

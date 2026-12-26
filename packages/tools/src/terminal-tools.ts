@@ -5,7 +5,7 @@
  * M33): the read waits for my Allow this once, each time. The MCP endpoint has neither: a
  * harness in a terminal can't ask for another.
  */
-import { PROPOSED_TASK_MAX, readTerminalInputSchema, said, TERMINAL_READ_WAITING, terminalReadAnswerSchema } from "@planner/core";
+import { exampleItemId, PROPOSED_TASK_MAX, readTerminalInputSchema, said, TERMINAL_READ_WAITING, terminalReadAnswerSchema } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { z } from "zod";
 import type { InternalApi } from "./internal-api";
@@ -25,7 +25,7 @@ export const proposeTerminalDef = toolDefinition({
       .max(PROPOSED_TASK_MAX)
       .describe(`What the program in the terminal is to do, said to that program, in the person's words and language: the work, what done looks like, and what to leave alone. At most ${PROPOSED_TASK_MAX.toLocaleString("en-US")} characters.`),
     kind: z.string().max(60).describe("The pod to start it from, by its name as your instructions list it."),
-    itemId: said(z.string().max(200).describe("The work item it's about, by its id (jira:SHOP-14), when the person named one or it's the one selected on screen: its text goes in after the task. Left out otherwise.")),
+    itemId: said(z.string().max(200).describe(`The work item it's about, by its id (${exampleItemId("jira")}), when the person named one or it's the one selected on screen: its text goes in after the task. Left out otherwise.`)),
   }),
   outputSchema: orProblem(z.object({ id: z.string(), kind: z.string(), item: z.string().optional(), note: z.string() })),
 });

@@ -46,10 +46,12 @@ export function rowToRelation(row: {
   };
 }
 
-export function itemToRow(item: WorkItem): WorkItemInsert {
+/** An item as its row. `connection` is the one it was read from, by its name. */
+export function itemToRow(item: WorkItem, connection: string): WorkItemInsert {
   return {
     id: item.id,
     source: item.source.system,
+    connection,
     project: item.source.project,
     externalId: item.source.externalId,
     url: item.source.url,
@@ -78,7 +80,7 @@ export function itemToRow(item: WorkItem): WorkItemInsert {
 
 /** A work_items row with its assignee and sprint names joined on. */
 export interface ItemRow
-  extends Omit<InferSelectModel<typeof workItems>, "raw" | "fields" | "search" | "syncedAt" | "removedAt" | "rankKey" | "treeParent" | "path" | "topId" | "boardId" | "boardColumn"> {
+  extends Omit<InferSelectModel<typeof workItems>, "connection" | "raw" | "fields" | "search" | "syncedAt" | "removedAt" | "rankKey" | "treeParent" | "path" | "topId" | "boardId" | "boardColumn"> {
   assigneeName: string | null;
   sprintName: string | null;
   /** The sprint's first and last day ("2026-11-02"), when a reader joins them on (itemColumns does). */

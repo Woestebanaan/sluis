@@ -182,13 +182,13 @@ test.describe("the start page", () => {
   });
 
   test("shows again when the open page's icon is clicked, and an item opened on it has its details", async ({ page }) => {
-    await page.goto("/views/list?focus=jira:SHOP-14");
+    await page.goto("/views/list?focus=jira:jira/SHOP-14");
     await menu(page).getByRole("link", { name: "Board" }).click();
     await expect(page).toHaveURL(/\/views\/board/);
     await menu(page).getByRole("link", { name: "Board" }).click();
     await expect(page).toHaveURL(START);
     await expect(menu(page).locator('[aria-current="page"]')).toHaveCount(0);
-    await page.goto("/?focus=jira:SHOP-14");
+    await page.goto("/?focus=jira:jira/SHOP-14");
     await expect(page.getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
   });
 });
@@ -234,8 +234,8 @@ test.describe("the pages' shortcuts", () => {
     });
 
     test("lead to the start page when their page is the one that's open", async ({ page }) => {
-      await page.goto("/views/list?focus=jira:SHOP-14");
-      await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+      await page.goto("/views/list?focus=jira:jira/SHOP-14");
+      await expect(page.locator('[data-row="jira:jira/SHOP-14"]')).toBeVisible();
       for (const [key, address] of [["3", /\/views\/list/], ["5", /\/activity/], [",", /\/settings/]] as const) {
         if (key !== "3") await page.keyboard.press(`Meta+${key}`);
         await expect(page).toHaveURL(address);
@@ -324,8 +324,8 @@ test.describe("the pages' shortcuts", () => {
       await page.keyboard.press("Meta+ArrowLeft");
       await expect(page).toHaveURL(/\/settings/);
 
-      await page.goto("/views/list?focus=jira:SHOP-14");
-      await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+      await page.goto("/views/list?focus=jira:jira/SHOP-14");
+      await expect(page.locator('[data-row="jira:jira/SHOP-14"]')).toBeVisible();
       const details = page.locator('[data-side="right"]').first();
       await expect(details).toHaveAttribute("data-state", "expanded");
       await page.keyboard.press("Meta+b");

@@ -31,7 +31,7 @@ async function choose(page: Page, name: string, option: string) {
 }
 
 test("changes fields in place, a click or an input each, into one draft that Apply sends to the tool", async ({ page, request }) => {
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await choose(page, "Status", "In Progress");
   await expect(field(page, "state")).toHaveAttribute("data-drafted", "");
   await expect(field(page, "state").locator("dd")).toHaveAttribute("title", /^Jira has: To Do\. Drafted by you/);
@@ -47,7 +47,7 @@ test("changes fields in place, a click or an input each, into one draft that App
   const [draft, ...others] = await waiting(request);
   expect(others).toEqual([]);
   expect(draft).toMatchObject({ author: "me", op: { fields: { state: "In Progress", assigneeId: expect.any(String), points: 5 } } });
-  expect(await inTool(request, "jira:SHOP-14")).toMatchObject({ source: { state: "To Do" } });
+  expect(await inTool(request, "jira:jira/SHOP-14")).toMatchObject({ source: { state: "To Do" } });
 
   await apply(page).click();
   await expect(toast(page, "Changed in Jira")).toBeVisible();
@@ -55,16 +55,16 @@ test("changes fields in place, a click or an input each, into one draft that App
   await expect(details(page).getByRole("radiogroup", { name: "Values shown" })).toHaveCount(0);
   await expect(field(page, "state")).not.toHaveAttribute("data-drafted");
   await expect(details(page).getByRole("combobox", { name: "Status" })).toHaveText("In Progress");
-  expect(await inTool(request, "jira:SHOP-14")).toMatchObject({ source: { state: "In Progress" }, estimate: { points: 5 } });
+  expect(await inTool(request, "jira:jira/SHOP-14")).toMatchObject({ source: { state: "In Progress" }, estimate: { points: 5 } });
 });
 
 test("changes a field the agent drafted in its draft, keeps what the tool has, and applies the agent's and mine together", async ({ page, request }) => {
   const agent = await request.post(`${AGENT_PORT}/internal/drafts`, {
     headers: { "x-agent-token": AGENT_TOKEN },
-    data: { batchId: "bat_e2e_agent", reason: "Asked for in the review.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { title: "Delivery date in the cart", priority: 1 } }] },
+    data: { batchId: "bat_e2e_agent", reason: "Asked for in the review.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "Delivery date in the cart", priority: 1 } }] },
   });
   expect(agent.ok(), await agent.text()).toBe(true);
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await expect(apply(page)).toHaveText("Apply draft");
   await expect(titleOf(page)).toHaveText("Delivery date in the cart");
   await expect(titleOf(page)).toHaveAttribute("title", /^Jira has: Show the delivery date on the cart page\. Drafted by the agent, .*Why: Asked for in the review\.$/);
@@ -92,11 +92,11 @@ test("changes a field the agent drafted in its draft, keeps what the tool has, a
   await apply(page).click();
   await expect(apply(page)).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: /changed in Jira/ })).toHaveCount(0);
-  expect(await inTool(request, "jira:SHOP-14")).toMatchObject({ title: "Show the delivery date on the cart page", priority: 2, estimate: { points: 3 } });
+  expect(await inTool(request, "jira:jira/SHOP-14")).toMatchObject({ title: "Show the delivery date on the cart page", priority: 2, estimate: { points: 3 } });
 });
 
 test("a field set back to what the tool has leaves the draft, and Escape in a field keeps the sidebar open", async ({ page, request }) => {
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await choose(page, "Status", "In Progress");
   await expect(apply(page)).toHaveText("Apply draft");
   await choose(page, "Status", "To Do");
@@ -113,7 +113,7 @@ test("a field set back to what the tool has leaves the draft, and Escape in a fi
 });
 
 test("the type changes in place into the draft, Keep puts it back, and Apply changes it in the tool", async ({ page, request }) => {
-  await openItem(page, "ado:1207");
+  await openItem(page, "ado:azureDevOps/1207");
   await choose(page, "Type", "Bug");
   await expect(field(page, "type")).toHaveAttribute("data-drafted", "");
   await expect(field(page, "type").locator("dd")).toHaveAttribute("title", /^Azure DevOps has: User Story\. Drafted by you/);
@@ -131,11 +131,11 @@ test("the type changes in place into the draft, Keep puts it back, and Apply cha
   await expect(toast(page, "Changed in Azure DevOps")).toContainText("change the type to Bug");
   await expect(apply(page)).toHaveCount(0);
   await expect(details(page).getByRole("combobox", { name: "Type" })).toHaveText("Bug");
-  expect(await inTool(request, "ado:1207")).toMatchObject({ kind: "bug", source: { type: "Bug", state: "Active" } });
+  expect(await inTool(request, "ado:azureDevOps/1207")).toMatchObject({ kind: "bug", source: { type: "Bug", state: "Active" } });
 });
 
 test("the title changes in place in the header", async ({ page }) => {
-  await openItem(page, "ado:1207");
+  await openItem(page, "ado:azureDevOps/1207");
   await details(page).getByRole("button", { name: /^Title: / }).click();
   await details(page).getByRole("textbox", { name: "Title" }).fill("");
   await details(page).getByRole("textbox", { name: "Title" }).press("Enter");
@@ -148,7 +148,7 @@ test("the title changes in place in the header", async ({ page }) => {
 });
 
 test("the toggle shows what the tool has, read only, and a change goes back to the drafted values", async ({ page }) => {
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await expect(details(page).getByRole("radiogroup", { name: "Values shown" })).toHaveCount(0);
   await choose(page, "Status", "In Progress");
   await details(page).getByRole("button", { name: /^Title: / }).click();
@@ -178,7 +178,7 @@ test("the toggle shows what the tool has, read only, and a change goes back to t
 
 test("the assignee list has me, by my name, and Unassigned at the top", async ({ page }) => {
   // In the sample data "me" is Sanne (MY_EMAILS in apps/api/src/e2e-server.ts).
-  await openItem(page, "jira:SHOP-15");
+  await openItem(page, "jira:jira/SHOP-15");
   await details(page).getByRole("combobox", { name: "Assignee" }).click();
   const options = page.getByRole("option");
   await expect(options.nth(0)).toHaveText("Sanne de Vries");

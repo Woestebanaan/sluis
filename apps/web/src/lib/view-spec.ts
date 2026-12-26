@@ -3,7 +3,7 @@
  * comes from the path. packages/core's schema is the one definition, shared with the
  * api and the agent's show_view tool.
  */
-import { cleanQuery, querySchema, viewSpecSchema, type Query, type ShortcutPage, type ViewSpec } from "@planner/core";
+import { cleanQuery, idNow, querySchema, queryWithIdsNow, viewSpecSchema, type Query, type ShortcutPage, type ViewSpec } from "@planner/core";
 import { ChartGantt, List, Network, SquareKanban, type LucideIcon } from "lucide-react";
 import { z } from "zod";
 import { remember, rememberedAs } from "./remembered";
@@ -42,7 +42,8 @@ export function parseViewSearch(type: ViewType, search: ViewSearch): ParsedView 
   const gone = groupBy === "lane" || (type === "board" && (groupBy === "source" || groupBy === "project" || groupBy === "parent"));
   const current = groupBy === undefined || gone ? rest : { ...rest, groupBy };
   const parsed = viewSpecSchema.safeParse({ query: {}, ...current, view: type });
-  if (parsed.success) return { ok: true, spec: parsed.data };
+  // A link or a remembered view from before ids said their connection means the items it meant then.
+  if (parsed.success) return { ok: true, spec: { ...parsed.data, query: queryWithIdsNow(parsed.data.query), ...(parsed.data.focus ? { focus: idNow(parsed.data.focus) } : {}) } };
   const issue = parsed.error.issues[0];
   return { ok: false, problem: `${issue?.path.join(".") || "The link"}: ${issue?.message ?? "not valid"}` };
 }

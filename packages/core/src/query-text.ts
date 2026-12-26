@@ -18,9 +18,10 @@
  */
 import { KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "./board";
 import { isDay } from "./dates";
+import { idNow, typedItemId, type IdConnection } from "./ids";
 import { itemRef } from "./notifications";
 import { UNASSIGNED } from "./query";
-import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, systemOfItemId, typedItemId, type Condition, type DayComparison, type Query, type Source, type Where } from "./schemas";
+import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, systemOfItemId, type Condition, type DayComparison, type Query, type Source, type Where } from "./schemas";
 
 /** The names a query's ids go by on screen, so the text can say "Sanne" and "Sprint 12". All optional: without them, ids stay ids. */
 export interface QueryNames {
@@ -32,6 +33,8 @@ export interface QueryNames {
   me?: readonly string[];
   /** The tools in use (tools-in-use.ts): the ones a wrong name is answered with. Any tool sluis knows is read all the same, so a line written before one went still reads. */
   tools?: readonly Source[];
+  /** The connections in use: an id typed as its tool writes it, "SHOP-14", is the item of its tool's connection (ids.ts). */
+  connections?: readonly IdConnection[];
 }
 
 /** Text that isn't a query. `at` is where, counted from 0, for a mark under the line. */
@@ -162,13 +165,15 @@ function idsNamed(what: "person" | "sprint", known: readonly { id: string; name:
 }
 
 /**
- * "SHOP-14", "#1207" and "acme/shop#12" as the ids items have: "jira:SHOP-14", "ado:1207",
- * "gh:acme/shop#12". An id written in full stays as it is.
+ * "SHOP-14", "#1207" and "acme/shop#12" as the ids items have: "jira:work/SHOP-14",
+ * "ado:azureDevOps/1207", "gh:acme/shop#12". An id written in full stays as it is, and the short
+ * form from before gets its connection.
  */
-function itemIdOf(token: Token): string {
+function itemIdOf(token: Token, names: QueryNames): string {
   const value = token.text.trim();
-  if (systemOfItemId(value) !== undefined || /^(new|group):./.test(value)) return value;
-  const typed = typedItemId(value);
+  if (systemOfItemId(value) !== undefined) return idNow(value, names.connections);
+  if (/^(new|group):./.test(value)) return value;
+  const typed = typedItemId(value, names.connections);
   if (typed !== undefined) return typed;
   throw new QueryTextError(`"${token.text}" isn't an item's id. An id looks like SHOP-14 or #1207.`, token.at);
 }
@@ -230,7 +235,7 @@ function valuesOf(field: Field, token: Token, names: QueryNames): string[] {
       return [token.text];
     case "id":
     case "parent":
-      return [itemIdOf(token)];
+      return [itemIdOf(token, names)];
     default:
       throw new QueryTextError(`${field} doesn't take a list of values.`, token.at);
   }
@@ -285,9 +290,9 @@ class Parser {
       do {
         if (this.take("children")) {
           if (!this.take("of")) throw new QueryTextError(`After "children" comes "of" and an item's id: children of SHOP-14.`, this.token.at);
-          also.childrenOf.push(itemIdOf(this.value("an item's id")));
+          also.childrenOf.push(itemIdOf(this.value("an item's id"), this.names));
         } else {
-          also.ids.push(itemIdOf(this.value("an item's id, or children of an item")));
+          also.ids.push(itemIdOf(this.value("an item's id, or children of an item"), this.names));
         }
       } while (this.at(",") && this.next());
     }

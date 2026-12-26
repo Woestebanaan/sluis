@@ -138,7 +138,7 @@ describe("recording", () => {
     const reader = () => {
       const file = JSON.parse(jiraText) as FixtureFile;
       const base = "https://example.atlassian.net";
-      return createJiraReader({
+      return createJiraReader({ connection: "jira",
         baseUrl: base,
         email: "fixtures@example.com",
         token: "not-a-token",
@@ -156,13 +156,13 @@ describe("recording", () => {
       expect(pages).toHaveLength(1);
       const items = pages[0]?.items ?? [];
       expect(pages[0]?.skipped).toEqual([]);
-      expect(items.map((item) => item.workItem.id)).toEqual(["jira:SHOP-1", "jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-16"]);
+      expect(items.map((item) => item.workItem.id)).toEqual(["jira:jira/SHOP-1", "jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-16"]);
 
-      const story = items.find((item) => item.workItem.id === "jira:SHOP-14");
-      expect(story?.workItem).toMatchObject({ kind: "story", status: "todo", parentId: "jira:SHOP-1", estimate: { points: 5 }, sprint: { id: "jira:37", name: "Sprint 37" } });
+      const story = items.find((item) => item.workItem.id === "jira:jira/SHOP-14");
+      expect(story?.workItem).toMatchObject({ kind: "story", status: "todo", parentId: "jira:jira/SHOP-1", estimate: { points: 5 }, sprint: { id: "jira:jira/37", name: "Sprint 37" } });
       expect(story?.workItem.title).toBe("Scrubbed text.");
       expect(story?.workItem.source.url).toBe("https://example.atlassian.net/browse/SHOP-14");
-      expect(story?.relations).toContainEqual(expect.objectContaining({ from: "jira:SHOP-14", to: "jira:SHOP-15", type: "blocks" }));
+      expect(story?.relations).toContainEqual(expect.objectContaining({ from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-15", type: "blocks" }));
 
       // ADF still converts, with its structure intact.
       expect(items[0]?.workItem.description).toContain("## Scrubbed text.");
@@ -192,7 +192,7 @@ describe("recording", () => {
     it("reads the issues' own fields' values, an option by the stand-in its field's list gave it and any text as placeholder text", async () => {
       const { fields } = await reader().readCatalog();
       const file = JSON.parse(jiraText) as FixtureFile;
-      const withOwn = createJiraReader({
+      const withOwn = createJiraReader({ connection: "jira",
         baseUrl: "https://example.atlassian.net",
         email: "fixtures@example.com",
         token: "not-a-token",
@@ -205,25 +205,25 @@ describe("recording", () => {
       });
       const items = [];
       for await (const page of withOwn.readItems("SHOP", null)) items.push(...page.items);
-      const story = items.find((item) => item.workItem.id === "jira:SHOP-14")?.workItem.fields;
+      const story = items.find((item) => item.workItem.id === "jira:jira/SHOP-14")?.workItem.fields;
       expect(story).toMatchObject({
-        "jira:customfield_10050": { id: "10300", name: "Option 1" },
-        "jira:customfield_10051": { id: "10312", name: "Option 3" },
-        "jira:customfield_10058": "Scrubbed text.",
-        "jira:components": [{ id: "10100", name: "Option 1" }],
+        "jira:jira/customfield_10050": { id: "10300", name: "Option 1" },
+        "jira:jira/customfield_10051": { id: "10312", name: "Option 3" },
+        "jira:jira/customfield_10058": "Scrubbed text.",
+        "jira:jira/components": [{ id: "10100", name: "Option 1" }],
       });
-      expect(story?.["jira:customfield_10057"]).toEqual([{ id: expect.stringMatching(/^person\d+@example\.com$/), name: expect.stringMatching(/^Person \d+$/) }]);
+      expect(story?.["jira:jira/customfield_10057"]).toEqual([{ id: expect.stringMatching(/^person\d+@example\.com$/), name: expect.stringMatching(/^Person \d+$/) }]);
     });
 
     it("reads one issue", async () => {
-      await expect(reader().readItem("SHOP-1")).resolves.toMatchObject({ workItem: { id: "jira:SHOP-1" } });
+      await expect(reader().readItem("SHOP-1")).resolves.toMatchObject({ workItem: { id: "jira:jira/SHOP-1" } });
     });
   });
 
   describe("replaying an Azure DevOps recording", () => {
     const reader = () => {
       const file = JSON.parse(adoText) as FixtureFile;
-      return createAdoReader({
+      return createAdoReader({ connection: "azureDevOps",
         org: "example",
         pat: "not-a-token",
         projects: file.config?.projects ?? [],
@@ -239,22 +239,22 @@ describe("recording", () => {
       for await (const page of reader().readItems("Phoenix", null)) pages.push(page);
       const items = pages.flatMap((page) => page.items);
       expect(pages.flatMap((page) => page.skipped)).toEqual([]);
-      expect(items.map((item) => item.workItem.id)).toEqual(["ado:101", "ado:1207", "ado:1208", "ado:1300", "ado:1301", "ado:1402"]);
+      expect(items.map((item) => item.workItem.id)).toEqual(["ado:azureDevOps/101", "ado:azureDevOps/1207", "ado:azureDevOps/1208", "ado:azureDevOps/1300", "ado:azureDevOps/1301", "ado:azureDevOps/1402"]);
 
-      const story = items.find((item) => item.workItem.id === "ado:1207");
+      const story = items.find((item) => item.workItem.id === "ado:azureDevOps/1207");
       expect(story?.workItem).toMatchObject({
         kind: "story",
         status: "in_progress",
-        parentId: "ado:101",
+        parentId: "ado:azureDevOps/101",
         priority: 1,
         estimate: { points: 5 },
-        sprint: { id: "ado:Phoenix\\Sprint 12", name: "Sprint 12" },
+        sprint: { id: "ado:azureDevOps/Phoenix\\Sprint 12", name: "Sprint 12" },
         // checkout and q4. The board's tag colors were recorded first and name checkout too: the same alias.
         labels: ["label-1", "label-3"],
       });
       expect(story?.workItem.source.url).toBe("https://dev.azure.com/example/Phoenix/_workitems/edit/1207");
       expect(story?.workItem.description).toContain("Scrubbed text.");
-      expect(story?.relations).toContainEqual(expect.objectContaining({ from: "ado:1207", to: "ado:1208", type: "blocks" }));
+      expect(story?.relations).toContainEqual(expect.objectContaining({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1208", type: "blocks" }));
       // Board positions survive, because placements read them.
       expect((story?.raw as { fields: Record<string, unknown> }).fields["WEF_ABC_Kanban.Column"]).toBe("Dev");
     });
@@ -262,7 +262,7 @@ describe("recording", () => {
     it("reads the catalog, with the team's name replaced in the mapping too", async () => {
       const { errors, boards } = await reader().readCatalog();
       expect(errors).toEqual([]);
-      expect(boards[0]?.id).toBe("ado:phoenix-team-1-stories");
+      expect(boards[0]?.id).toBe("ado:azureDevOps/phoenix-team-1-stories");
       expect(boards[0]?.config).toMatchObject({ project: "Phoenix", team: "Team 1", backlog: "Stories" });
     });
 
@@ -279,7 +279,7 @@ describe("recording", () => {
       const { fields } = await reader().readCatalog();
       const own = fields[0]?.fields ?? [];
       const file = JSON.parse(adoText) as FixtureFile;
-      const withOwn = createAdoReader({
+      const withOwn = createAdoReader({ connection: "azureDevOps",
         org: "example",
         pat: "not-a-token",
         projects: file.config?.projects ?? [],
@@ -290,16 +290,16 @@ describe("recording", () => {
       });
       const items = [];
       for await (const page of withOwn.readItems("Phoenix", null)) items.push(...page.items);
-      const values = items.find((item) => item.workItem.id === "ado:1207")?.workItem.fields ?? {};
-      const team = own.find((field) => field.type === "User Story" && field.options?.[0]?.name === "Option 1" && `ado:${field.id}` in values);
+      const values = items.find((item) => item.workItem.id === "ado:azureDevOps/1207")?.workItem.fields ?? {};
+      const team = own.find((field) => field.type === "User Story" && field.options?.[0]?.name === "Option 1" && `ado:azureDevOps/${field.id}` in values);
       expect(team).toBeDefined();
       expect(Object.values(values)).toEqual(expect.arrayContaining([{ id: "Option 1", name: "Option 1" }, false]));
       // Azure DevOps' own fields that aren't kept for sluis stay out of a recording, values and all.
-      expect(Object.keys(values).every((key) => key.startsWith("ado:Custom.Field"))).toBe(true);
+      expect(Object.keys(values).every((key) => key.startsWith("ado:azureDevOps/Custom.Field"))).toBe(true);
     });
 
     it("reads one work item", async () => {
-      await expect(reader().readItem("101")).resolves.toMatchObject({ workItem: { id: "ado:101" } });
+      await expect(reader().readItem("101")).resolves.toMatchObject({ workItem: { id: "ado:azureDevOps/101" } });
     });
   });
 });

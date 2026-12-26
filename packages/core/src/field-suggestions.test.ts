@@ -43,6 +43,7 @@ const meta: Pick<Meta, "projects" | "sprints" | "people"> = {
   projects: [
     {
       source: "jira",
+      connection: "jira",
       key: "SHOP",
       types: [
         { name: "Epic", kind: "epic", states: JIRA_STATES },
@@ -55,6 +56,7 @@ const meta: Pick<Meta, "projects" | "sprints" | "people"> = {
     },
     {
       source: "azure-devops",
+      connection: "azureDevOps",
       key: "Phoenix",
       types: [
         { name: "Epic", kind: "epic", states: ADO_STATES },
@@ -67,11 +69,11 @@ const meta: Pick<Meta, "projects" | "sprints" | "people"> = {
     },
   ],
   sprints: [
-    { id: "jira:36", source: "jira", name: "Sprint 36", start: null, end: null, state: "closed" },
-    { id: "jira:37", source: "jira", name: "Sprint 37", start: "2026-02-02T00:00:00.000Z", end: "2026-02-13T00:00:00.000Z", state: "active" },
-    { id: "jira:38", source: "jira", name: "Sprint 38", start: null, end: null, state: "future" },
-    { id: "ado:Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", start: null, end: null, state: "active" },
-    { id: "ado:Other\\Sprint 1", source: "azure-devops", name: "Sprint 1", start: null, end: null, state: "active" },
+    { id: "jira:jira/36", source: "jira", name: "Sprint 36", start: null, end: null, state: "closed" },
+    { id: "jira:jira/37", source: "jira", name: "Sprint 37", start: "2026-02-02T00:00:00.000Z", end: "2026-02-13T00:00:00.000Z", state: "active" },
+    { id: "jira:jira/38", source: "jira", name: "Sprint 38", start: null, end: null, state: "future" },
+    { id: "ado:azureDevOps/Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", start: null, end: null, state: "active" },
+    { id: "ado:azureDevOps/Other\\Sprint 1", source: "azure-devops", name: "Sprint 1", start: null, end: null, state: "active" },
   ],
   people: [
     { id: "sanne@example.com", name: "Sanne de Vries", tools: ["jira", "azure-devops"] },
@@ -83,7 +85,7 @@ const meta: Pick<Meta, "projects" | "sprints" | "people"> = {
 const tag = (name: string, source: TagInUse["source"], project: string, items: number): TagInUse => ({ name, source, project, items, openItems: items });
 const tags = [tag("payments", "azure-devops", "Phoenix", 4), tag("ux", "jira", "SHOP", 2), tag("Tech-Debt", "jira", "SHOP", 2), tag("cart", "jira", "SHOP", 1), tag("urgent", "jira", "OTHER", 1)];
 
-const story = item("jira:SHOP-14");
+const story = item("jira:jira/SHOP-14");
 const facts = (of: WorkItem = story, more: Partial<SuggestionFacts> = {}): SuggestionFacts => ({ item: of, meta, tags, ...more });
 const values = (field: SuggestedField, of?: WorkItem) => {
   const takes = fieldTakes(field, facts(of));
@@ -101,7 +103,7 @@ describe("what a field takes for an item", () => {
     expect(values("type")).toEqual(["Epic", "Story", "Bug"]);
     expect(values("state")).toEqual(["To Do", "In Progress", "In Review", "Done"]);
     // A state that means the item was removed isn't one to choose.
-    expect(values("state", item("ado:1207"))).toEqual(["New", "Active", "Closed"]);
+    expect(values("state", item("ado:azureDevOps/1207"))).toEqual(["New", "Active", "Closed"]);
   });
 
   it("is a person its tool can assign, or nobody", () => {
@@ -113,7 +115,7 @@ describe("what a field takes for an item", () => {
       ],
       none: "nobody",
     });
-    expect(values("assigneeId", item("ado:1207"))).toEqual(["sanne@example.com", "priya@example.com"]);
+    expect(values("assigneeId", item("ado:azureDevOps/1207"))).toEqual(["sanne@example.com", "priya@example.com"]);
   });
 
   it("is one of the four priorities, by their words", () => {
@@ -124,14 +126,14 @@ describe("what a field takes for an item", () => {
     expect(fieldTakes("sprintId", facts())).toEqual({
       kind: "choice",
       options: [
-        { value: "jira:37", label: "Sprint 37 (runs now, 2026-02-02 to 2026-02-13)" },
-        { value: "jira:38", label: "Sprint 38" },
+        { value: "jira:jira/37", label: "Sprint 37 (runs now, 2026-02-02 to 2026-02-13)" },
+        { value: "jira:jira/38", label: "Sprint 38" },
       ],
       none: "none",
     });
-    expect(values("sprintId", item("ado:1207"))).toEqual(["ado:Phoenix\\Sprint 12"]);
+    expect(values("sprintId", item("ado:azureDevOps/1207"))).toEqual(["ado:azureDevOps/Phoenix\\Sprint 12"]);
     // The sprint it's in stays a choice once it's finished.
-    expect(values("sprintId", { ...story, sprint: { id: "jira:36", name: "Sprint 36" } })).toEqual(["jira:36", "jira:37", "jira:38"]);
+    expect(values("sprintId", { ...story, sprint: { id: "jira:jira/36", name: "Sprint 36" } })).toEqual(["jira:jira/36", "jira:jira/37", "jira:jira/38"]);
   });
 
   it("is the tags in use where it is, its own project's first", () => {
@@ -144,8 +146,8 @@ describe("what a field takes for an item", () => {
     expect(fieldTakes("endDate", facts())).toEqual({ kind: "day" });
     expect(fieldTakes("parentId", facts())).toEqual({ kind: "item", kinds: ["epic"] });
     // Where the project has Features, a story goes under one.
-    expect(fieldTakes("parentId", facts(item("ado:1207")))).toEqual({ kind: "item", kinds: ["feature"] });
-    expect(fieldTakes("parentId", facts(item("jira:SHOP-1")))).toEqual({ kind: "item", kinds: [] });
+    expect(fieldTakes("parentId", facts(item("ado:azureDevOps/1207")))).toEqual({ kind: "item", kinds: ["feature"] });
+    expect(fieldTakes("parentId", facts(item("jira:jira/SHOP-1")))).toEqual({ kind: "item", kinds: [] });
   });
 
   it("says what the field has now, in words", () => {
@@ -154,7 +156,7 @@ describe("what a field takes for an item", () => {
     expect(fieldShownNow("labels", facts())).toBe("cart, ux");
     expect(fieldShownNow("sprintId", facts())).toBe("none");
     expect(fieldShownNow("points", facts())).toBe("none");
-    expect(fieldShownNow("parentId", facts())).toBe("jira:SHOP-1");
+    expect(fieldShownNow("parentId", facts())).toBe("jira:jira/SHOP-1");
   });
 });
 
@@ -213,7 +215,7 @@ describe("the value an answer stands for, as a draft would set it", () => {
   it("takes a state its type has", () => {
     expect(suggestionOf("state", "in review", facts())).toEqual({ ok: true, fields: { state: "In Review" }, shown: "In Review", same: false });
     expect(suggestionOf("state", "Fixing", facts())).toEqual({ ok: false, problem: `"Fixing" isn't a status of Story in SHOP. Use one of: To Do, In Progress, In Review, Done.` });
-    expect(suggestionOf("state", "Removed", facts(item("ado:1207")))).toMatchObject({ ok: false });
+    expect(suggestionOf("state", "Removed", facts(item("ado:azureDevOps/1207")))).toMatchObject({ ok: false });
   });
 
   it("takes a person by id or by name, and nobody", () => {
@@ -232,10 +234,10 @@ describe("the value an answer stands for, as a draft would set it", () => {
   });
 
   it("takes a sprint of its project, or none", () => {
-    expect(suggestionOf("sprintId", "jira:37", facts())).toEqual({ ok: true, fields: { sprintId: "jira:37" }, shown: "Sprint 37", same: false });
-    expect(suggestionOf("sprintId", "Sprint 38", facts())).toMatchObject({ ok: true, fields: { sprintId: "jira:38" } });
+    expect(suggestionOf("sprintId", "jira:jira/37", facts())).toEqual({ ok: true, fields: { sprintId: "jira:jira/37" }, shown: "Sprint 37", same: false });
+    expect(suggestionOf("sprintId", "Sprint 38", facts())).toMatchObject({ ok: true, fields: { sprintId: "jira:jira/38" } });
     expect(suggestionOf("sprintId", "none", facts())).toEqual({ ok: true, fields: { sprintId: null }, shown: "No sprint", same: true });
-    expect(suggestionOf("sprintId", "ado:Other\\Sprint 1", facts(item("ado:1207")))).toEqual({ ok: false, problem: `There's no iteration "ado:Other\\Sprint 1" that Phoenix can use. Use an id from the list you were given, or "none".` });
+    expect(suggestionOf("sprintId", "ado:azureDevOps/Other\\Sprint 1", facts(item("ado:azureDevOps/1207")))).toEqual({ ok: false, problem: `There's no iteration "ado:azureDevOps/Other\\Sprint 1" that Phoenix can use. Use an id from the list you were given, or "none".` });
   });
 
   it("adds tags to the ones it has, one in use before a new one", () => {
@@ -262,15 +264,15 @@ describe("the value an answer stands for, as a draft would set it", () => {
   });
 
   it("takes a parent of a kind the item may sit under, in its own tool", () => {
-    const epic = item("jira:SHOP-26");
-    expect(suggestionOf("parentId", epic.id, facts(story, { parent: epic }))).toEqual({ ok: true, fields: { parentId: "jira:SHOP-26" }, shown: `SHOP-26 ${epic.title}`, same: false });
-    expect(suggestionOf("parentId", "jira:SHOP-1", facts(story, { parent: item("jira:SHOP-1") }))).toMatchObject({ ok: true, same: true });
-    expect(suggestionOf("parentId", "jira:SHOP-15", facts(story, { parent: item("jira:SHOP-15") }))).toEqual({ ok: false, problem: "SHOP-15 is Story. A Story can only go under an Epic." });
-    expect(suggestionOf("parentId", "ado:101", facts(story, { parent: item("ado:101") }))).toEqual({ ok: false, problem: "A parent has to be in the same tool: #101 is in Azure DevOps, and this item in Jira." });
-    expect(suggestionOf("parentId", "jira:SHOP-999", facts(story, { parent: null }))).toMatchObject({ ok: false });
+    const epic = item("jira:jira/SHOP-26");
+    expect(suggestionOf("parentId", epic.id, facts(story, { parent: epic }))).toEqual({ ok: true, fields: { parentId: "jira:jira/SHOP-26" }, shown: `SHOP-26 ${epic.title}`, same: false });
+    expect(suggestionOf("parentId", "jira:jira/SHOP-1", facts(story, { parent: item("jira:jira/SHOP-1") }))).toMatchObject({ ok: true, same: true });
+    expect(suggestionOf("parentId", "jira:jira/SHOP-15", facts(story, { parent: item("jira:jira/SHOP-15") }))).toEqual({ ok: false, problem: "SHOP-15 is Story. A Story can only go under an Epic." });
+    expect(suggestionOf("parentId", "ado:azureDevOps/101", facts(story, { parent: item("ado:azureDevOps/101") }))).toEqual({ ok: false, problem: "A parent has to be in the same tool: #101 is in Azure DevOps, and this item in Jira." });
+    expect(suggestionOf("parentId", "jira:jira/SHOP-999", facts(story, { parent: null }))).toMatchObject({ ok: false });
     expect(suggestionOf("parentId", story.id, facts(story, { parent: story }))).toEqual({ ok: false, problem: "An item can't be its own parent." });
     // An epic stays at the top.
-    expect(suggestionOf("parentId", "jira:SHOP-26", facts(item("jira:SHOP-1"), { parent: epic }))).toEqual({ ok: false, problem: "An Epic stays at the top level, so it has no parent to suggest." });
+    expect(suggestionOf("parentId", "jira:jira/SHOP-26", facts(item("jira:jira/SHOP-1"), { parent: epic }))).toEqual({ ok: false, problem: "An Epic stays at the top level, so it has no parent to suggest." });
   });
 });
 
@@ -294,7 +296,7 @@ describe("what a press says to the model", () => {
     const message = fieldPressMessage("assigneeId", { item: compact, takes, now: "Sanne de Vries" }, "2026-02-04");
     expect(message).toBe(
       [
-        `The item:\n{"id":"jira:SHOP-14","title":"${story.title}"}`,
+        `The item:\n{"id":"jira:jira/SHOP-14","title":"${story.title}"}`,
         "Your field: Assignee. It has now: Sanne de Vries.",
         "Assignee takes one of these, by what stands before the colon:\n- sanne@example.com: Sanne de Vries\n- daan@example.com: Daan Bakker\n- nobody: to leave it empty",
         "Today is 2026-02-04.",
@@ -327,26 +329,26 @@ describe("what a press says to the model", () => {
   it("takes a press at an item by its id or at one that isn't saved yet, never both, and up to three answers", () => {
     const newItem = { target: { system: "jira", project: "SHOP", type: "Story" }, fields: { description: "Customers can pay with a gift card." } };
     const one = { question: "Which?", answer: "That one." };
-    expect(fieldPressRequestSchema.safeParse({ field: "parentId", itemId: "jira:SHOP-14" }).success).toBe(true);
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", itemId: "jira:jira/SHOP-14" }).success).toBe(true);
     // The title may still be missing; the type is where it would go, never a field.
     expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem }).success).toBe(true);
     expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem, asked: [one, one, one] }).success).toBe(true);
     expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem: { ...newItem, fields: { type: "Bug" } } }).success).toBe(false);
-    expect(fieldPressRequestSchema.safeParse({ field: "parentId", itemId: "jira:SHOP-14", newItem }).success).toBe(false);
+    expect(fieldPressRequestSchema.safeParse({ field: "parentId", itemId: "jira:jira/SHOP-14", newItem }).success).toBe(false);
     expect(fieldPressRequestSchema.safeParse({ field: "parentId" }).success).toBe(false);
     expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem, asked: [one, one, one, one] }).success).toBe(false);
     expect(fieldPressRequestSchema.safeParse({ field: "parentId", newItem, asked: [{ question: "Which?", answer: " " }] }).success).toBe(false);
   });
 
   it("adds the item's own sprint with its days, which the item itself doesn't name", () => {
-    const inSprint = { ...story, sprint: { id: "jira:37", name: "Sprint 37" } };
+    const inSprint = { ...story, sprint: { id: "jira:jira/37", name: "Sprint 37" } };
     expect(itemSprintWords(facts(inSprint))).toBe("Sprint 37 (runs now, 2026-02-02 to 2026-02-13)");
     // A sprint the tool no longer lists is said as the item has it.
-    expect(itemSprintWords(facts({ ...story, sprint: { id: "jira:12", name: "Sprint 12", start: "2025-06-02T00:00:00.000Z", end: "2025-06-13T00:00:00.000Z" } }))).toBe("Sprint 12 (2025-06-02 to 2025-06-13)");
+    expect(itemSprintWords(facts({ ...story, sprint: { id: "jira:jira/12", name: "Sprint 12", start: "2025-06-02T00:00:00.000Z", end: "2025-06-13T00:00:00.000Z" } }))).toBe("Sprint 12 (2025-06-02 to 2025-06-13)");
     expect(itemSprintWords(facts())).toBeUndefined();
     const message = fieldPressMessage("endDate", { item: { id: story.id } as never, takes: { kind: "day" }, now: "none", sprint: "Sprint 37 (runs now, 2026-02-02 to 2026-02-13)" }, "2026-02-04");
     expect(message).toBe(
-      ['The item:\n{"id":"jira:SHOP-14"}', "The item's sprint: Sprint 37 (runs now, 2026-02-02 to 2026-02-13).", "Your field: End date. It has now: none.", "End date takes a day, as year-month-day (2026-11-19).", "Today is 2026-02-04."].join("\n\n"),
+      ['The item:\n{"id":"jira:jira/SHOP-14"}', "The item's sprint: Sprint 37 (runs now, 2026-02-02 to 2026-02-13).", "Your field: End date. It has now: none.", "End date takes a day, as year-month-day (2026-11-19).", "Today is 2026-02-04."].join("\n\n"),
     );
   });
 

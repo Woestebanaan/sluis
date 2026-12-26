@@ -77,8 +77,8 @@ test("a click on a notification opens its item, or the drafts, without loading t
   // Kept on the window, as anything a full load would lose is.
   await page.evaluate(() => Object.assign(window, { stayed: true }));
 
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sluis:open", { detail: { to: "item", id: "ado:1231" } })));
-  await expect(page).toHaveURL(/\/views\/list\?.*focus=ado(%3A|:)1231/);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sluis:open", { detail: { to: "item", id: "ado:azureDevOps/1231" } })));
+  await expect(page).toHaveURL(/\/views\/list\?.*focus=ado(%3A|:)azureDevOps(%2F|\/)1231/);
   await expect(page.getByRole("complementary", { name: "Work item details" })).toContainText("Show expected delivery date in the cart");
 
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sluis:open", { detail: { to: "drafts" } })));

@@ -290,7 +290,7 @@ describe("for the agents", () => {
       text: "scripted's crash isn't on. Only the tools switched on in Settings, under AI, MCP servers, can be called.",
       failed: true,
     });
-    expect(await servers.agentCall({ server: "gone", tool: "echo", input: {}, holder: "bat_1", by: "field", itemId: "jira:SHOP-14", field: "priority" })).toMatchObject({ failed: true });
+    expect(await servers.agentCall({ server: "gone", tool: "echo", input: {}, holder: "bat_1", by: "field", itemId: "jira:jira/SHOP-14", field: "priority" })).toMatchObject({ failed: true });
     expect((await servers.view()).calls).toEqual([]);
   });
 

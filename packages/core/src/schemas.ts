@@ -7,7 +7,7 @@
  * that doesn't exist is an error to fix, not something to drop silently.
  */
 import { z } from "zod";
-import { byTool, TOOLS } from "./tools";
+import { byTool } from "./tools";
 
 const timestamp = z.iso.datetime({ offset: true });
 /** A calendar day, "2026-11-19": a planning date has no time and no time zone (dates.ts). */
@@ -21,24 +21,11 @@ export const daySchema = z.iso.date();
 export const sourceSchema = z.enum(["jira", "azure-devops", "github"]);
 export type Source = z.infer<typeof sourceSchema>;
 
-/** How an item's id starts, by its tool: `jira:SHOP-14`, `ado:1207`, `gh:owner/repo#12`. A tool's own field's key starts the same (tool-fields.ts). */
+/** How an id starts, by its tool: `jira:`, `ado:`, `gh:`. What follows, and the connection in it, is ids.ts's. */
 export const SOURCE_PREFIX: Record<Source, string> = byTool((tool) => tool.id.prefix);
 
 /** The tool an item's id names, by how it starts; undefined for anything else, such as a draft's new item or an address. */
 export const systemOfItemId = (id: string): Source | undefined => sourceSchema.options.find((source) => id.startsWith(`${SOURCE_PREFIX[source]}:`));
-
-/**
- * An item's id from what I typed as its tool writes it: "SHOP-14" or "shop-14", "#1207" or
- * "1207", "acme/shop#12". Undefined for a text that is no tool's id. Each tool says what its own
- * looks like (tools/), and no two take the same text.
- */
-export function typedItemId(text: string): string | undefined {
-  for (const [name, tool] of Object.entries(TOOLS)) {
-    const externalId = tool.id.typed(text);
-    if (externalId !== undefined) return `${SOURCE_PREFIX[name as Source]}:${externalId}`;
-  }
-  return undefined;
-}
 
 /**
  * The tools that can be connected, and so the ones the app offers: in the filter's Tool, the
@@ -92,7 +79,7 @@ const toolFieldValueSchema = z.union([z.string(), z.number(), z.boolean(), toolF
 export type ToolFieldValue = z.infer<typeof toolFieldValueSchema>;
 
 export const workItemSchema = z.object({
-  /** Prefixed by tool: "jira:SHOP-14", "ado:1207", "gh:owner/repo#12". */
+  /** Its tool, its connection where the tool's ids are a site's, and the tool's own id: "jira:work/SHOP-14", "ado:azureDevOps/1207", "gh:owner/repo#12" (ids.ts). */
   id: z.string().min(1),
   kind: kindSchema,
   title: z.string(),
@@ -114,7 +101,7 @@ export const workItemSchema = z.object({
   endDate: daySchema.optional(),
   /**
    * The values of the tool's own fields, beyond these twelve (PLAN.md M35), by the field's key
-   * (`jira:customfield_10050`, `ado:Custom.Team`): each field of the item's type in the catalog
+   * (`jira:work/customfield_10050`, `ado:azureDevOps/Custom.Team`): each field of the item's type in the catalog
    * that has a value. Absent when the project's fields weren't read yet.
    */
   fields: z.record(z.string(), toolFieldValueSchema).optional(),
@@ -164,7 +151,7 @@ export type Relation = z.infer<typeof relationSchema>;
  * is an `add-comment` change. Newest last.
  */
 export const itemCommentSchema = z.object({
-  /** The item's id and the tool's own id for the comment: ado:1207/45, jira:SHOP-14/10001. */
+  /** The item's id and the tool's own id for the comment: ado:azureDevOps/1207/45, jira:work/SHOP-14/10001. */
   id: z.string().min(1),
   itemId: z.string().min(1),
   /** Who wrote it: a person id as the sync names people, and their name. */
@@ -185,7 +172,7 @@ export const COMMENT_LIMIT = 30_000;
  * here is an `add-attachment` change, or part of a new item's create draft.
  */
 export const itemAttachmentSchema = z.object({
-  /** The item's id and the tool's own id for the file: ado:1207/<guid>, jira:SHOP-14/10000. */
+  /** The item's id and the tool's own id for the file: ado:azureDevOps/1207/<guid>, jira:work/SHOP-14/10000. */
   id: z.string().min(1),
   itemId: z.string().min(1),
   /** The file's name, as it was attached. */

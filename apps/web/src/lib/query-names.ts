@@ -3,7 +3,7 @@
  * them, and who I am. The query line reads and writes with them, and so does a view the agent
  * opens with conditions.
  */
-import type { QueryNames } from "@planner/core";
+import { idConnectionsOf, type QueryNames } from "@planner/core";
 import { useMemo } from "react";
 import { useMe } from "./me";
 import { useMeta } from "./queries";
@@ -20,6 +20,7 @@ export function useQueryNames(): QueryNames | undefined {
         sprints: meta.sprints.map((sprint) => ({ id: sprint.id, name: sprint.name })),
         me,
         tools: meta.tools,
+        connections: idConnectionsOf(meta.projects),
       },
     [meta, me],
   );

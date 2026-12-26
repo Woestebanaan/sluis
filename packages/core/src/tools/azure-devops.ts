@@ -6,6 +6,7 @@ export const azureDevOps: ToolDescription = {
   order: 1,
   id: {
     prefix: "ado",
+    ofConnection: true,
     shown: (externalId) => `#${externalId}`,
     example: "1207",
     // A number, with or without its #.

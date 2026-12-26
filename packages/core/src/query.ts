@@ -14,6 +14,7 @@
  * (ItemFacts), also for the check in memory.
  */
 import { dayCompares, isPlanned, planSpan } from "./dates";
+import { idNow, type IdConnection } from "./ids";
 import { conditionsOf, edgeTypeSchema, querySchema, type Condition, type EdgeType, type Kind, type Query, type Source, type ItemStatus, type Where, type WorkItem } from "./schemas";
 import { treeParentOf } from "./tree";
 
@@ -74,6 +75,36 @@ function list<T>(values: T[] | undefined): T[] | undefined {
   return values && values.length > 0 ? [...new Set(values)] : undefined;
 }
 
+/** The fields of `where` whose values are ids a tool's connection is written in. */
+const ID_FIELDS: ReadonlySet<string> = new Set(["id", "parent", "sprint"]);
+
+function whereWithIdsNow(where: Where, connections: readonly IdConnection[]): Where {
+  if ("and" in where) return { and: where.and.map((one) => whereWithIdsNow(one, connections)) };
+  if ("or" in where) return { or: where.or.map((one) => whereWithIdsNow(one, connections)) };
+  if ("not" in where) return { not: whereWithIdsNow(where.not, connections) };
+  if (!("in" in where) || !ID_FIELDS.has(where.field)) return where;
+  const now = (id: string) => idNow(id, connections);
+  return { ...where, in: (where.in as string[]).map(now) } as Where;
+}
+
+/**
+ * A query with its ids as they're written now (ids.ts's idNow): a view saved, an address kept or
+ * an agent's call from before ids said their connection still finds its items. A value that is no
+ * tool's short id (a sprint's "current", a draft's new item) stays.
+ */
+export function queryWithIdsNow<Q extends Query>(query: Q, connections: readonly IdConnection[] = []): Q {
+  const now = (id: string) => idNow(id, connections);
+  const each = (ids: string | readonly string[] | undefined) => (ids === undefined ? undefined : typeof ids === "string" ? now(ids) : ids.map(now));
+  return {
+    ...query,
+    ...(query.sprintIds !== undefined ? { sprintIds: each(query.sprintIds) } : {}),
+    ...(query.parentId !== undefined ? { parentId: now(query.parentId) } : {}),
+    ...(query.around ? { around: { ...query.around, id: now(query.around.id) } } : {}),
+    ...(query.also ? { also: { ...query.also, ...(query.also.ids !== undefined ? { ids: each(query.also.ids) } : {}), ...(query.also.childrenOf !== undefined ? { childrenOf: each(query.also.childrenOf) } : {}) } } : {}),
+    ...(query.where ? { where: whereWithIdsNow(query.where, connections) } : {}),
+  };
+}
+
 /**
  * Validates a query and fills in the defaults. Throws a ZodError on anything
  * that isn't a valid Query.
@@ -82,7 +113,7 @@ function list<T>(values: T[] | undefined): T[] | undefined {
  * the item the traversal started from.
  */
 export function compileQuery(input: Query): CompiledQuery {
-  const query = querySchema.parse(input);
+  const query = queryWithIdsNow(querySchema.parse(input));
   const text = query.text?.trim();
   const conditions = query.where === undefined ? [] : conditionsOf(query.where);
   const usesDrafted = query.drafted === true || conditions.some((condition) => condition.field === "drafted");

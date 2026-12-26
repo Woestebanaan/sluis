@@ -56,6 +56,8 @@ export const workItems = pgTable(
   {
     id: text("id").primaryKey(),
     source: text("source").$type<Source>().notNull(),
+    /** The connection it's read from, by its name in settings.jsonc (PLAN.md M40). `source` is that connection's tool. */
+    connection: text("connection").notNull(),
     project: text("project").notNull(),
     externalId: text("external_id").notNull(),
     url: text("url").notNull(),
@@ -145,6 +147,8 @@ export const workItems = pgTable(
     // Looking an item up by its key ("SHOP-14"), as idMatch in query.ts does.
     index("work_items_external_id_idx").on(sql`lower(${t.externalId})`),
     index("work_items_source_project_idx").on(t.source, t.project),
+    // A connection's project, as the sync reads and settles it.
+    index("work_items_connection_project_idx").on(t.connection, t.project),
     index("work_items_parent_idx").on(t.parentId),
     index("work_items_assignee_idx").on(t.assigneeId),
     index("work_items_sprint_idx").on(t.sprintId),
@@ -245,7 +249,7 @@ export const localLinks = pgTable("local_links", linkColumns(), (t) => [
 export const workItemComments = pgTable(
   "work_item_comments",
   {
-    /** The item's id and the tool's comment id: ado:1207/45, jira:SHOP-14/10001. */
+    /** The item's id and the tool's comment id: ado:azureDevOps/1207/45, jira:work/SHOP-14/10001. */
     id: text("id").primaryKey(),
     itemId: text("item_id")
       .notNull()
@@ -269,7 +273,7 @@ export const workItemComments = pgTable(
 export const workItemAttachments = pgTable(
   "work_item_attachments",
   {
-    /** The item's id and the tool's id for the file: ado:1207/<guid>, jira:SHOP-14/10000. */
+    /** The item's id and the tool's id for the file: ado:azureDevOps/1207/<guid>, jira:work/SHOP-14/10000. */
     id: text("id").primaryKey(),
     itemId: text("item_id")
       .notNull()
@@ -320,6 +324,8 @@ export const people = pgTable("people", {
 export const sprints = pgTable("sprints", {
   id: text("id").primaryKey(),
   source: text("source").$type<Source>().notNull(),
+  /** The connection it's read from (PLAN.md M40). */
+  connection: text("connection").notNull(),
   name: text("name").notNull(),
   start: timestamptz("start"),
   end: timestamptz("end"),
@@ -330,6 +336,8 @@ export const sprints = pgTable("sprints", {
 export const boards = pgTable("boards", {
   id: text("id").primaryKey(),
   source: text("source").$type<Source>().notNull(),
+  /** The connection it's read from (PLAN.md M40). */
+  connection: text("connection").notNull(),
   name: text("name").notNull(),
   /** Columns with states, Azure DevOps field names. */
   config: jsonb("config").$type<BoardConfig>().notNull(),
@@ -343,13 +351,15 @@ export const workItemTypes = pgTable(
   "work_item_types",
   {
     source: text("source").$type<Source>().notNull(),
+    /** The connection it's read from, by its name in settings.jsonc (PLAN.md M40). `source` is that connection's tool. */
+    connection: text("connection").notNull(),
     project: text("project").notNull(),
     /** The tool's own name: "Story", "User Story". */
     name: text("name").notNull(),
     kind: text("kind").$type<Kind>().notNull(),
     states: jsonb("states").$type<WorkflowState[]>().notNull(),
   },
-  (t) => [primaryKey({ columns: [t.source, t.project, t.name] })],
+  (t) => [primaryKey({ columns: [t.connection, t.project, t.name] })],
 );
 
 /**
@@ -362,6 +372,8 @@ export const toolFields = pgTable(
   "tool_fields",
   {
     source: text("source").$type<Source>().notNull(),
+    /** The connection it's read from, by its name in settings.jsonc (PLAN.md M40). `source` is that connection's tool. */
+    connection: text("connection").notNull(),
     project: text("project").notNull(),
     /** The work item type's own name, as in work_item_types. */
     type: text("type").notNull(),
@@ -376,7 +388,7 @@ export const toolFields = pgTable(
     writable: boolean("writable").notNull(),
     required: boolean("required").notNull(),
   },
-  (t) => [primaryKey({ columns: [t.source, t.project, t.type, t.fieldId] })],
+  (t) => [primaryKey({ columns: [t.connection, t.project, t.type, t.fieldId] })],
 );
 
 export const placements = pgTable(
@@ -403,6 +415,8 @@ export const tags = pgTable(
   "tags",
   {
     source: text("source").$type<Source>().notNull(),
+    /** The connection it's read from, by its name in settings.jsonc (PLAN.md M40). `source` is that connection's tool. */
+    connection: text("connection").notNull(),
     project: text("project").notNull(),
     name: text("name").notNull(),
     /** Items that aren't removed. */
@@ -413,7 +427,7 @@ export const tags = pgTable(
     background: text("background"),
     text: text("text"),
   },
-  (t) => [primaryKey({ columns: [t.source, t.project, t.name] })],
+  (t) => [primaryKey({ columns: [t.connection, t.project, t.name] })],
 );
 
 // ---------------------------------------------------------------------------
@@ -537,13 +551,15 @@ export const syncState = pgTable(
   "sync_state",
   {
     source: text("source").$type<Source>().notNull(),
+    /** The connection it's read from, by its name in settings.jsonc (PLAN.md M40). `source` is that connection's tool. */
+    connection: text("connection").notNull(),
     project: text("project").notNull(),
     cursor: text("cursor"),
     lastPollAt: timestamptz("last_poll_at"),
     lastFullAt: timestamptz("last_full_at"),
     lastError: text("last_error"),
   },
-  (t) => [primaryKey({ columns: [t.source, t.project] })],
+  (t) => [primaryKey({ columns: [t.connection, t.project] })],
 );
 
 /** The chat panel's conversations, as TanStack AI's chat keeps them. Written only from the web app. */

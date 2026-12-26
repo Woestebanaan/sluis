@@ -54,6 +54,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import {
+  idNow,
   AI_IS_OFF,
   aiOn,
   aiSettingsOf,
@@ -118,6 +119,7 @@ import {
   connectedTools,
   toolsInUse,
   type AgentMeta,
+  ITEM_ID_EXAMPLES_OR,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -390,7 +392,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if (isSuggestedField(named.field)) return c.json({ error: `${FIELD_AGENTS[named.field].label}'s agent suggests a value: it's pressed through …/press, not given a text.` }, 409);
     const body = await jsonBody(c, fieldTextRequestSchema, "item");
     if ("response" in body) return body.response;
-    const text = await readWrittenFieldText(db, named.field, body.value.itemId);
+    const text = await readWrittenFieldText(db, named.field, idNow(body.value.itemId));
     if (!text.ok) return c.json({ error: text.error }, text.status);
     return c.json({ agent: await fieldAgent(named.field), ...text.value });
   });
@@ -419,10 +421,11 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if (!kind) {
       return c.json({ error: kinds.length > 0 ? `There's no pod named ${body.value.kind}. The pods are ${kinds.map((one) => one.name).join(", ")}.` : "No pod is set up: the person adds one in Settings, under Terminals." }, 404);
     }
-    if (body.value.itemId && !(await agentItem(db, body.value.itemId))) {
-      return c.json({ error: `There's no item ${body.value.itemId}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.` }, 404);
+    const about = body.value.itemId === undefined ? undefined : idNow(body.value.itemId);
+    if (about && !(await agentItem(db, about))) {
+      return c.json({ error: `There's no item ${about}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.` }, 404);
     }
-    const proposed = await proposeTerminal(db, { ...body.value, kind: kind.name }, clock.now());
+    const proposed = await proposeTerminal(db, { ...body.value, ...(about ? { itemId: about } : {}), kind: kind.name }, clock.now());
     if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
     const { id, itemId } = proposed.proposal;
     return c.json({ id, kind: kind.name, ...(itemId ? { item: itemId } : {}) });
@@ -551,10 +554,10 @@ export function createInternalApp(deps: InternalDeps): Hono {
   });
 
   app.get("/internal/items/:id", async (c) => {
-    const item = await agentItem(db, c.req.param("id"));
+    const item = await agentItem(db, idNow(c.req.param("id")));
     // A draft item that's gone was discarded: there's nothing to search for.
     if (!item && isTempId(c.req.param("id"))) return c.json({ error: `There's no draft item ${c.req.param("id")}: its draft was discarded, or never made. list_drafts shows the drafts that wait.` }, 404);
-    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.` }, 404);
+    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.` }, 404);
     return c.json(item);
   });
 
@@ -603,7 +606,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The drafts that wait for me, to read. Applying or discarding them is mine, in the app.
   app.get("/internal/drafts", async (c) => {
     const itemId = c.req.query("item");
-    return c.json(await agentDrafts(db, itemId ? { itemId } : {}));
+    return c.json(await agentDrafts(db, itemId ? { itemId: idNow(itemId) } : {}));
   });
 
   // Drafts, with the agent as author. They change nothing until I apply them in the app.

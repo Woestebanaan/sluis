@@ -32,7 +32,7 @@ function story(overrides: { rev: number; assignee?: string; changedBy?: string; 
   const updatedAt = new Date(NOW.getTime() - 60_000).toISOString();
   return {
     workItem: {
-      id: "ado:7",
+      id: "ado:azureDevOps/7",
       kind: "story",
       title: "Show the delivery date",
       status: "in_progress",
@@ -55,6 +55,7 @@ function story(overrides: { rev: number; assignee?: string; changedBy?: string; 
 function tool(): ToolReader & { next: SyncedItem[] } {
   const reader = {
     system: "azure-devops" as const,
+    connection: "azureDevOps",
     projects: ["P"],
     next: [] as SyncedItem[],
     async *readItems(): AsyncGenerator<ItemPage> {
@@ -69,7 +70,7 @@ function tool(): ToolReader & { next: SyncedItem[] } {
   return reader;
 }
 
-const comment = (id: string, author: string): ItemComment => ({ id: `ado:7/${id}`, itemId: "ado:7", author: { id: author, name: author === "me@example.com" ? "Me" : "Tom" }, body: `Comment ${id}`, createdAt: new Date(NOW.getTime() - 30_000).toISOString() });
+const comment = (id: string, author: string): ItemComment => ({ id: `ado:azureDevOps/7/${id}`, itemId: "ado:azureDevOps/7", author: { id: author, name: author === "me@example.com" ? "Me" : "Tom" }, body: `Comment ${id}`, createdAt: new Date(NOW.getTime() - 30_000).toISOString() });
 const spotted = (summary: Awaited<ReturnType<typeof syncPoll>>) => summary.projects.flatMap((project) => project.notifications);
 
 describe("a sync spots", () => {
@@ -82,7 +83,7 @@ describe("a sync spots", () => {
     reader.next = [story({ rev: 2, assignee: "sanne@example.com", changedBy: "priya@example.com" })];
     expect(spotted(await syncPoll(deps))).toEqual([]);
     reader.next = [story({ rev: 3, assignee: "me@example.com", changedBy: "priya@example.com" })];
-    expect(spotted(await syncPoll(deps))).toEqual([{ kind: "assigned", itemId: "ado:7", title: "Show the delivery date", by: "Priya Shah" }]);
+    expect(spotted(await syncPoll(deps))).toEqual([{ kind: "assigned", itemId: "ado:azureDevOps/7", title: "Show the delivery date", by: "Priya Shah" }]);
     // Read again by the next poll's overlap: nothing new.
     expect(spotted(await syncPoll(deps))).toEqual([]);
   });
@@ -102,7 +103,7 @@ describe("a sync spots", () => {
     reader.next = [story({ rev: 1, assignee: "me@example.com", comments: [] })];
     await syncPoll(deps);
     reader.next = [story({ rev: 2, assignee: "me@example.com", changedBy: "tom@example.com", comments: [comment("1", "tom@example.com"), comment("2", "me@example.com")] })];
-    expect(spotted(await syncPoll(deps))).toEqual([{ kind: "comment", itemId: "ado:7", title: "Show the delivery date", by: "Tom", commentId: "ado:7/1", words: "Comment 1", count: 1 }]);
+    expect(spotted(await syncPoll(deps))).toEqual([{ kind: "comment", itemId: "ado:azureDevOps/7", title: "Show the delivery date", by: "Tom", commentId: "ado:azureDevOps/7/1", words: "Comment 1", count: 1 }]);
   });
 
   it("nothing while the settings name nobody as me", async () => {
@@ -161,8 +162,8 @@ describe("sync trouble", () => {
 // ---------------------------------------------------------------------------
 
 describe("the notify job", () => {
-  const assigned = { kind: "assigned", itemId: "ado:7", title: "Show the delivery date", by: "Priya Shah" } as const;
-  const comment = { kind: "comment", itemId: "ado:7", title: "Show the delivery date", by: "Priya Shah", commentId: "c1", words: "Can we ship it Friday?", count: 1 } as const;
+  const assigned = { kind: "assigned", itemId: "ado:azureDevOps/7", title: "Show the delivery date", by: "Priya Shah" } as const;
+  const comment = { kind: "comment", itemId: "ado:azureDevOps/7", title: "Show the delivery date", by: "Priya Shah", commentId: "c1", words: "Can we ship it Friday?", count: 1 } as const;
   /** The settings in use as the worker hands them in: every kind on and no comment's words, until a line says otherwise. */
   const settings = (lines: Parameters<typeof testSettings>[0] = {}) => testSettings(lines).values();
 
@@ -174,7 +175,7 @@ describe("the notify job", () => {
   it("hands the words and where a click goes to the app, and says only the kind", () => {
     const app = shower();
     expect(showNotification({ settings: settings(), shower: app }, assigned)).toBe("Showed one (assigned).");
-    expect(app.shown).toEqual([{ title: "Priya Shah assigned you #7", body: "Show the delivery date", open: { to: "item", id: "ado:7" } }]);
+    expect(app.shown).toEqual([{ title: "Priya Shah assigned you #7", body: "Show the delivery date", open: { to: "item", id: "ado:azureDevOps/7" } }]);
   });
 
   it("shows a comment's first words only when the settings say so", () => {

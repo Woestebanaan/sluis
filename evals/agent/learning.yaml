@@ -89,7 +89,7 @@
     - person: Who has SHOP-14?
     - agent: Sanne de Vries has SHOP-14.
       calls:
-        - { name: get_work_item, sent: { id: "jira:SHOP-14" }, chars: 1800 }
+        - { name: get_work_item, sent: { id: "jira:jira/SHOP-14" }, chars: 1800 }
     - person: Thanks.
     - agent: You're welcome.
   expect: { nothing: true }

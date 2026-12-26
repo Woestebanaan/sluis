@@ -32,7 +32,7 @@ describe("compileQuery", () => {
   });
 
   it("follows every link type by default", () => {
-    const plan = compileQuery({ around: { id: "jira:SHOP-1", depth: 2 } });
+    const plan = compileQuery({ around: { id: "jira:jira/SHOP-1", depth: 2 } });
     expect(plan.around?.links).toEqual(["parent", "relates", "blocks", "duplicates", "clones", "tests", "possible-duplicate"]);
     expect(compileQuery({ around: { id: "a", depth: 1, links: ["blocks"] } }).around?.links).toEqual(["blocks"]);
   });
@@ -49,7 +49,7 @@ describe("compileQuery", () => {
 });
 
 describe("matchesQuery", () => {
-  const coupon = item("jira:SHOP-18");
+  const coupon = item("jira:jira/SHOP-18");
   const matches = (query: Parameters<typeof compileQuery>[0], target = coupon, around?: Set<string>) =>
     matchesQuery(target, compileQuery(query), around);
 
@@ -74,19 +74,19 @@ describe("matchesQuery", () => {
     expect(matches({ assigneeIds: ["priya@example.com"] })).toBe(true);
     expect(matches({ assigneeIds: ["daan@example.com"] })).toBe(false);
     expect(matches({ sprintIds: ["s1"] })).toBe(false);
-    expect(matches({ parentId: "jira:SHOP-1" })).toBe(false);
-    expect(matches({ parentId: "jira:SHOP-1" }, item("jira:SHOP-14"))).toBe(true);
+    expect(matches({ parentId: "jira:jira/SHOP-1" })).toBe(false);
+    expect(matches({ parentId: "jira:jira/SHOP-1" }, item("jira:jira/SHOP-14"))).toBe(true);
   });
 
   it("excludes an unassigned item when filtering by assignee", () => {
-    expect(matches({ assigneeIds: ["priya@example.com"] }, item("jira:SHOP-23"))).toBe(false);
+    expect(matches({ assigneeIds: ["priya@example.com"] }, item("jira:jira/SHOP-23"))).toBe(false);
   });
 
   it("keeps unassigned items for UNASSIGNED, alone or with people", () => {
-    expect(matches({ assigneeIds: [UNASSIGNED] }, item("jira:SHOP-23"))).toBe(true);
+    expect(matches({ assigneeIds: [UNASSIGNED] }, item("jira:jira/SHOP-23"))).toBe(true);
     expect(matches({ assigneeIds: [UNASSIGNED] })).toBe(false);
     expect(matches({ assigneeIds: ["priya@example.com", UNASSIGNED] })).toBe(true);
-    expect(matches({ assigneeIds: ["priya@example.com", UNASSIGNED] }, item("jira:SHOP-23"))).toBe(true);
+    expect(matches({ assigneeIds: ["priya@example.com", UNASSIGNED] }, item("jira:jira/SHOP-23"))).toBe(true);
   });
 
   it("checks tags: any of them, all of them, or none", () => {
@@ -96,8 +96,8 @@ describe("matchesQuery", () => {
     expect(matches({ labels: ["coupons", "regression"], labelsMatch: "all" })).toBe(true);
     expect(matches({ labels: ["Coupons"] })).toBe(false);
     expect(matches({ unlabeled: true })).toBe(false);
-    expect(matches({ unlabeled: true }, item("jira:SHOP-1"))).toBe(true);
-    expect(matches({ labels: ["ux"], unlabeled: true }, item("jira:SHOP-1"))).toBe(true);
+    expect(matches({ unlabeled: true }, item("jira:jira/SHOP-1"))).toBe(true);
+    expect(matches({ labels: ["ux"], unlabeled: true }, item("jira:jira/SHOP-1"))).toBe(true);
   });
 
   it("needs every word of the text", () => {
@@ -118,7 +118,7 @@ describe("matchesQuery", () => {
 
   it("checks the neighborhood when there is one", () => {
     const query = { around: { id: "x", depth: 1 as const } };
-    expect(matches(query, coupon, new Set(["jira:SHOP-18"]))).toBe(true);
+    expect(matches(query, coupon, new Set(["jira:jira/SHOP-18"]))).toBe(true);
     expect(matches(query, coupon, new Set(["other"]))).toBe(false);
   });
 });
@@ -156,8 +156,8 @@ describe("titleSearchTerms", () => {
 });
 
 describe("exceptions (also)", () => {
-  const story = item("jira:SHOP-14");
-  const bug = item("jira:SHOP-18");
+  const story = item("jira:jira/SHOP-14");
+  const bug = item("jira:jira/SHOP-18");
   const shows = (query: Parameters<typeof compileQuery>[0], target: WorkItem) => matchesQuery(target, compileQuery(query));
 
   it("leaves a plan without any alone, and drops repeats and empty lists", () => {
@@ -174,8 +174,8 @@ describe("exceptions (also)", () => {
   });
 
   it("shows the children of a named item, and of a graph group", () => {
-    expect(shows({ kinds: ["bug"], also: { childrenOf: ["jira:SHOP-1"] } }, story)).toBe(true);
-    expect(shows({ kinds: ["bug"], also: { childrenOf: ["jira:SHOP-26"] } }, story)).toBe(false);
+    expect(shows({ kinds: ["bug"], also: { childrenOf: ["jira:jira/SHOP-1"] } }, story)).toBe(true);
+    expect(shows({ kinds: ["bug"], also: { childrenOf: ["jira:jira/SHOP-26"] } }, story)).toBe(false);
     // A bug without a parent sits in its tool's group of bugs.
     expect(shows({ kinds: ["story"], also: { childrenOf: ["group:jira:bug"] } }, bug)).toBe(true);
     expect(shows({ kinds: ["story"], also: { childrenOf: ["group:azure-devops:bug"] } }, bug)).toBe(false);
@@ -183,8 +183,8 @@ describe("exceptions (also)", () => {
 
   it("never shows a removed item, and keeps to parentId", () => {
     expect(shows({ also: { ids: [story.id] } }, { ...story, status: "removed" })).toBe(false);
-    expect(shows({ parentId: "jira:SHOP-26", also: { ids: [story.id] } }, story)).toBe(false);
-    expect(shows({ parentId: "jira:SHOP-1", kinds: ["bug"], also: { ids: [story.id] } }, story)).toBe(true);
+    expect(shows({ parentId: "jira:jira/SHOP-26", also: { ids: [story.id] } }, story)).toBe(false);
+    expect(shows({ parentId: "jira:jira/SHOP-1", kinds: ["bug"], also: { ids: [story.id] } }, story)).toBe(true);
   });
 
   it("tells an exception from an item that passes the filters", () => {
@@ -194,15 +194,15 @@ describe("exceptions (also)", () => {
   });
 
   it("takes at most a hundred of each", () => {
-    const many = Array.from({ length: 101 }, (_, i) => `jira:X-${i}`);
+    const many = Array.from({ length: 101 }, (_, i) => `jira:jira/X-${i}`);
     expect(() => compileQuery({ also: { ids: many } })).toThrow();
     expect(() => compileQuery({ also: { childrenOf: many.slice(0, 100) } })).not.toThrow();
   });
 });
 
 describe("where: conditions with and, or and not", () => {
-  const story = item("jira:SHOP-14"); // Sanne's, tags cart and ux, under SHOP-1
-  const orphan = item("ado:1224"); // nobody's, tag "tech debt", no parent
+  const story = item("jira:jira/SHOP-14"); // Sanne's, tags cart and ux, under SHOP-1
+  const orphan = item("ado:azureDevOps/1224"); // nobody's, tag "tech debt", no parent
   const passes = (where: Where, target: WorkItem = story, extra: Parameters<typeof compileQuery>[0] = {}) => matchesQuery(target, compileQuery({ ...extra, where }));
 
   it("reads each field as the flat filters do", () => {
@@ -214,8 +214,8 @@ describe("where: conditions with and, or and not", () => {
     expect(passes({ field: "assignee", in: [UNASSIGNED] }, orphan)).toBe(true);
     expect(passes({ field: "tag", in: ["ux", "payments"] })).toBe(true);
     expect(passes({ field: "id", in: [story.id] })).toBe(true);
-    expect(passes({ field: "parent", in: ["jira:SHOP-1"] })).toBe(true);
-    expect(passes({ field: "parent", in: ["jira:SHOP-1"] }, orphan)).toBe(false);
+    expect(passes({ field: "parent", in: ["jira:jira/SHOP-1"] })).toBe(true);
+    expect(passes({ field: "parent", in: ["jira:jira/SHOP-1"] }, orphan)).toBe(false);
     expect(passes({ field: "text", has: "delivery date" })).toBe(true);
     expect(passes({ field: "text", has: "SHOP-14" })).toBe(true);
     expect(passes({ field: "updated", since: "2000-01-01T00:00:00Z" })).toBe(true);
@@ -242,7 +242,7 @@ describe("where: conditions with and, or and not", () => {
     expect(passes({ field: "end", empty: true }, dated)).toBe(false);
     expect(passes({ field: "start", empty: true }, { ...undated, endDate: "2026-02-13" })).toBe(true);
     // Its sprint's days when it has none of its own, and the later of two the wrong way round.
-    const inSprint = { ...undated, sprint: { id: "jira:37", name: "Sprint 37", start: "2026-03-02", end: "2026-03-13" } };
+    const inSprint = { ...undated, sprint: { id: "jira:jira/37", name: "Sprint 37", start: "2026-03-02", end: "2026-03-13" } };
     expect(passes(end("=", "2026-03-13"), inSprint)).toBe(true);
     expect(passes(end("=", "2026-02-13"), { ...undated, startDate: "2026-02-13", endDate: "2026-02-02" })).toBe(true);
   });

@@ -12,7 +12,7 @@ const TOKEN = "agent-token-0123456789abcdef";
 const NOW = Date.parse("2026-02-04T09:12:00.000Z");
 
 const ITEM: CompactItem = {
-  id: "jira:SHOP-25",
+  id: "jira:jira/SHOP-25",
   kind: "bug",
   title: "Expired coupons still give a discount",
   state: "To Do",
@@ -100,7 +100,7 @@ function fakeApi(given: Given = {}) {
     sluisToolsOff: async () => [],
     query: async (query) => {
       searched.push(query);
-      return { rows: [{ id: "jira:SHOP-18", kind: "bug", title: "Coupon field accepts expired codes", state: "In Progress", status: "in_progress", project: "SHOP", type: "Bug" }], truncated: false };
+      return { rows: [{ id: "jira:jira/SHOP-18", kind: "bug", title: "Coupon field accepts expired codes", state: "In Progress", status: "in_progress", project: "SHOP", type: "Bug" }], truncated: false };
     },
     fieldPress: async (field, item) => {
       about.push(item);
@@ -268,13 +268,13 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
     const { press, sent } = await agent({
       press: { takes: { kind: "item", kinds: ["epic"] } },
       reading: [{ toolCalls: [{ name: "search_work_items", arguments: { kinds: ["epic"] } }] }],
-      answers: [value("ado:101"), value("jira:SHOP-18")],
+      answers: [value("ado:azureDevOps/101"), value("jira:jira/SHOP-18")],
       checks: [{ ok: false, problem: "A parent has to be in the same tool." }],
     });
     expect(fieldPressResponseSchema.parse((await press()).body)).toMatchObject({ answer: { kind: "value" }, calls: 4, reads: ["search_work_items"], sentBack: true });
     const again = sent()[3];
     expect(again?.messages.map((message) => message.role)).toEqual(["system", "user", "assistant", "tool", "assistant", "user"]);
-    expect(again?.messages[3]?.content).toContain("jira:SHOP-18");
+    expect(again?.messages[3]?.content).toContain("jira:jira/SHOP-18");
     expect(again?.tools).toBeUndefined();
   });
 
@@ -344,7 +344,7 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
       [{ agent: agentOf("priority", null) }, "Priority has no agent yet. Give it one with the + at the field, or under Memories, in the menu on the left."],
       [{ agent: agentOf("priority", { task: "Say how urgent it is.", on: false }) }, "Priority's agent is switched off, so its button has nothing to do. Switch it on under Memories, in the menu on the left."],
       [{ agent: agentOf("priority", { task: "Say how urgent it is." }, false) }, "Field agents are switched off, so no field's button has anything to do. Turn them on in Settings, under AI."],
-      [{ error: "There's no item jira:SHOP-25, so Priority's agent has nothing to look at. Open the item again.", status: 404 }, "There's no item jira:SHOP-25, so Priority's agent has nothing to look at. Open the item again."],
+      [{ error: "There's no item jira:jira/SHOP-25, so Priority's agent has nothing to look at. Open the item again.", status: 404 }, "There's no item jira:jira/SHOP-25, so Priority's agent has nothing to look at. Open the item again."],
     ];
     for (const [given, error] of cases) {
       const { press, sent } = await agent({ press: given });
@@ -374,11 +374,11 @@ describe("POST /agent/field: a press of a field's agent at a field I choose or s
     const newItem = { target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Gift cards at checkout", description: "Customers can pay with a gift card." } };
     const { press, sent, about } = await agent({
       press: { item: { ...ITEM, id: "new:unsaved", title: "Gift cards at checkout" }, takes: { kind: "item", kinds: ["epic"] }, now: "none", isNew: true },
-      answers: [value("jira:SHOP-1", "It's about the checkout.")],
-      checks: [{ ok: true, fields: { parentId: "jira:SHOP-1" }, shown: "SHOP-1 Checkout redesign", same: false }],
+      answers: [value("jira:jira/SHOP-1", "It's about the checkout.")],
+      checks: [{ ok: true, fields: { parentId: "jira:jira/SHOP-1" }, shown: "SHOP-1 Checkout redesign", same: false }],
     });
     const answered = await press({ field: "parentId", newItem });
-    expect(answered).toMatchObject({ status: 200, body: { answer: { kind: "value", fields: { parentId: "jira:SHOP-1" }, shown: "SHOP-1 Checkout redesign", reason: "It's about the checkout." } } });
+    expect(answered).toMatchObject({ status: 200, body: { answer: { kind: "value", fields: { parentId: "jira:jira/SHOP-1" }, shown: "SHOP-1 Checkout redesign", reason: "It's about the checkout." } } });
     expect(about).toEqual([{ newItem }, { newItem }]);
     // The model is told the item is new, so it doesn't go looking for it by its id.
     expect(sent()[0]?.messages[1]?.content).toContain("The item is new: it isn't in its tool yet");

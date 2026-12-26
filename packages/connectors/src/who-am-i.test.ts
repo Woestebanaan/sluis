@@ -9,7 +9,7 @@ import { createTestServer } from "./test-server";
 describe("Jira", () => {
   const BASE = "https://example.atlassian.net";
   const reader = (server: ReturnType<typeof createTestServer>) =>
-    createJiraReader({ baseUrl: BASE, email: "sanne@example.com", token: "not-a-token", projects: ["SHOP"], mapping: mappingSection(FIXTURE_MAPPING, "jira"), boards: [], fetch: server.fetch });
+    createJiraReader({ connection: "jira", baseUrl: BASE, email: "sanne@example.com", token: "not-a-token", projects: ["SHOP"], mapping: mappingSection(FIXTURE_MAPPING, "jira"), boards: [], fetch: server.fetch });
 
   it("asks who the token's account is, and names them as the sync names an assignee", async () => {
     const server = createTestServer(BASE);
@@ -37,7 +37,7 @@ describe("Jira", () => {
 describe("Azure DevOps", () => {
   const BASE = "https://dev.azure.com/example";
   const reader = (server: ReturnType<typeof createTestServer>, projects = ["Phoenix"]) =>
-    createAdoReader({ org: "example", pat: "not-a-token", projects, mapping: mappingSection(FIXTURE_MAPPING, "azureDevOps"), fetch: server.fetch });
+    createAdoReader({ connection: "azureDevOps", org: "example", pat: "not-a-token", projects, mapping: mappingSection(FIXTURE_MAPPING, "azureDevOps"), fetch: server.fetch });
   const sanne = { displayName: "Sanne de Vries", uniqueName: "Sanne@Example.com", id: "8c8c7d32-6b1b-47f4-b2e9-30b477b5ab3d" };
   const tom = { displayName: "Tom Bakker", uniqueName: "tom@example.com" };
   /** Answers each "@Me" query with the ids given for the field it asks about. */

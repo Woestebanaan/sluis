@@ -12,7 +12,9 @@ import {
   normalizeRelation,
   relationKey,
   SOURCE_LABELS,
-  SOURCE_PREFIX,
+  SOURCE_SLOT,
+  toolId,
+  externalIdOf,
   type BoardSnapshot,
   type DraftTarget,
   type EditableFields,
@@ -27,6 +29,9 @@ import {
   type WorkItem,
 } from "@planner/core";
 import { PartialWriteError, WriteRefusedError, type AttachmentUpload, type ToolWriter, type WriteContext, type WriteOutcome } from "./writing";
+
+/** An item's id in a pretend tool: of the connection under the tool's own name, which is the one the sample data is of. */
+const pretendId = (system: Source, externalId: string): string => toolId(system, SOURCE_SLOT[system], externalId);
 
 export interface FakeToolSeed {
   /** An item as the database holds it, its links, and where it sits on boards. Null when there's no such item. */
@@ -256,7 +261,7 @@ export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeT
       } else workItem.estimate = { ...rest, points: fields.points };
     }
     if (fields.sprintId === null) delete workItem.sprint;
-    else if (fields.sprintId !== undefined) workItem.sprint = { id: fields.sprintId, name: fields.sprintId.split(/[\\:]/).at(-1) ?? fields.sprintId };
+    else if (fields.sprintId !== undefined) workItem.sprint = { id: fields.sprintId, name: externalIdOf(fields.sprintId).split("\\").at(-1) ?? fields.sprintId };
     if (fields.startDate === null) delete workItem.startDate;
     else if (fields.startDate !== undefined) workItem.startDate = fields.startDate;
     if (fields.endDate === null) delete workItem.endDate;
@@ -303,6 +308,7 @@ export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeT
 
   const tool: FakeTool = {
     system,
+    connection: SOURCE_SLOT[system],
 
     async addComment(current, body) {
       const item = await existing(current);
@@ -346,7 +352,7 @@ export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeT
       : {}),
 
     async readItem(externalId) {
-      const item = await get(`${SOURCE_PREFIX[system]}:${externalId}`);
+      const item = await get(pretendId(system, externalId));
       return item ? synced(item) : null;
     },
 
@@ -405,7 +411,7 @@ export function createFakeTool(system: PretendSystem, seed: FakeToolSeed): FakeT
       const info = await seed.typeInfo(target.project, target.type);
       if (!info) throw new WriteRefusedError(`${target.project} has no type ${target.type}.`);
       const externalId = ways.externalId(target.project, ++nextNumber);
-      const id = `${SOURCE_PREFIX[system]}:${externalId}`;
+      const id = pretendId(system, externalId);
       const at = tick();
       const first = info.states[0];
       const workItem: WorkItem = {

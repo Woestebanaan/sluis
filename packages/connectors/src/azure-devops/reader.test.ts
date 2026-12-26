@@ -28,7 +28,7 @@ function setup(
     });
     return (overrides.fetch ?? replay)(url, init);
   };
-  const reader = createAdoReader({
+  const reader = createAdoReader({ connection: "azureDevOps",
     org: "example",
     pat: "not-a-token",
     projects: ["Phoenix"],
@@ -102,11 +102,11 @@ describe("reading all work items", () => {
   it("maps the common fields", () => {
     const { workItem } = item("1207");
     expect(workItem).toMatchObject({
-      id: "ado:1207",
+      id: "ado:azureDevOps/1207",
       kind: "story",
       title: "Show expected delivery date in the cart",
       status: "in_progress",
-      parentId: "ado:101",
+      parentId: "ado:azureDevOps/101",
       priority: 1,
       labels: ["checkout", "q4"],
       estimate: { points: 5, remainingHours: 3.5 },
@@ -114,7 +114,7 @@ describe("reading all work items", () => {
       startDate: "2026-11-01",
       // The Target Date, though the item has a Due Date too.
       endDate: "2026-07-15",
-      sprint: { id: "ado:Phoenix\\Sprint 12", name: "Sprint 12" },
+      sprint: { id: "ado:azureDevOps/Phoenix\\Sprint 12", name: "Sprint 12" },
       createdAt: "2026-09-02T07:00:00.000Z",
       updatedAt: "2026-11-02T09:00:00.000Z",
       source: {
@@ -197,7 +197,7 @@ describe("reading all work items", () => {
     const find = (id: string, rawType: string) => item(id).relations.find((relation) => relation.source.rawType === rawType);
 
     it("takes the parent from the hierarchy link, not as a relation", () => {
-      expect(item("1207").workItem.parentId).toBe("ado:101");
+      expect(item("1207").workItem.parentId).toBe("ado:azureDevOps/101");
       expect(item("1207").relations.some((r) => r.source.rawType.startsWith("System.LinkTypes.Hierarchy"))).toBe(false);
     });
 
@@ -207,36 +207,36 @@ describe("reading all work items", () => {
     });
 
     it("reads Successor as this item blocking the target", () => {
-      expect(find("1207", "System.LinkTypes.Dependency-Forward")).toMatchObject({ from: "ado:1207", to: "ado:1208", type: "blocks" });
+      expect(find("1207", "System.LinkTypes.Dependency-Forward")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1208", type: "blocks" });
     });
 
     it("reads Predecessor as the target blocking this item, so both ends agree", () => {
-      expect(find("1208", "System.LinkTypes.Dependency-Reverse")).toMatchObject({ from: "ado:1207", to: "ado:1208", type: "blocks" });
+      expect(find("1208", "System.LinkTypes.Dependency-Reverse")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1208", type: "blocks" });
     });
 
     it("reads Duplicate Of as this item duplicating the target, so both ends agree", () => {
-      expect(find("1207", "System.LinkTypes.Duplicate-Reverse")).toMatchObject({ from: "ado:1207", to: "ado:1301", type: "duplicates" });
-      expect(find("1301", "System.LinkTypes.Duplicate-Forward")).toMatchObject({ from: "ado:1207", to: "ado:1301", type: "duplicates" });
+      expect(find("1207", "System.LinkTypes.Duplicate-Reverse")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1301", type: "duplicates" });
+      expect(find("1301", "System.LinkTypes.Duplicate-Forward")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1301", type: "duplicates" });
     });
 
     it("reads Tested By as the target testing this item", () => {
-      expect(find("1208", "Microsoft.VSTS.Common.TestedBy-Forward")).toMatchObject({ from: "ado:1400", to: "ado:1208", type: "tests" });
+      expect(find("1208", "Microsoft.VSTS.Common.TestedBy-Forward")).toMatchObject({ from: "ado:azureDevOps/1400", to: "ado:azureDevOps/1208", type: "tests" });
     });
 
     it("stores Related with sorted ends and its comment", () => {
       expect(find("1207", "System.LinkTypes.Related")).toEqual({
-        from: "ado:1207",
-        to: "ado:1300",
+        from: "ado:azureDevOps/1207",
+        to: "ado:azureDevOps/1300",
         type: "relates",
         comment: "same area",
         source: { system: "azure-devops", rawType: "System.LinkTypes.Related" },
       });
-      expect(find("1300", "System.LinkTypes.Related")).toMatchObject({ from: "ado:1207", to: "ado:1300" });
+      expect(find("1300", "System.LinkTypes.Related")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1300" });
     });
 
     it("stores hyperlinks and artifact links as links to a URL", () => {
       expect(find("1207", "Hyperlink")).toEqual({
-        from: "ado:1207",
+        from: "ado:azureDevOps/1207",
         to: "https://example.atlassian.net/browse/SHOP-14",
         type: "link",
         comment: "Same work in Jira",
@@ -251,7 +251,7 @@ describe("reading all work items", () => {
     });
 
     it("maps other work item links to relates, keeping the raw name", () => {
-      expect(find("1207", "Microsoft.VSTS.Common.Affects-Forward")).toMatchObject({ type: "relates", from: "ado:1207", to: "ado:1402" });
+      expect(find("1207", "Microsoft.VSTS.Common.Affects-Forward")).toMatchObject({ type: "relates", from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1402" });
     });
   });
 });
@@ -272,7 +272,7 @@ describe("projects on different processes", () => {
   });
 
   it.each(["Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.StoryPoints"])("reads points from %s when the mapping lists both", (field) => {
-    const item = mapWorkItem(rawItem(field), {
+    const item = mapWorkItem(rawItem(field), { connection: "azureDevOps",
       org: "example",
       mapping: { ...mapping.azureDevOps, storyPointsField: ["Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.StoryPoints"] },
       meta: { kinds: new Map([["Task", "task"]]), states: new Map([["Task", new Map([["New", "todo"]])]]) },
@@ -298,7 +298,7 @@ describe("a bug with both a description and repro steps", () => {
           "Microsoft.VSTS.TCM.ReproSteps": "<p>What people see</p>",
         },
       },
-      { org: "example", mapping: mapping.azureDevOps, meta: { kinds: new Map([["Bug", "bug"]]), states: new Map([["Bug", new Map([["New", "todo"]])]]) } },
+      { connection: "azureDevOps", org: "example", mapping: mapping.azureDevOps, meta: { kinds: new Map([["Bug", "bug"]]), states: new Map([["Bug", new Map([["New", "todo"]])]]) } },
     )?.workItem;
     expect(item?.description).toBe("What people see");
   });
@@ -308,7 +308,7 @@ describe("Resolved", () => {
   it("counts as in progress by default, and the mapping can make it done", async () => {
     const asDone = setup({ resolvedStatus: "done" });
     const pages = await collect(asDone.reader, null);
-    const bug = pages.flatMap((page) => page.items).find((item) => item.workItem.id === "ado:1208");
+    const bug = pages.flatMap((page) => page.items).find((item) => item.workItem.id === "ado:azureDevOps/1208");
     expect(bug?.workItem.status).toBe("done");
   });
 });
@@ -470,8 +470,8 @@ describe("an item it can't read", () => {
     };
     const { reader } = setup({ fetch });
     const [page] = await collect(reader, null);
-    expect(page?.items.map((item) => item.workItem.id)).toEqual(["ado:2"]);
-    expect(page?.skipped).toEqual([{ externalId: "1", itemId: "ado:1", reason: expect.stringContaining("System.TeamProject") }]);
+    expect(page?.items.map((item) => item.workItem.id)).toEqual(["ado:azureDevOps/2"]);
+    expect(page?.skipped).toEqual([{ externalId: "1", itemId: "ado:azureDevOps/1", reason: expect.stringContaining("System.TeamProject") }]);
     expect(page?.skipped[0]?.reason).not.toContain("private customer text");
   });
 
@@ -541,9 +541,9 @@ describe("an item it can't read", () => {
     const [page] = await collect(reader, null);
     expect(page?.skipped).toEqual([]);
     expect(page?.items.map((item) => [item.workItem.id, item.workItem.status, item.workItem.source.state])).toEqual([
-      ["ado:1", "in_progress", "Removed long ago"],
-      ["ado:2", "in_progress", "Removed long ago"],
-      ["ado:3", "in_progress", "Removed long ago"],
+      ["ado:azureDevOps/1", "in_progress", "Removed long ago"],
+      ["ado:azureDevOps/2", "in_progress", "Removed long ago"],
+      ["ado:azureDevOps/3", "in_progress", "Removed long ago"],
     ]);
     // Loaded once, then reloaded once for the missing state, not once per item.
     expect(stateCalls).toBe(2);
@@ -553,7 +553,7 @@ describe("an item it can't read", () => {
 describe("reading one item", () => {
   it("returns the item", async () => {
     const { reader } = setup();
-    expect((await reader.readItem("1300"))?.workItem.id).toBe("ado:1300");
+    expect((await reader.readItem("1300"))?.workItem.id).toBe("ado:azureDevOps/1300");
   });
 
   it("gives null when it no longer exists", async () => {
@@ -592,7 +592,7 @@ describe("the catalog", () => {
     const { reader } = setup();
     const { boards } = await reader.readCatalog();
     expect(boards).toHaveLength(1);
-    expect(boards[0]).toMatchObject({ id: "ado:phoenix-phoenix-team-stories", name: "Phoenix Team: Stories", source: "azure-devops" });
+    expect(boards[0]).toMatchObject({ id: "ado:azureDevOps/phoenix-phoenix-team-stories", name: "Phoenix Team: Stories", source: "azure-devops" });
     expect(boards[0]?.config).toEqual({
       tool: "azure-devops",
       project: "Phoenix",
@@ -614,8 +614,8 @@ describe("the catalog", () => {
     const { reader } = setup();
     const { sprints } = await reader.readCatalog();
     expect(sprints).toEqual([
-      { id: "ado:Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", start: "2026-10-19T00:00:00.000Z", end: "2026-11-13T00:00:00.000Z", state: "active" },
-      { id: "ado:Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
+      { id: "ado:azureDevOps/Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", start: "2026-10-19T00:00:00.000Z", end: "2026-11-13T00:00:00.000Z", state: "active" },
+      { id: "ado:azureDevOps/Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
     ]);
   });
 
@@ -716,12 +716,12 @@ describe("a project's own fields' values (PLAN.md M35)", () => {
     const { reader } = setup({ ownFields });
     const items: SyncedItem[] = [];
     for await (const page of reader.readItems("Phoenix", null)) items.push(...page.items);
-    expect(items.find((item) => item.workItem.id === "ado:1207")?.workItem.fields).toEqual({
-      "ado:Custom.Team": { id: "Kassa", name: "Kassa" },
-      "ado:Custom.CustomerImpact": { id: "High", name: "High" },
-      "ado:Custom.Blocked": false,
-      "ado:Microsoft.VSTS.Common.AcceptanceCriteria": "The cart shows the **day** it arrives.",
-      "ado:System.AreaPath": "Phoenix\\Checkout",
+    expect(items.find((item) => item.workItem.id === "ado:azureDevOps/1207")?.workItem.fields).toEqual({
+      "ado:azureDevOps/Custom.Team": { id: "Kassa", name: "Kassa" },
+      "ado:azureDevOps/Custom.CustomerImpact": { id: "High", name: "High" },
+      "ado:azureDevOps/Custom.Blocked": false,
+      "ado:azureDevOps/Microsoft.VSTS.Common.AcceptanceCriteria": "The cart shows the **day** it arrives.",
+      "ado:azureDevOps/System.AreaPath": "Phoenix\\Checkout",
     });
     // Looked up once for the whole read, not once a work item.
     expect(lookups).toEqual(["Phoenix"]);
@@ -825,7 +825,7 @@ describe("discover", () => {
 
 describe("adoBoardId", () => {
   it("is readable and stable", () => {
-    expect(adoBoardId({ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" })).toBe("ado:phoenix-phoenix-team-stories");
+    expect(adoBoardId("azureDevOps", { project: "Phoenix", team: "Phoenix Team", backlog: "Stories" })).toBe("ado:azureDevOps/phoenix-phoenix-team-stories");
   });
 });
 

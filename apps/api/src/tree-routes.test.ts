@@ -30,7 +30,7 @@ describe("the graph's routes", () => {
     const top = await level({ parent: null });
     expect(top).toMatchObject({ parent: null, offset: 0, filtered: false });
     expect(top.cards.length).toBeGreaterThan(0);
-    const epic = await level({ parent: "jira:SHOP-1" }, { query: { kinds: ["story"] } });
+    const epic = await level({ parent: "jira:jira/SHOP-1" }, { query: { kinds: ["story"] } });
     expect(epic.filtered).toBe(true);
     expect(epic.cards.every((card) => card.kind === "item" && card.item.kind === "story")).toBe(true);
   });
@@ -45,27 +45,27 @@ describe("the graph's routes", () => {
   });
 
   it("open at an item, and say when there's no such item", async () => {
-    const reveal = treeRevealSchema.parse(await (await post("/api/tree/reveal", { id: "jira:SHOP-14" })).json());
-    expect(reveal).toMatchObject({ id: "jira:SHOP-14", hidden: null, path: ["jira:SHOP-1"] });
-    expect(reveal.levels.map((level) => level.parent)).toEqual([null, "jira:SHOP-1"]);
-    const missing = await post("/api/tree/reveal", { id: "jira:NOPE-1" });
+    const reveal = treeRevealSchema.parse(await (await post("/api/tree/reveal", { id: "jira:jira/SHOP-14" })).json());
+    expect(reveal).toMatchObject({ id: "jira:jira/SHOP-14", hidden: null, path: ["jira:jira/SHOP-1"] });
+    expect(reveal.levels.map((level) => level.parent)).toEqual([null, "jira:jira/SHOP-1"]);
+    const missing = await post("/api/tree/reveal", { id: "jira:jira/NOPE-1" });
     expect(missing.status).toBe(404);
-    expect(((await missing.json()) as { error: string }).error).toMatch(/no synced item jira:NOPE-1/);
+    expect(((await missing.json()) as { error: string }).error).toMatch(/no synced item jira:jira\/NOPE-1/);
   });
 
   it("send the links between the cards, and refuse too many cards", async () => {
-    const response = await post("/api/tree/links", { ids: ["jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-25"] });
+    const response = await post("/api/tree/links", { ids: ["jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-25"] });
     expect(response.status).toBe(200);
-    expect(treeLinksSchema.parse(await response.json()).links).toEqual([expect.objectContaining({ from: "jira:SHOP-15", to: "jira:SHOP-14", type: "blocks" })]);
-    const tooMany = await post("/api/tree/links", { ids: Array.from({ length: TREE_LINKS_MAX + 1 }, (_, i) => `jira:SHOP-${i}`) });
+    expect(treeLinksSchema.parse(await response.json()).links).toEqual([expect.objectContaining({ from: "jira:jira/SHOP-15", to: "jira:jira/SHOP-14", type: "blocks" })]);
+    const tooMany = await post("/api/tree/links", { ids: Array.from({ length: TREE_LINKS_MAX + 1 }, (_, i) => `jira:jira/SHOP-${i}`) });
     expect(tooMany.status).toBe(400);
   });
   it("POST /api/plan/critical-path answers over the planned items, and says what's wrong with a bad request", async () => {
-    const response = await post("/api/plan/critical-path", { end: "ado:1207" });
+    const response = await post("/api/plan/critical-path", { end: "ado:azureDevOps/1207" });
     expect(response.status).toBe(200);
     const body = (await response.json()) as { end: string; days: string; path: { id: string; room: number }[]; linked: number };
-    expect(body).toMatchObject({ end: "ado:1207", days: "calendar", linked: 8 });
-    expect(body.path.map((step) => step.id)).toEqual(["ado:1215", "ado:1207"]);
+    expect(body).toMatchObject({ end: "ado:azureDevOps/1207", days: "calendar", linked: 8 });
+    expect(body.path.map((step) => step.id)).toEqual(["ado:azureDevOps/1215", "ado:azureDevOps/1207"]);
     expect((await post("/api/plan/critical-path", { days: "fortnights" })).status).toBe(400);
   });
 
@@ -73,6 +73,6 @@ describe("the graph's routes", () => {
     const response = await post("/api/tree/levels", { query: { planned: true }, spans: true, pages: [{ parent: null }] });
     expect(response.status).toBe(200);
     const body = (await response.json()) as { levels: { cards: { item?: { id: string }; below?: { start: string; end: string } }[] }[] };
-    expect(body.levels[0]!.cards.find((card) => card.item?.id === "ado:101")?.below).toEqual({ start: "2026-01-26", end: "2026-03-06" });
+    expect(body.levels[0]!.cards.find((card) => card.item?.id === "ado:azureDevOps/101")?.below).toEqual({ start: "2026-01-26", end: "2026-03-06" });
   });
 });

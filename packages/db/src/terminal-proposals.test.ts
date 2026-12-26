@@ -21,20 +21,20 @@ const NOW = new Date("2026-12-13T10:00:00Z");
 describe("the terminals the agent proposed", () => {
   it("are kept waiting, with the item they name as it is now", async () => {
     await seedSampleData(db);
-    const made = await proposeTerminal(db, { task: "Fix the checkout's rounding.", kind: "Claude Code", itemId: "jira:SHOP-14", threadId: "t1" }, NOW);
+    const made = await proposeTerminal(db, { task: "Fix the checkout's rounding.", kind: "Claude Code", itemId: "jira:jira/SHOP-14", threadId: "t1" }, NOW);
     if (!("proposal" in made)) throw new Error(made.problem);
-    expect(made.proposal).toMatchObject({ task: "Fix the checkout's rounding.", kind: "Claude Code", itemId: "jira:SHOP-14", status: "waiting", createdAt: NOW.toISOString() });
-    expect(made.proposal.item).toMatchObject({ id: "jira:SHOP-14", displayId: "SHOP-14", system: "jira" });
+    expect(made.proposal).toMatchObject({ task: "Fix the checkout's rounding.", kind: "Claude Code", itemId: "jira:jira/SHOP-14", status: "waiting", createdAt: NOW.toISOString() });
+    expect(made.proposal.item).toMatchObject({ id: "jira:jira/SHOP-14", displayId: "SHOP-14", system: "jira" });
     expect(made.proposal.id).toMatch(/^tpr_/);
     expect(await readTerminalProposal(db, made.proposal.id)).toEqual(made.proposal);
     expect(await readTerminalProposal(db, "tpr_nothing")).toBeNull();
   });
 
   it("names no item that isn't synced, though it keeps its id", async () => {
-    const made = await proposeTerminal(db, { task: "Look around.", kind: "Shell", itemId: "jira:GONE-1" }, NOW);
+    const made = await proposeTerminal(db, { task: "Look around.", kind: "Shell", itemId: "jira:jira/GONE-1" }, NOW);
     if (!("proposal" in made)) throw new Error(made.problem);
     expect(made.proposal.item).toBeUndefined();
-    expect(made.proposal.itemId).toBe("jira:GONE-1");
+    expect(made.proposal.itemId).toBe("jira:jira/GONE-1");
   });
 
   it("wait once when proposed twice, and no more than can be read", async () => {

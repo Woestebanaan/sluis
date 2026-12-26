@@ -221,7 +221,10 @@ M25 is no longer read at all.
 
 ## 6. Domain model (`packages/core`)
 
-All ids are prefixed by tool: `jira:SHOP-14`, `ado:1207`, `gh:owner/repo#12`.
+All ids are prefixed by tool, and say their connection where the tool's own ids are one
+site's (M40, `ids.ts`): `jira:jira/SHOP-14`, `ado:azureDevOps/1207`, `gh:owner/repo#12`. The
+short form of before, `jira:SHOP-14`, is read for good as the connection named after its tool;
+older parts of this plan write it.
 
 ```ts
 export type Source = "jira" | "azure-devops" | "github";
@@ -395,19 +398,19 @@ Drizzle schema, on PGlite: PostgreSQL in the app's own process, on files in the 
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `work_items` | current snapshot | `id` pk, `source`, `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `fields jsonb` (the tool's own fields' values by key, M35; migration 0041), `raw jsonb`, `synced_at`, `removed_at` |
+| `work_items` | current snapshot | `id` pk, `source`, `connection` (the connection it's read from, by its name: M40), `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `fields jsonb` (the tool's own fields' values by key, M35; migration 0041), `raw jsonb`, `synced_at`, `removed_at` |
 | `work_item_versions` | history | `item_id`, `revision`, `data jsonb`, `valid_from` (indexed, for Activity: migration 0018, `docs/notes/activity-scale.md`; a version ends where the item's next one starts), `synced_by` (the job that stored it: `poll`, `full` or `apply`; null before migration 0022), `changed_by jsonb` (who changed it in the tool: Azure DevOps' `System.ChangedBy`; the full sync fills it in for a revision stored before) |
 | `relations` | native links from the tools | `id`, `from_id`, `to_id`, `type`, `source_system`, `raw_type`, `link_id`, `comment`, `synced_at` |
-| `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
-| `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:1207/<guid>`, `jira:SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
+| `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:azureDevOps/1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
+| `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:azureDevOps/1207/<guid>`, `jira:jira/SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
 | `attachment_files` | files I added, until their draft sends them to the tool (not synced data; deleted once the tool has them, or a day after no waiting draft names them) | `id` (`att_…`), `name`, `content_type`, `size`, `content bytea`, `created_at` |
 | `people` | identities across tools | `id` (email), `name`, `jira_account_id`, `ado_unique_name`, `github_login` (M34; migration 0044) |
-| `sprints` | iterations and sprints | `id`, `source`, `name`, `start`, `end`, `state` |
-| `boards` | board configuration | `id`, `source`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
-| `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `project`, `name`, `kind`, `states jsonb` |
-| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0042): written by the full sync, a project read whole replacing its rows | `source`, `project`, `type`, `field_id` (the tool's id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
+| `sprints` | iterations and sprints | `id`, `source`, `connection`, `name`, `start`, `end`, `state` |
+| `boards` | board configuration | `id`, `source`, `connection`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
+| `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `connection`, `project`, `name` (pk: connection, project, name), `kind`, `states jsonb` |
+| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0042): written by the full sync, a project read whole replacing its rows | `source`, `connection`, `project`, `type`, `field_id` (the tool's id; pk: connection, project, type, field_id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
 | `placements` | computed card positions | `item_id`, `board_id`, `column` |
-| `tags` | computed: the tags in use (M17) | `source`, `project`, `name` pk, `items`, `open_items`, `background`, `text` (the color most boards give it) |
+| `tags` | computed: the tags in use (M17) | `source`, `connection`, `project`, `name` (pk: connection, project, name), `items`, `open_items`, `background`, `text` (the color most boards give it) |
 | `draft_batches` | groups of drafts | `id`, `author`, `thread_id`, `summary`, `created_at` |
 | `drafts` | everything proposed or applied | columns from `Draft`; `op jsonb`; index on `state` |
 | `applied_changes` | audit trail | `id`, `draft_id`, `at`, `system`, `item_id`, `op jsonb`, `before jsonb`, `after jsonb`, `response jsonb` |
@@ -415,7 +418,7 @@ Drizzle schema, on PGlite: PostgreSQL in the app's own process, on files in the 
 | `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
 | `item_scans` | when each item was last scanned for duplicates, by its own scan or the scan of every open item (app data: the worker's `scanItem` writes it, before the judge; migration 0029) | `item_id` pk, `scanned_at`, `found` (the pairs it kept) |
 | `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(1024)` (a model's vectors fitted to that width: zeros after a narrower one, the first 1,024 of a wider one), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
-| `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
+| `sync_state` | polling cursors | `source`, `connection`, `project` (pk: connection, project), `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
 | `app_settings` | what the database keeps beside `settings.jsonc` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
 | `skill_changes` | the skills the agent wrote or changed, each as it was shown to me (M29; migration 0036). The skills themselves are folders | `id`, `name`, `op jsonb` (a new one whole, or a change with what it replaces), `reason`, `thread_id`, `status` (waits, saved or dropped), `created_at`, `decided_at`, `seen_at` |
@@ -7958,13 +7961,19 @@ one or several connections; an item belongs to one connection, and through it to
   the short form as today (`SHOP-14`), with the connection's title beside it only when a tool
   has more than one; `id = SHOP-14` in the query line finds it in every connection.
 - *In the database.* A `connection` column beside `source` on `work_items`, `sync_state`,
-  `work_item_types`, `tool_fields`, `boards` and `sprints`, and their keys by connection where
-  they're by tool now. `source` stays, for `tool = jira`. A person's accounts become rows of
-  their own (person, connection, account) in place of a column for each tool. One migration
-  rewrites the ids that are stored, in the id columns and in what the drafts and the applied
-  changes keep, to the connection named after the tool. The old short form is read as that
-  connection for good, so an id in a memory, a conversation or a saved view still finds its
-  item.
+  `work_item_types`, `tool_fields`, `tags`, `boards` and `sprints`, and their keys by
+  connection where they're by tool now. `source` stays, for `tool = jira`. A person's accounts
+  become rows of their own (person, connection, account) in place of a column for each tool.
+  One migration puts the connection in. **What the sync wrote it empties whole, and the next
+  sync reads it again under the new ids** (my answer of 2026-12-26, "Empty and read again",
+  to how the migration may touch the snapshot tables: hard rule 4 stays as it's written, no
+  row of them is changed, as a reset of the items empties them). So the versions an item had
+  are gone with that migration, the embeddings are made again, and the first start reads
+  every project in full. What isn't the sync's keeps its rows and has its ids renamed, to
+  the connection named after the tool: this app's own links, the possible duplicates and my
+  decisions, the drafts, the applied changes, and what a terminal or an MCP call was about.
+  The old short form is read as that connection for good, so an id in a memory, a
+  conversation, a saved view or an address still finds its item.
 - *In the code.* What's read from the settings is a list of connections, each with its tool,
   its token and its mapping. One reader for each connection; one writer for each connection
   with a write token, and the applier takes the writer of the item's connection. The rules
@@ -8225,13 +8234,51 @@ a second rewrite.
   one written to; the mapping the readers take; and what sluis found in a tool (its mapping,
   who I am), which is rows in the database and moves with them. One connection of a tool is
   still all that's read.
-- [ ] **The connection in the database and the ids** (choice 2): the columns, the keys, a
-  person's accounts, what sluis found in a tool kept by connection, the migration, tried on
-  a copy of my own data folder first. Then several connections of one tool (Add connection
-  offers every tool, two to the same site refused: choice 4), the writers by connection, and
-  the guard on changing an organization goes.
-- [ ] **Tried by me**: two connections of one tool side by side, and the app with one tool
-  alone.
+- [x] **The connection in the ids and the tables** (choice 2): the ids, the columns, the
+  keys, the migration, and the short form read for good.
+  *Built 2026-12-26.* **An id says its connection** where the tool's own ids are one site's
+  (`packages/core/src/ids.ts`; a tool's description says so, `id.ofConnection`):
+  `jira:jira/SHOP-14`, `ado:azureDevOps/1207`, and the same for a sprint, a board, a tool's
+  own field and a comment's and a file's id, which hold their item's. GitHub's stay
+  (`gh:acme/shop#12`), and so do people's. The readers and the writers are given their
+  connection's name and write it into every id they make. What shows is as before:
+  `SHOP-14`, `#1207`.
+  **The short form is still read**, as the connection named after its tool (`idNow`): in a
+  view's filters and its address (`queryWithIdsNow`, which `compileQuery` runs, and the
+  page's `parseViewSearch` and `focus`), in a draft as it's saved (`opWithIdsNow`), and where
+  the page or the agent asks for an item by its id. An id typed as the tool writes it
+  (`SHOP-14` in the query line, the command menu, an answer of the agent's) is written with
+  the connection its tool is read from, which `GET /api/meta` says for each project.
+  **In the database** (migration `0047_connection_in_ids`): `connection` on `work_items`,
+  `sprints`, `boards`, `work_item_types`, `tool_fields`, `tags` and `sync_state`, and the
+  last four keyed by connection and project where they were by tool and project. The sync
+  stores, counts, marks removed, forgets and reads back by connection, so one project key in
+  two connections of a tool stays apart. The migration empties what the sync wrote and
+  renames the ids in what's kept, as "In the database" above says; a test runs it over a
+  database as it was before, with the ids of then
+  (`packages/db/src/connection-ids-migration.test.ts`).
+  **What it costs once:** the versions kept of every item, which the tools can't give back;
+  a full read of every project at the first start; and the embeddings made again, which is
+  the model's calls for every item while AI is on. Free text isn't rewritten: a chat, a
+  memory or a reason that says `jira:SHOP-14` still means its item, since the short form is
+  read. Ids kept from the one day a connection could have another name (this branch only)
+  are taken as the connection named after the tool.
+  *Not tried on a copy of my own data folder: that's mine to do before I open my folder
+  with it. sluis copies the folder itself before it migrates, as it does for every
+  migration.*
+- [ ] **Several connections of one tool** (choices 4 and 5): what's still by tool. A
+  person's accounts as rows of their own (person, connection, account) in place of a column
+  for each tool. What sluis found in a tool (its mapping, who I am) kept by connection. The
+  applier's writers and the readers' mapping by connection: the applier takes the writer of
+  the item's connection, where the first connection of a tool is written to now. What's
+  looked up by tool and project (a project's types and fields for a form, the sprints a
+  project offers) by connection and project. Then Add connection offers every tool, two
+  connections to the same site are refused (choice 4), a GitHub issue two connections read
+  is one item (choice 5), a short id finds its item in whichever connection holds it, a
+  connection's title shows beside an id when its tool has more than one, and the guard on
+  changing an Azure DevOps organization goes.
+- [ ] **Tried by me**: the migration on a copy of my own data folder, two connections of one
+  tool side by side, and the app with one tool alone.
 
 Not in M40: tools from outside (choice 1's (c)), and GitHub Enterprise Server, which this
 makes room for (a connection with an address, and its ids with their connection).

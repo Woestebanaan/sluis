@@ -52,6 +52,8 @@ export interface RankTarget {
 
 export interface ToolWriter {
   readonly system: Source;
+  /** The connection it writes through, by its name: what it reads back is stored under it. */
+  readonly connection: string;
   /** The item as the tool has it right now, read with the write token. Null when it's gone or out of reach. */
   readItem(externalId: string): Promise<SyncedItem | null>;
   /** `current` is what readItem just returned, so the writer doesn't read it again. */

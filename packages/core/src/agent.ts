@@ -8,6 +8,8 @@
  * none may be added (CLAUDE.md, hard rule 3).
  */
 import { z } from "zod";
+import { idNow } from "./ids";
+import { queryWithIdsNow } from "./query";
 import { conditionsFromText, printQueryText, type QueryNames } from "./query-text";
 import { cleanQuery } from "./view-url";
 import { boardGroupBySchema, draftAuthorSchema, draftOpInputSchema, draftStateSchema, edgeTypeSchema, itemStatusSchema, kindSchema, flatQuerySchema, sourceSchema, viewSpecSchema, type Query, type ViewSpec } from "./schemas";
@@ -455,8 +457,8 @@ export type ShowViewInput = z.infer<typeof showViewInputSchema>;
 /** `names`: the people and sprints the query's `where` may name. Throws a QueryTextError when that text isn't conditions. */
 export function viewSpecFromInput(input: ShowViewInput, names: QueryNames = {}): ViewSpec {
   // A model can fill in a parameter it means nothing by: "" and [], or None for no item.
-  const query = cleanQuery(queryOfAgent(modelQuery(input.query ?? {}), names));
-  const focus = input.focus && !meansNothing(input.focus) ? { focus: input.focus } : {};
+  const query = cleanQuery(queryWithIdsNow(queryOfAgent(modelQuery(input.query ?? {}), names), names.connections));
+  const focus = input.focus && !meansNothing(input.focus) ? { focus: idNow(input.focus, names.connections) } : {};
   switch (input.view) {
     case "graph":
       return viewSpecSchema.parse({ view: "graph", query, ...focus });

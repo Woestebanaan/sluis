@@ -3,9 +3,9 @@
   "duplicates": {
     "balanced": [
       {
-        "id": "ado:1189~jira:SHOP-9",
-        "a": "jira:SHOP-9",
-        "b": "ado:1189",
+        "id": "ado:azureDevOps/1189~jira:jira/SHOP-9",
+        "a": "jira:jira/SHOP-9",
+        "b": "ado:azureDevOps/1189",
         "score": 1,
         "reasons": [
           "Confirmed as the same work",
@@ -14,9 +14,9 @@
         "status": "confirmed"
       },
       {
-        "id": "ado:1211~jira:SHOP-27",
-        "a": "jira:SHOP-27",
-        "b": "ado:1211",
+        "id": "ado:azureDevOps/1211~jira:jira/SHOP-27",
+        "a": "jira:jira/SHOP-27",
+        "b": "ado:azureDevOps/1211",
         "score": 0.9681818181818181,
         "reasons": [
           "Titles match 82%: partial, refunds, api",
@@ -26,9 +26,9 @@
         "status": "suggested"
       },
       {
-        "id": "ado:1230~jira:SHOP-21",
-        "a": "jira:SHOP-21",
-        "b": "ado:1230",
+        "id": "ado:azureDevOps/1230~jira:jira/SHOP-21",
+        "a": "jira:jira/SHOP-21",
+        "b": "ado:azureDevOps/1230",
         "score": 0.9545283018867925,
         "reasons": [
           "Titles match 89%: add, ideal, payment, method",
@@ -39,9 +39,9 @@
         "status": "suggested"
       },
       {
-        "id": "ado:140~jira:SHOP-1",
-        "a": "jira:SHOP-1",
-        "b": "ado:140",
+        "id": "ado:azureDevOps/140~jira:jira/SHOP-1",
+        "a": "jira:jira/SHOP-1",
+        "b": "ado:azureDevOps/140",
         "score": 0.95,
         "reasons": [
           "Titles match 100%: checkout, redesign",
@@ -50,9 +50,9 @@
         "status": "suggested"
       },
       {
-        "id": "ado:1231~jira:SHOP-14",
-        "a": "jira:SHOP-14",
-        "b": "ado:1231",
+        "id": "ado:azureDevOps/1231~jira:jira/SHOP-14",
+        "a": "jira:jira/SHOP-14",
+        "b": "ado:azureDevOps/1231",
         "score": 0.8875862068965517,
         "reasons": [
           "Titles match 79%: show, delivery, date, cart",
@@ -61,9 +61,9 @@
         "status": "suggested"
       },
       {
-        "id": "ado:1216~jira:SHOP-18",
-        "a": "jira:SHOP-18",
-        "b": "ado:1216",
+        "id": "ado:azureDevOps/1216~jira:jira/SHOP-18",
+        "a": "jira:jira/SHOP-18",
+        "b": "ado:azureDevOps/1216",
         "score": 0.8272413793103448,
         "reasons": [
           "Titles match 78%: coupon, accepts, expired, codes",
@@ -72,9 +72,9 @@
         "status": "suggested"
       },
       {
-        "id": "ado:101~jira:SHOP-26",
-        "a": "jira:SHOP-26",
-        "b": "ado:101",
+        "id": "ado:azureDevOps/101~jira:jira/SHOP-26",
+        "a": "jira:jira/SHOP-26",
+        "b": "ado:azureDevOps/101",
         "score": 0.7941463414634146,
         "reasons": [
           "Titles match 79%: payment, platform"
@@ -82,9 +82,9 @@
         "status": "suggested"
       },
       {
-        "id": "ado:1216~jira:SHOP-25",
-        "a": "jira:SHOP-25",
-        "b": "ado:1216",
+        "id": "ado:azureDevOps/1216~jira:jira/SHOP-25",
+        "a": "jira:jira/SHOP-25",
+        "b": "ado:azureDevOps/1216",
         "score": 0.64,
         "reasons": [
           "Titles match 59%: expired, coupons, still",
@@ -109,31 +109,31 @@
           "count": 19,
           "cells": {
             "todo": [
-              "ado:1216",
-              "jira:SHOP-25",
-              "jira:SHOP-14",
-              "jira:SHOP-27",
-              "ado:1220",
-              "ado:1231",
-              "jira:SHOP-23",
-              "ado:1224",
-              "ado:1232"
+              "ado:azureDevOps/1216",
+              "jira:jira/SHOP-25",
+              "jira:jira/SHOP-14",
+              "jira:jira/SHOP-27",
+              "ado:azureDevOps/1220",
+              "ado:azureDevOps/1231",
+              "jira:jira/SHOP-23",
+              "ado:azureDevOps/1224",
+              "ado:azureDevOps/1232"
             ],
             "in-progress": [
-              "jira:SHOP-18",
-              "ado:1215",
-              "ado:1207",
-              "jira:SHOP-15",
-              "ado:1230"
+              "jira:jira/SHOP-18",
+              "ado:azureDevOps/1215",
+              "ado:azureDevOps/1207",
+              "jira:jira/SHOP-15",
+              "ado:azureDevOps/1230"
             ],
             "review": [
-              "jira:SHOP-21",
-              "ado:1211"
+              "jira:jira/SHOP-21",
+              "ado:azureDevOps/1211"
             ],
             "done": [
-              "ado:1189",
-              "jira:SHOP-9",
-              "ado:1198"
+              "ado:azureDevOps/1189",
+              "jira:jira/SHOP-9",
+              "ado:azureDevOps/1198"
             ]
           }
         }
@@ -153,11 +153,11 @@
           "count": 3,
           "cells": {
             "todo": [
-              "ado:1216"
+              "ado:azureDevOps/1216"
             ],
             "in-progress": [
-              "jira:SHOP-18",
-              "ado:1215"
+              "jira:jira/SHOP-18",
+              "ado:azureDevOps/1215"
             ],
             "review": [],
             "done": []
@@ -168,26 +168,26 @@
           "count": 14,
           "cells": {
             "todo": [
-              "jira:SHOP-25",
-              "jira:SHOP-14",
-              "jira:SHOP-27",
-              "ado:1231",
-              "jira:SHOP-23",
-              "ado:1232"
+              "jira:jira/SHOP-25",
+              "jira:jira/SHOP-14",
+              "jira:jira/SHOP-27",
+              "ado:azureDevOps/1231",
+              "jira:jira/SHOP-23",
+              "ado:azureDevOps/1232"
             ],
             "in-progress": [
-              "ado:1207",
-              "jira:SHOP-15",
-              "ado:1230"
+              "ado:azureDevOps/1207",
+              "jira:jira/SHOP-15",
+              "ado:azureDevOps/1230"
             ],
             "review": [
-              "jira:SHOP-21",
-              "ado:1211"
+              "jira:jira/SHOP-21",
+              "ado:azureDevOps/1211"
             ],
             "done": [
-              "ado:1189",
-              "jira:SHOP-9",
-              "ado:1198"
+              "ado:azureDevOps/1189",
+              "jira:jira/SHOP-9",
+              "ado:azureDevOps/1198"
             ]
           }
         },
@@ -196,8 +196,8 @@
           "count": 2,
           "cells": {
             "todo": [
-              "ado:1220",
-              "ado:1224"
+              "ado:azureDevOps/1220",
+              "ado:azureDevOps/1224"
             ],
             "in-progress": [],
             "review": [],
@@ -220,20 +220,20 @@
           "count": 8,
           "cells": {
             "todo": [
-              "jira:SHOP-25",
-              "jira:SHOP-14",
-              "jira:SHOP-27",
-              "jira:SHOP-23"
+              "jira:jira/SHOP-25",
+              "jira:jira/SHOP-14",
+              "jira:jira/SHOP-27",
+              "jira:jira/SHOP-23"
             ],
             "in-progress": [
-              "jira:SHOP-18",
-              "jira:SHOP-15"
+              "jira:jira/SHOP-18",
+              "jira:jira/SHOP-15"
             ],
             "review": [
-              "jira:SHOP-21"
+              "jira:jira/SHOP-21"
             ],
             "done": [
-              "jira:SHOP-9"
+              "jira:jira/SHOP-9"
             ]
           }
         },
@@ -242,23 +242,23 @@
           "count": 11,
           "cells": {
             "todo": [
-              "ado:1216",
-              "ado:1220",
-              "ado:1231",
-              "ado:1224",
-              "ado:1232"
+              "ado:azureDevOps/1216",
+              "ado:azureDevOps/1220",
+              "ado:azureDevOps/1231",
+              "ado:azureDevOps/1224",
+              "ado:azureDevOps/1232"
             ],
             "in-progress": [
-              "ado:1215",
-              "ado:1207",
-              "ado:1230"
+              "ado:azureDevOps/1215",
+              "ado:azureDevOps/1207",
+              "ado:azureDevOps/1230"
             ],
             "review": [
-              "ado:1211"
+              "ado:azureDevOps/1211"
             ],
             "done": [
-              "ado:1189",
-              "ado:1198"
+              "ado:azureDevOps/1189",
+              "ado:azureDevOps/1198"
             ]
           }
         }
@@ -278,23 +278,23 @@
           "count": 11,
           "cells": {
             "todo": [
-              "ado:1216",
-              "ado:1220",
-              "ado:1231",
-              "ado:1224",
-              "ado:1232"
+              "ado:azureDevOps/1216",
+              "ado:azureDevOps/1220",
+              "ado:azureDevOps/1231",
+              "ado:azureDevOps/1224",
+              "ado:azureDevOps/1232"
             ],
             "in-progress": [
-              "ado:1215",
-              "ado:1207",
-              "ado:1230"
+              "ado:azureDevOps/1215",
+              "ado:azureDevOps/1207",
+              "ado:azureDevOps/1230"
             ],
             "review": [
-              "ado:1211"
+              "ado:azureDevOps/1211"
             ],
             "done": [
-              "ado:1189",
-              "ado:1198"
+              "ado:azureDevOps/1189",
+              "ado:azureDevOps/1198"
             ]
           }
         },
@@ -303,20 +303,20 @@
           "count": 8,
           "cells": {
             "todo": [
-              "jira:SHOP-25",
-              "jira:SHOP-14",
-              "jira:SHOP-27",
-              "jira:SHOP-23"
+              "jira:jira/SHOP-25",
+              "jira:jira/SHOP-14",
+              "jira:jira/SHOP-27",
+              "jira:jira/SHOP-23"
             ],
             "in-progress": [
-              "jira:SHOP-18",
-              "jira:SHOP-15"
+              "jira:jira/SHOP-18",
+              "jira:jira/SHOP-15"
             ],
             "review": [
-              "jira:SHOP-21"
+              "jira:jira/SHOP-21"
             ],
             "done": [
-              "jira:SHOP-9"
+              "jira:jira/SHOP-9"
             ]
           }
         }
@@ -336,13 +336,13 @@
           "count": 3,
           "cells": {
             "todo": [
-              "jira:SHOP-27"
+              "jira:jira/SHOP-27"
             ],
             "in-progress": [
-              "jira:SHOP-15"
+              "jira:jira/SHOP-15"
             ],
             "review": [
-              "ado:1211"
+              "ado:azureDevOps/1211"
             ],
             "done": []
           }
@@ -353,11 +353,11 @@
           "cells": {
             "todo": [],
             "in-progress": [
-              "ado:1215",
-              "ado:1230"
+              "ado:azureDevOps/1215",
+              "ado:azureDevOps/1230"
             ],
             "review": [
-              "jira:SHOP-21"
+              "jira:jira/SHOP-21"
             ],
             "done": []
           }
@@ -367,16 +367,16 @@
           "count": 5,
           "cells": {
             "todo": [
-              "ado:1216",
-              "jira:SHOP-25"
+              "ado:azureDevOps/1216",
+              "jira:jira/SHOP-25"
             ],
             "in-progress": [
-              "jira:SHOP-18",
-              "ado:1207"
+              "jira:jira/SHOP-18",
+              "ado:azureDevOps/1207"
             ],
             "review": [],
             "done": [
-              "ado:1198"
+              "ado:azureDevOps/1198"
             ]
           }
         },
@@ -385,14 +385,14 @@
           "count": 4,
           "cells": {
             "todo": [
-              "jira:SHOP-14",
-              "ado:1220"
+              "jira:jira/SHOP-14",
+              "ado:azureDevOps/1220"
             ],
             "in-progress": [],
             "review": [],
             "done": [
-              "ado:1189",
-              "jira:SHOP-9"
+              "ado:azureDevOps/1189",
+              "jira:jira/SHOP-9"
             ]
           }
         },
@@ -401,10 +401,10 @@
           "count": 4,
           "cells": {
             "todo": [
-              "ado:1231",
-              "jira:SHOP-23",
-              "ado:1224",
-              "ado:1232"
+              "ado:azureDevOps/1231",
+              "jira:jira/SHOP-23",
+              "ado:azureDevOps/1224",
+              "ado:azureDevOps/1232"
             ],
             "in-progress": [],
             "review": [],
@@ -427,18 +427,18 @@
           "count": 6,
           "cells": {
             "todo": [
-              "ado:1220",
-              "ado:1232"
+              "ado:azureDevOps/1220",
+              "ado:azureDevOps/1232"
             ],
             "in-progress": [
-              "ado:1215",
-              "ado:1207"
+              "ado:azureDevOps/1215",
+              "ado:azureDevOps/1207"
             ],
             "review": [
-              "ado:1211"
+              "ado:azureDevOps/1211"
             ],
             "done": [
-              "ado:1198"
+              "ado:azureDevOps/1198"
             ]
           }
         },
@@ -447,15 +447,15 @@
           "count": 4,
           "cells": {
             "todo": [
-              "ado:1216",
-              "ado:1231"
+              "ado:azureDevOps/1216",
+              "ado:azureDevOps/1231"
             ],
             "in-progress": [
-              "ado:1230"
+              "ado:azureDevOps/1230"
             ],
             "review": [],
             "done": [
-              "ado:1189"
+              "ado:azureDevOps/1189"
             ]
           }
         },
@@ -464,17 +464,17 @@
           "count": 5,
           "cells": {
             "todo": [
-              "jira:SHOP-14",
-              "jira:SHOP-23"
+              "jira:jira/SHOP-14",
+              "jira:jira/SHOP-23"
             ],
             "in-progress": [
-              "jira:SHOP-15"
+              "jira:jira/SHOP-15"
             ],
             "review": [
-              "jira:SHOP-21"
+              "jira:jira/SHOP-21"
             ],
             "done": [
-              "jira:SHOP-9"
+              "jira:jira/SHOP-9"
             ]
           }
         },
@@ -483,7 +483,7 @@
           "count": 1,
           "cells": {
             "todo": [
-              "jira:SHOP-27"
+              "jira:jira/SHOP-27"
             ],
             "in-progress": [],
             "review": [],
@@ -495,11 +495,11 @@
           "count": 3,
           "cells": {
             "todo": [
-              "jira:SHOP-25",
-              "ado:1224"
+              "jira:jira/SHOP-25",
+              "ado:azureDevOps/1224"
             ],
             "in-progress": [
-              "jira:SHOP-18"
+              "jira:jira/SHOP-18"
             ],
             "review": [],
             "done": []
@@ -521,11 +521,11 @@
           "count": 3,
           "cells": {
             "todo": [
-              "ado:1216"
+              "ado:azureDevOps/1216"
             ],
             "in-progress": [
-              "jira:SHOP-18",
-              "ado:1215"
+              "jira:jira/SHOP-18",
+              "ado:azureDevOps/1215"
             ],
             "review": [],
             "done": []
@@ -536,20 +536,20 @@
           "count": 8,
           "cells": {
             "todo": [
-              "jira:SHOP-25"
+              "jira:jira/SHOP-25"
             ],
             "in-progress": [
-              "ado:1207",
-              "jira:SHOP-15",
-              "ado:1230"
+              "ado:azureDevOps/1207",
+              "jira:jira/SHOP-15",
+              "ado:azureDevOps/1230"
             ],
             "review": [
-              "jira:SHOP-21",
-              "ado:1211"
+              "jira:jira/SHOP-21",
+              "ado:azureDevOps/1211"
             ],
             "done": [
-              "ado:1189",
-              "jira:SHOP-9"
+              "ado:azureDevOps/1189",
+              "jira:jira/SHOP-9"
             ]
           }
         },
@@ -558,15 +558,15 @@
           "count": 5,
           "cells": {
             "todo": [
-              "jira:SHOP-14",
-              "jira:SHOP-27",
-              "ado:1220",
-              "ado:1231"
+              "jira:jira/SHOP-14",
+              "jira:jira/SHOP-27",
+              "ado:azureDevOps/1220",
+              "ado:azureDevOps/1231"
             ],
             "in-progress": [],
             "review": [],
             "done": [
-              "ado:1198"
+              "ado:azureDevOps/1198"
             ]
           }
         },
@@ -575,9 +575,9 @@
           "count": 3,
           "cells": {
             "todo": [
-              "jira:SHOP-23",
-              "ado:1224",
-              "ado:1232"
+              "jira:jira/SHOP-23",
+              "ado:azureDevOps/1224",
+              "ado:azureDevOps/1232"
             ],
             "in-progress": [],
             "review": [],
@@ -591,7 +591,7 @@
     "ok": {
       "kind": "ok",
       "plan": {
-        "boardId": "jira:42",
+        "boardId": "jira:jira/42",
         "toColumn": "In Review"
       }
     },

@@ -129,7 +129,7 @@ describe("the tools the system prompt names (PLAN.md M34)", () => {
   it("names every tool sluis reads, with how each writes an id, and never two of them as if they were all", () => {
     expect(before).toContain("You help plan work that lives in Jira, Azure DevOps and GitHub.");
     expect(before).toContain("A draft changes nothing in Jira, Azure DevOps or GitHub until the person applies it in the app");
-    expect(before).toContain("jira:SHOP-14 is Jira issue SHOP-14, ado:1207 is Azure DevOps work item #1207, gh:acme/shop#12 is GitHub issue acme/shop#12.");
+    expect(before).toContain("jira:jira/SHOP-14 is Jira issue SHOP-14, ado:azureDevOps/1207 is Azure DevOps work item #1207, gh:acme/shop#12 is GitHub issue acme/shop#12.");
     expect(before).toContain("The tools can't link to each other's items.");
     expect(before).not.toMatch(/Jira (and|or) Azure DevOps|both tools/);
   });
@@ -169,14 +169,14 @@ describe("the system prompt's tools", () => {
     expect(one).not.toContain("Azure DevOps");
     expect(one).not.toContain("GitHub");
     // Its ids, its links, and what holds for it alone; nothing between tools.
-    expect(one).toContain("An id names its tool: jira:SHOP-14 is Jira issue SHOP-14. Use these ids in tool calls, and write SHOP-14 to the person.");
+    expect(one).toContain("An id names its tool: jira:jira/SHOP-14 is Jira issue SHOP-14. Use these ids in tool calls, and write SHOP-14 to the person.");
     expect(one).toContain("links: blocks, relates, duplicates, clones and web links.");
     expect(one).toContain("unless its state is one already. Jira only changes the type when the new type has the issue's status.\n");
     expect(one).not.toContain("link to each other's items");
     expect(one).toContain("status is todo, in_progress, done or removed.\n\nViews:");
 
     const other = systemPrompt({ ...META, tools: ["azure-devops"], projects: [] }, TODAY);
-    expect(other).toContain("ado:1207 is Azure DevOps work item #1207. Use these ids in tool calls, and write #1207 to the person.");
+    expect(other).toContain("ado:azureDevOps/1207 is Azure DevOps work item #1207. Use these ids in tool calls, and write #1207 to the person.");
     expect(other).toContain("links: blocks, relates, duplicates, tests and web links.");
     expect(other).toContain("unless its state is one already.\n");
     expect(other).not.toContain("Jira");

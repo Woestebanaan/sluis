@@ -128,7 +128,7 @@ test.describe("Terminals", () => {
 
   test("from an item: its task is shown before the start, and is the terminal's file", async ({ page, request }) => {
     await switchOn(request);
-    await open(page, "/views/list?focus=jira%3ASHOP-14");
+    await open(page, "/views/list?focus=jira%3Ajira%2FSHOP-14");
     await page.getByRole("complementary", { name: "Work item details" }).getByRole("link", { name: "Open a terminal" }).click();
     await expect(dialog(page)).toContainText("SHOP-14");
     await dialog(page).getByRole("button", { name: "Show" }).click();

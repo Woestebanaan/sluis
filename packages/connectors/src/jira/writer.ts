@@ -28,6 +28,8 @@ import { jiraAttachmentSchema } from "./map";
 import { createJiraReader } from "./reader";
 
 export interface JiraWriterOptions {
+  /** The connection it writes to, by its name: an item it reads back says it in its id. */
+  connection: string;
   baseUrl: string;
   email: string;
   token: string;
@@ -101,6 +103,7 @@ export function createJiraWriter(options: JiraWriterOptions): ToolWriter {
   const limit = createLimiter(1);
 
   const reader = createJiraReader({
+    connection: options.connection,
     baseUrl: options.baseUrl,
     email: options.email,
     token: options.token,
@@ -310,6 +313,7 @@ export function createJiraWriter(options: JiraWriterOptions): ToolWriter {
 
   return {
     system: "jira",
+    connection: options.connection,
 
     readItem: (externalId) => reader.readItem(externalId),
 

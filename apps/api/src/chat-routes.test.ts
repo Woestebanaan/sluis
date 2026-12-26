@@ -27,7 +27,7 @@ const send = (method: string, path: string, body?: unknown) =>
   app.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
 
 const messages = [
-  { id: "u1", role: "user", parts: [{ type: "text", content: "Which items are blocked?" }], metadata: { screen: { page: "board", focus: { id: "jira:SHOP-14" } } } },
+  { id: "u1", role: "user", parts: [{ type: "text", content: "Which items are blocked?" }], metadata: { screen: { page: "board", focus: { id: "jira:jira/SHOP-14" } } } },
   { id: "a1", role: "assistant", parts: [{ type: "tool-call", id: "c1", name: "search_work_items", output: { rows: [] } }, { type: "text", content: "None." }] },
 ];
 

@@ -60,8 +60,8 @@ const NOTHING_CONNECTED = `Nothing is connected yet, so there's nothing to read.
 /** A connection with the token it's read or changed with. */
 export type ReadyConnection<Tool extends Source = Source> = Connected<Tool> & { token: string };
 
-/** Where a connection is and its token, as its tool's reader and writer take them: without its name and what it's called. */
-export const placeOf = <Tool extends Source>({ name: _name, title: _title, tool: _tool, ...place }: ReadyConnection<Tool>) => place;
+/** A connection's name, where it is and its token, as its tool's reader and writer take them: without what it's called. */
+export const placeOf = <Tool extends Source>({ name, title: _title, tool: _tool, ...place }: ReadyConnection<Tool>) => ({ connection: name, ...place });
 
 export interface LiveConfig {
   /** The connections that are read: those with a read token. */

@@ -90,7 +90,7 @@ test.beforeEach(async ({ context }) => {
 
 async function openList(page: Page) {
   await page.goto("/views/list");
-  await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+  await expect(page.locator('[data-row="jira:jira/SHOP-14"]')).toBeVisible();
 }
 
 test("in a browser the page draws itself for the screenshot, says so, and the report has the technical details", async ({ page }) => {

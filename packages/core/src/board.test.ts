@@ -4,7 +4,7 @@ import { OFFERED_SOURCES, sourceSchema, systemOfItemId } from "./schemas";
 import { toolFieldKey } from "./tool-fields";
 
 const jira: NativeBoard = {
-  id: "jira:42",
+  id: "jira:jira/42",
   system: "jira",
   name: "Shop",
   columns: [
@@ -15,7 +15,7 @@ const jira: NativeBoard = {
     { name: "Done", category: "done" },
   ],
 };
-const ado: NativeBoard = { id: "ado:stories", system: "azure-devops", name: "Stories", columns: [{ name: "New", category: "todo" }, { name: "Closed", category: "done" }] };
+const ado: NativeBoard = { id: "ado:azureDevOps/stories", system: "azure-devops", name: "Stories", columns: [{ name: "New", category: "todo" }, { name: "Closed", category: "done" }] };
 
 describe("an item on no board", () => {
   it("goes to To do, In progress or Done by its status when several boards share them", () => {
@@ -50,12 +50,12 @@ describe("an item on no board", () => {
 
 describe("three tools (PLAN.md M34)", () => {
   it("knows an item's tool by how its id starts, and writes the id as that tool does", () => {
-    expect(["jira:SHOP-14", "ado:1207", "gh:acme/shop#12"].map(systemOfItemId)).toEqual(["jira", "azure-devops", "github"]);
+    expect(["jira:jira/SHOP-14", "ado:azureDevOps/1207", "gh:acme/shop#12"].map(systemOfItemId)).toEqual(["jira", "azure-devops", "github"]);
     // Not a tool's: an address, a draft's new item, and a tool's name where its prefix goes.
     expect(["https://example.com/x", "draft-1", "github:acme/shop#12"].map(systemOfItemId)).toEqual([undefined, undefined, undefined]);
-    expect(["jira:SHOP-14", "ado:1207", "gh:acme/shop#12", "https://example.com/x"].map(displayIdOf)).toEqual(["SHOP-14", "#1207", "acme/shop#12", "https://example.com/x"]);
+    expect(["jira:jira/SHOP-14", "ado:azureDevOps/1207", "gh:acme/shop#12", "https://example.com/x"].map(displayIdOf)).toEqual(["SHOP-14", "#1207", "acme/shop#12", "https://example.com/x"]);
     expect(displayId({ source: { system: "github", project: "acme/1", externalId: "acme/shop#12", url: "", type: "Bug", state: "Todo", revision: "1" } })).toBe("acme/shop#12");
-    expect(toolFieldKey("github", "PVTSSF_1")).toBe("gh:PVTSSF_1");
+    expect(toolFieldKey("github", "github", "PVTSSF_1")).toBe("gh:PVTSSF_1");
   });
 
   it("gives every tool a place of its own in the order, Jira's first", () => {
@@ -69,8 +69,8 @@ describe("three tools (PLAN.md M34)", () => {
   });
 
   it("keeps an iteration to its own project in Azure DevOps and GitHub, and Jira's sprints to all of Jira", () => {
-    const jira = { id: "jira:sprint:5", source: "jira" as const };
-    const ado = { id: "ado:Phoenix\\Sprint 1", source: "azure-devops" as const };
+    const jira = { id: "jira:jira/sprint:5", source: "jira" as const };
+    const ado = { id: "ado:azureDevOps/Phoenix\\Sprint 1", source: "azure-devops" as const };
     const github = { id: "gh:acme/1\\Iteration 3", source: "github" as const };
     expect([sprintIsFor(jira, "jira", "SHOP"), sprintIsFor(jira, "jira", "OPS")]).toEqual([true, true]);
     expect([sprintIsFor(ado, "azure-devops", "Phoenix"), sprintIsFor(ado, "azure-devops", "Atlas")]).toEqual([true, false]);

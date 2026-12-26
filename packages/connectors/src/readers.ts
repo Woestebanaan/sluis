@@ -1,6 +1,6 @@
 /** Builds the readers the worker uses, one for each connection Settings holds that can be read (PLAN.md milestones 24 and 40). */
 import { createAdoReader } from "./azure-devops/reader";
-import { githubMappingSchema, mappingSchema, type ToolAccess } from "@planner/core";
+import { githubMappingSchema, mappingSchema, SOURCE_SLOT, type ToolAccess } from "@planner/core";
 import { liveConfig, mappingSection, placeOf, readerEnvSchema, type LiveConfig, type Mapping, type ReadyConnection } from "./config";
 import { createReplayFetch, loadFixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
@@ -54,6 +54,7 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
     problems: [],
     readers: [
       createJiraReader({
+        connection: SOURCE_SLOT.jira,
         baseUrl: FIXTURE_JIRA_BASE_URL,
         email: "fixtures@example.com",
         token: "not-a-token",
@@ -65,6 +66,7 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
         ...ownFieldsOf(toolFields, "jira"),
       }),
       createAdoReader({
+        connection: SOURCE_SLOT["azure-devops"],
         org: FIXTURE_ADO_ORG,
         pat: "not-a-token",
         projects: ado.config?.projects ?? [],

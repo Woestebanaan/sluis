@@ -26,6 +26,8 @@ export interface Discovery {
 
 export interface ToolReader {
   readonly system: Source;
+  /** The connection it reads, by its name (PLAN.md M40): what it reads is stored as that connection's, and its ids say it where the tool's own ids are a site's (core's ids.ts). */
+  readonly connection: string;
   readonly projects: readonly string[];
   /**
    * Days a finished item keeps being read (SYNC_DONE_DAYS). Undefined: every finished item. A

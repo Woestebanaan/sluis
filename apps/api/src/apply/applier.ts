@@ -192,14 +192,14 @@ export function createApplier(deps: ApplierDeps): Applier {
     const people = await readPeopleAccounts(db, assignee ? [assignee] : []);
     return {
       personName: (id: string) => people.get(id)?.name,
-      sprintName: (id: string) => id.split(/[\\:]/).at(-1),
+      sprintName: (id: string) => externalIdOf(id).split("\\").at(-1),
     };
   }
 
   /** Stores the item as the tool has it now, and where it sits on the boards. Part of the apply, so hard rule 4 allows it. */
   async function resync(tx: Db, item: SyncedItem | null, removedId?: string): Promise<void> {
     if (item) {
-      await upsertSyncedItems(tx, [item], now(), "apply");
+      await upsertSyncedItems(tx, [item], now(), "apply", writers[item.workItem.source.system]?.connection);
       const boards = await readAllBoards(tx);
       await replaceItemPlacements(tx, item.workItem.id, placementsForItem(boards, item));
     }

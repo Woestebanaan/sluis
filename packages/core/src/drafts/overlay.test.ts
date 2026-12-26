@@ -30,7 +30,7 @@ function draft(op: DraftOp, extra: Partial<Draft> = {}): Draft {
 
 const input = { items: sampleItems, relations: sampleRelations, placements: samplePlacements };
 const find = (items: readonly OverlaidItem[], id: string) => items.find((item) => item.id === id)!;
-const blocks: Relation = { from: "jira:SHOP-14", to: "jira:SHOP-9", type: "blocks", source: { system: "jira", rawType: "Blocks" } };
+const blocks: Relation = { from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-9", type: "blocks", source: { system: "jira", rawType: "Blocks" } };
 
 describe("overlayDrafts", () => {
   it("returns the snapshot unchanged without drafts", () => {
@@ -43,17 +43,17 @@ describe("overlayDrafts", () => {
   it("doesn't change its input", () => {
     const before = JSON.stringify(input);
     overlayDrafts(input, [
-      draft({ kind: "update", itemId: "jira:SHOP-14", fields: { title: "Changed", state: "Done", labels: ["x"], assigneeId: null, points: 3 } }),
-      draft({ kind: "move", itemId: "jira:SHOP-14", boardId: JIRA_BOARD, column: "Done" }),
+      draft({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "Changed", state: "Done", labels: ["x"], assigneeId: null, points: 3 } }),
+      draft({ kind: "move", itemId: "jira:jira/SHOP-14", boardId: JIRA_BOARD, column: "Done" }),
       draft({ kind: "add-link", relation: blocks }),
       draft({ kind: "remove-link", relation: sampleRelations[0]! }),
-      draft({ kind: "delete", itemId: "jira:SHOP-23" }),
+      draft({ kind: "delete", itemId: "jira:jira/SHOP-23" }),
     ]);
     expect(JSON.stringify(input)).toBe(before);
   });
 
   it("only counts open drafts", () => {
-    const op: DraftOp = { kind: "update", itemId: "jira:SHOP-14", fields: { title: "Changed" } };
+    const op: DraftOp = { kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "Changed" } };
     const ignored = [
       draft(op, { state: "applied" }),
       draft(op, { state: "discarded" }),
@@ -61,20 +61,20 @@ describe("overlayDrafts", () => {
       draft(op, { state: "out_of_date" }),
     ];
     const { items } = overlayDrafts(input, ignored);
-    expect(find(items, "jira:SHOP-14").title).toBe("Show the delivery date on the cart page");
-    expect(find(items, "jira:SHOP-14").draft).toBeUndefined();
+    expect(find(items, "jira:jira/SHOP-14").title).toBe("Show the delivery date on the cart page");
+    expect(find(items, "jira:jira/SHOP-14").draft).toBeUndefined();
   });
 
   it("applies drafts oldest first, whatever order they come in", () => {
-    const first = draft({ kind: "update", itemId: "jira:SHOP-14", fields: { title: "First" } });
-    const second = draft({ kind: "update", itemId: "jira:SHOP-14", fields: { title: "Second" } });
+    const first = draft({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "First" } });
+    const second = draft({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "Second" } });
     const { items } = overlayDrafts(input, [second, first]);
-    expect(find(items, "jira:SHOP-14").title).toBe("Second");
-    expect(find(items, "jira:SHOP-14").draft?.draftIds).toEqual([first.id, second.id]);
+    expect(find(items, "jira:jira/SHOP-14").title).toBe("Second");
+    expect(find(items, "jira:jira/SHOP-14").draft?.draftIds).toEqual([first.id, second.id]);
   });
 
   describe("field changes", () => {
-    const overlaid = (fields: Extract<DraftOp, { kind: "update" }>["fields"], id = "jira:SHOP-14") =>
+    const overlaid = (fields: Extract<DraftOp, { kind: "update" }>["fields"], id = "jira:jira/SHOP-14") =>
       find(overlayDrafts(input, [draft({ kind: "update", itemId: id, fields })], {
         people: new Map([["daan@example.com", { id: "daan@example.com", name: "Daan Bakker" }]]),
         sprints: new Map([["s1", { id: "s1", name: "Sprint 1" }]]),
@@ -121,34 +121,34 @@ describe("overlayDrafts", () => {
     it("sets and clears points and the parent", () => {
       expect(overlaid({ points: 5 }).estimate?.points).toBe(5);
       expect(overlaid({ points: null }).estimate?.points).toBeUndefined();
-      expect(overlaid({ parentId: "jira:SHOP-26" }).parentId).toBe("jira:SHOP-26");
+      expect(overlaid({ parentId: "jira:jira/SHOP-26" }).parentId).toBe("jira:jira/SHOP-26");
       expect(overlaid({ parentId: null }).parentId).toBeUndefined();
     });
   });
 
   it("moves a card and marks the placement", () => {
-    const d = draft({ kind: "move", itemId: "jira:SHOP-14", boardId: JIRA_BOARD, column: "In Review" });
+    const d = draft({ kind: "move", itemId: "jira:jira/SHOP-14", boardId: JIRA_BOARD, column: "In Review" });
     const { placements, items } = overlayDrafts(input, [d]);
-    expect(placements.find((p) => p.itemId === "jira:SHOP-14")).toEqual({
-      itemId: "jira:SHOP-14",
+    expect(placements.find((p) => p.itemId === "jira:jira/SHOP-14")).toEqual({
+      itemId: "jira:jira/SHOP-14",
       boardId: JIRA_BOARD,
       column: "In Review",
       draftId: d.id,
     });
     expect(placements).toHaveLength(samplePlacements.length);
-    expect(find(items, "jira:SHOP-14").draft?.changed).toEqual(["column"]);
+    expect(find(items, "jira:jira/SHOP-14").draft?.changed).toEqual(["column"]);
   });
 
   it("adds a placement for an item that wasn't on that board", () => {
-    const { placements } = overlayDrafts(input, [draft({ kind: "move", itemId: "jira:SHOP-1", boardId: JIRA_BOARD, column: "Done" })]);
+    const { placements } = overlayDrafts(input, [draft({ kind: "move", itemId: "jira:jira/SHOP-1", boardId: JIRA_BOARD, column: "Done" })]);
     expect(placements).toHaveLength(samplePlacements.length + 1);
   });
 
   it("reports rank drafts, since ranks can't be computed", () => {
-    const d = draft({ kind: "rank", itemId: "jira:SHOP-14", beforeId: "jira:SHOP-23" });
+    const d = draft({ kind: "rank", itemId: "jira:jira/SHOP-14", beforeId: "jira:jira/SHOP-23" });
     const { ranks, items } = overlayDrafts(input, [d]);
-    expect(ranks).toEqual([{ itemId: "jira:SHOP-14", beforeId: "jira:SHOP-23", draftId: d.id }]);
-    expect(find(items, "jira:SHOP-14").draft?.changed).toEqual(["rank"]);
+    expect(ranks).toEqual([{ itemId: "jira:jira/SHOP-14", beforeId: "jira:jira/SHOP-23", draftId: d.id }]);
+    expect(find(items, "jira:jira/SHOP-14").draft?.changed).toEqual(["rank"]);
   });
 
   it("adds draft items with a mark", () => {
@@ -156,7 +156,7 @@ describe("overlayDrafts", () => {
       kind: "create",
       tempId: "draft:1",
       target: { system: "jira", project: "SHOP", type: "Story" },
-      fields: { title: "Show stored cards at checkout", parentId: "jira:SHOP-26", points: 2, assigneeId: "daan@example.com" },
+      fields: { title: "Show stored cards at checkout", parentId: "jira:jira/SHOP-26", points: 2, assigneeId: "daan@example.com" },
     });
     const { items } = overlayDrafts(input, [d]);
     expect(items).toHaveLength(sampleItems.length + 1);
@@ -165,7 +165,7 @@ describe("overlayDrafts", () => {
       kind: "story",
       title: "Show stored cards at checkout",
       status: "todo",
-      parentId: "jira:SHOP-26",
+      parentId: "jira:jira/SHOP-26",
       estimate: { points: 2 },
       createdAt: d.createdAt,
       updatedAt: d.createdAt,
@@ -197,13 +197,13 @@ describe("overlayDrafts", () => {
   });
 
   it("gives an item its drafted type, with that type's kind and its state's category", () => {
-    const { items } = overlayDrafts(input, [draft({ kind: "update", itemId: "ado:1207", fields: { type: "Task", state: "Doing" } })], {
+    const { items } = overlayDrafts(input, [draft({ kind: "update", itemId: "ado:azureDevOps/1207", fields: { type: "Task", state: "Doing" } })], {
       kindOfType: (target) => (target.type === "Task" ? "task" : undefined),
       statusOfState: (target, state) => (target.type === "Task" && state === "Doing" ? "in_progress" : undefined),
     });
-    expect(find(items, "ado:1207")).toMatchObject({ kind: "task", status: "in_progress", source: { type: "Task", state: "Doing" }, draft: { changed: ["type", "state"] } });
+    expect(find(items, "ado:azureDevOps/1207")).toMatchObject({ kind: "task", status: "in_progress", source: { type: "Task", state: "Doing" }, draft: { changed: ["type", "state"] } });
     // Without the context, the type's name says what it is.
-    expect(find(overlayDrafts(input, [draft({ kind: "update", itemId: "ado:1207", fields: { type: "Bug" } })]).items, "ado:1207").kind).toBe("bug");
+    expect(find(overlayDrafts(input, [draft({ kind: "update", itemId: "ado:azureDevOps/1207", fields: { type: "Bug" } })]).items, "ado:azureDevOps/1207").kind).toBe("bug");
   });
 
   it("lets later drafts change a draft item", () => {
@@ -216,16 +216,16 @@ describe("overlayDrafts", () => {
   });
 
   it("keeps an item a draft wants deleted, marked", () => {
-    const { items } = overlayDrafts(input, [draft({ kind: "delete", itemId: "jira:SHOP-14" })]);
-    expect(find(items, "jira:SHOP-14").draft?.pendingDelete).toBe(true);
+    const { items } = overlayDrafts(input, [draft({ kind: "delete", itemId: "jira:jira/SHOP-14" })]);
+    expect(find(items, "jira:jira/SHOP-14").draft?.pendingDelete).toBe(true);
   });
 
   it("keeps the delete mark when a later draft changes the same item", () => {
     const { items } = overlayDrafts(input, [
-      draft({ kind: "delete", itemId: "jira:SHOP-14" }),
-      draft({ kind: "update", itemId: "jira:SHOP-14", fields: { title: "Still here" } }),
+      draft({ kind: "delete", itemId: "jira:jira/SHOP-14" }),
+      draft({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "Still here" } }),
     ]);
-    expect(find(items, "jira:SHOP-14").draft).toMatchObject({ pendingDelete: true, changed: ["title"] });
+    expect(find(items, "jira:jira/SHOP-14").draft).toMatchObject({ pendingDelete: true, changed: ["title"] });
   });
 
   describe("links", () => {
@@ -238,7 +238,7 @@ describe("overlayDrafts", () => {
     });
 
     it("does the same for a local link", () => {
-      const relation: Relation = { from: "ado:1", to: "jira:X-1", type: "relates", source: { system: "app", rawType: "relates" } };
+      const relation: Relation = { from: "ado:azureDevOps/1", to: "jira:jira/X-1", type: "relates", source: { system: "app", rawType: "relates" } };
       const d = draft({ kind: "local-link", relation });
       expect(ofKey(overlayDrafts(input, [d]).relations, relation)[0]?.draft).toEqual({ draftId: d.id, change: "added" });
     });
@@ -265,8 +265,8 @@ describe("overlayDrafts", () => {
     });
 
     it("treats a relates link the same in both directions", () => {
-      const relation: Relation = { from: "jira:SHOP-23", to: "jira:SHOP-14", type: "relates", source: { system: "jira", rawType: "Relates" } };
-      expect(normalizeRelation(relation)).toMatchObject({ from: "jira:SHOP-14", to: "jira:SHOP-23" });
+      const relation: Relation = { from: "jira:jira/SHOP-23", to: "jira:jira/SHOP-14", type: "relates", source: { system: "jira", rawType: "Relates" } };
+      expect(normalizeRelation(relation)).toMatchObject({ from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-23" });
       expect(overlayDrafts(input, [draft({ kind: "add-link", relation })]).relations).toEqual(sampleRelations);
     });
 
@@ -282,9 +282,9 @@ describe("overlayDrafts", () => {
   });
 
   it("reports drafts about an item it doesn't have", () => {
-    const d = draft({ kind: "update", itemId: "jira:GONE-1", fields: { title: "x" } });
+    const d = draft({ kind: "update", itemId: "jira:jira/GONE-1", fields: { title: "x" } });
     const { skipped, items } = overlayDrafts(input, [d]);
-    expect(skipped).toEqual([{ draftId: d.id, itemId: "jira:GONE-1" }]);
+    expect(skipped).toEqual([{ draftId: d.id, itemId: "jira:jira/GONE-1" }]);
     expect(items).toEqual(sampleItems);
   });
 });

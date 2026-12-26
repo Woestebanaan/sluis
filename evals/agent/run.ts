@@ -48,7 +48,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { errorText, effortSchema, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, readSettings, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { errorText, effortSchema, SOURCE_SLOT, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, readSettings, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
 import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSyncState, settingsProposals, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { openSkillsStore } from "@planner/skills";
@@ -196,7 +196,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
   await db.execute(sql.raw("TRUNCATE memory_changes, skill_changes, terminal_proposals, settings_proposals"));
   await db.execute(sql.raw("UPDATE sync_state SET last_error = NULL"));
-  if (given?.syncError) await saveSyncState(db, given.syncError.source, given.syncError.project, { lastError: given.syncError.error, lastPollAt: new Date() });
+  if (given?.syncError) await saveSyncState(db, { source: given.syncError.source, connection: SOURCE_SLOT[given.syncError.source] }, given.syncError.project, { lastError: given.syncError.error, lastPollAt: new Date() });
   caseValues = given?.terminals || given?.settings ? readSettings({ file: { ...FILE, ...(given.terminals ? TERMINALS : {}), ...given.settings } }).values : settings;
   screen = given?.screen;
   await memories.clear();

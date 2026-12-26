@@ -38,8 +38,15 @@ export interface ToolDescription {
   order: number;
 
   id: {
-    /** How an item's id starts here: `jira:SHOP-14`, `ado:1207`, `gh:owner/repo#12`. A tool's own field's key starts the same. */
+    /** How an id starts here: `jira:`, `ado:`, `gh:`. An item's, a sprint's, a board's and a field's start the same. */
     prefix: string;
+    /**
+     * Whether the tool's own ids are one site's, so that sluis's ids say their connection
+     * (`jira:work/SHOP-14`): a Jira key and an Azure DevOps number are another item on another
+     * site. Not where the tool's ids are whole already, as a GitHub issue's is with its
+     * repository (PLAN.md M40, "In the ids").
+     */
+    ofConnection: boolean;
     /** An item's own id as the tool writes it: "SHOP-14", "#1207", "owner/repo#12". */
     shown(externalId: string): string;
     /** An item's own id as the tool keeps it, for an example of one: "SHOP-14", "1207", "acme/shop#12". No item is meant by it. */

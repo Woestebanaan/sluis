@@ -99,9 +99,9 @@ describe("a draft item moving to another tool, project or type", () => {
   });
 
   it("keeps the fields that still mean something there", () => {
-    const fields = { title: "Stored cards", description: "Pay faster.", state: "In Progress", assigneeId: "sanne@example.com", sprintId: "jira:7", priority: 2 as const, parentId: "jira:SHOP-1" };
+    const fields = { title: "Stored cards", description: "Pay faster.", state: "In Progress", assigneeId: "sanne@example.com", sprintId: "jira:jira/7", priority: 2 as const, parentId: "jira:jira/SHOP-1" };
     // Another type in the same project: the state goes when it doesn't have it, the parent when it can't sit under it.
-    expect(fieldsForTarget(moving, fields, story, { ...story, type: "Bug" }, "epic")).toEqual({ title: "Stored cards", description: "Pay faster.", assigneeId: "sanne@example.com", sprintId: "jira:7", priority: 2, parentId: "jira:SHOP-1" });
+    expect(fieldsForTarget(moving, fields, story, { ...story, type: "Bug" }, "epic")).toEqual({ title: "Stored cards", description: "Pay faster.", assigneeId: "sanne@example.com", sprintId: "jira:jira/7", priority: 2, parentId: "jira:jira/SHOP-1" });
     expect(fieldsForTarget(moving, fields, story, { ...story, type: "Epic" }, "epic")).not.toHaveProperty("parentId");
     // Another tool: its people only, no iteration or parent from the old one.
     const moved = fieldsForTarget(moving, { ...fields, assigneeId: "both@example.com" }, story, { system: "azure-devops", project: "Phoenix", type: "User Story" }, "epic");

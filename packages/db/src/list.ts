@@ -37,6 +37,7 @@ import {
   type List,
   type ListGroup,
   type ListGroupField,
+  externalIdOf,
   type ListGroupPage,
   type ListPages,
   type ListPagesRequest,
@@ -237,7 +238,7 @@ async function groupLabels(db: Db, field: ListGroupField, values: readonly strin
         labels.set(value, SOURCE_LABELS[value as keyof typeof SOURCE_LABELS] ?? value);
         break;
       case "parent":
-        labels.set(value, value.split(":").slice(1).join(":"));
+        labels.set(value, externalIdOf(value));
         break;
       default:
         labels.set(value, value);

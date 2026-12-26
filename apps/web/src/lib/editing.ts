@@ -1,12 +1,16 @@
 /** What the edit forms need to know: which values a tool accepts, and what changed. */
-import { hasTokenSetting, SOURCE_LABELS, SOURCE_SLOT, sprintIsFor, systemOfItemId, typedItemId, type HierarchyOptions, type Meta, type Source, type WorkflowState } from "@planner/core";
+import { hasTokenSetting, idNow, SOURCE_LABELS, SOURCE_SLOT, sprintIsFor, systemOfItemId, typedItemId, type HierarchyOptions, type IdConnection, type Meta, type Source, type WorkflowState } from "@planner/core";
 
-/** The item id as typed: "SHOP-14", "#1207", "1207", or already "jira:SHOP-14". Null when it can't be one. */
-export function parseItemRef(text: string): string | null {
+/**
+ * The item id as typed: "SHOP-14", "#1207", "1207", or already an id ("jira:work/SHOP-14", or the
+ * short "jira:SHOP-14" of before). Null when it can't be one. `connections` are the ones read
+ * (idConnectionsOf): a tool's own id is written with its tool's.
+ */
+export function parseItemRef(text: string, connections: readonly IdConnection[] = []): string | null {
   const value = text.trim();
-  if (/^\S+$/.test(value) && systemOfItemId(value)) return value;
+  if (/^\S+$/.test(value) && systemOfItemId(value)) return idNow(value, connections);
   // An id as its tool writes it: each tool says what its own looks like (core's tools/).
-  return typedItemId(value) ?? null;
+  return typedItemId(value, connections) ?? null;
 }
 
 export function canWrite(meta: Meta | undefined, system: Source): boolean {

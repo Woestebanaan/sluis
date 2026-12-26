@@ -42,7 +42,7 @@ describe("the seeded data", () => {
     const rows = await test.db.select().from(duplicateCandidates);
     expect(rows).toHaveLength(8);
     const confirmed = rows.filter((r) => r.decision === "same");
-    expect(confirmed.map((r) => r.pairId)).toEqual(["ado:1189~jira:SHOP-9"]);
+    expect(confirmed.map((r) => r.pairId)).toEqual(["ado:azureDevOps/1189~jira:jira/SHOP-9"]);
     expect(rows.every((r) => r.verdict === null)).toBe(true);
   });
 

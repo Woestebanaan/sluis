@@ -5,6 +5,7 @@
  * proposes go through saveDrafts (draft-store.ts), like mine.
  */
 import {
+  idConnectionsOf,
   AGENT_COMMENT_COUNT,
   AGENT_COMMENT_LIMIT,
   AGENT_DESCRIPTION_LIMIT,
@@ -247,6 +248,7 @@ export async function agentNames(db: Db, mine: readonly string[] = []): Promise<
     people: meta.people.map((person) => ({ id: person.id, name: person.name })),
     sprints: meta.sprints.map((sprint) => ({ id: sprint.id, name: sprint.name })),
     me: peopleWhoAreMe(meta.people, mine),
+    connections: idConnectionsOf(meta.projects),
   };
 }
 

@@ -5,12 +5,12 @@
  */
 import { API, details, expect, test, toast } from "./support";
 
-const PAIR = "ado:1231~jira:SHOP-14";
+const PAIR = "ado:azureDevOps/1231~jira:jira/SHOP-14";
 
 
 test("an item's details show the judge's verdict and reason, and 'Same work' links the pair here", async ({ page, request }) => {
   await request.post(`${API}/__test/verdict`, { data: { pairId: PAIR, verdict: "duplicate", confidence: 0.93, reason: "Both show the expected delivery date in the cart." } });
-  await page.goto("/views/list?focus=jira:SHOP-14");
+  await page.goto("/views/list?focus=jira:jira/SHOP-14");
   await details(page).getByRole("tab", { name: "Links" }).click();
   const pair = details(page).locator(`[data-pair="${PAIR}"]`);
   await expect(pair).toContainText("#1231");
@@ -28,9 +28,9 @@ test("an item's details show the judge's verdict and reason, and 'Same work' lin
 });
 
 test("'Same work' on two items of one tool drafts that tool's Duplicate link, which its toast applies", async ({ page, request }) => {
-  const pairId = "ado:1207~ado:1231";
+  const pairId = "ado:azureDevOps/1207~ado:azureDevOps/1231";
   await request.post(`${API}/__test/verdict`, { data: { pairId, verdict: "duplicate", confidence: 0.9, reason: "Both are about the same work." } });
-  await page.goto("/views/list?focus=ado:1231");
+  await page.goto("/views/list?focus=ado:azureDevOps/1231");
   await details(page).getByRole("tab", { name: "Links" }).click();
   await details(page).locator(`[data-pair="${pairId}"]`).getByRole("button", { name: "Same work" }).click();
 
@@ -48,9 +48,9 @@ test("'Same work' on two items of one tool drafts that tool's Duplicate link, wh
 });
 
 test("a link this app keeps between two items of one tool says so, and is drafted into the tool from beside it", async ({ page, request }) => {
-  const kept = await request.post(`${API}/__test/local-link`, { data: { from: "ado:1207", to: "ado:1231", type: "duplicates", source: { system: "app", rawType: "duplicates" } } });
+  const kept = await request.post(`${API}/__test/local-link`, { data: { from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1231", type: "duplicates", source: { system: "app", rawType: "duplicates" } } });
   expect(kept.ok()).toBe(true);
-  await page.goto("/views/list?focus=ado:1207");
+  await page.goto("/views/list?focus=ado:azureDevOps/1207");
   await details(page).getByRole("tab", { name: "Links" }).click();
   const links = details(page).getByRole("region", { name: "Links" });
   await expect(links).toContainText("Kept in this app, not in Azure DevOps");
@@ -66,7 +66,7 @@ test("a link this app keeps between two items of one tool says so, and is drafte
 
 test("'Scan for duplicates' shows the closest at once, then the judge's verdicts, and pairs it didn't suggest stay within reach", async ({ page, request }) => {
   await request.post(`${API}/__test/verdict`, { data: { pairId: PAIR, verdict: "different", confidence: 0.8, reason: "One shows the date, the other changes it." } });
-  await page.goto("/views/list?focus=jira:SHOP-14");
+  await page.goto("/views/list?focus=jira:jira/SHOP-14");
   await details(page).getByRole("tab", { name: "Links" }).click();
   const section = details(page).getByRole("region", { name: "Possible duplicates" });
   // The judge said different: not suggested, folded away, and still mine to decide.

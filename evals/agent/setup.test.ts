@@ -74,7 +74,7 @@ describe("what the evals start from", () => {
       const bugs = await api.count({ query: { kinds: ["bug"] }, groupBy: ["tool"] });
       expect("groups" in bugs && bugs.groups).toEqual([{ tool: "azure-devops", items: 2 }, { tool: "jira", items: 2 }, { tool: "github", items: 1 }]);
       expect(await api.proposeDrafts({ batchId: "bat_test", reason: "Asked for.", ops: [{ kind: "move", itemId: "gh:acme/storefront#12", boardId: "gh:acme/1", column: "Done" }] })).toMatchObject({ ok: true });
-      const link = { from: "gh:acme/storefront#18", to: "ado:1207", type: "duplicates" as const, source: { system: "app" as const, rawType: "duplicates" } };
+      const link = { from: "gh:acme/storefront#18", to: "ado:azureDevOps/1207", type: "duplicates" as const, source: { system: "app" as const, rawType: "duplicates" } };
       expect(await api.proposeDrafts({ batchId: "bat_test", reason: "The same work.", ops: [{ kind: "local-link", relation: link }] })).toMatchObject({ ok: true });
 
       // And a state that isn't one of the Project's Status options comes back in words, as for the other tools.

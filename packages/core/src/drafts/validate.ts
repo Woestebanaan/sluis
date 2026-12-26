@@ -6,6 +6,7 @@
  * Messages say what's wrong and what to use instead, in words the agent can act on.
  * Nothing here reaches a tool: the facts are what the last sync stored.
  */
+import { ITEM_ID_EXAMPLES_OR } from "../ids";
 import { TOOLS } from "../tools";
 import { listUpTo } from "../words";
 import { dayText, END_DATE_LABELS } from "../dates";
@@ -49,7 +50,7 @@ class Checker {
   item(id: string): string | null {
     if (isTempId(id)) return draftItemProblem(id);
     const item = this.facts.items.get(id);
-    if (!item) return `There's no item ${id}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.`;
+    if (!item) return `There's no item ${id}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.`;
     if (item.status === "removed") return `${id} is gone from ${SOURCE_LABELS[item.source.system]}, so it can't be changed.`;
     return null;
   }

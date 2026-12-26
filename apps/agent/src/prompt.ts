@@ -8,7 +8,7 @@
  * llama.cpp reuses its cached prefix. The memories come after the catalog and today's date is
  * its last line, since those change most often.
  */
-import { fieldRulesPrompt, knowledgePrompt, linkTypesInWords, listWords, SOURCE_LABELS, tellsToolsApart, TOOLS, toolsInWords, toolsToSpeakOf, type AgentMeta, type FieldAgentsResponse, type Source, type TerminalKinds } from "@planner/core";
+import { exampleItemId, fieldRulesPrompt, knowledgePrompt, linkTypesInWords, listWords, SOURCE_LABELS, tellsToolsApart, TOOLS, toolsInWords, toolsToSpeakOf, type AgentMeta, type FieldAgentsResponse, type Source, type TerminalKinds } from "@planner/core";
 
 /** The parts of the rules that follow the tools in use (rulesFor). */
 interface ToolWords {
@@ -99,8 +99,9 @@ Memories:
  * alone and says nothing of tools shown together. Every tool sluis knows while none is in use.
  */
 function rulesFor(inUse: readonly Source[]): string {
-  const tools = toolsToSpeakOf(inUse).map((tool) => TOOLS[tool]);
-  const examples = tools.map((tool) => ({ id: `${tool.id.prefix}:${tool.id.example}`, shown: tool.id.shown(tool.id.example), whose: `${tool.label} ${tool.words.item}` }));
+  const spoken = toolsToSpeakOf(inUse);
+  const tools = spoken.map((tool) => TOOLS[tool]);
+  const examples = spoken.map((name) => ({ id: exampleItemId(name), shown: TOOLS[name].id.shown(TOOLS[name].id.example), whose: `${TOOLS[name].label} ${TOOLS[name].words.item}` }));
   // What holds between tools is said while more than one is in use; what holds for one alone, while that one is.
   const between = tellsToolsApart(inUse) ? ["- The tools can't link to each other's items. A link between two tools' items is stored in this app; propose it like any other link."] : [];
   return rules({

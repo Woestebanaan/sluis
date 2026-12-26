@@ -116,7 +116,7 @@ test.describe("the background jobs on the Settings page", () => {
 
 test.describe("the activity", () => {
   test("says which job found a change in the tool, and who made it", async ({ page, request }) => {
-    expect((await request.post(`${API}/__test/synced-change`, { data: { itemId: "ado:1207", title: "Retry failed card payments twice", by: "Jan de Vries", job: "poll" } })).ok()).toBe(true);
+    expect((await request.post(`${API}/__test/synced-change`, { data: { itemId: "ado:azureDevOps/1207", title: "Retry failed card payments twice", by: "Jan de Vries", job: "poll" } })).ok()).toBe(true);
     await page.goto("/activity");
     const newest = page.getByRole("listitem").filter({ hasText: "Retry failed card payments twice" }).first();
     await expect(newest).toContainText("Changed in Azure DevOps by Jan de Vries");

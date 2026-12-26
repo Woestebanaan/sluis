@@ -84,7 +84,7 @@ describe("board mapping", () => {
 
   it("matches the prototype's move planning", () => {
     const board = buildBoard(items, placements, config, { groupBy: "none" });
-    const card = board.lanes[0]!.cells["todo"]!.find((c) => c.item.id === "jira:SHOP-14")!;
+    const card = board.lanes[0]!.cells["todo"]!.find((c) => c.item.id === "jira:jira/SHOP-14")!;
     expect(planMove(card, "review", config)).toEqual(baseline.planMove.ok);
     expect(planMove(card, "todo", config)).toEqual(baseline.planMove.noop);
     expect(planMove(card, "nope", config)).toEqual(baseline.planMove.blocked);

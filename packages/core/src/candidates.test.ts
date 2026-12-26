@@ -14,20 +14,20 @@ const with_ = (id: string, change: Partial<WorkItem> & { project?: string }) => 
 
 describe("compatibleKinds", () => {
   it("allows a story and a task only between projects, and a bug and a story anywhere", () => {
-    const story = get("jira:SHOP-14");
-    const task = get("jira:SHOP-21");
+    const story = get("jira:jira/SHOP-14");
+    const task = get("jira:jira/SHOP-21");
     expect(compatibleKinds(story, task)).toBe(false);
-    expect(compatibleKinds(story, with_("jira:SHOP-21", { project: "PAY" }))).toBe(true);
-    expect(compatibleKinds(story, get("jira:SHOP-18"))).toBe(true);
-    expect(compatibleKinds(get("jira:SHOP-1"), get("ado:140"))).toBe(true);
-    expect(compatibleKinds(get("jira:SHOP-1"), get("jira:SHOP-14"))).toBe(false);
+    expect(compatibleKinds(story, with_("jira:jira/SHOP-21", { project: "PAY" }))).toBe(true);
+    expect(compatibleKinds(story, get("jira:jira/SHOP-18"))).toBe(true);
+    expect(compatibleKinds(get("jira:jira/SHOP-1"), get("ado:azureDevOps/140"))).toBe(true);
+    expect(compatibleKinds(get("jira:jira/SHOP-1"), get("jira:jira/SHOP-14"))).toBe(false);
   });
 });
 
 describe("isAncestor", () => {
   it("follows parents up the tree", () => {
-    expect(isAncestor(items, "ado:100", "ado:1231")).toBe(true);
-    expect(isAncestor(items, "ado:1231", "ado:100")).toBe(false);
+    expect(isAncestor(items, "ado:azureDevOps/100", "ado:azureDevOps/1231")).toBe(true);
+    expect(isAncestor(items, "ado:azureDevOps/1231", "ado:azureDevOps/100")).toBe(false);
   });
 });
 
@@ -36,30 +36,30 @@ describe("selectCandidates", () => {
 
   it("keeps pairs within a project, within a tool and between tools, Jira first", () => {
     const candidates = selectCandidates(
-      found(["ado:1231", "jira:SHOP-14", { wordScore: 0.9, similarity: 0.93 }], ["jira:SHOP-18", "jira:SHOP-25", { similarity: 0.9 }]),
+      found(["ado:azureDevOps/1231", "jira:jira/SHOP-14", { wordScore: 0.9, similarity: 0.93 }], ["jira:jira/SHOP-18", "jira:jira/SHOP-25", { similarity: 0.9 }]),
       { items, relations: [], decided: new Set() },
     );
     expect(candidates).toEqual([
-      { pairId: pairKey("ado:1231", "jira:SHOP-14"), aId: "jira:SHOP-14", bId: "ado:1231", scope: "between-tools", status: "candidate", wordScore: 0.9, similarity: 0.93 },
-      { pairId: pairKey("jira:SHOP-18", "jira:SHOP-25"), aId: "jira:SHOP-18", bId: "jira:SHOP-25", scope: "same-project", status: "candidate", similarity: 0.9 },
+      { pairId: pairKey("ado:azureDevOps/1231", "jira:jira/SHOP-14"), aId: "jira:jira/SHOP-14", bId: "ado:azureDevOps/1231", scope: "between-tools", status: "candidate", wordScore: 0.9, similarity: 0.93 },
+      { pairId: pairKey("jira:jira/SHOP-18", "jira:jira/SHOP-25"), aId: "jira:jira/SHOP-18", bId: "jira:jira/SHOP-25", scope: "same-project", status: "candidate", similarity: 0.9 },
     ]);
   });
 
   it("never suggests an item with its own parent or child, links that mean different work, or decided pairs", () => {
     const candidates = selectCandidates(
       found(
-        ["ado:140", "ado:1231", { similarity: 0.95 }],
-        ["ado:100", "ado:140", { similarity: 0.95 }],
-        ["ado:1215", "ado:1207", { similarity: 0.95 }],
-        ["jira:SHOP-14", "ado:1231", { similarity: 0.95 }],
+        ["ado:azureDevOps/140", "ado:azureDevOps/1231", { similarity: 0.95 }],
+        ["ado:azureDevOps/100", "ado:azureDevOps/140", { similarity: 0.95 }],
+        ["ado:azureDevOps/1215", "ado:azureDevOps/1207", { similarity: 0.95 }],
+        ["jira:jira/SHOP-14", "ado:azureDevOps/1231", { similarity: 0.95 }],
       ),
-      { items, relations: sampleRelations, decided: new Set([pairKey("jira:SHOP-14", "ado:1231")]) },
+      { items, relations: sampleRelations, decided: new Set([pairKey("jira:jira/SHOP-14", "ado:azureDevOps/1231")]) },
     );
     expect(candidates).toEqual([]);
   });
 
   it("counts a pair the tool links as duplicates as confirmed", () => {
-    const [confirmed] = selectCandidates(found(["jira:SHOP-25", "jira:SHOP-18", { wordScore: 0.7 }]), { items, relations: sampleRelations, decided: new Set() });
+    const [confirmed] = selectCandidates(found(["jira:jira/SHOP-25", "jira:jira/SHOP-18", { wordScore: 0.7 }]), { items, relations: sampleRelations, decided: new Set() });
     expect(confirmed).toMatchObject({ status: "confirmed", scope: "same-project" });
   });
 });
@@ -67,10 +67,10 @@ describe("selectCandidates", () => {
 describe("the judge's input", () => {
   it("shows the item and its candidates labelled C1, C2, with my decisions as examples", () => {
     const prompt = judgePrompt(
-      { item: get("jira:SHOP-14"), parentTitle: "Checkout redesign", links: ["blocked by SHOP-15"] },
+      { item: get("jira:jira/SHOP-14"), parentTitle: "Checkout redesign", links: ["blocked by SHOP-15"] },
       [
-        { item: get("ado:1231"), parentTitle: "Checkout revamp", links: [] },
-        { item: get("jira:SHOP-18"), links: [] },
+        { item: get("ado:azureDevOps/1231"), parentTitle: "Checkout revamp", links: [] },
+        { item: get("jira:jira/SHOP-18"), links: [] },
       ],
       [{ a: "Add iDEAL", b: "Add Bancontact", decision: "different" }],
     );
@@ -80,7 +80,7 @@ describe("the judge's input", () => {
     expect(prompt).toContain("C2: Jira");
     expect(prompt).toContain("Linked to: blocked by SHOP-15");
     expect(prompt).toMatch(/For each candidate, C1 to C2: is it the same work as the item\?$/);
-    expect(embeddingText(get("jira:SHOP-14"), "Checkout redesign")).toBe("story: Show the delivery date on the cart page\nPart of: Checkout redesign");
+    expect(embeddingText(get("jira:jira/SHOP-14"), "Checkout redesign")).toBe("story: Show the delivery date on the cart page\nPart of: Checkout redesign");
   });
 
   it("is told of every tool an item can be from (M34)", () => {
@@ -122,10 +122,10 @@ describe("the judge's answer", () => {
         { candidate: "C2", verdict: "different", confidence: 0.1 },
       ],
     });
-    expect(verdictsOf(answer, ["ado:1", "ado:2", "ado:3"])).toEqual(
+    expect(verdictsOf(answer, ["ado:azureDevOps/1", "ado:azureDevOps/2", "ado:azureDevOps/3"])).toEqual(
       new Map([
-        ["ado:2", { verdict: "duplicate", confidence: 0.95, reason: "Same page, same date." }],
-        ["ado:1", { verdict: "different", confidence: 0.9, reason: "" }],
+        ["ado:azureDevOps/2", { verdict: "duplicate", confidence: 0.95, reason: "Same page, same date." }],
+        ["ado:azureDevOps/1", { verdict: "different", confidence: 0.9, reason: "" }],
       ]),
     );
   });

@@ -7,8 +7,8 @@ const report = (fields: Partial<typeof EMPTY_REPORT>) => ({ ...EMPTY_REPORT, ...
 const meta: Meta = {
   tools: ["jira"],
   projects: [
-    { source: "jira", key: "SHOP", types: [], lastPollAt: "2026-12-11T09:00:00.000Z", lastFullAt: null, lastError: null },
-    { source: "jira", key: "OPS", types: [], lastPollAt: "2026-12-11T09:10:00.000Z", lastFullAt: null, lastError: "Jira answered 401: the read token was refused." },
+    { source: "jira", connection: "jira", key: "SHOP", types: [], lastPollAt: "2026-12-11T09:00:00.000Z", lastFullAt: null, lastError: null },
+    { source: "jira", connection: "jira", key: "OPS", types: [], lastPollAt: "2026-12-11T09:10:00.000Z", lastFullAt: null, lastError: "Jira answered 401: the read token was refused." },
   ],
   boards: [],
   sprints: [],

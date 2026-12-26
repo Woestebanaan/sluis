@@ -4,7 +4,7 @@
  * (PLAN.md milestone 28).
  */
 import type { ToolReader } from "@planner/connectors";
-import { myIdsOf, type PersonSighting, type Source } from "@planner/core";
+import { myIdsOf, SOURCE_SLOT, type PersonSighting, type Source } from "@planner/core";
 import { people, readFound, type Connection } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +24,7 @@ afterEach(async () => {
 function reader(system: Source, answer: { person?: PersonSighting; fails?: boolean }): ToolReader & { asked: number } {
   const fake = {
     system,
+    connection: SOURCE_SLOT[system],
     projects: ["P"],
     asked: 0,
     async *readItems() {},

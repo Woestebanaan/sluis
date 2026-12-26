@@ -203,6 +203,16 @@ sluis (0.56.0) doesn't know" (in the app's window, with the log's last lines). E
 An older version that knows every migration the database ran opens it without any of this: going
 back across a release that changed nothing in the database just works.
 
+**The update that puts a connection in every id (PLAN.md M40) reads the tools again.** After it
+the app is empty until its first full sync is done: the items, their links, the boards and the
+sprints were emptied and are read again, under ids that say their connection
+(`jira:jira/SHOP-14` where it was `jira:SHOP-14`). My drafts, the applied changes, this app's own
+links, my decisions on duplicates, the chats and the memories are kept. Gone for good are the
+versions kept of each item, which the tools can't give back: what changed in the tools shows in
+the activity from that sync on, and what I applied from here stays. The embeddings are made again
+while AI is on. To have the versions, keep the copy
+(`data-before-…`) and the version before.
+
 **"Couldn't keep a copy … so nothing in it was changed".** The copy needs as much room as the data
 folder takes, beside it. Make room, or check that sluis may write in the folder that holds the
 data folder, and start sluis again. Nothing was migrated, so the version before still opens it.

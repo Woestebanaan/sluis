@@ -12,7 +12,7 @@ describe("what a model writes where it means nothing", () => {
     const schema = z.strictObject({ match: said(z.enum(["any", "all"])), id: said(z.string().min(3)) });
     expect(schema.parse({ match: '""', id: "None" })).toEqual({});
     expect(schema.parse({})).toEqual({});
-    expect(schema.parse({ match: "all", id: "jira:SHOP-14" })).toEqual({ match: "all", id: "jira:SHOP-14" });
+    expect(schema.parse({ match: "all", id: "jira:jira/SHOP-14" })).toEqual({ match: "all", id: "jira:jira/SHOP-14" });
     expect(schema.safeParse({ match: "every" }).success).toBe(false);
     expect(schema.safeParse({ id: "x" }).success).toBe(false);
   });
@@ -66,8 +66,8 @@ describe("the query as a model writes it", () => {
   });
 
   it("keeps a neighborhood that has an item in the middle, and a where as it was written", () => {
-    const query = modelQuery(modelQuerySchema.parse({ around: { id: "jira:SHOP-14", depth: 2, links: ["blocks"] }, where: " blocked = yes " }));
-    expect(query).toEqual({ around: { id: "jira:SHOP-14", depth: 2, links: ["blocks"] }, where: "blocked = yes" });
+    const query = modelQuery(modelQuerySchema.parse({ around: { id: "jira:jira/SHOP-14", depth: 2, links: ["blocks"] }, where: " blocked = yes " }));
+    expect(query).toEqual({ around: { id: "jira:jira/SHOP-14", depth: 2, links: ["blocks"] }, where: "blocked = yes" });
   });
 
   it("shows a model no field as required, and tag matching as any or all", () => {

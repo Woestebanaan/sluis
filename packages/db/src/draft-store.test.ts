@@ -36,7 +36,7 @@ afterEach(async () => {
   await connection.close();
 });
 
-const shop14 = sampleItems.find((item) => item.id === "jira:SHOP-14")!;
+const shop14 = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!;
 
 async function draftTitle(title: string, author: "me" | "agent" = "me", batchId?: string) {
   const saved = await saveDrafts(db(), { author, drafts: [{ op: { kind: "update", itemId: shop14.id, fields: { title } }, reason: "Clearer." }], ...(batchId ? { batchId } : {}) }, clock);
@@ -56,7 +56,7 @@ describe("saveDrafts", () => {
         summary: "Tidy SHOP-14",
         drafts: [
           { op: { kind: "update", itemId: shop14.id, fields: { title: "Delivery date in the cart" } }, reason: " Shorter. " },
-          { op: { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Stored cards", parentId: "jira:SHOP-1" } } },
+          { op: { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Stored cards", parentId: "jira:jira/SHOP-1" } } },
         ],
       },
       clock,
@@ -155,7 +155,7 @@ describe("editDraft", () => {
     expect(edited).toMatchObject({ ok: true, value: { reason: "Started.", op: { fields: { title: "Better", state: "In Progress" } } } });
 
     expect(await editDraft(db(), id, { op: { kind: "update", itemId: shop14.id, fields: { state: "Shipped" } } })).toMatchObject({ ok: false, status: 400 });
-    expect(await editDraft(db(), id, { op: { kind: "update", itemId: "jira:SHOP-15", fields: { title: "x" } } })).toMatchObject({
+    expect(await editDraft(db(), id, { op: { kind: "update", itemId: "jira:jira/SHOP-15", fields: { title: "x" } } })).toMatchObject({
       ok: false,
       error: "An edit can't move a draft to another item. Discard it and make a new one.",
     });

@@ -17,6 +17,7 @@ import {
   LIST_GROUP_FIELDS,
   LIST_PAGE,
   LIST_RANK_LIMIT,
+  externalIdOf,
   LIST_ROW_LIMIT,
   PRIORITY_LABELS,
   SOURCE_LABELS,
@@ -194,7 +195,7 @@ const columns = column.columns([
   column.accessor((item) => item.labels.join(", "), { id: "labels", header: () => <ColumnName id="labels" />, size: 180, sortFn: "text", enableGrouping: false, cell: ({ row }) => <TagsCell item={row.original} /> }),
   column.accessor((item) => item.source.project, { id: "project", header: "Project", size: 120, sortFn: "text" }),
   column.accessor((item) => SOURCE_LABELS[item.source.system], { id: "tool", header: "Tool", size: 110, sortFn: "text" }),
-  column.accessor("parentId", { id: "parent", header: "Parent", size: 130, sortFn: "text", enableGrouping: true, cell: ({ row }) => row.original.parentId?.split(":").slice(1).join(":") ?? NONE }),
+  column.accessor("parentId", { id: "parent", header: "Parent", size: 130, sortFn: "text", enableGrouping: true, cell: ({ row }) => (row.original.parentId ? externalIdOf(row.original.parentId) : NONE) }),
   column.accessor((item) => new Date(item.updatedAt), {
     id: "updated",
     header: "Updated",

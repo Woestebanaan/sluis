@@ -70,14 +70,14 @@ export interface SyncSummary {
 }
 
 /**
- * One reader of a project at a time in this process. A poll and a nightly sync could
+ * One reader of a connection's project at a time in this process. A poll and a nightly sync could
  * otherwise move the cursor past each other. The worker runs once, in the app's own
  * process, and running a job twice leaves the same rows.
  */
 const busyProjects = new Set<string>();
 
-async function withProject<T>(source: Source, project: string, onBusy: () => T, run: () => Promise<T>): Promise<T> {
-  const key = `${source}/${project}`;
+async function withProject<T>(connection: string, project: string, onBusy: () => T, run: () => Promise<T>): Promise<T> {
+  const key = `${connection}/${project}`;
   if (busyProjects.has(key)) return onBusy();
   busyProjects.add(key);
   try {
@@ -152,7 +152,7 @@ async function readInto(
   let queriedAt: number | undefined;
 
   for await (const page of reader.readItems(project, since)) {
-    const upserted = await upsertSyncedItems(deps.db, page.items, now(), options.job);
+    const upserted = await upsertSyncedItems(deps.db, page.items, now(), options.job, reader.connection);
     if (options.notify) {
       const byId = new Map(page.items.map((item) => [item.workItem.id, item]));
       const stored = upserted.observations.flatMap((before) => {
@@ -219,11 +219,11 @@ async function syncProjects(deps: JobDeps, job: "poll" | "full"): Promise<Projec
     for (const project of reader.projects) {
       projects.push(
         await withProject<ProjectResult>(
-          reader.system,
+          reader.connection,
           project,
           () => ({ ...emptyResult(reader.system, project), busy: true }),
           async () => {
-            const state = await readSyncState(deps.db, reader.system, project);
+            const state = await readSyncState(deps.db, reader.connection, project);
             const since = !full && state?.cursor ? new Date(state.cursor) : null;
             const seen = new Set<string>();
             const spotted: NotifyJob[] = [];
@@ -232,18 +232,18 @@ async function syncProjects(deps: JobDeps, job: "poll" | "full"): Promise<Projec
               const { cursor, ...result } = await readInto(deps, reader, project, since, { job, ...(full ? { onItem: (id: string) => seen.add(id) } : {}), notify: Boolean(state?.cursor), spotted });
 
               if (full) {
-                if (seen.size === 0 && (await countActiveItems(deps.db, reader.system, project)) > 0) {
+                if (seen.size === 0 && (await countActiveItems(deps.db, reader.connection, project)) > 0) {
                   throw new Error(
                     `The read of ${project} found nothing, but we hold items for it, so nothing was marked removed. Check that the token can still see this project.`,
                   );
                 }
                 // Finished items the read left out are old, not deleted: forgotten rather than marked removed.
-                if (reader.doneDays !== undefined) result.forgotten = (await forgetUnseenFinished(deps.db, { source: reader.system, project, seenIds: seen })).length;
-                result.removed = (await markMissingRemoved(deps.db, { source: reader.system, project, seenIds: seen, now: now() })).length;
+                if (reader.doneDays !== undefined) result.forgotten = (await forgetUnseenFinished(deps.db, { connection: reader.connection, project, seenIds: seen })).length;
+                result.removed = (await markMissingRemoved(deps.db, { connection: reader.connection, project, seenIds: seen, now: now() })).length;
               }
 
               const nextCursor = advanced(state?.cursor, cursor);
-              await saveSyncState(deps.db, reader.system, project, {
+              await saveSyncState(deps.db, { source: reader.system, connection: reader.connection }, project, {
                 ...(nextCursor ? { cursor: nextCursor } : {}),
                 ...(full ? { lastFullAt: now() } : {}),
                 lastPollAt: now(),
@@ -253,7 +253,7 @@ async function syncProjects(deps: JobDeps, job: "poll" | "full"): Promise<Projec
             } catch (error) {
               const message = safeErrorText(error);
               // A poll that failed still ran; a full sync that failed keeps when the last one ran.
-              await saveSyncState(deps.db, reader.system, project, { ...(full ? {} : { lastPollAt: now() }), lastError: message });
+              await saveSyncState(deps.db, { source: reader.system, connection: reader.connection }, project, { ...(full ? {} : { lastPollAt: now() }), lastError: message });
               return { ...emptyResult(reader.system, project), error: message, notifications: spotted };
             }
           },
@@ -287,8 +287,8 @@ export async function syncFull(deps: JobDeps): Promise<SyncSummary> {
     try {
       const catalog = await reader.readCatalog();
       catalogErrors.push(...catalog.errors);
-      await saveSprintsAndTypes(deps.db, catalog);
-      await saveBoards(deps.db, reader.system, catalog.boards, { complete: catalog.boardsComplete });
+      await saveSprintsAndTypes(deps.db, reader.connection, catalog);
+      await saveBoards(deps.db, reader.connection, catalog.boards, { complete: catalog.boardsComplete });
     } catch (error) {
       catalogErrors.push(`Couldn't refresh boards and types for ${reader.system}: ${safeErrorText(error)}`);
     }
@@ -309,10 +309,10 @@ export async function syncFull(deps: JobDeps): Promise<SyncSummary> {
 export async function rebuildPlacements(deps: Pick<JobDeps, "db" | "readers">): Promise<{ boards: number; placements: number }> {
   let boardCount = 0;
   let placementCount = 0;
-  for (const source of new Set(deps.readers.map((reader) => reader.system))) {
-    for (const board of await readBoards(deps.db, source)) {
+  for (const connection of new Set(deps.readers.map((reader) => reader.connection))) {
+    for (const board of await readBoards(deps.db, connection)) {
       const plan = placementPlan(board);
-      const rows = await readRawValues(deps.db, { source, projects: plan.projects, paths: plan.paths });
+      const rows = await readRawValues(deps.db, { connection, projects: plan.projects, paths: plan.paths });
       const placements = rows.flatMap((row) => plan.toPlacement(row.id, row.values) ?? []);
       await replacePlacements(deps.db, board.id, placements);
       boardCount++;

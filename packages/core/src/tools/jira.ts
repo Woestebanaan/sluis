@@ -6,6 +6,7 @@ export const jira: ToolDescription = {
   order: 0,
   id: {
     prefix: "jira",
+    ofConnection: true,
     shown: (externalId) => externalId,
     example: "SHOP-14",
     // A key, in whatever case: "shop-14" is SHOP-14.

@@ -174,16 +174,16 @@ const toolNames = (request: Record<string, unknown>): string[] =>
 const ITEM = /\b([A-Z][A-Z0-9]+-\d+)\b|#(\d+)/;
 const itemIdIn = (text: string): string | undefined => {
   const match = ITEM.exec(text);
-  return match ? (match[1] ? `jira:${match[1]}` : `ado:${match[2]}`) : undefined;
+  return match ? (match[1] ? `jira:jira/${match[1]}` : `ado:azureDevOps/${match[2]}`) : undefined;
 };
 /** Every item a text names, in its order. */
-const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.source, "g"))].map((match) => (match[1] ? `jira:${match[1]}` : `ado:${match[2]}`));
+const itemIdsIn = (text: string): string[] => [...text.matchAll(new RegExp(ITEM.source, "g"))].map((match) => (match[1] ? `jira:jira/${match[1]}` : `ado:azureDevOps/${match[2]}`));
 
 /**
  * The script the end-to-end tests use. A title request answers with the description's first
  * sentence; a description to improve comes back with "teh" spelled right, a capital at the start
  * and a full stop at the end; the New item dialog's first description is "## What to do" with
- * the title and the notes after it, each as a sentence. "Make jira:SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
+ * the title and the notes after it, each as a sentence. "Make jira:jira/SHOP-1 the parent of new:dft_…" changes that draft. "Draft SHOP-14 to In Progress" drafts a state
  * change, "Open the board" opens the board, "What am I looking at?" repeats the note on
  * what's on screen, "List my items" answers with item ids and a link into the app, "Remember
  * for title: Titles are in Dutch." proposes that for the title's memory and "Forget number 1 of
@@ -401,7 +401,7 @@ export const defaultScript: FakeScript = (messages, request) => {
   }
   if (/^list my items\b/i.test(question)) {
     return {
-      text: "Two of yours:\n\n* SHOP-14 — Show the delivery date on the cart page\n* #1220 — Upgrade the payment SDK to version 5\n\nBoth sit under [the graph at SHOP-1](/views/graph?focus=jira:SHOP-1). Not items: UTF-8, `#1207`. In GitHub: acme/storefront#12.",
+      text: "Two of yours:\n\n* SHOP-14 — Show the delivery date on the cart page\n* #1220 — Upgrade the payment SDK to version 5\n\nBoth sit under [the graph at SHOP-1](/views/graph?focus=jira:jira/SHOP-1). Not items: UTF-8, `#1207`. In GitHub: acme/storefront#12.",
     };
   }
   // This app's own settings (PLAN.md M33): read, a section or all of them, one opened at its row, and a change proposed.

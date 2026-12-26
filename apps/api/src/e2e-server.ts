@@ -45,6 +45,7 @@ import {
   SETTINGS_FILE_SHAPE,
   settingsFileOf,
   SKILLS_FOLDER,
+  SOURCE_SLOT,
   versionJobSchema,
   type ItemScan,
   type JobKey,
@@ -194,10 +195,10 @@ async function prepare(database: Db): Promise<void> {
   await database
     .update(workItems)
     .set({ description: "## Notes\n\nWrap the price in a <tag> first.\n\n<script>window.hacked = true</script>\n\n[A link](https://example.com/docs) and [a bad one](javascript:window.hacked=true)." })
-    .where(eq(workItems.id, "jira:SHOP-14"));
+    .where(eq(workItems.id, "jira:jira/SHOP-14"));
   const lastPollAt = new Date(Date.now() - 3 * 60_000);
-  await saveSyncState(database, "jira", "SHOP", { lastPollAt, lastError: null });
-  await saveSyncState(database, "azure-devops", "Phoenix", { lastPollAt, lastError: null });
+  await saveSyncState(database, { source: "jira", connection: SOURCE_SLOT.jira }, "SHOP", { lastPollAt, lastError: null });
+  await saveSyncState(database, { source: "azure-devops", connection: SOURCE_SLOT["azure-devops"] }, "Phoenix", { lastPollAt, lastError: null });
   // Runs as the worker records them: the last sync of changes, last night's full sync, this morning's check.
   const ran = async (queue: string, startedAt: Date, seconds: number, summary: string) => {
     const id = await startJobRun(database, queue, startedAt);
@@ -219,7 +220,7 @@ await listen(PLANNER_EVENTS_CHANNEL, (payload) => {
 const sync: SyncRequester = {
   requestSync: async () => {
     setTimeout(() => {
-      void saveSyncState(db, "jira", "SHOP", { lastPollAt: new Date() }).then(() => events.publish({ type: "sync.finished", changed: true }));
+      void saveSyncState(db, { source: "jira", connection: SOURCE_SLOT.jira }, "SHOP", { lastPollAt: new Date() }).then(() => events.publish({ type: "sync.finished", changed: true }));
     }, 300);
     return "queued";
   },

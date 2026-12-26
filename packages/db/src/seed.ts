@@ -6,7 +6,7 @@
  * sample data only: nothing runs it on a data folder, and it only ever replaces rows with the
  * sample's own ids. Running it twice is safe.
  */
-import { normalizeRelation, pairScope, type BoardConfig, type Kind, type NativeBoard, type TypeSnapshot, type WorkflowState } from "@planner/core";
+import { normalizeRelation, pairScope, SOURCE_SLOT, type BoardConfig, type Kind, type NativeBoard, type TypeSnapshot, type WorkflowState } from "@planner/core";
 import { sampleAttachments, sampleComments, sampleConfig, sampleDuplicates, samplePeople, samplePlacements, sampleRelations, sampleItems, sampleSprints } from "@planner/core/sample";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db } from "./client";
@@ -121,10 +121,10 @@ export async function seedSampleData(db: Db): Promise<SeedCounts> {
     await tx
       .delete(workItemTypes)
       .where(or(and(eq(workItemTypes.source, "jira"), eq(workItemTypes.project, "SHOP")), and(eq(workItemTypes.source, "azure-devops"), eq(workItemTypes.project, "Phoenix"))));
-    await tx.insert(workItemTypes).values(sampleTypes.map((type) => ({ ...type })));
+    await tx.insert(workItemTypes).values(sampleTypes.map((type) => ({ ...type, connection: SOURCE_SLOT[type.source] })));
     // Sprints with dates, for the Planning view's bands and the item its sprint plans (PLAN.md M20).
     await upsertSprints(tx, sampleSprints);
-    await tx.insert(workItems).values(sampleItems.map(itemToRow));
+    await tx.insert(workItems).values(sampleItems.map((item) => itemToRow(item, SOURCE_SLOT[item.source.system])));
     await tx.insert(workItemVersions).values(
       sampleItems.map((item) => ({
         itemId: item.id,
@@ -139,6 +139,7 @@ export async function seedSampleData(db: Db): Promise<SeedCounts> {
       sampleConfig.boards.map((board) => ({
         id: board.id,
         source: board.system,
+        connection: SOURCE_SLOT[board.system],
         name: board.name,
         config: sampleBoardConfig(board),
       })),

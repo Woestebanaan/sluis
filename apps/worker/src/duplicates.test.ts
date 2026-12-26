@@ -52,7 +52,7 @@ describe("embeddings.update", () => {
     // Nothing changed: nothing is read again.
     expect(await updateEmbeddings({ db, embed, model: MODEL })).toEqual({ embedded: 0, unchanged: 0, dropped: 0 });
     expect(calls).toBe(first.embedded);
-    const [row] = await db.select().from(embeddings).where(eq(embeddings.itemId, "jira:SHOP-14"));
+    const [row] = await db.select().from(embeddings).where(eq(embeddings.itemId, "jira:jira/SHOP-14"));
     expect(row?.vector).toHaveLength(EMBEDDING_DIMENSIONS);
   });
 
@@ -62,7 +62,7 @@ describe("embeddings.update", () => {
       await db.delete(embeddings);
       const embed: Embed = async (texts) => texts.map((_, index) => Array.from({ length: width }, (__, i) => (i === index % 4 ? 2 : 0.01)));
       expect((await updateEmbeddings({ db, embed, model: `width-${width}` })).embedded).toBeGreaterThan(20);
-      const [row] = await db.select().from(embeddings).where(eq(embeddings.itemId, "jira:SHOP-14"));
+      const [row] = await db.select().from(embeddings).where(eq(embeddings.itemId, "jira:jira/SHOP-14"));
       expect(row?.vector).toHaveLength(EMBEDDING_DIMENSIONS);
     }
   });
@@ -96,22 +96,22 @@ describe("embeddings.update", () => {
     const vectorOf = async (id: string) => (await db.select().from(embeddings).where(eq(embeddings.itemId, id)))[0];
 
     // A new revision with the same text, such as another state: checked, and its vector kept.
-    const before = await vectorOf("jira:SHOP-14");
-    await db.update(workItems).set({ revision: "r-state", state: "In Progress" }).where(eq(workItems.id, "jira:SHOP-14"));
+    const before = await vectorOf("jira:jira/SHOP-14");
+    await db.update(workItems).set({ revision: "r-state", state: "In Progress" }).where(eq(workItems.id, "jira:jira/SHOP-14"));
     expect(await updateEmbeddings({ db, embed, model: MODEL })).toEqual({ embedded: 0, unchanged: 1, dropped: 0 });
-    expect((await vectorOf("jira:SHOP-14"))?.embeddedAt).toEqual(before?.embeddedAt);
+    expect((await vectorOf("jira:jira/SHOP-14"))?.embeddedAt).toEqual(before?.embeddedAt);
 
     // A new title embeds the item, and its children, whose text names their parent.
-    await db.update(workItems).set({ revision: "r-title", title: "Checkout, redesigned" }).where(eq(workItems.id, "jira:SHOP-1"));
+    await db.update(workItems).set({ revision: "r-title", title: "Checkout, redesigned" }).where(eq(workItems.id, "jira:jira/SHOP-1"));
     const renamed = await updateEmbeddings({ db, embed, model: MODEL });
     expect(texts.some((text) => text.startsWith("epic: Checkout, redesigned"))).toBe(true);
     expect(texts.some((text) => text.includes("Part of: Checkout, redesigned"))).toBe(true);
     expect(renamed.embedded).toBe(texts.length);
 
     // Done: no longer anyone's neighbour.
-    await db.update(workItems).set({ revision: "r-done", status: "done", state: "Done" }).where(eq(workItems.id, "jira:SHOP-14"));
+    await db.update(workItems).set({ revision: "r-done", status: "done", state: "Done" }).where(eq(workItems.id, "jira:jira/SHOP-14"));
     expect((await updateEmbeddings({ db, embed, model: MODEL })).dropped).toBe(1);
-    expect(await vectorOf("jira:SHOP-14")).toBeUndefined();
+    expect(await vectorOf("jira:jira/SHOP-14")).toBeUndefined();
   });
 });
 
@@ -156,14 +156,14 @@ describe("duplicates.scan-item", () => {
   it("finds the closest by meaning and words, shows them before the judge, then judges them in one call", async () => {
     await updateEmbeddings({ db, embed: fakeEmbed, model: MODEL });
     const order: string[] = [];
-    const { judge, asked } = fakeJudge([await titleOf("ado:1231")]);
+    const { judge, asked } = fakeJudge([await titleOf("ado:azureDevOps/1231")]);
     const scan = await scanItem({
       db,
-      itemId: "jira:SHOP-14",
+      itemId: "jira:jira/SHOP-14",
       embed: fakeEmbed,
       embeddingModel: MODEL,
       judge: async (prompt, count) => {
-        order.push(`judge, ${(await pairsOf("jira:SHOP-14")).length} pairs stored`);
+        order.push(`judge, ${(await pairsOf("jira:jira/SHOP-14")).length} pairs stored`);
         return judge(prompt, count);
       },
       judgeModel: "qwen",
@@ -175,46 +175,46 @@ describe("duplicates.scan-item", () => {
     expect(order).toEqual(["found", `judge, ${scan.found} pairs stored`]);
     expect(scan).toMatchObject({ embedded: false, judged: asked[0]!.count, unchanged: false });
 
-    const pair = (await pairsOf("jira:SHOP-14")).find((row) => row.pairId === pairKey("jira:SHOP-14", "ado:1231"));
+    const pair = (await pairsOf("jira:jira/SHOP-14")).find((row) => row.pairId === pairKey("jira:jira/SHOP-14", "ado:azureDevOps/1231"));
     expect(pair).toMatchObject({ verdict: "duplicate", confidence: 0.9, reason: "The same page and the same date.", scope: "between-tools" });
     expect(pair?.similarity).toBeGreaterThan(0.5);
     // Everything else is judged too, without a reason: only a suggestion carries one.
-    const others = (await pairsOf("jira:SHOP-14")).filter((row) => row.pairId !== pair?.pairId && row.status === "candidate");
+    const others = (await pairsOf("jira:jira/SHOP-14")).filter((row) => row.pairId !== pair?.pairId && row.status === "candidate");
     expect(others.every((row) => row.verdict === "different" && row.reason === "")).toBe(true);
     // The details show it as a suggestion.
-    const detail = await readItemDetail(db, "jira:SHOP-14");
-    expect(detail?.candidates.find((candidate) => candidate.id === pairKey("jira:SHOP-14", "ado:1231"))?.status).toBe("suggested");
+    const detail = await readItemDetail(db, "jira:jira/SHOP-14");
+    expect(detail?.candidates.find((candidate) => candidate.id === pairKey("jira:jira/SHOP-14", "ado:azureDevOps/1231"))?.status).toBe("suggested");
   });
 
   it("keeps the verdicts when nothing changed, without asking the judge again", async () => {
     const { judge, asked } = fakeJudge([]);
-    const first = await scanItem({ db, itemId: "jira:SHOP-14", judge, judgeModel: "qwen" });
-    const again = await scanItem({ db, itemId: "jira:SHOP-14", judge, judgeModel: "qwen" });
+    const first = await scanItem({ db, itemId: "jira:jira/SHOP-14", judge, judgeModel: "qwen" });
+    const again = await scanItem({ db, itemId: "jira:jira/SHOP-14", judge, judgeModel: "qwen" });
     expect(asked).toHaveLength(1);
     expect(again).toMatchObject({ unchanged: true, judged: first.judged });
     // A changed item is judged again.
-    await db.update(workItems).set({ revision: "r-2", description: "Now with the carrier's name too." }).where(eq(workItems.id, "jira:SHOP-14"));
-    expect((await scanItem({ db, itemId: "jira:SHOP-14", judge, judgeModel: "qwen" })).unchanged).toBe(false);
+    await db.update(workItems).set({ revision: "r-2", description: "Now with the carrier's name too." }).where(eq(workItems.id, "jira:jira/SHOP-14"));
+    expect((await scanItem({ db, itemId: "jira:jira/SHOP-14", judge, judgeModel: "qwen" })).unchanged).toBe(false);
     expect(asked).toHaveLength(2);
   });
 
   it("records when it scanned the item and what it kept, also when its judge fails", async () => {
-    expect(await readItemScan(db, "jira:SHOP-14")).toBeUndefined();
+    expect(await readItemScan(db, "jira:jira/SHOP-14")).toBeUndefined();
     const at = new Date("2026-12-13T09:00:00.000Z");
-    const scan = await scanItem({ db, itemId: "jira:SHOP-14", now: () => at });
-    expect(await readItemScan(db, "jira:SHOP-14")).toEqual({ scannedAt: at, found: scan.found });
+    const scan = await scanItem({ db, itemId: "jira:jira/SHOP-14", now: () => at });
+    expect(await readItemScan(db, "jira:jira/SHOP-14")).toEqual({ scannedAt: at, found: scan.found });
     const later = new Date("2026-12-13T10:00:00.000Z");
     const failing: Judge = async () => {
       throw new Error("The chat model's server didn't answer.");
     };
-    await expect(scanItem({ db, itemId: "jira:SHOP-14", judge: failing, judgeModel: "qwen", now: () => later })).rejects.toThrow(ScanJudgeError);
-    expect((await readItemScan(db, "jira:SHOP-14"))?.scannedAt).toEqual(later);
+    await expect(scanItem({ db, itemId: "jira:jira/SHOP-14", judge: failing, judgeModel: "qwen", now: () => later })).rejects.toThrow(ScanJudgeError);
+    expect((await readItemScan(db, "jira:jira/SHOP-14"))?.scannedAt).toEqual(later);
   });
 
   it("compares words only without an embeddings model, and shows how alike the titles are without a judge", async () => {
-    const scan = await scanItem({ db, itemId: "jira:SHOP-14" });
+    const scan = await scanItem({ db, itemId: "jira:jira/SHOP-14" });
     expect(scan).toMatchObject({ embedded: false, judged: 0 });
-    const pair = (await pairsOf("jira:SHOP-14")).find((row) => row.pairId === pairKey("jira:SHOP-14", "ado:1231"));
+    const pair = (await pairsOf("jira:jira/SHOP-14")).find((row) => row.pairId === pairKey("jira:jira/SHOP-14", "ado:azureDevOps/1231"));
     expect(pair).toMatchObject({ verdict: null, similarity: null });
     expect(pair?.score).toBeGreaterThan(0.3);
   });
@@ -222,10 +222,10 @@ describe("duplicates.scan-item", () => {
   it("never pairs an item with its own parent or child, and counts a pair the tool links as duplicates as confirmed, without judging it", async () => {
     await updateEmbeddings({ db, embed: fakeEmbed, model: MODEL });
     const { judge, asked } = fakeJudge([]);
-    await scanItem({ db, itemId: "jira:SHOP-25", embed: fakeEmbed, embeddingModel: MODEL, judge, judgeModel: "qwen" });
-    const pairs = await pairsOf("jira:SHOP-25");
-    expect(pairs.find((row) => row.pairId === pairKey("jira:SHOP-25", "jira:SHOP-18"))).toMatchObject({ status: "confirmed", scope: "same-project", verdict: null });
-    expect(asked[0]?.prompt ?? "").not.toContain(`Title: ${await titleOf("jira:SHOP-18")}\n`);
+    await scanItem({ db, itemId: "jira:jira/SHOP-25", embed: fakeEmbed, embeddingModel: MODEL, judge, judgeModel: "qwen" });
+    const pairs = await pairsOf("jira:jira/SHOP-25");
+    expect(pairs.find((row) => row.pairId === pairKey("jira:jira/SHOP-25", "jira:jira/SHOP-18"))).toMatchObject({ status: "confirmed", scope: "same-project", verdict: null });
+    expect(asked[0]?.prompt ?? "").not.toContain(`Title: ${await titleOf("jira:jira/SHOP-18")}\n`);
     const items = new Map((await db.query.workItems.findMany()).map((item) => [item.id, item]));
     for (const row of pairs) {
       expect(items.get(row.aId)?.parentId, row.pairId).not.toBe(row.bId);
@@ -234,29 +234,29 @@ describe("duplicates.scan-item", () => {
   });
 
   it("replaces the item's undecided pairs with what it finds now, and keeps my decisions", async () => {
-    const stale = pairKey("jira:SHOP-14", "jira:SHOP-1");
-    const decided = pairKey("jira:SHOP-14", "jira:SHOP-23");
+    const stale = pairKey("jira:jira/SHOP-14", "jira:jira/SHOP-1");
+    const decided = pairKey("jira:jira/SHOP-14", "jira:jira/SHOP-23");
     await db.insert(duplicateCandidates).values([
-      { pairId: stale, aId: "jira:SHOP-1", bId: "jira:SHOP-14", score: 0.1 },
-      { pairId: decided, aId: "jira:SHOP-14", bId: "jira:SHOP-23", score: 0.1, decision: "different" },
+      { pairId: stale, aId: "jira:jira/SHOP-1", bId: "jira:jira/SHOP-14", score: 0.1 },
+      { pairId: decided, aId: "jira:jira/SHOP-14", bId: "jira:jira/SHOP-23", score: 0.1, decision: "different" },
     ]);
-    await scanItem({ db, itemId: "jira:SHOP-14" });
-    const ids = (await pairsOf("jira:SHOP-14")).map((row) => row.pairId);
+    await scanItem({ db, itemId: "jira:jira/SHOP-14" });
+    const ids = (await pairsOf("jira:jira/SHOP-14")).map((row) => row.pairId);
     expect(ids).not.toContain(stale);
     expect(ids).toContain(decided);
   });
 
   it("stores what it found when the judge doesn't answer, and says so", async () => {
     const failing: Judge = async () => Promise.reject(new Error("timeout"));
-    await expect(scanItem({ db, itemId: "jira:SHOP-14", judge: failing, judgeModel: "qwen" })).rejects.toThrow(ScanJudgeError);
-    await expect(scanItem({ db, itemId: "jira:SHOP-14", judge: failing, judgeModel: "qwen" })).rejects.toThrow(/closest items show without a verdict: timeout/);
-    expect((await pairsOf("jira:SHOP-14")).map((row) => row.pairId)).toContain(pairKey("jira:SHOP-14", "ado:1231"));
+    await expect(scanItem({ db, itemId: "jira:jira/SHOP-14", judge: failing, judgeModel: "qwen" })).rejects.toThrow(ScanJudgeError);
+    await expect(scanItem({ db, itemId: "jira:jira/SHOP-14", judge: failing, judgeModel: "qwen" })).rejects.toThrow(/closest items show without a verdict: timeout/);
+    expect((await pairsOf("jira:jira/SHOP-14")).map((row) => row.pairId)).toContain(pairKey("jira:jira/SHOP-14", "ado:azureDevOps/1231"));
   });
 
   it("refuses a done item, and one that's gone, saying why", async () => {
-    await expect(scanItem({ db, itemId: "jira:SHOP-9" })).rejects.toThrow(ScanItemError);
-    await expect(scanItem({ db, itemId: "jira:SHOP-9" })).rejects.toThrow(/is done/);
-    await expect(scanItem({ db, itemId: "jira:NOPE-1" })).rejects.toThrow(/isn't among the synced items/);
+    await expect(scanItem({ db, itemId: "jira:jira/SHOP-9" })).rejects.toThrow(ScanItemError);
+    await expect(scanItem({ db, itemId: "jira:jira/SHOP-9" })).rejects.toThrow(/is done/);
+    await expect(scanItem({ db, itemId: "jira:jira/NOPE-1" })).rejects.toThrow(/isn't among the synced items/);
   });
 });
 

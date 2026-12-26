@@ -6,6 +6,7 @@ export const github: ToolDescription = {
   order: 2,
   id: {
     prefix: "gh",
+    ofConnection: false,
     shown: (externalId) => externalId,
     example: "acme/shop#12",
     // An issue as GitHub writes it: its repository with its owner, and its number.

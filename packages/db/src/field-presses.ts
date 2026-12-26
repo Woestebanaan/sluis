@@ -15,6 +15,7 @@
  * Reads only. Nothing is stored here and no draft is made: a suggestion becomes one at my click.
  */
 import {
+  idNow,
   FIELD_AGENTS,
   displayId,
   editedOp,
@@ -158,7 +159,7 @@ async function draftProblem(db: Db, field: SuggestedField, press: Pressed, field
 export async function checkFieldValue(db: Db, field: SuggestedField, subject: FieldPressSubject, value: unknown): Promise<{ ok: true; value: FieldCheck } | Refused> {
   const press = await pressed(db, field, subject);
   if (!press.ok) return press;
-  const parent = field === "parentId" && typeof value === "string" && !isTempId(value.trim()) ? await itemById(db, value.trim()) : null;
+  const parent = field === "parentId" && typeof value === "string" && !isTempId(value.trim()) ? await itemById(db, idNow(value.trim())) : null;
   const suggestion = suggestionOf(field, value, { ...press.facts, parent });
   if (!suggestion.ok || suggestion.same) return { ok: true, value: suggestion };
   const problem = await draftProblem(db, field, press, suggestion.fields);

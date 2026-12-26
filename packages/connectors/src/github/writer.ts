@@ -21,6 +21,8 @@ import { githubCommentSchema, mapGithubComments, NO_STATUS, NO_TYPE, parseIssueR
 import { createGithubReader, GITHUB_API, GITHUB_HEADERS } from "./reader";
 
 export interface GithubWriterOptions {
+  /** The connection it writes to, by its name: an item it reads back says it in its id. */
+  connection: string;
   token: string;
   /** The Projects, each as its owner and number. An issue in none of them reads as gone, as it does for the sync. */
   projects: readonly string[];
@@ -74,6 +76,7 @@ export function createGithubWriter(options: GithubWriterOptions): ToolWriter {
   const limit = createLimiter(1);
 
   const reader = createGithubReader({
+    connection: options.connection,
     token: options.token,
     projects: options.projects,
     mapping: options.mapping,
@@ -202,6 +205,7 @@ export function createGithubWriter(options: GithubWriterOptions): ToolWriter {
 
   return {
     system: "github",
+    connection: options.connection,
 
     readItem: (externalId) => reader.readItem(externalId),
 

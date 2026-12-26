@@ -19,7 +19,7 @@ export async function compareCounts(db: Db, readers: readonly ToolReader[]): Pro
   const rows: CountRow[] = [];
   for (const reader of readers) {
     for (const project of reader.projects) {
-      const [tool, database] = await Promise.all([reader.countByType(project), countItemsByType(db, reader.system, project)]);
+      const [tool, database] = await Promise.all([reader.countByType(project), countItemsByType(db, reader.connection, project)]);
       for (const type of [...new Set([...Object.keys(tool), ...Object.keys(database)])].sort()) {
         rows.push({ source: reader.system, project, type, tool: tool[type] ?? 0, database: database[type] ?? 0 });
       }

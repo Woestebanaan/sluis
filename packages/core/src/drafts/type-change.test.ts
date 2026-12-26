@@ -20,8 +20,8 @@ const jiraTypes = [
   { name: "Bug", states: states(["To Do", "todo"], ["In Progress", "in_progress"], ["Done", "done"]) },
 ];
 
-const adoStory = sampleItems.find((item) => item.id === "ado:1207")!; // User Story, Active
-const jiraStory = sampleItems.find((item) => item.id === "jira:SHOP-14")!; // Story, To Do
+const adoStory = sampleItems.find((item) => item.id === "ado:azureDevOps/1207")!; // User Story, Active
+const jiraStory = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!; // Story, To Do
 const inReview: WorkItem = { ...jiraStory, status: "in_progress", source: { ...jiraStory.source, state: "In Review" } };
 
 describe("stateForNewType", () => {

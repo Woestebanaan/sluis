@@ -97,14 +97,14 @@ describe("arrows", () => {
 });
 
 describe("sprint strips", () => {
-  const sprint = (id: string, source: "jira" | "azure-devops", start: string | null, end: string | null) => ({ id, source, name: id.split(/[\\:]/).at(-1)!, start, end, state: null });
+  const sprint = (id: string, source: "jira" | "azure-devops", start: string | null, end: string | null) => ({ id, source, name: id.split(/[\\:/]/).at(-1)!, start, end, state: null });
   const sprints = [
-    sprint("jira:37", "jira", "2026-02-02T08:00:00.000Z", "2026-02-13T16:00:00.000Z"),
-    sprint("jira:38", "jira", null, null),
-    sprint("ado:Phoenix\\Release 1", "azure-devops", "2026-01-05T00:00:00.000Z", "2026-03-27T00:00:00.000Z"),
-    sprint("ado:Phoenix\\Release 1\\Sprint 2", "azure-devops", "2026-02-16T00:00:00.000Z", "2026-02-27T00:00:00.000Z"),
-    sprint("ado:Phoenix\\Release 1\\Sprint 1", "azure-devops", "2026-02-02T00:00:00.000Z", "2026-02-13T00:00:00.000Z"),
-    sprint("ado:Atlas\\Sprint 9", "azure-devops", "2026-02-02T00:00:00.000Z", "2026-02-13T00:00:00.000Z"),
+    sprint("jira:jira/37", "jira", "2026-02-02T08:00:00.000Z", "2026-02-13T16:00:00.000Z"),
+    sprint("jira:jira/38", "jira", null, null),
+    sprint("ado:azureDevOps/Phoenix\\Release 1", "azure-devops", "2026-01-05T00:00:00.000Z", "2026-03-27T00:00:00.000Z"),
+    sprint("ado:azureDevOps/Phoenix\\Release 1\\Sprint 2", "azure-devops", "2026-02-16T00:00:00.000Z", "2026-02-27T00:00:00.000Z"),
+    sprint("ado:azureDevOps/Phoenix\\Release 1\\Sprint 1", "azure-devops", "2026-02-02T00:00:00.000Z", "2026-02-13T00:00:00.000Z"),
+    sprint("ado:azureDevOps/Atlas\\Sprint 9", "azure-devops", "2026-02-02T00:00:00.000Z", "2026-02-13T00:00:00.000Z"),
   ];
 
   it("are one per project in view: sprints with both dates, leaves only, in order", () => {

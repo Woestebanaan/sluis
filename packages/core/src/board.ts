@@ -9,7 +9,8 @@
  */
 
 import { z } from "zod";
-import { SOURCE_PREFIX, sourceSchema, statusCategorySchema, systemOfItemId, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
+import { externalIdOf, idParts } from "./ids";
+import { sourceSchema, statusCategorySchema, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
 import { byTool, TOOLS } from "./tools";
 import { listWords } from "./words";
 
@@ -128,10 +129,10 @@ export function displayId(item: Pick<WorkItem, "source">): string {
   return TOOLS[item.source.system].id.shown(item.source.externalId);
 }
 
-/** The same from an item's id alone ("jira:SHOP-14", "ado:1207", "gh:owner/repo#12"). Anything else, such as an address or a draft's new item, as it is. */
+/** The same from an item's id alone ("jira:work/SHOP-14", "ado:azureDevOps/1207", "gh:owner/repo#12"): without its connection, as its tool writes it. Anything else, such as an address or a draft's new item, as it is. */
 export function displayIdOf(itemId: string): string {
-  const system = systemOfItemId(itemId);
-  return system ? TOOLS[system].id.shown(itemId.slice(SOURCE_PREFIX[system].length + 1)) : itemId;
+  const parts = idParts(itemId);
+  return parts ? TOOLS[parts.tool].id.shown(parts.own) : itemId;
 }
 
 /**
@@ -146,7 +147,7 @@ export function sprintGroup(sprint: { id: string; source: Source }): { key: stri
       return { key: "jira", label: SOURCE_LABELS.jira };
     case "azure-devops":
     case "github": {
-      const project = sprint.id.slice(SOURCE_PREFIX[sprint.source].length + 1).split("\\")[0] ?? "";
+      const project = externalIdOf(sprint.id).split("\\")[0] ?? "";
       return { key: `${sprint.source}:${project}`, label: project || SOURCE_LABELS[sprint.source] };
     }
   }
@@ -174,7 +175,7 @@ export function sprintIsFor(sprint: { id: string; source: Source }, system: Sour
       return true;
     case "azure-devops":
     case "github":
-      return sprint.id.startsWith(`${SOURCE_PREFIX[system]}:${project}\\`);
+      return externalIdOf(sprint.id).startsWith(`${project}\\`);
   }
 }
 

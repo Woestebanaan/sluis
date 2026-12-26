@@ -6,6 +6,7 @@
  * Nothing here reaches a tool. Applying a draft is the apply path's job (apps/api/src/apply).
  */
 import {
+  opWithIdsNow,
   baseRevisionFor,
   checkDrafts,
   displayId,
@@ -178,7 +179,8 @@ export async function saveDrafts(
 ): Promise<SaveDraftsResult> {
   // Each new item goes by its own draft's id, so two batches' new items never share one.
   const ids = input.drafts.map(() => clock.newId("dft"));
-  const ops = input.drafts.map((draft, index) => withNewItemId(draft.op, ids[index]!));
+  // An id written the short way, as before ids said their connection, means the item it meant then.
+  const ops = input.drafts.map((draft, index) => withNewItemId(opWithIdsNow(draft.op), ids[index]!));
   const facts = await loadDraftFacts(db, ops);
   const problems = checkDrafts(ops, facts);
   if (problems.length > 0) return { ok: false, problems };

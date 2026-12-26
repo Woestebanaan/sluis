@@ -66,20 +66,20 @@ function ghostsFor(...ops: DraftOp[]) {
 
 describe("ghostPlacements", () => {
   it("puts a faded card where a move draft takes it", () => {
-    const [ghost] = ghostsFor({ kind: "move", itemId: "jira:SHOP-14", boardId: JIRA_BOARD, column: "Done" });
-    expect(ghost).toMatchObject({ itemId: "jira:SHOP-14", boardId: JIRA_BOARD, column: "Done" });
+    const [ghost] = ghostsFor({ kind: "move", itemId: "jira:jira/SHOP-14", boardId: JIRA_BOARD, column: "Done" });
+    expect(ghost).toMatchObject({ itemId: "jira:jira/SHOP-14", boardId: JIRA_BOARD, column: "Done" });
     expect(ghost?.draftId).toMatch(/^d/);
   });
 
   it("follows a drafted state to its column: Azure DevOps by mapping, Jira by name, then by category", () => {
-    expect(ghostsFor({ kind: "update", itemId: "ado:1224", fields: { state: "Closed" } }).map((g) => g.column)).toEqual(["Closed"]);
-    expect(ghostsFor({ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Review" } }).map((g) => g.column)).toEqual(["In Review"]);
-    expect(ghostsFor({ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }).map((g) => g.column)).toEqual(["Doing"]);
+    expect(ghostsFor({ kind: "update", itemId: "ado:azureDevOps/1224", fields: { state: "Closed" } }).map((g) => g.column)).toEqual(["Closed"]);
+    expect(ghostsFor({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "In Review" } }).map((g) => g.column)).toEqual(["In Review"]);
+    expect(ghostsFor({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "In Progress" } }).map((g) => g.column)).toEqual(["Doing"]);
   });
 
   it("adds no ghost when a draft leaves the card in its column", () => {
-    expect(ghostsFor({ kind: "update", itemId: "jira:SHOP-14", fields: { title: "Renamed" } })).toEqual([]);
-    expect(ghostsFor({ kind: "update", itemId: "jira:SHOP-14", fields: { state: "To Do" } })).toEqual([]);
+    expect(ghostsFor({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "Renamed" } })).toEqual([]);
+    expect(ghostsFor({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "To Do" } })).toEqual([]);
   });
 
   it("puts a draft item on the first board that holds its project and type", () => {
@@ -96,9 +96,9 @@ describe("ghostPlacements", () => {
 
   describe("with two team boards for one project", () => {
     // Another team's board in Phoenix, after the first in board order.
-    const second: BoardSnapshot = { ...boards[1]!, id: "ado:board:second", name: "Platform stories", config: { ...(boards[1]!.config as Extract<BoardSnapshot["config"], { tool: "azure-devops" }>), team: "Platform" } };
+    const second: BoardSnapshot = { ...boards[1]!, id: "ado:azureDevOps/board:second", name: "Platform stories", config: { ...(boards[1]!.config as Extract<BoardSnapshot["config"], { tool: "azure-devops" }>), team: "Platform" } };
     const both = [...boards, second];
-    const onBoth = [...samplePlacements, ...samplePlacements.filter((p) => p.itemId === "ado:1224").map((p) => ({ ...p, boardId: second.id }))];
+    const onBoth = [...samplePlacements, ...samplePlacements.filter((p) => p.itemId === "ado:azureDevOps/1224").map((p) => ({ ...p, boardId: second.id }))];
     const ghosts = (cardBoards?: Map<string, string>, ...ops: DraftOp[]) => {
       const overlay = overlayDrafts({ items: sampleItems, relations: [], placements: onBoth }, ops.map(draft), { statusOfState });
       return ghostPlacements(overlay.items, both, onBoth, overlay.placements, cardBoards).map(({ itemId, boardId, column }) => ({ itemId, boardId, column }));
@@ -111,18 +111,18 @@ describe("ghostPlacements", () => {
     });
 
     it("shows a drafted state once, on the card's board", () => {
-      const close = { kind: "update" as const, itemId: "ado:1224", fields: { state: "Closed" } };
-      expect(ghosts(undefined, close)).toEqual([{ itemId: "ado:1224", boardId: ADO_BOARD, column: "Closed" }]);
-      expect(ghosts(new Map([["ado:1224", second.id]]), close)).toEqual([{ itemId: "ado:1224", boardId: second.id, column: "Closed" }]);
+      const close = { kind: "update" as const, itemId: "ado:azureDevOps/1224", fields: { state: "Closed" } };
+      expect(ghosts(undefined, close)).toEqual([{ itemId: "ado:azureDevOps/1224", boardId: ADO_BOARD, column: "Closed" }]);
+      expect(ghosts(new Map([["ado:azureDevOps/1224", second.id]]), close)).toEqual([{ itemId: "ado:azureDevOps/1224", boardId: second.id, column: "Closed" }]);
     });
 
     it("shows a move on the board it's for", () => {
-      expect(ghosts(undefined, { kind: "move", itemId: "ado:1224", boardId: second.id, column: "Dev" })).toEqual([{ itemId: "ado:1224", boardId: second.id, column: "Dev" }]);
+      expect(ghosts(undefined, { kind: "move", itemId: "ado:azureDevOps/1224", boardId: second.id, column: "Dev" })).toEqual([{ itemId: "ado:azureDevOps/1224", boardId: second.id, column: "Dev" }]);
     });
   });
 
   it("leaves items a draft deletes alone", () => {
-    expect(ghostsFor({ kind: "update", itemId: "ado:1224", fields: { state: "Closed" } }, { kind: "delete", itemId: "ado:1224" })).toEqual([]);
+    expect(ghostsFor({ kind: "update", itemId: "ado:azureDevOps/1224", fields: { state: "Closed" } }, { kind: "delete", itemId: "ado:azureDevOps/1224" })).toEqual([]);
   });
 });
 

@@ -25,7 +25,7 @@ function setup(overrides: { mapping?: Partial<GithubMapping>; fetch?: FetchLike 
     sent.push({ url, method: init.method ?? "GET", headers: init.headers as Record<string, string> });
     return (overrides.fetch ?? replay)(url, init);
   };
-  const reader = createGithubReader({ token: "not-a-token", projects: [PROJECT], mapping: mappingWith(overrides.mapping), fetch, now: () => NOW, sleep: async () => {} });
+  const reader = createGithubReader({ connection: "github", token: "not-a-token", projects: [PROJECT], mapping: mappingWith(overrides.mapping), fetch, now: () => NOW, sleep: async () => {} });
   return { reader, sent, replay };
 }
 
@@ -353,7 +353,7 @@ describe("the catalog", () => {
   });
 
   it("says a Project that can't be read, and leaves its board alone", async () => {
-    const reader = createGithubReader({ token: "not-a-token", projects: ["acme/2"], mapping: mappingWith(), fetch: createReplayFetch(fixture.exchanges, BASE), sleep: async () => {} });
+    const reader = createGithubReader({ connection: "github", token: "not-a-token", projects: ["acme/2"], mapping: mappingWith(), fetch: createReplayFetch(fixture.exchanges, BASE), sleep: async () => {} });
     const catalog = await reader.readCatalog();
     expect(catalog.boards).toEqual([]);
     expect(catalog.boardsComplete).toBe(false);

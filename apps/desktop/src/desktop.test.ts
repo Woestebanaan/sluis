@@ -203,20 +203,20 @@ describe("sluis as one process on sample data", () => {
   });
 
   it("applies a change from its own window: an edit goes to the pretend tool, and the item is read again", async () => {
-    const id = "jira:SHOP-14";
-    await until("the sample items", async () => (await ask(desktop, `/api/items/${id}`)).status === 200);
-    const before = await json<ItemDetail>(desktop, `/api/items/${id}`);
+    const id = "jira:jira/SHOP-14";
+    await until("the sample items", async () => (await ask(desktop, `/api/items/${encodeURIComponent(id)}`)).status === 200);
+    const before = await json<ItemDetail>(desktop, `/api/items/${encodeURIComponent(id)}`);
     const title = `${before.item.title}, as the desktop changed it`;
     const edit = { op: { kind: "update", itemId: id, fields: { title } }, baseRevision: before.item.source.revision };
 
     // Another site, in a browser that holds this run's cookie, is still refused.
     const forged = await ask(desktop, "/api/edits", { ...post(edit), headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" } });
     expect(forged.status).toBe(403);
-    expect((await json<ItemDetail>(desktop, `/api/items/${id}`)).item.title).toBe(before.item.title);
+    expect((await json<ItemDetail>(desktop, `/api/items/${encodeURIComponent(id)}`)).item.title).toBe(before.item.title);
 
     const { result } = await json<{ result: { status: string; error?: string } }>(desktop, "/api/edits", post(edit));
     expect(result).toMatchObject({ status: "applied", system: "jira" });
-    const after = await json<ItemDetail>(desktop, `/api/items/${id}`);
+    const after = await json<ItemDetail>(desktop, `/api/items/${encodeURIComponent(id)}`);
     expect(after.item.title).toBe(title);
     expect(after.item.source.revision).not.toBe(before.item.source.revision);
     expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: true, azureDevOps: true, github: false });

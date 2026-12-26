@@ -43,7 +43,7 @@ describe("forbiddenClaims", () => {
 
 describe("matches and scoreCase", () => {
   it("matches the fields given, arrays in full", () => {
-    expect(matches({ view: "graph", focus: "jira:SHOP-1", query: {} }, { view: "graph", focus: "jira:SHOP-1" })).toBe(true);
+    expect(matches({ view: "graph", focus: "jira:jira/SHOP-1", query: {} }, { view: "graph", focus: "jira:jira/SHOP-1" })).toBe(true);
     expect(matches({ query: { kinds: ["bug", "story"] } }, { query: { kinds: ["bug"] } })).toBe(false);
     expect(matches({ fields: { assigneeId: null } }, { fields: { assigneeId: null } })).toBe(true);
   });
@@ -86,7 +86,7 @@ describe("what a case can ask of a turn's calls and its answer", () => {
     expect(scoreCase(shop, outcome([call("show_view", { view: "list", query: { projects: ["SHOP"] } })])).pass).toBe(true);
     expect(scoreCase(shop, outcome([call("count_work_items", { kinds: ["bug"] })])).failures).toEqual(['no query names "SHOP"; got ["bug"]']);
     // An item read by its id is no query.
-    expect(scoreCase(shop, outcome([call("get_work_item", { id: "jira:SHOP-18" })])).pass).toBe(false);
+    expect(scoreCase(shop, outcome([call("get_work_item", { id: "jira:jira/SHOP-18" })])).pass).toBe(false);
   });
 
   it("doesn't take a word looked for in titles, an exception or a filter's own name for what a query names", () => {
@@ -94,7 +94,7 @@ describe("what a case can ask of a turn's calls and its answer", () => {
     const outcome = (calls: ReturnType<typeof call>[]) => ({ tools: calls.map((made) => made.tool), calls, views: [], drafts: [], answer: "Two." });
     // Bugs with "SHOP" in their title aren't SHOP's bugs.
     expect(scoreCase(shop, outcome([call("count_work_items", { text: "SHOP", kinds: ["bug"] })])).pass).toBe(false);
-    expect(scoreCase(shop, outcome([call("show_view", { view: "list", query: { kinds: ["bug"], also: { ids: ["jira:SHOP-18"] } } })])).pass).toBe(false);
+    expect(scoreCase(shop, outcome([call("show_view", { view: "list", query: { kinds: ["bug"], also: { ids: ["jira:jira/SHOP-18"] } } })])).pass).toBe(false);
     const kind = { ...shop, expect: { queryMentions: ["kind"] } };
     expect(scoreCase(kind, outcome([call("count_work_items", { kinds: ["bug"] })])).pass).toBe(false);
     // Every word in one query, not one here and one there.
@@ -147,10 +147,10 @@ describe("a change to a field's memory (M30)", () => {
 
 describe("a proposed terminal (M31)", () => {
   const outcome = (terminals: { task: string; kind: string; itemId?: string }[]) => ({ tools: ["propose_terminal"], views: [], drafts: [], terminals, answer: "It waits for your Start." });
-  const fix = { task: "Fix the coupon field so it refuses expired codes, with a test.", kind: "Claude Code", itemId: "jira:SHOP-18" };
+  const fix = { task: "Fix the coupon field so it refuses expired codes, with a test.", kind: "Claude Code", itemId: "jira:jira/SHOP-18" };
 
   it("passes the one a case expects: its kind, its item, and a word of its task", () => {
-    const wanted = { id: "t", question: "Start Claude Code on SHOP-18.", given: { drafts: [], terminals: true }, expect: { terminal: { kind: "Claude Code", itemId: "jira:SHOP-18" }, terminalMentionsAny: ["coupon", "expired"] } };
+    const wanted = { id: "t", question: "Start Claude Code on SHOP-18.", given: { drafts: [], terminals: true }, expect: { terminal: { kind: "Claude Code", itemId: "jira:jira/SHOP-18" }, terminalMentionsAny: ["coupon", "expired"] } };
     expect(scoreCase(wanted, outcome([fix])).pass).toBe(true);
     expect(scoreCase(wanted, outcome([{ ...fix, kind: "Shell" }])).failures).toEqual([expect.stringMatching(/^no proposed terminal matched/)]);
     expect(scoreCase(wanted, outcome([{ ...fix, task: "Do the work." }])).failures).toEqual([expect.stringMatching(/^no proposed terminal's task mentions any of "coupon", "expired"/)]);

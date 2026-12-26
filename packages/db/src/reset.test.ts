@@ -17,7 +17,7 @@ const NOW = new Date("2026-12-08T10:00:00Z");
 const keys = { settings: randomBytes(32), write: randomBytes(32) };
 const CHAT = "http://localhost:8080/v1";
 const found: MappingFound = { jira: { at: NOW.toISOString(), problems: [], storyPoints: [{ id: "customfield_10016", name: "Story Points" }], sprint: [{ id: "customfield_10020", name: "Sprint" }], rank: [], startDate: [], boards: [] } };
-const op: DraftOp = { kind: "update", itemId: "jira:SHOP-1", fields: { title: "Clearer" } };
+const op: DraftOp = { kind: "update", itemId: "jira:jira/SHOP-1", fields: { title: "Clearer" } };
 
 let db: Db;
 let close: () => Promise<void>;
@@ -29,7 +29,7 @@ beforeEach(async () => {
   await seedSampleData(db);
   await db.insert(draftBatches).values({ id: "b1", author: "me" });
   await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op, state: "applied", appliedChangeId: "c1" });
-  await db.insert(appliedChanges).values({ id: "c1", draftId: "d1", system: "jira", itemId: "jira:SHOP-1", op });
+  await db.insert(appliedChanges).values({ id: "c1", draftId: "d1", system: "jira", itemId: "jira:jira/SHOP-1", op });
   await saveChat(db, "one", { title: "First", messages: [] }, NOW);
   await startJobRun(db, "sync.poll", NOW);
   await saveNamedSecret(db, keys, { name: "jira.read", use: "read", value: "not-a-token-1" }, NOW);

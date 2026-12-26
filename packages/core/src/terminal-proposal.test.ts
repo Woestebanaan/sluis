@@ -5,11 +5,11 @@ import { terminalItemOf, terminalStartSchema } from "./terminal";
 import { PROPOSED_TASK_MAX, proposedTaskFile, terminalProposalRequestSchema } from "./terminal-proposal";
 
 const AT = "2026-12-13T10:00:00.000Z";
-const shop14 = sampleItems.find((item) => item.id === "jira:SHOP-14")!;
+const shop14 = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!;
 
 describe("what the agent proposes", () => {
   it("is a task, a kind and maybe an item: no folder, no secret, no cluster", () => {
-    expect(terminalProposalRequestSchema.parse({ task: "  Fix the rounding.  ", kind: " Claude Code ", itemId: "jira:SHOP-14" })).toEqual({ task: "Fix the rounding.", kind: "Claude Code", itemId: "jira:SHOP-14" });
+    expect(terminalProposalRequestSchema.parse({ task: "  Fix the rounding.  ", kind: " Claude Code ", itemId: "jira:jira/SHOP-14" })).toEqual({ task: "Fix the rounding.", kind: "Claude Code", itemId: "jira:jira/SHOP-14" });
     for (const more of [{ folders: [{ path: "/Users" }] }, { secrets: [{ as: "TOKEN", secret: "jira.read" }] }, { context: "minikube" }]) {
       expect(terminalProposalRequestSchema.safeParse({ task: "Fix it.", kind: "Shell", ...more }).success).toBe(false);
     }
@@ -50,6 +50,6 @@ describe("the task's file of a terminal started from a proposal", () => {
   });
 
   it("names an item as a terminal does", () => {
-    expect(terminalItemOf(shop14)).toEqual({ id: "jira:SHOP-14", displayId: "SHOP-14", title: shop14.title, system: "jira", type: "Story", kind: "story" });
+    expect(terminalItemOf(shop14)).toEqual({ id: "jira:jira/SHOP-14", displayId: "SHOP-14", title: shop14.title, system: "jira", type: "Story", kind: "story" });
   });
 });

@@ -10,7 +10,7 @@ const runCall = (output?: unknown): ToolCall =>
     type: "tool-call",
     id: "call_1_0",
     name: "run_field_agent",
-    arguments: JSON.stringify({ field: "title", itemIds: ["jira:SHOP-14", "jira:SHOP-15", "ado:1207"] }),
+    arguments: JSON.stringify({ field: "title", itemIds: ["jira:jira/SHOP-14", "jira:jira/SHOP-15", "ado:azureDevOps/1207"] }),
     state: output === undefined ? "input-complete" : "complete",
     ...(output === undefined ? {} : { output }),
   }) as ToolCall;
@@ -78,12 +78,12 @@ describe("the step of a run of a field's agent at many items (PLAN.md M30)", () 
   });
 
   it("says what it drafted and what else came of it, with the way to the drafts", () => {
-    const many = stepOf(runCall(ended([{ itemId: "jira:SHOP-14" }, { itemId: "jira:SHOP-15" }], { asked: [{ itemId: "ado:1207", question: "Which one?" }] })));
+    const many = stepOf(runCall(ended([{ itemId: "jira:jira/SHOP-14" }, { itemId: "jira:jira/SHOP-15" }], { asked: [{ itemId: "ado:azureDevOps/1207", question: "Which one?" }] })));
     expect(many.text).toBe("Ran Title's agent at 3 items: drafted 2, 1 question");
     expect(many.link).toEqual({ to: "/activity", label: "See the drafts" });
-    const one = stepOf(runCall(ended([{ itemId: "jira:SHOP-14" }], { nothing: [{ itemId: "x", why: "Fits." }], notRun: ["y"] })));
+    const one = stepOf(runCall(ended([{ itemId: "jira:jira/SHOP-14" }], { nothing: [{ itemId: "x", why: "Fits." }], notRun: ["y"] })));
     expect(one.text).toBe("Ran Title's agent at 3 items: drafted 1, 1 with nothing to suggest, 1 not run");
-    expect(one.link).toEqual({ focusId: "jira:SHOP-14", label: "Open" });
+    expect(one.link).toEqual({ focusId: "jira:jira/SHOP-14", label: "Open" });
     expect(stepOf(runCall(ended([]))).link).toBeUndefined();
   });
 
@@ -117,14 +117,14 @@ describe("the step of a terminal the agent proposed (PLAN.md M31)", () => {
       type: "tool-call",
       id: "call_2_0",
       name: "propose_terminal",
-      arguments: JSON.stringify({ task: "Fix it.", kind: "Claude Code", itemId: "jira:SHOP-14" }),
+      arguments: JSON.stringify({ task: "Fix it.", kind: "Claude Code", itemId: "jira:jira/SHOP-14" }),
       state: output === undefined ? "input-complete" : "complete",
       ...(output === undefined ? {} : { output }),
     }) as ToolCall;
 
   it("says it waits for my Start, and the card goes under the answer by the proposal's id", () => {
     expect(stepOf(proposeCall()).text).toBe("Proposing a terminal…");
-    const proposed = proposeCall({ id: "tpr_1", kind: "Claude Code", item: "jira:SHOP-14", note: "" });
+    const proposed = proposeCall({ id: "tpr_1", kind: "Claude Code", item: "jira:jira/SHOP-14", note: "" });
     expect(stepOf(proposed).text).toBe("Proposed a Claude Code terminal for SHOP-14: it waits for your Start");
     expect(proposalIdsOf([proposed, proposeCall({ error: "Terminals are switched off." })], "propose_terminal")).toEqual(["tpr_1"]);
   });

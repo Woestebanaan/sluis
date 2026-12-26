@@ -231,6 +231,8 @@ export const metaSchema = z.object({
   projects: z.array(
     z.object({
       source: sourceSchema,
+      /** The connection the project is read from, by its name (PLAN.md M40). */
+      connection: z.string(),
       key: z.string(),
       types: z.array(z.object({ name: z.string(), kind: kindSchema, states: z.array(workflowStateSchema) })),
       lastPollAt: z.string().nullable(),

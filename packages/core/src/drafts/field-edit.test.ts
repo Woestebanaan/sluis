@@ -3,12 +3,12 @@ import { sampleItems } from "../sample";
 import type { Draft, EditableFields, WorkItem } from "../schemas";
 import { draftedFields, fieldEditRequestSchema, planFieldEdit, sameFieldValue, toolValue } from "./field-edit";
 
-const base = sampleItems.find((item) => item.id === "jira:SHOP-14")!;
+const base = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!;
 const item: WorkItem = {
   ...base,
   title: "Show the delivery date",
   source: { ...base.source, state: "To Do" },
-  assignee: { id: "jira:ann", name: "Ann" },
+  assignee: { id: "jira:jira/ann", name: "Ann" },
   labels: ["checkout"],
   estimate: { points: 3 },
 };
@@ -43,11 +43,11 @@ describe("planFieldEdit", () => {
   });
 
   it("changes a field in the draft that sets it, also the agent's, and the rest in mine", () => {
-    const agents = draft({ state: "Done", assigneeId: "jira:bob" }, { author: "agent" });
+    const agents = draft({ state: "Done", assigneeId: "jira:jira/bob" }, { author: "agent" });
     const mine = draft({ points: 5 });
     const plan = planFieldEdit(item, [mine, agents], { fields: { state: "In Progress", labels: ["checkout", "web"] } });
     expect(plan.updates).toEqual([
-      { draftId: agents.id, fields: { state: "In Progress", assigneeId: "jira:bob" } },
+      { draftId: agents.id, fields: { state: "In Progress", assigneeId: "jira:jira/bob" } },
       { draftId: mine.id, fields: { points: 5, labels: ["checkout", "web"] } },
     ]);
     expect(plan.create).toBeUndefined();
@@ -89,7 +89,7 @@ describe("planFieldEdit", () => {
   it("takes a field set back to the tool's value out, and discards a draft with nothing left", () => {
     const agents = draft({ state: "Done" }, { author: "agent" });
     const mine = draft({ assigneeId: null, points: 5 });
-    const plan = planFieldEdit(item, [agents, mine], { fields: { state: "To Do", assigneeId: "jira:ann" } });
+    const plan = planFieldEdit(item, [agents, mine], { fields: { state: "To Do", assigneeId: "jira:jira/ann" } });
     expect(plan).toEqual({ updates: [{ draftId: mine.id, fields: { points: 5 } }], discards: [agents.id], mineId: mine.id });
   });
 
@@ -105,7 +105,7 @@ describe("planFieldEdit", () => {
 
   it("leaves out drafts that don't wait, other items' drafts and other kinds", () => {
     const applied = draft({ state: "Done" }, { state: "applied" });
-    const other = draft({ state: "Done" }, { op: { kind: "update", itemId: "jira:SHOP-9", fields: { state: "Done" } } });
+    const other = draft({ state: "Done" }, { op: { kind: "update", itemId: "jira:jira/SHOP-9", fields: { state: "Done" } } });
     const move = draft({}, { op: { kind: "move", itemId: item.id, boardId: "b", column: "Done" } });
     const failed = draft({ points: 1 }, { state: "failed" });
     expect(planFieldEdit(item, [applied, other, move, failed], { fields: { state: "Done" } })).toEqual({
@@ -129,7 +129,7 @@ describe("draftedFields", () => {
 
 describe("toolValue and sameFieldValue", () => {
   it("read the tool's values the way a draft sets them", () => {
-    expect(toolValue(item, "assigneeId")).toBe("jira:ann");
+    expect(toolValue(item, "assigneeId")).toBe("jira:jira/ann");
     expect(toolValue({ ...item, assignee: undefined } as unknown as WorkItem, "assigneeId")).toBeNull();
     expect(sameFieldValue(["a", "b"], ["a", "b"])).toBe(true);
     expect(sameFieldValue(["a", "b"], ["b", "a"])).toBe(false);

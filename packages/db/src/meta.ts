@@ -18,23 +18,23 @@ export async function readMeta(db: Db): Promise<Omit<Meta, "tools" | "tokenExpir
   ]);
 
   const projects = new Map<string, Meta["projects"][number]>();
-  const projectFor = (source: Source, key: string) => {
-    const id = `${source}/${key}`;
+  const projectFor = (source: Source, connection: string, key: string) => {
+    const id = `${connection}/${key}`;
     let project = projects.get(id);
     if (!project) {
-      project = { source, key, types: [], lastPollAt: null, lastFullAt: null, lastError: null };
+      project = { source, connection, key, types: [], lastPollAt: null, lastFullAt: null, lastError: null };
       projects.set(id, project);
     }
     return project;
   };
   for (const row of stateRows) {
-    const project = projectFor(row.source, row.project);
+    const project = projectFor(row.source, row.connection, row.project);
     project.lastPollAt = row.lastPollAt?.toISOString() ?? null;
     project.lastFullAt = row.lastFullAt?.toISOString() ?? null;
     project.lastError = row.lastError;
   }
   for (const row of typeRows) {
-    projectFor(row.source, row.project).types.push({ name: row.name, kind: row.kind, states: row.states });
+    projectFor(row.source, row.connection, row.project).types.push({ name: row.name, kind: row.kind, states: row.states });
   }
 
   return {

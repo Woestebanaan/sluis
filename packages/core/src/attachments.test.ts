@@ -11,8 +11,8 @@ import { reconcileDrafts } from "./drafts/reconcile";
 import { checkDrafts, type DraftFacts } from "./drafts/validate";
 
 const file: AttachmentFile = { id: "att_1", name: "declined.png", size: 18_432, contentType: "image/png" };
-const attach: DraftOp = { kind: "add-attachment", itemId: "ado:1207", file };
-const shop14 = sampleItems.find((item) => item.id === "jira:SHOP-14")!;
+const attach: DraftOp = { kind: "add-attachment", itemId: "ado:azureDevOps/1207", file };
+const shop14 = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!;
 const create: DraftOp = {
   kind: "create",
   tempId: "new:dft_1",
@@ -36,9 +36,9 @@ function facts(files: string[] | undefined, items: WorkItem[] = sampleItems): Dr
 
 describe("a file as a change", () => {
   it("is about its item, in that item's tool, and opens it", () => {
-    expect(targetItemId(attach)).toBe("ado:1207");
+    expect(targetItemId(attach)).toBe("ado:azureDevOps/1207");
     expect(systemOfOp(attach)).toBe("azure-devops");
-    expect(itemToFocus(attach, { status: "applied" })).toBe("ado:1207");
+    expect(itemToFocus(attach, { status: "applied" })).toBe("ado:azureDevOps/1207");
     expect(opProblem(attach)).toBeNull();
   });
 
@@ -51,7 +51,7 @@ describe("a file as a change", () => {
   it("is checked against the item and the files stored here", () => {
     expect(checkDrafts([attach], facts(["att_1"]))).toEqual([]);
     expect(checkDrafts([attach], facts([]))).toEqual([{ index: 0, message: 'The file "declined.png" isn\'t stored here any more. Add it again.' }]);
-    expect(checkDrafts([{ ...attach, itemId: "ado:9999" }], facts(["att_1"]))).toEqual([{ index: 0, message: expect.stringContaining("ado:9999") }]);
+    expect(checkDrafts([{ ...attach, itemId: "ado:azureDevOps/9999" }], facts(["att_1"]))).toEqual([{ index: 0, message: expect.stringContaining("ado:azureDevOps/9999") }]);
     // Without the stored files, only the item is checked.
     expect(checkDrafts([attach], facts(undefined))).toEqual([]);
   });
@@ -64,18 +64,18 @@ describe("a file as a change", () => {
     const draft = { id: "d", batchId: "b", author: "me" as const, createdAt: "2026-11-13T10:00:00.000Z", reason: "", op: { ...attach, itemId: shop14.id }, state: "open" as const };
     expect(draftLine(draft, { items: new Map([[shop14.id, shop14]]) })).toBe('SHOP-14 Show the delivery date on the cart page: attach "declined.png".');
     expect(conflictRows(attach, shop14)).toEqual([]);
-    expect(inverseOf({ id: "c", draftId: "d", system: "jira", itemId: "jira:SHOP-14", op: attach, before: {}, after: {} })).toEqual({
+    expect(inverseOf({ id: "c", draftId: "d", system: "jira", itemId: "jira:jira/SHOP-14", op: attach, before: {}, after: {} })).toEqual({
       revertible: false,
       reason: "This app doesn't remove attachments. Delete the file in Jira itself.",
     });
   });
 
   it("goes out of date when its item is gone from the tool", () => {
-    const item = sampleItems.find((one) => one.id === "ado:1207")!;
+    const item = sampleItems.find((one) => one.id === "ado:azureDevOps/1207")!;
     const draft = { id: "d", batchId: "b", author: "me" as const, createdAt: "2026-11-13T10:00:00.000Z", reason: "", op: attach, state: "failed" as const };
     expect(reconcileDrafts([draft], { items: new Map([[item.id, item]]), relations: [], placements: [], versions: new Map() })).toEqual([]);
     expect(reconcileDrafts([draft], { items: new Map([[item.id, { ...item, status: "removed" }]]), relations: [], placements: [], versions: new Map() })).toEqual([
-      { draftId: "d", state: "out_of_date", note: "ado:1207 is gone from Azure DevOps." },
+      { draftId: "d", state: "out_of_date", note: "ado:azureDevOps/1207 is gone from Azure DevOps." },
     ]);
   });
 });

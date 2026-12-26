@@ -2,8 +2,12 @@
  * The write path for snapshot tables (CLAUDE.md, hard rule 4). Only the worker's
  * sync jobs and the re-sync after an apply may call this. Everything here is safe
  * to run twice with the same input, because polls overlap and jobs can retry.
+ *
+ * What's read is stored under the connection that read it, by its name, and counted, marked
+ * removed, forgotten and read back by connection and project (PLAN.md M40): one project key in
+ * two connections of a tool stays apart.
  */
-import { toolFieldKey } from "@planner/core";
+import { connectionOfId, SOURCE_SLOT, toolFieldKey } from "@planner/core";
 import type {
   BoardSnapshot,
   ItemComment,
@@ -34,6 +38,14 @@ import {
   workItems,
   workItemVersions,
 } from "./schema";
+
+/**
+ * The connection something read from a tool is stored under (PLAN.md M40): the one that read it,
+ * when whoever stores it says which; else the one its id says, where the tool's ids say one; else
+ * the one under its tool's own name, which is the only one a tool had before connections had
+ * names. The worker and the apply path always say which.
+ */
+const connectionFor = (source: Source, id: string | undefined, given: string | undefined): string => given ?? (id === undefined ? undefined : connectionOfId(id)) ?? SOURCE_SLOT[source];
 
 /** Postgres allows 65,535 parameters per statement. This keeps every insert well below that. */
 const ROWS_PER_STATEMENT = 500;
@@ -69,9 +81,10 @@ export interface UpsertResult {
  * Writes one page of items: the snapshot, a version row for each new revision, the
  * item's links, and the people and sprints they mention. One transaction per page,
  * so an interrupted sync leaves whole items behind. `job` is which job read them, which
- * each new version keeps for the activity, with who changed the item in the tool.
+ * each new version keeps for the activity, with who changed the item in the tool. `connection`
+ * is the connection that read them, by its name.
  */
-export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], now: Date, job: VersionJob): Promise<UpsertResult> {
+export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], now: Date, job: VersionJob, connection?: string): Promise<UpsertResult> {
   if (items.length === 0) return { changedIds: [], observations: [] };
 
   // The same item can appear twice in a page when it changes while being read. Keep the newest.
@@ -99,11 +112,11 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
     if (fresh.length === 0) return { changedIds: [], observations: [] };
 
     await upsertPeople(tx, fresh.flatMap((item) => item.people));
-    await upsertSprints(tx, fresh.flatMap((item) => item.sprints));
+    await upsertSprints(tx, fresh.flatMap((item) => item.sprints), connection);
 
     for (const batch of chunks(fresh)) {
       const rows = batch.map((item) => ({
-        ...itemToRow(item.workItem),
+        ...itemToRow(item.workItem, connectionFor(item.workItem.source.system, item.workItem.id, connection)),
         // A read that didn't see the item's place keeps the rank it has (core's SyncedItem.rankUnread). A new item has none yet.
         ...(item.rankUnread ? { rank: existing.get(item.workItem.id)?.rank ?? null } : {}),
         raw: item.raw,
@@ -311,7 +324,7 @@ export async function upsertPeople(db: Db, sightings: readonly PersonSighting[])
 }
 
 /** Adds or refreshes sprints. Old ones stay, because items keep pointing at them. */
-export async function upsertSprints(db: Db, sightings: readonly SprintSighting[]): Promise<void> {
+export async function upsertSprints(db: Db, sightings: readonly SprintSighting[], connection?: string): Promise<void> {
   const merged = new Map<string, SprintSighting>();
   for (const sprint of sightings) {
     const seen = merged.get(sprint.id);
@@ -324,6 +337,7 @@ export async function upsertSprints(db: Db, sightings: readonly SprintSighting[]
         batch.map((sprint) => ({
           id: sprint.id,
           source: sprint.source,
+          connection: connectionFor(sprint.source, sprint.id, connection),
           name: sprint.name,
           start: sprint.start ? new Date(sprint.start) : null,
           end: sprint.end ? new Date(sprint.end) : null,
@@ -343,29 +357,29 @@ export async function upsertSprints(db: Db, sightings: readonly SprintSighting[]
   }
 }
 
-/** Items in a project that a sync can still find in the tool. */
-export async function countActiveItems(db: Db, source: Source, project: string): Promise<number> {
+/** Items in a connection's project that a sync can still find in the tool. */
+export async function countActiveItems(db: Db, connection: string, project: string): Promise<number> {
   const [row] = await db
     .select({ total: count() })
     .from(workItems)
-    .where(and(eq(workItems.source, source), eq(workItems.project, project), isNull(workItems.removedAt)));
+    .where(and(eq(workItems.connection, connection), eq(workItems.project, project), isNull(workItems.removedAt)));
   return row?.total ?? 0;
 }
 
 /**
- * After a complete read of a project: anything we hold that the read didn't see is
+ * After a complete read of a connection's project: anything we hold that the read didn't see is
  * gone from the tool. Returns the ids that were marked. Their rows stay, so history
  * and open drafts can still explain what happened.
  */
 export async function markMissingRemoved(
   db: Db,
-  options: { source: Source; project: string; seenIds: ReadonlySet<string>; now: Date },
+  options: { connection: string; project: string; seenIds: ReadonlySet<string>; now: Date },
 ): Promise<string[]> {
-  const { source, project, seenIds, now } = options;
+  const { connection, project, seenIds, now } = options;
   const active = await db
     .select({ id: workItems.id })
     .from(workItems)
-    .where(and(eq(workItems.source, source), eq(workItems.project, project), isNull(workItems.removedAt)));
+    .where(and(eq(workItems.connection, connection), eq(workItems.project, project), isNull(workItems.removedAt)));
   const missing = active.map((row) => row.id).filter((id) => !seenIds.has(id));
   for (const batch of chunks(missing)) {
     await markRemoved(db, batch, now);
@@ -380,12 +394,12 @@ export async function markMissingRemoved(
  * vectors and duplicate searches; the links they own go too. Call it before
  * markMissingRemoved, which then leaves them alone.
  */
-export async function forgetUnseenFinished(db: Db, options: { source: Source; project: string; seenIds: ReadonlySet<string> }): Promise<string[]> {
-  const { source, project, seenIds } = options;
+export async function forgetUnseenFinished(db: Db, options: { connection: string; project: string; seenIds: ReadonlySet<string> }): Promise<string[]> {
+  const { connection, project, seenIds } = options;
   const finished = await db
     .select({ id: workItems.id })
     .from(workItems)
-    .where(and(eq(workItems.source, source), eq(workItems.project, project), isNull(workItems.removedAt), inArray(workItems.status, ["done", "removed"])));
+    .where(and(eq(workItems.connection, connection), eq(workItems.project, project), isNull(workItems.removedAt), inArray(workItems.status, ["done", "removed"])));
   const forget = finished.map((row) => row.id).filter((id) => !seenIds.has(id));
   for (const batch of chunks(forget)) {
     await db.delete(relations).where(inArray(relations.fromId, batch));
@@ -409,6 +423,8 @@ export async function markRemoved(db: Db, ids: readonly string[], now: Date): Pr
 
 export interface SyncStateRow {
   source: Source;
+  /** The connection the project is read from, by its name. */
+  connection: string;
   project: string;
   cursor: string | null;
   lastPollAt: Date | null;
@@ -416,75 +432,70 @@ export interface SyncStateRow {
   lastError: string | null;
 }
 
-export async function readSyncState(db: Db, source: Source, project: string): Promise<SyncStateRow | null> {
+export async function readSyncState(db: Db, connection: string, project: string): Promise<SyncStateRow | null> {
   const [row] = await db
     .select()
     .from(syncState)
-    .where(and(eq(syncState.source, source), eq(syncState.project, project)));
+    .where(and(eq(syncState.connection, connection), eq(syncState.project, project)));
   return row ?? null;
 }
 
-/** Every project's last reads, by tool and project: what the agent reads of the connections (PLAN.md M33). */
+/** Every project's last reads, by tool, connection and project: what the agent reads of the connections (PLAN.md M33). */
 export async function listSyncStates(db: Db): Promise<SyncStateRow[]> {
-  return db.select().from(syncState).orderBy(syncState.source, syncState.project);
+  return db.select().from(syncState).orderBy(syncState.source, syncState.connection, syncState.project);
 }
 
 export async function saveSyncState(
   db: Db,
-  source: Source,
+  whose: { source: Source; connection: string },
   project: string,
   patch: Partial<Pick<SyncStateRow, "cursor" | "lastPollAt" | "lastFullAt" | "lastError">>,
 ): Promise<void> {
   await db
     .insert(syncState)
-    .values({ source, project, ...patch })
-    .onConflictDoUpdate({ target: [syncState.source, syncState.project], set: patch });
+    .values({ source: whose.source, connection: whose.connection, project, ...patch })
+    .onConflictDoUpdate({ target: [syncState.connection, syncState.project], set: patch });
 }
 
 // ---------------------------------------------------------------------------
 // Catalog
 // ---------------------------------------------------------------------------
 
-/** Replaces the types of each project present in the list. A project that couldn't be read keeps its old types. */
-export async function saveTypes(db: Db, types: readonly TypeSnapshot[]): Promise<void> {
-  const projects = new Map<string, { source: Source; project: string }>();
-  for (const type of types) projects.set(`${type.source}/${type.project}`, type);
+/** Replaces the types of each project of a connection present in the list. A project that couldn't be read keeps its old types. */
+export async function saveTypes(db: Db, connection: string, types: readonly TypeSnapshot[]): Promise<void> {
+  const projects = new Set(types.map((type) => type.project));
   if (projects.size === 0) return;
   await db.transaction(async (tx) => {
-    for (const { source, project } of projects.values()) {
-      await tx.delete(workItemTypes).where(and(eq(workItemTypes.source, source), eq(workItemTypes.project, project)));
-    }
+    await tx.delete(workItemTypes).where(and(eq(workItemTypes.connection, connection), inArray(workItemTypes.project, [...projects])));
     for (const batch of chunks(types)) {
-      await tx.insert(workItemTypes).values(batch.map((type) => ({ ...type })));
+      await tx.insert(workItemTypes).values(batch.map((type) => ({ ...type, connection })));
     }
   });
 }
 
 /**
- * Replaces each listed project's own fields (PLAN.md M35): the catalog lists a project only when
+ * Replaces each listed project's own fields, in a connection (PLAN.md M35): the catalog lists a project only when
  * its fields were read whole, so a field gone from its tool goes, and a project that couldn't be
  * read keeps what it had.
  */
-export async function saveToolFields(db: Db, read: readonly ProjectToolFields[]): Promise<void> {
+export async function saveToolFields(db: Db, connection: string, read: readonly ProjectToolFields[]): Promise<void> {
   if (read.length === 0) return;
   await db.transaction(async (tx) => {
-    for (const { source, project } of read) {
-      await tx.delete(toolFields).where(and(eq(toolFields.source, source), eq(toolFields.project, project)));
-    }
+    await tx.delete(toolFields).where(and(eq(toolFields.connection, connection), inArray(toolFields.project, read.map((one) => one.project))));
     for (const batch of chunks(read.flatMap((one) => one.fields))) {
-      await tx.insert(toolFields).values(batch.map(({ id, ...field }) => ({ ...field, fieldId: id })));
+      await tx.insert(toolFields).values(batch.map(({ id, ...field }) => ({ ...field, connection, fieldId: id })));
     }
   });
 }
 
 /**
- * Saves boards. With `complete`, a board no longer in the list is deleted with its
+ * Saves a connection's boards. With `complete`, a board of it no longer in the list is deleted with its
  * placements: it left the mapping or the tool. Without it, some boards couldn't be
  * read, so nothing is deleted.
  */
 export async function saveBoards(
   db: Db,
-  source: Source,
+  connection: string,
   list: readonly BoardSnapshot[],
   options: { complete: boolean },
 ): Promise<void> {
@@ -493,12 +504,12 @@ export async function saveBoards(
       const keep = list.map((board) => board.id);
       await tx
         .delete(boards)
-        .where(and(eq(boards.source, source), keep.length > 0 ? notInArray(boards.id, keep) : undefined));
+        .where(and(eq(boards.connection, connection), keep.length > 0 ? notInArray(boards.id, keep) : undefined));
     }
     for (const batch of chunks(list)) {
       await tx
         .insert(boards)
-        .values(batch.map((board) => ({ id: board.id, source: board.source, name: board.name, config: board.config })))
+        .values(batch.map((board) => ({ id: board.id, source: board.source, connection, name: board.name, config: board.config })))
         .onConflictDoUpdate({
           target: boards.id,
           set: { name: excluded(boards.name), config: excluded(boards.config) },
@@ -507,8 +518,9 @@ export async function saveBoards(
   });
 }
 
-export async function readBoards(db: Db, source: Source): Promise<BoardSnapshot[]> {
-  const rows = await db.select().from(boards).where(eq(boards.source, source));
+/** A connection's boards, as the sync last saved them. */
+export async function readBoards(db: Db, connection: string): Promise<BoardSnapshot[]> {
+  const rows = await db.select().from(boards).where(eq(boards.connection, connection));
   return rows.map((row) => ({ id: row.id, source: row.source, name: row.name, config: row.config }));
 }
 
@@ -523,7 +535,7 @@ export async function readBoards(db: Db, source: Source): Promise<BoardSnapshot[
  */
 export async function readRawValues<K extends string>(
   db: Db,
-  options: { source: Source; projects?: readonly string[]; paths: Record<K, readonly string[]> },
+  options: { connection: string; projects?: readonly string[]; paths: Record<K, readonly string[]> },
 ): Promise<{ id: string; values: Record<K, string | null> }[]> {
   const keys = Object.keys(options.paths) as K[];
   const select: Record<string, SQL> = {};
@@ -541,7 +553,7 @@ export async function readRawValues<K extends string>(
     .from(workItems)
     .where(
       and(
-        eq(workItems.source, options.source),
+        eq(workItems.connection, options.connection),
         sql`${workItems.status} <> 'removed'`,
         options.projects ? inArray(workItems.project, [...options.projects]) : undefined,
       ),
@@ -591,27 +603,29 @@ export async function replacePlacements(db: Db, boardId: string, rows: readonly 
 // Reading back
 // ---------------------------------------------------------------------------
 
-/** Items per type still in the tool, for comparing against the tool's own counts. */
-export async function countItemsByType(db: Db, source: Source, project: string): Promise<Record<string, number>> {
+/** Items per type still in the tool, in a connection's project, for comparing against the tool's own counts. */
+export async function countItemsByType(db: Db, connection: string, project: string): Promise<Record<string, number>> {
   const rows = await db
     .select({ type: workItems.type, total: count() })
     .from(workItems)
-    .where(and(eq(workItems.source, source), eq(workItems.project, project), isNull(workItems.removedAt)))
+    .where(and(eq(workItems.connection, connection), eq(workItems.project, project), isNull(workItems.removedAt)))
     .groupBy(workItems.type);
   return Object.fromEntries(rows.map((row) => [row.type, row.total]));
 }
 
 /** Saves what a catalog read found, except boards: those depend on whether the read was complete. Fields too, when the read has them. */
-export async function saveSprintsAndTypes(db: Db, catalog: Pick<ToolCatalog, "sprints" | "types"> & Partial<Pick<ToolCatalog, "fields">>): Promise<void> {
-  await upsertSprints(db, catalog.sprints);
-  await saveTypes(db, catalog.types);
-  await saveToolFields(db, catalog.fields ?? []);
+export async function saveSprintsAndTypes(db: Db, connection: string, catalog: Pick<ToolCatalog, "sprints" | "types"> & Partial<Pick<ToolCatalog, "fields">>): Promise<void> {
+  await upsertSprints(db, catalog.sprints, connection);
+  await saveTypes(db, connection, catalog.types);
+  await saveToolFields(db, connection, catalog.fields ?? []);
 }
 
-/** What each tool's own field is called, by its key (`jira:customfield_10050`), for the activity's words (core's itemChanges). */
+/** What each tool's own field is called, by its key (`jira:work/customfield_10050`), for the activity's words (core's itemChanges). */
 export async function readToolFieldLabels(db: Db): Promise<Map<string, ToolFieldLabel>> {
-  const rows = await db.selectDistinct({ source: toolFields.source, id: toolFields.fieldId, name: toolFields.name, fieldType: toolFields.fieldType }).from(toolFields);
-  return new Map(rows.map((row) => [toolFieldKey(row.source, row.id), { name: row.name, longText: row.fieldType === "longText" }]));
+  const rows = await db
+    .selectDistinct({ source: toolFields.source, connection: toolFields.connection, id: toolFields.fieldId, name: toolFields.name, fieldType: toolFields.fieldType })
+    .from(toolFields);
+  return new Map(rows.map((row) => [toolFieldKey(row.source, row.connection, row.id), { name: row.name, longText: row.fieldType === "longText" }]));
 }
 
 /** A project's own fields as the catalog read them last, by type and then as the tool lists them. */
@@ -621,5 +635,5 @@ export async function readToolFields(db: Db, source: Source, project: string): P
     .from(toolFields)
     .where(and(eq(toolFields.source, source), eq(toolFields.project, project)))
     .orderBy(toolFields.type, toolFields.name);
-  return rows.map(({ fieldId, ...row }) => ({ ...row, id: fieldId }));
+  return rows.map(({ fieldId, connection: _connection, ...row }) => ({ ...row, id: fieldId }));
 }

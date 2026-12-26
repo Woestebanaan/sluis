@@ -85,7 +85,7 @@ function itemOf(issue: Issue) {
 }
 
 function writer() {
-  return createGithubWriter({ token: "write-token", projects: [PROJECT], mapping: mappingSchema.parse({ github: {} }).github!, fetch: server.fetch, sleep: async () => {}, now: () => new Date(at(30)) });
+  return createGithubWriter({ connection: "github", token: "write-token", projects: [PROJECT], mapping: mappingSchema.parse({ github: {} }).github!, fetch: server.fetch, sleep: async () => {}, now: () => new Date(at(30)) });
 }
 
 /** The issue as the applier hands it to the writer: read with the write token, and nothing counted before the change. */
@@ -341,7 +341,7 @@ describe("the parent", () => {
       "GitHub takes a sub-issue only under an issue of the same owner: acme/shop#2 is acme's and other/tools#7 is other's. Pick a parent among acme's issues.",
     );
     await expect(writer().update(item, { parentId: "gh:acme/shop#99" }, people)).rejects.toThrow("acme/shop#99 isn't in a Project this app reads any more, so it can't be made a parent from here. Nothing was changed.");
-    await expect(writer().update(item, { parentId: "jira:SHOP-1" }, people)).rejects.toThrow("jira:SHOP-1 isn't a GitHub issue, and a GitHub issue's parent has to be one.");
+    await expect(writer().update(item, { parentId: "jira:jira/SHOP-1" }, people)).rejects.toThrow("jira:jira/SHOP-1 isn't a GitHub issue, and a GitHub issue's parent has to be one.");
     expect(sent()).toEqual([]);
   });
 });

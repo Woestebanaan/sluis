@@ -1392,7 +1392,7 @@ test.describe("the Settings page's sections", () => {
 
   test("say which version of sluis this is, and going there closes the selected item's details", async ({ page }) => {
     const { version } = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string };
-    await page.goto("/views/list?focus=jira:SHOP-14");
+    await page.goto("/views/list?focus=jira:jira/SHOP-14");
     const details = page.getByRole("complementary", { name: "Work item details" });
     await expect(details.getByRole("heading", { level: 2 })).toHaveText("Show the delivery date on the cart page");
     await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Settings" }).click();
@@ -1408,7 +1408,7 @@ test.describe("the Settings page's sections", () => {
     await expect(about.locator("dd").nth(1)).toHaveText(/^[0-9a-f]{7}$/);
     // Back is the view as it was, with the item selected again.
     await page.goBack();
-    await expect(page).toHaveURL(/\/views\/list\?focus=jira(%3A|:)SHOP-14$/);
+    await expect(page).toHaveURL(/\/views\/list\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/);
     await expect(details.getByRole("heading", { level: 2 })).toHaveText("Show the delivery date on the cart page");
   
     // The command menu's Settings leaves the item behind too.
@@ -1766,7 +1766,7 @@ test.describe("AI on the Settings page", () => {
     await expect(control(page, "Chat model: address")).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
 
     // No sidebar, no Ask the agent, and no button that has it write.
-    await page.goto(`/views/list?focus=${encodeURIComponent("jira:SHOP-14")}`);
+    await page.goto(`/views/list?focus=${encodeURIComponent("jira:jira/SHOP-14")}`);
     const details = page.getByRole("complementary", { name: "Work item details" });
     await details.getByRole("tab", { name: "Description", exact: true }).click();
     await expect(details.getByRole("button", { name: /^(Edit the description|No description\. Click to add one\.)$/ })).toHaveCount(1);

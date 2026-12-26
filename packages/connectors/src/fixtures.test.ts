@@ -127,7 +127,7 @@ describe.skipIf(!existsSync(fixturePath("recorded/jira.json")))("recorded Jira r
     const mapping = file.config?.mapping ?? FIXTURE_MAPPING;
     return {
       file,
-      reader: createJiraReader({
+      reader: createJiraReader({ connection: "jira",
         baseUrl: base,
         email: "fixtures@example.com",
         token: "not-a-token",
@@ -160,7 +160,7 @@ describe.skipIf(!existsSync(fixturePath("recorded/azure-devops.json")))("recorde
     const mapping = file.config?.mapping ?? FIXTURE_MAPPING;
     return {
       file,
-      reader: createAdoReader({
+      reader: createAdoReader({ connection: "azureDevOps",
         org: "example",
         pat: "not-a-token",
         projects: file.config?.projects ?? [],

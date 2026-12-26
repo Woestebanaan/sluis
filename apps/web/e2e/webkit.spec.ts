@@ -15,7 +15,7 @@ const selected = (page: Page) => page.evaluate(() => !getSelection()!.isCollapse
 
 test("a drag on the bug report's screenshot draws a box and selects nothing, and Ctrl/⌘+Z takes it away", async ({ page }) => {
   await page.goto("/views/list");
-  await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+  await expect(page.locator('[data-row="jira:jira/SHOP-14"]')).toBeVisible();
   await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Report a bug" }).click();
   const stage = dialog(page).getByRole("img", { name: /^The screenshot to draw on/ });
   await stage.scrollIntoViewIfNeeded({ timeout: 15_000 });
@@ -35,8 +35,8 @@ test("a drag on the bug report's screenshot draws a box and selects nothing, and
 });
 
 test("a sideways scroll over the collapsed agent doesn't move the window", async ({ page }) => {
-  await page.goto("/views/list?focus=jira:SHOP-14");
-  await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+  await page.goto("/views/list?focus=jira:jira/SHOP-14");
+  await expect(page.locator('[data-row="jira:jira/SHOP-14"]')).toBeVisible();
   // Something that sticks out past the window's edges, as some data makes something do.
   await page.evaluate(() => {
     const wide = document.createElement("div");
@@ -52,10 +52,10 @@ test("a sideways scroll over the collapsed agent doesn't move the window", async
 
 test("a long title stays inside its card in the graph: two lines, and nothing of the card below it", async ({ page }) => {
   const title = "Phantom high-watermark: manifest without segments makes a partition advertise a HWM it has no data for (observed after a topic reset)";
-  const changed = await page.request.post(`${API}/__test/synced-change`, { data: { itemId: "jira:SHOP-1", title } });
+  const changed = await page.request.post(`${API}/__test/synced-change`, { data: { itemId: "jira:jira/SHOP-1", title } });
   expect(changed.ok()).toBe(true);
   await page.goto("/views/graph");
-  const card = page.locator('[data-node="jira:SHOP-1"]');
+  const card = page.locator('[data-node="jira:jira/SHOP-1"]');
   await expect(card.getByRole("button", { name: title })).toBeVisible();
   const sizes = await card.evaluate((node) => {
     const box = node.getBoundingClientRect();

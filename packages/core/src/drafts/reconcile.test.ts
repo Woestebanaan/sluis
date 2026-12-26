@@ -18,7 +18,7 @@ function draft(op: DraftOp, extra: Partial<Draft> = {}): Draft {
   };
 }
 
-const original = sampleItems.find((item) => item.id === "jira:SHOP-14")!;
+const original = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!;
 
 type ItemChange = Omit<Partial<WorkItem>, "source"> & { source?: Partial<WorkItem["source"]> };
 
@@ -90,7 +90,7 @@ describe("reconcileDrafts", () => {
     const update = draft({ kind: "update", itemId: original.id, fields: { title: "x" } });
     const remove = draft({ kind: "delete", itemId: original.id });
     expect(reconcileDrafts([update, remove], facts)).toEqual([
-      { draftId: update.id, state: "out_of_date", note: "jira:SHOP-14 is gone from Jira." },
+      { draftId: update.id, state: "out_of_date", note: "jira:jira/SHOP-14 is gone from Jira." },
       { draftId: remove.id, state: "applied", note: "Deleted in Jira by hand: the sync found it gone." },
     ]);
   });
@@ -100,7 +100,7 @@ describe("reconcileDrafts", () => {
     const move = draft({ kind: "move", itemId: original.id, boardId: JIRA_BOARD, column: placed.column });
     const existing = sampleRelations.find((r) => r.source.system === "jira")!;
     const add = draft({ kind: "add-link", relation: existing });
-    const remove = draft({ kind: "remove-link", relation: { from: "jira:SHOP-14", to: "jira:SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks" } } });
+    const remove = draft({ kind: "remove-link", relation: { from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks" } } });
     expect(reconcileDrafts([move, add, remove], factsWith({})).map((u) => [u.draftId, u.state])).toEqual([
       [move.id, "applied"],
       [add.id, "applied"],
@@ -111,8 +111,8 @@ describe("reconcileDrafts", () => {
   it("leaves new items, ranks, local changes and finished drafts alone", () => {
     const drafts = [
       draft({ kind: "create", tempId: "new:1", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "x" } }),
-      draft({ kind: "rank", itemId: original.id, afterId: "jira:SHOP-23" }),
-      draft({ kind: "duplicate-decision", pairId: "ado:1231~jira:SHOP-14", decision: "same" }),
+      draft({ kind: "rank", itemId: original.id, afterId: "jira:jira/SHOP-23" }),
+      draft({ kind: "duplicate-decision", pairId: "ado:azureDevOps/1231~jira:jira/SHOP-14", decision: "same" }),
       draft({ kind: "update", itemId: original.id, fields: { title: original.title } }, { state: "discarded" }),
     ];
     expect(reconcileDrafts(drafts, factsWith({}))).toEqual([]);
@@ -128,10 +128,10 @@ describe("reconcileItemIds", () => {
   it("lists the items to read, without web links", () => {
     expect(
       reconcileItemIds([
-        draft({ kind: "update", itemId: "jira:SHOP-14", fields: { title: "x" } }),
-        draft({ kind: "add-link", relation: { from: "ado:1207", to: "https://example.com", type: "link", source: { system: "azure-devops", rawType: "Hyperlink" } } }),
-        draft({ kind: "remove-link", relation: { from: "ado:1207", to: "ado:1215", type: "blocks", source: { system: "azure-devops", rawType: "x" } } }),
+        draft({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "x" } }),
+        draft({ kind: "add-link", relation: { from: "ado:azureDevOps/1207", to: "https://example.com", type: "link", source: { system: "azure-devops", rawType: "Hyperlink" } } }),
+        draft({ kind: "remove-link", relation: { from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1215", type: "blocks", source: { system: "azure-devops", rawType: "x" } } }),
       ]),
-    ).toEqual(["jira:SHOP-14", "ado:1207", "ado:1215"]);
+    ).toEqual(["jira:jira/SHOP-14", "ado:azureDevOps/1207", "ado:azureDevOps/1215"]);
   });
 });

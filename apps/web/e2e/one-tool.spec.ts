@@ -41,7 +41,7 @@ test.describe("the tools in use", () => {
     await expect(page.getByRole("menuitemcheckbox", { name: "Tags", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.goto("/views/list?focus=jira:SHOP-14");
+    await page.goto("/views/list?focus=jira:jira/SHOP-14");
     await expect(fieldNames(page).filter({ hasText: /^Project$/ })).toHaveCount(1);
     await expect(fieldNames(page).filter({ hasText: /^Tool$/ })).toHaveCount(1);
   });
@@ -71,9 +71,9 @@ test.describe("the tools in use", () => {
     await page.keyboard.press("Escape");
 
     // The dot that says whose an item is, before its id, is gone.
-    await expect(page.locator('[data-row="jira:SHOP-14"] [title="Jira"]')).toHaveCount(0);
+    await expect(page.locator('[data-row="jira:jira/SHOP-14"] [title="Jira"]')).toHaveCount(0);
 
-    await page.goto("/views/list?focus=jira:SHOP-14");
+    await page.goto("/views/list?focus=jira:jira/SHOP-14");
     await expect(fieldNames(page).filter({ hasText: /^Project$/ })).toHaveCount(1);
     await expect(fieldNames(page).filter({ hasText: /^Tool$/ })).toHaveCount(0);
   });

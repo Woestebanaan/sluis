@@ -8,7 +8,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support";
 
-const PAGES = ["/views/graph?focus=jira:SHOP-14", "/views/list?focus=jira:SHOP-14", "/views/board?focus=jira:SHOP-14", "/views/plan?focus=jira:SHOP-14", "/activity", "/settings"];
+const PAGES = ["/views/graph?focus=jira:jira/SHOP-14", "/views/list?focus=jira:jira/SHOP-14", "/views/board?focus=jira:jira/SHOP-14", "/views/plan?focus=jira:jira/SHOP-14", "/activity", "/settings"];
 
 /** Where the window is scrolled to, and how far it could be. */
 const windowScroll = (page: Page) =>
@@ -35,8 +35,8 @@ for (const [width, height] of [
 
 test("a scroll over the collapsed agent or the menu, or from a script, doesn't move the window", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 520 });
-  await page.goto("/views/list?focus=jira:SHOP-14");
-  await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
+  await page.goto("/views/list?focus=jira:jira/SHOP-14");
+  await expect(page.locator('[data-row="jira:jira/SHOP-14"]')).toBeVisible();
   // Something that sticks out past the window's edges, as some data makes something do.
   await page.evaluate(() => {
     const wide = document.createElement("div");
@@ -52,14 +52,14 @@ test("a scroll over the collapsed agent or the menu, or from a script, doesn't m
   await page.evaluate(() => {
     document.scrollingElement!.scrollLeft = 300;
     document.scrollingElement!.scrollTop = 300;
-    document.querySelector('[data-row="jira:SHOP-14"]')!.scrollIntoView({ block: "end", inline: "end" });
+    document.querySelector('[data-row="jira:jira/SHOP-14"]')!.scrollIntoView({ block: "end", inline: "end" });
   });
   expect(await windowScroll(page)).toEqual(STILL);
 });
 
 test("in a small window the graph shrinks, and its zoom buttons are reached by scrolling the page, not the window", async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 400 });
-  await page.goto("/views/graph?focus=jira:SHOP-14");
+  await page.goto("/views/graph?focus=jira:jira/SHOP-14");
   const zoomIn = page.locator(".react-flow__controls-zoomin");
   await zoomIn.scrollIntoViewIfNeeded();
   await expect(zoomIn).toBeInViewport();
