@@ -196,7 +196,9 @@ shows only the settings you changed; both stay at the top while you scroll. To o
 Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
 Enter (Escape puts back what was there). A row you changed has a blue bar beside it. The gear at a row's right has
 **Reset setting**, which puts it back to its default, **Copy setting ID**, **Copy as JSON** and **Show in
-settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting. A file
+settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting; a
+connection's settings are together, inside `"connections"` and under the connection's name, with what you changed of its
+mapping under `"mapping"` there. A file
 sluis makes lists every setting with what it does and its default, each as a comment (`//`) until you set it:
 [docs/settings.new.jsonc](docs/settings.new.jsonc) is what a new one looks like. Only the lines without `//` are set.
 No token is ever in that file: a token's setting holds the name of its secret, such as `${secret:jira.read}`.

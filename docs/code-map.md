@@ -751,6 +751,13 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
   `packages/core/src/settings-values.ts`.
 - **The file as text**, read strictly and changed a line at a time with comments kept:
   `packages/settings/src/file.ts`.
+- **Where a setting is written in the file** (M40, choice 3): a connection's inside the one list
+  `"connections"`, under its name, and its mapping's under `"mapping"` there; every other on a
+  line of its own. `settingFilePath` and `SETTINGS_FILE_SHAPE` in
+  `packages/core/src/settings-file-shape.ts`, which the file's reader and writer are handed
+  (`Nesting`, `entriesOf`, `withNested`, `withoutNested` in `file.ts`). A connection's line
+  still written apart: the store says it (`moved`), and `nestSettingLines` moves it, on Rename
+  them or with the first change of a connection made in the app.
 - **The store** that reads, watches and writes it, says yes to what the window writes and holds what
   changed elsewhere: `openSettingsStore` in `packages/settings/src/store.ts`, opened by
   `apps/desktop/src/desktop.ts` (the file's name, a new file and the rename of a `settings.json`

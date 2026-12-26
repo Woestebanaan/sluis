@@ -214,10 +214,12 @@ describe("what the page lists", () => {
     expect(putBack(view, "ai.chat.address")).toEqual({ reset: ["ai.chat.address"] });
   });
 
-  it("has what's wrong in the file with its line, without the lines that only wait", () => {
+  it("has what's wrong in the file with its line, without the lines that only wait or are still read as they're written", () => {
     const view = viewOf({
       problems: [
         { kind: "syntax", line: 3, message: "A comma is missing." },
+        { kind: "renamed", id: "sync.full.at", line: 4, message: "sync.full.at is called jobs.fullSync.at now." },
+        { kind: "moved", id: "connections.jira.email", line: 5, message: 'connections.jira.email is written inside "connections" now.' },
         { kind: "held", id: "connections.jira.address", line: 2, message: "connections.jira.address was changed outside sluis." },
         { kind: "unknown", id: "jira.adress", message: "jira.adress isn't a setting sluis knows." },
       ],
@@ -278,12 +280,14 @@ describe("what a row shows of what a setting does", () => {
 
 describe("what a row's gear copies, and how its title is shown", () => {
   it("gives a setting as the line the file has for it, or would have", () => {
-    expect(jsonLineOf("connections.jira.address", "https://example.atlassian.net")).toBe('"connections.jira.address": "https://example.atlassian.net"');
-    expect(jsonLineOf("connections.jira.projects", ["SHOP", "OPS"])).toBe('"connections.jira.projects": ["SHOP","OPS"]');
+    // A connection's, inside the list of connections, and its mapping's under mapping there.
+    expect(jsonLineOf("connections.jira.address", "https://example.atlassian.net")).toBe('"connections": { "jira": { "address": "https://example.atlassian.net" } }');
+    expect(jsonLineOf("connections.jira.projects", ["SHOP", "OPS"])).toBe('"connections": { "jira": { "projects": ["SHOP","OPS"] } }');
+    expect(jsonLineOf("mapping.jira.rankField", "customfield_10019")).toBe('"connections": { "jira": { "mapping": { "rankField": "customfield_10019" } } }');
     expect(jsonLineOf("ai.duplicates.enabled", false)).toBe('"ai.duplicates.enabled": false');
-    expect(jsonLineOf("connections.jira.readToken", "${secret:jira.read}")).toBe('"connections.jira.readToken": "${secret:jira.read}"');
+    expect(jsonLineOf("connections.jira.readToken", "${secret:jira.read}")).toBe('"connections": { "jira": { "readToken": "${secret:jira.read}" } }');
     // One that isn't set: its example, to fill in.
-    expect(jsonLineOf("connections.jira.address", undefined)).toBe('"connections.jira.address": "https://your-site.atlassian.net"');
+    expect(jsonLineOf("connections.jira.address", undefined)).toBe('"connections": { "jira": { "address": "https://your-site.atlassian.net" } }');
   });
 
   it("splits a title at its colon, and leaves one without", () => {

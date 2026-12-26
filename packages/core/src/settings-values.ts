@@ -261,7 +261,7 @@ export function notificationSettingsOf(values: SettingsValues): NotificationSett
 // ---------------------------------------------------------------------------
 
 const settingsProblemSchema = z.object({
-  kind: z.enum(["syntax", "invalid", "unknown", "secret", "renamed", "twice", "held", "variable"]),
+  kind: z.enum(["syntax", "invalid", "unknown", "secret", "renamed", "moved", "twice", "held", "variable"]),
   id: z.string().optional(),
   line: z.number().int().optional(),
   message: z.string(),

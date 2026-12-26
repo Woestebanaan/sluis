@@ -6,7 +6,8 @@
  * line of it waiting for my yes, and a mistake in it said with its line; the Changed filter, a
  * search result opening its row, and the sections: the settings as one list to scroll with the
  * menu following it, and what isn't a setting on its own. Every row is in the section and the
- * part its id names, and Rename them gives a line under an earlier id its id of today (M36).
+ * part its id names, and Rename them gives a line under an earlier id its id of today (M36)
+ * and writes a connection's lines inside the file's list of connections (M40).
  * About's Reset (M37), with the desktop app's reset route stood in for: this api has none.
  * A token is never here: its setting names a secret, and its row is a window on that secret,
  * where the token is added or replaced. The e2e api keeps a real settings.jsonc in
@@ -52,9 +53,9 @@ const fileNow = async (request: APIRequestContext) => (await (await request.get(
 const fileText = async (request: APIRequestContext) => (await fileNow(request)).text;
 /** The file's lines by id, as sluis reads them: the file has comments, so it isn't JSON to parse here. */
 const fileLines = async (request: APIRequestContext) => (await fileNow(request)).lines;
+/** A text as it's given; lines by id each where the file has it, a connection's inside the list of connections. */
 async function writeFile(request: APIRequestContext, file: Record<string, unknown> | string) {
-  const text = typeof file === "string" ? file : `${JSON.stringify(file, null, 2)}\n`;
-  expect((await request.post(`${API}/__test/settings-file`, { data: { text } })).ok()).toBe(true);
+  expect((await request.post(`${API}/__test/settings-file`, { data: typeof file === "string" ? { text: file } : { lines: file } })).ok()).toBe(true);
 }
 /** Opens a page and waits until it hears the api's events, so a change of the file made right after reaches it. */
 async function openListening(page: Page, path: string) {
@@ -593,7 +594,7 @@ test.describe("the mapping on the Settings page", () => {
 
 test.describe("settings.jsonc and the page", () => {
   const planning = (page: Page) => page.getByRole("region", { name: "Planning", exact: true });
-  const renamed = (page: Page) => page.getByRole("region", { name: /^\d+ lines of settings\.jsonc have new names$|^A line of settings\.jsonc has a new name$/ });
+  const renamed = (page: Page) => page.getByRole("region", { name: /^\d+ lines of settings\.jsonc have new (names|places|names or places)$|^A line of settings\.jsonc has a new (name|place)$/ });
 
   test("lines under an id their setting had before still count, and Rename them gives each its id of today where it is (M36)", async ({ page, request }) => {
     await writeFile(request, '{\n  // mine\n  "duplicates.enabled": true,\n  "planning.days": "working",\n  "sync.full.at": "03:00", // late\n}\n');
@@ -609,6 +610,39 @@ test.describe("settings.jsonc and the page", () => {
     await expect(renamed(page)).toBeHidden();
     expect(await fileText(request)).toBe('{\n  // mine\n  "ai.duplicates.enabled": true,\n  "planning.days": "working",\n  "jobs.fullSync.at": "03:00", // late\n}\n');
     expect((await inUse(request))["jobs.fullSync.at"]).toBe("03:00");
+  });
+
+  test("a connection's lines written as lines of their own still count, and Rename them writes them inside the list of connections (M40)", async ({ page, request }) => {
+    const before = await inUse(request);
+    const text = await fileText(request);
+    // The file as it was written before the list: each line of a connection on its own, under its id.
+    const lines = await fileLines(request);
+    const apart = `${JSON.stringify(lines, null, 2)}\n`;
+    expect(text).toContain('"connections": {');
+    expect(apart).toContain('"connections.jira.address":');
+    await writeFile(request, apart);
+    await page.goto("/settings");
+    const count = Object.keys(lines).filter((id) => /^(connections|mapping)\./.test(id)).length;
+    expect(count).toBeGreaterThan(3);
+    await expect(renamed(page)).toHaveAccessibleName(`${count} lines of settings.jsonc have new places`);
+    await expect(renamed(page)).toContainText('They still work. Rename them writes a connection\'s lines inside "connections", each under its connection and with its value.');
+    // Not something wrong, and nothing waits for a yes: they say what they said.
+    await expect(page.getByRole("region", { name: "What's wrong in settings.jsonc" })).toBeHidden();
+    await expect(page.getByRole("region", { name: /^Use your changes? to settings\.jsonc\?$/ })).toBeHidden();
+    expect(await inUse(request)).toEqual(before);
+    await renamed(page).getByText("More", { exact: true }).click();
+    await expect(renamed(page).getByRole("list", { name: "Lines with a new name or place" }).getByRole("listitem").filter({ hasText: "connections.jira.address" })).toHaveText(
+      /^Line \d+: connections\.jira\.address → "connections" › "jira" › "address"$/,
+    );
+
+    await renamed(page).getByRole("button", { name: "Rename them" }).click();
+    await expect(renamed(page)).toBeHidden();
+    const after = await fileNow(request);
+    expect(after.text).not.toContain('"connections.jira.address"');
+    expect(after.text).toContain('"connections": {');
+    expect(after.lines).toEqual(lines);
+    expect(await inUse(request)).toEqual(before);
+    await expect(page.getByRole("region", { name: /^Use your changes? to settings\.jsonc\?$/ })).toBeHidden();
   });
 
   const waiting = (page: Page) => page.getByRole("region", { name: /^Use your changes? to settings\.jsonc\?$/ });
@@ -890,11 +924,16 @@ test.describe("settings.jsonc and the page", () => {
     await expect.poll(copied).toBe("connections.jira.projects");
     await openMenu(page, "Jira projects");
     await page.getByRole("menuitem", { name: "Copy as JSON" }).click();
-    await expect.poll(copied).toBe('"connections.jira.projects": ["SHOP"]');
+    // A connection's, as the list of connections has it.
+    await expect.poll(copied).toBe('"connections": { "jira": { "projects": ["SHOP"] } }');
     // A token's setting copies the name of its secret, which is all it has.
     await openMenu(page, "Jira: read token");
     await page.getByRole("menuitem", { name: "Copy as JSON" }).click();
-    await expect.poll(copied).toBe('"connections.jira.readToken": "${secret:jira.read}"');
+    await expect.poll(copied).toBe('"connections": { "jira": { "readToken": "${secret:jira.read}" } }');
+    await page.goto("/settings?section=planning");
+    await openMenu(page, "Count the critical path in");
+    await page.getByRole("menuitem", { name: "Copy as JSON" }).click();
+    await expect.poll(copied).toBe('"planning.days": "calendar"');
   });
 
   test("says where settings.jsonc is, and opens it from the command menu where sluis can open a file", async ({ page, request }) => {
@@ -938,7 +977,7 @@ test.describe("settings.jsonc and the page", () => {
     await expect(toast(page, "settings.jsonc didn't open")).toHaveCount(0);
 
     // A row's gear opens the file too, and says which line is the setting's own.
-    const line = (await fileText(request)).split("\n").findIndex((text) => text.includes('"connections.jira.projects"')) + 1;
+    const line = (await fileText(request)).split("\n").findIndex((text) => text.trimStart().startsWith('"projects":')) + 1;
     expect(line).toBeGreaterThan(1);
     await openMenu(page, "Jira projects");
     const show = page.getByRole("menuitem", { name: /^Show in settings\.jsonc/ });

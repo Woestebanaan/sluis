@@ -1,17 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { isInConnectionsList, settingFilePath } from "./settings-file-shape";
 import { settingPlaceWords, SETTINGS, type Setting, type SettingList } from "./settings-list";
-import { newSettingsFile, waitingLines } from "./settings-new-file";
+import { newSettingsFile, shownLines, waitingLines } from "./settings-new-file";
 
 const NAMES = { place: settingPlaceWords, schemaFile: "settings.schema.json" };
 const text = newSettingsFile(SETTINGS, NAMES);
 const lines = text.split("\n");
 /** A commented line's own text: what's there once the "//" is off. */
 const uncommented = (line: string): string => line.replace(/^(\s*)\/\/ ?/, "$1");
-/** The value a setting's waiting line holds. */
+/** A setting's line as the file shows it: the one that waits, or for a connection's the one under where it goes in the list. */
+const lineOf = (list: SettingList, id: string): string[] => (shownLines(list, id) ?? []).filter((line) => !/^ {2}\/\/ In "connections", under /.test(line));
+/** The value a setting's line holds. */
 const valueOf = (list: SettingList, id: string): unknown => {
-  const written = (waitingLines(list, id) ?? []).map(uncommented).join("\n").replace(/,\s*$/, "");
-  return (JSON.parse(`{${written}}`) as Record<string, unknown>)[id];
+  const written = lineOf(list, id).map(uncommented).join("\n").replace(/,\s*$/, "");
+  return (JSON.parse(`{${written}}`) as Record<string, unknown>)[isInConnectionsList(id) ? (settingFilePath(id).at(-1) ?? "") : id];
+};
+/** Where a setting's line starts in the text. */
+const at = (id: string): number => {
+  const shown = shownLines(SETTINGS, id) ?? [];
+  const first = lines.findIndex((_, index) => shown.every((line, offset) => lines[index + offset] === line));
+  return first === -1 ? -1 : first + shown.length - lineOf(SETTINGS, id).length;
 };
 
 describe("a new settings.jsonc", () => {
@@ -27,11 +36,16 @@ describe("a new settings.jsonc", () => {
   });
 
   it("has every setting once, as a comment, under its section and in the list's order", () => {
+    // A line that waits for each, but for a connection's: those are inside the list, whose own line waits once, above them.
     const ids = lines.flatMap((line) => /^ {2}\/\/ "([^"]+)": /.exec(line)?.[1] ?? []);
-    expect(ids).toEqual(Object.keys(SETTINGS));
+    expect(ids).toEqual(["connections", ...Object.keys(SETTINGS).filter((id) => !isInConnectionsList(id))]);
+    const places = Object.keys(SETTINGS).map(at);
+    expect(places.every((place) => place > 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
     const headings = lines.flatMap((line) => /^ {2}\/\/ ── (.+?) ─+$/.exec(line)?.[1] ?? []);
     // The page's sections and their parts, in the page's order (M36). Skills and MCP servers are parts of AI, as on the page.
     expect(headings).toEqual([
+      "Connections",
       "Connections › Azure DevOps",
       "Connections › GitHub",
       "Connections › Jira",
@@ -60,11 +74,10 @@ describe("a new settings.jsonc", () => {
     };
     expect(under("AI › MCP servers")).toEqual(["ai.mcp.servers", "ai.mcp.tools", "ai.mcp.sluisToolsOff"]);
     for (const [id, setting] of Object.entries<Setting>(SETTINGS)) {
-      const at = lines.findIndex((line) => line.startsWith(`  // ${JSON.stringify(id)}: `));
-      const heading = lines.slice(0, at).findLast((line) => line.startsWith("  // ── "));
+      const heading = lines.slice(0, at(id)).findLast((line) => line.startsWith("  // ── "));
       expect(heading, id).toMatch(new RegExp(`^ {2}// ── ${(settingPlaceWords(id) ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} ─`));
       // Its title is above it, after an empty line.
-      const start = lines.slice(0, at).lastIndexOf("");
+      const start = lines.slice(0, at(id)).lastIndexOf("");
       expect(lines[start + 1], id).toBe(`  // ${setting.title}`);
     }
   });
@@ -77,17 +90,24 @@ describe("a new settings.jsonc", () => {
       else expect(valueOf(SETTINGS, id), id).toBe("…");
     }
     expect(waitingLines(SETTINGS, "planning.days")).toEqual(['  // "planning.days": "calendar",']);
-    expect(waitingLines(SETTINGS, "connections.jira.projects")).toEqual(['  // "connections.jira.projects": ["SHOP", "OPS"],']);
-    expect(waitingLines(SETTINGS, "mapping.jira.kinds")).toEqual(['  // "mapping.jira.kinds": {},']);
     // Too wide for one line: over lines of its own, each a comment.
-    expect(waitingLines(SETTINGS, "mapping.azureDevOps.endDateFields")).toEqual([
-      '  // "mapping.azureDevOps.endDateFields": [',
-      '  //   "Microsoft.VSTS.Scheduling.TargetDate",',
-      '  //   "Microsoft.VSTS.Scheduling.DueDate",',
-      '  //   "Microsoft.VSTS.Scheduling.FinishDate"',
-      "  // ],",
-    ]);
+    expect(waitingLines(SETTINGS, "terminals.kubeconfig")).toEqual(shownLines(SETTINGS, "terminals.kubeconfig"));
     expect(waitingLines(SETTINGS, "no.such.setting")).toBeUndefined();
+    // A connection's is inside the list (M40, choice 3): the file says where, and how it's written there, and no line of its own waits.
+    expect(shownLines(SETTINGS, "connections.jira.projects")).toEqual(['  // In "connections", under "jira":', '  //   "projects": ["SHOP", "OPS"],']);
+    expect(shownLines(SETTINGS, "mapping.jira.kinds")).toEqual(['  // In "connections", under "jira", in "mapping":', '  //   "kinds": {},']);
+    expect(shownLines(SETTINGS, "mapping.azureDevOps.endDateFields")).toEqual([
+      '  // In "connections", under "azureDevOps", in "mapping":',
+      '  //   "endDateFields": [',
+      '  //     "Microsoft.VSTS.Scheduling.TargetDate",',
+      '  //     "Microsoft.VSTS.Scheduling.DueDate",',
+      '  //     "Microsoft.VSTS.Scheduling.FinishDate"',
+      "  //   ],",
+    ]);
+    expect(waitingLines(SETTINGS, "connections.jira.projects")).toBeUndefined();
+    // The list itself waits empty, and is said once with an example of how it's written.
+    expect(waitingLines(SETTINGS, "connections")).toEqual(['  // "connections": {},']);
+    expect(text).toContain(['  //   "connections": {', '  //     "azureDevOps": {', '  //       "organization": "your-organization",', '  //       "projects": ["Webshop"],'].join("\n"));
   });
 
   it("has a line that would be taken as it is: with the comment off, every default and every example passes its setting's check", () => {
@@ -99,13 +119,10 @@ describe("a new settings.jsonc", () => {
   });
 
   it("says a token's setting only names a secret, and which lines wait for a yes", () => {
-    const block = (id: string): string => {
-      const at = lines.findIndex((line) => line.startsWith(`  // ${JSON.stringify(id)}: `));
-      return lines.slice(lines.slice(0, at).lastIndexOf("") + 1, at + 1).join("\n");
-    };
+    const block = (id: string): string => lines.slice(lines.slice(0, at(id)).lastIndexOf("") + 1, at(id) + 1).join("\n");
     expect(block("connections.jira.readToken")).toContain('// Its value is a secret\'s name, written "${secret:name}".');
     expect(block("connections.jira.address")).not.toContain("secret's name");
-    expect(block("connections.jira.readToken")).toContain('// "connections.jira.readToken": "${secret:jira.read}",');
+    expect(block("connections.jira.readToken")).toContain('//   "readToken": "${secret:jira.read}",');
     expect(block("connections.jira.address")).toContain("Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.");
     expect(block("connections.jira.address")).toContain("No default: it isn't set until you set it. For example:");
     expect(block("planning.days")).not.toContain("said yes");

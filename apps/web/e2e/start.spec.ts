@@ -21,7 +21,7 @@ test.use({ contextOptions: { reducedMotion: "reduce" } });
 
 /** settings.jsonc with these lines alone, on a sluis that reads real tools: the tests' own says it runs on sample data. */
 async function connectedTo(page: Page, lines: Record<string, unknown>): Promise<void> {
-  expect((await page.request.post(`${API}/__test/settings-file`, { data: { text: JSON.stringify(lines) } })).ok()).toBe(true);
+  expect((await page.request.post(`${API}/__test/settings-file`, { data: { lines } })).ok()).toBe(true);
   await page.route("**/api/settings", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const response = await route.fetch();

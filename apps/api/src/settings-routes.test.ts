@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, settingsProposalSchema, settingsViewSchema } from "@planner/core";
+import { DEFAULT_SETTINGS, SETTINGS_FILE_SHAPE, settingsFileOf, settingsProposalSchema, settingsViewSchema } from "@planner/core";
 import { confirmedSettings, proposeSettings, readFoundSettings, readSettingsProposal, resetData, saveDetectedMe, saveMappingFound, saveNamedSecret, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, readSettingsText, type SettingsStore } from "@planner/settings";
@@ -62,16 +62,16 @@ const viewOf = async (response: Response) => settingsViewSchema.parse(await resp
 const change = (body: unknown, target = app()) => send(target, "PATCH", "/api/settings", body);
 const refusal = async (response: Response) => (await response.json()) as { error: string; fields?: Record<string, string> };
 
-/** The lines settings.jsonc holds now, without the one that names its schema. Nothing while there's no file. */
+/** The lines settings.jsonc holds now, each by its id though a connection's is inside the list of connections, without the one that names its schema. Nothing while there's no file. */
 function lines(): Record<string, unknown> {
   if (!existsSync(store.file)) return {};
-  const { $schema: _schema, ...rest } = readSettingsText(readFileSync(store.file, "utf8")).values;
+  const { $schema: _schema, ...rest } = readSettingsText(readFileSync(store.file, "utf8"), undefined, SETTINGS_FILE_SHAPE).values;
   return rest;
 }
 
-/** Writes the file as an editor would, outside the app's window, and has the store read it. */
+/** Writes the file as an editor would, outside the app's window, and has the store read it: a text as it's given, lines by id each where the file has it. */
 async function writeOutside(content: Record<string, unknown> | string): Promise<void> {
-  writeFileSync(store.file, typeof content === "string" ? content : JSON.stringify(content, null, 2));
+  writeFileSync(store.file, typeof content === "string" ? content : JSON.stringify(settingsFileOf(content), null, 2));
   await store.reload();
 }
 

@@ -11,13 +11,11 @@
       "description": "Where this file's schema is, so an editor can complete and check it. sluis writes ./settings.schema.json beside the file."
     },
     "connections.azureDevOps.organization": {
-      "title": "Azure DevOps organization",
-      "description": "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"organization\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "type": "string",
       "pattern": "(?:^[^\\s/:]+$)|\\$\\{variable:[A-Za-z0-9]",
-      "examples": [
-        "your-organization"
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"organization\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "azureDevOps.organization": {
       "description": "This is called connections.azureDevOps.organization now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -26,20 +24,549 @@
       "deprecated": true,
       "deprecationMessage": "This is called connections.azureDevOps.organization now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
+    "connections": {
+      "title": "Connections",
+      "description": "The places sluis reads and changes, each under its name. Inside a connection are its own settings, and under \"mapping\" what sluis guessed wrong in that tool. A token is never written here: a connection names a secret, as ${secret:name}.",
+      "type": "object",
+      "properties": {
+        "azureDevOps": {
+          "type": "object",
+          "properties": {
+            "organization": {
+              "title": "Azure DevOps organization",
+              "description": "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.",
+              "type": "string",
+              "pattern": "(?:^[^\\s/:]+$)|\\$\\{variable:[A-Za-z0-9]",
+              "examples": [
+                "your-organization"
+              ]
+            },
+            "projects": {
+              "title": "Azure DevOps projects",
+              "description": "The Azure DevOps projects sluis reads, each by its name.",
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "examples": [
+                [
+                  "Webshop"
+                ]
+              ]
+            },
+            "readToken": {
+              "title": "Azure DevOps: read token",
+              "description": "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
+              "default": "${secret:azure-devops.read}",
+              "type": "string",
+              "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+              "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+              "defaultSnippets": [
+                {
+                  "label": "${secret:name}",
+                  "description": "A secret from Settings, under Secrets, by its name.",
+                  "body": "^\"\\${secret:${1:name}}\""
+                }
+              ]
+            },
+            "writeToken": {
+              "title": "Azure DevOps: write token",
+              "description": "The secret that holds the token a change you make is sent to Azure DevOps with. It has to be one saved for changing, which the background jobs can't open. Without one, Azure DevOps's items are read-only here.",
+              "default": "${secret:azure-devops.write}",
+              "type": "string",
+              "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+              "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+              "defaultSnippets": [
+                {
+                  "label": "${secret:name}",
+                  "description": "A secret from Settings, under Secrets, by its name.",
+                  "body": "^\"\\${secret:${1:name}}\""
+                }
+              ]
+            },
+            "me": {
+              "title": "This is me, in Azure DevOps",
+              "description": "Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+              "type": "string",
+              "minLength": 1
+            },
+            "mapping": {
+              "type": "object",
+              "properties": {
+                "storyPointsField": {
+                  "title": "Azure DevOps: story points field",
+                  "description": "The field a work item's story points are in: StoryPoints (Agile), Effort (Scrum, Basic) or Size (CMMI). A list when projects use different processes: each item uses the first one it has.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  ],
+                  "examples": [
+                    [
+                      "Microsoft.VSTS.Scheduling.StoryPoints"
+                    ]
+                  ]
+                },
+                "kinds": {
+                  "title": "Azure DevOps: kinds by work item type",
+                  "description": "Which kind a work item type is in sluis, by the type's name. A type that isn't named goes by its category in Azure DevOps.",
+                  "default": {},
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "epic",
+                      "feature",
+                      "story",
+                      "task",
+                      "bug"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "Issue": "story"
+                    }
+                  ]
+                },
+                "resolvedStatus": {
+                  "title": "Azure DevOps: Resolved counts as",
+                  "description": "Whether a work item in Azure DevOps' Resolved category is still in progress, or done.",
+                  "default": "in_progress",
+                  "type": "string",
+                  "enum": [
+                    "in_progress",
+                    "done"
+                  ],
+                  "enumDescriptions": [
+                    "Resolved is still in progress, until it's closed.",
+                    "Resolved is done."
+                  ]
+                },
+                "startDateField": {
+                  "title": "Azure DevOps: start date field",
+                  "description": "The field a work item's start date is read from.",
+                  "default": "Microsoft.VSTS.Scheduling.StartDate",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "endDateFields": {
+                  "title": "Azure DevOps: end date fields",
+                  "description": "The fields a work item's end date is read from. Each item uses the first one that's set.",
+                  "default": [
+                    "Microsoft.VSTS.Scheduling.TargetDate",
+                    "Microsoft.VSTS.Scheduling.DueDate",
+                    "Microsoft.VSTS.Scheduling.FinishDate"
+                  ],
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "timeZone": {
+                  "title": "Azure DevOps: time zone of dates",
+                  "description": "Where the people who pick dates are. Azure DevOps stores a picked day as its midnight there, so a date is read as the day it is in this time zone.",
+                  "default": "Europe/Amsterdam",
+                  "type": "string",
+                  "examples": [
+                    "Europe/Amsterdam",
+                    "America/New_York"
+                  ]
+                },
+                "boards": {
+                  "title": "Azure DevOps: boards",
+                  "description": "The team boards that card places are read from, each by its project, team and backlog.",
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "project": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "team": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "backlog": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "project",
+                      "team",
+                      "backlog"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "examples": [
+                    [
+                      {
+                        "project": "Webshop",
+                        "team": "Webshop Team",
+                        "backlog": "Stories"
+                      }
+                    ]
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "github": {
+          "type": "object",
+          "properties": {
+            "projects": {
+              "title": "GitHub Projects",
+              "description": "The GitHub Projects sluis reads, each by its owner and number, such as acme/1, or by its address on github.com. Only the issues in a Project are read, from whichever repositories they're in.",
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "examples": [
+                [
+                  "acme/1"
+                ]
+              ]
+            },
+            "readToken": {
+              "title": "GitHub: read token",
+              "description": "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
+              "default": "${secret:github.read}",
+              "type": "string",
+              "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+              "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+              "defaultSnippets": [
+                {
+                  "label": "${secret:name}",
+                  "description": "A secret from Settings, under Secrets, by its name.",
+                  "body": "^\"\\${secret:${1:name}}\""
+                }
+              ]
+            },
+            "writeToken": {
+              "title": "GitHub: write token",
+              "description": "The secret that holds the token a change you make is sent to GitHub with. It has to be one saved for changing, which the background jobs can't open. Without one, GitHub's items are read-only here.",
+              "default": "${secret:github.write}",
+              "type": "string",
+              "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+              "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+              "defaultSnippets": [
+                {
+                  "label": "${secret:name}",
+                  "description": "A secret from Settings, under Secrets, by its name.",
+                  "body": "^\"\\${secret:${1:name}}\""
+                }
+              ]
+            },
+            "me": {
+              "title": "This is me, in GitHub",
+              "description": "Which person you are in GitHub, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+              "type": "string",
+              "minLength": 1
+            },
+            "mapping": {
+              "type": "object",
+              "properties": {
+                "kinds": {
+                  "title": "GitHub: kinds by issue type",
+                  "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.",
+                  "default": {},
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "epic",
+                      "feature",
+                      "story",
+                      "task",
+                      "bug"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "Incident": "bug"
+                    }
+                  ]
+                },
+                "kindLabels": {
+                  "title": "GitHub: kinds by label",
+                  "description": "Which kind an issue without a type is, by a label it has. The first of its labels that's named here counts; an issue with none of them is a task. To start with, the label bug makes a bug.",
+                  "default": {
+                    "bug": "bug"
+                  },
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "epic",
+                      "feature",
+                      "story",
+                      "task",
+                      "bug"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "bug": "bug",
+                      "epic": "epic"
+                    }
+                  ]
+                },
+                "statuses": {
+                  "title": "GitHub: what a Status means",
+                  "description": "What a Project's Status option means in sluis, by the option's name: todo, in_progress or done. An option that isn't named goes by its name, and is to do when its name doesn't say.",
+                  "default": {},
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "todo",
+                      "in_progress",
+                      "done"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "Triage": "todo",
+                      "On staging": "in_progress"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "jira": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "title": "Jira's address",
+              "description": "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, under Secrets.",
+              "type": "string",
+              "pattern": "(?:^https:\\/\\/\\S+$)|\\$\\{variable:[A-Za-z0-9]",
+              "examples": [
+                "https://your-site.atlassian.net"
+              ]
+            },
+            "email": {
+              "title": "Jira account's email",
+              "description": "The email of the Atlassian account the tokens belong to.",
+              "type": "string",
+              "examples": [
+                "you@example.com"
+              ]
+            },
+            "projects": {
+              "title": "Jira projects",
+              "description": "The Jira projects sluis reads, each by its key.",
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+              },
+              "examples": [
+                [
+                  "SHOP",
+                  "OPS"
+                ]
+              ]
+            },
+            "readToken": {
+              "title": "Jira: read token",
+              "description": "The secret that holds the token sluis reads Jira with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
+              "default": "${secret:jira.read}",
+              "type": "string",
+              "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+              "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+              "defaultSnippets": [
+                {
+                  "label": "${secret:name}",
+                  "description": "A secret from Settings, under Secrets, by its name.",
+                  "body": "^\"\\${secret:${1:name}}\""
+                }
+              ]
+            },
+            "writeToken": {
+              "title": "Jira: write token",
+              "description": "The secret that holds the token a change you make is sent to Jira with. It has to be one saved for changing, which the background jobs can't open. Without one, Jira's items are read-only here.",
+              "default": "${secret:jira.write}",
+              "type": "string",
+              "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
+              "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
+              "defaultSnippets": [
+                {
+                  "label": "${secret:name}",
+                  "description": "A secret from Settings, under Secrets, by its name.",
+                  "body": "^\"\\${secret:${1:name}}\""
+                }
+              ]
+            },
+            "me": {
+              "title": "This is me, in Jira",
+              "description": "Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+              "type": "string",
+              "minLength": 1
+            },
+            "mapping": {
+              "type": "object",
+              "properties": {
+                "storyPointsField": {
+                  "title": "Jira: story points field",
+                  "description": "The Jira field an issue's story points are in. Its id differs per site.",
+                  "type": "string",
+                  "minLength": 1,
+                  "examples": [
+                    "customfield_10016"
+                  ]
+                },
+                "sprintField": {
+                  "title": "Jira: sprint field",
+                  "description": "The Jira field an issue's sprint is in. Its id differs per site.",
+                  "type": "string",
+                  "minLength": 1,
+                  "examples": [
+                    "customfield_10020"
+                  ]
+                },
+                "rankField": {
+                  "title": "Jira: rank field",
+                  "description": "The Jira field that keeps an issue's place in the backlog.",
+                  "default": "customfield_10019",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "startDateField": {
+                  "title": "Jira: start date field",
+                  "description": "The custom field Jira's timeline calls Start date; its id differs per site. With null, issues have a due date and no start.",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "examples": [
+                    "customfield_10015"
+                  ]
+                },
+                "kinds": {
+                  "title": "Jira: kinds by issue type",
+                  "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its level in Jira's hierarchy.",
+                  "default": {},
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "epic",
+                      "feature",
+                      "story",
+                      "task",
+                      "bug"
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "Initiative": "epic"
+                    }
+                  ]
+                },
+                "priorities": {
+                  "title": "Jira: priorities by name",
+                  "description": "Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium, 4 Low.",
+                  "default": {},
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "number",
+                    "enum": [
+                      1,
+                      2,
+                      3,
+                      4
+                    ]
+                  },
+                  "examples": [
+                    {
+                      "Blocker": 1
+                    }
+                  ]
+                },
+                "boards": {
+                  "title": "Jira: boards",
+                  "description": "The ids of the Jira boards that card places and sprints are read from.",
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "examples": [
+                    [
+                      12,
+                      40
+                    ]
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "connections.azureDevOps.projects": {
-      "title": "Azure DevOps projects",
-      "description": "The Azure DevOps projects sluis reads, each by its name.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"projects\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "minItems": 1,
       "type": "array",
       "items": {
         "type": "string",
         "minLength": 1
       },
-      "examples": [
-        [
-          "Webshop"
-        ]
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"projects\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "azureDevOps.projects": {
       "description": "This is called connections.azureDevOps.projects now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -53,19 +580,12 @@
       "deprecationMessage": "This is called connections.azureDevOps.projects now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.azureDevOps.readToken": {
-      "title": "Azure DevOps: read token",
-      "description": "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"readToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "${secret:azure-devops.read}",
       "type": "string",
       "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"readToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "azureDevOps.readToken": {
       "description": "This is called connections.azureDevOps.readToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -76,19 +596,12 @@
       "deprecationMessage": "This is called connections.azureDevOps.readToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.azureDevOps.writeToken": {
-      "title": "Azure DevOps: write token",
-      "description": "The secret that holds the token a change you make is sent to Azure DevOps with. It has to be one saved for changing, which the background jobs can't open. Without one, Azure DevOps's items are read-only here.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"writeToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "${secret:azure-devops.write}",
       "type": "string",
       "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"writeToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "azureDevOps.writeToken": {
       "description": "This is called connections.azureDevOps.writeToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -99,10 +612,11 @@
       "deprecationMessage": "This is called connections.azureDevOps.writeToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.azureDevOps.me": {
-      "title": "This is me, in Azure DevOps",
-      "description": "Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"me\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"me\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "azureDevOps.me": {
       "description": "This is called connections.azureDevOps.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -112,63 +626,44 @@
       "deprecationMessage": "This is called connections.azureDevOps.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.github.projects": {
-      "title": "GitHub Projects",
-      "description": "The GitHub Projects sluis reads, each by its owner and number, such as acme/1, or by its address on github.com. Only the issues in a Project are read, from whichever repositories they're in.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"projects\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "minItems": 1,
       "type": "array",
       "items": {
         "type": "string"
       },
-      "examples": [
-        [
-          "acme/1"
-        ]
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"projects\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "connections.github.readToken": {
-      "title": "GitHub: read token",
-      "description": "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"readToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "${secret:github.read}",
       "type": "string",
       "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"readToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "connections.github.writeToken": {
-      "title": "GitHub: write token",
-      "description": "The secret that holds the token a change you make is sent to GitHub with. It has to be one saved for changing, which the background jobs can't open. Without one, GitHub's items are read-only here.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"writeToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "${secret:github.write}",
       "type": "string",
       "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"writeToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "connections.github.me": {
-      "title": "This is me, in GitHub",
-      "description": "Which person you are in GitHub, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"me\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"me\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "connections.jira.address": {
-      "title": "Jira's address",
-      "description": "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, under Secrets.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"address\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "type": "string",
       "pattern": "(?:^https:\\/\\/\\S+$)|\\$\\{variable:[A-Za-z0-9]",
-      "examples": [
-        "https://your-site.atlassian.net"
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"address\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "jira.address": {
       "description": "This is called connections.jira.address now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -178,12 +673,10 @@
       "deprecationMessage": "This is called connections.jira.address now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.jira.email": {
-      "title": "Jira account's email",
-      "description": "The email of the Atlassian account the tokens belong to.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"email\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "type": "string",
-      "examples": [
-        "you@example.com"
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"email\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "jira.email": {
       "description": "This is called connections.jira.email now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -192,20 +685,15 @@
       "deprecationMessage": "This is called connections.jira.email now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.jira.projects": {
-      "title": "Jira projects",
-      "description": "The Jira projects sluis reads, each by its key.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"projects\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "minItems": 1,
       "type": "array",
       "items": {
         "type": "string",
         "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
       },
-      "examples": [
-        [
-          "SHOP",
-          "OPS"
-        ]
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"projects\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "jira.projects": {
       "description": "This is called connections.jira.projects now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -219,19 +707,12 @@
       "deprecationMessage": "This is called connections.jira.projects now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.jira.readToken": {
-      "title": "Jira: read token",
-      "description": "The secret that holds the token sluis reads Jira with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"readToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "${secret:jira.read}",
       "type": "string",
       "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"readToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "jira.readToken": {
       "description": "This is called connections.jira.readToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -242,19 +723,12 @@
       "deprecationMessage": "This is called connections.jira.readToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.jira.writeToken": {
-      "title": "Jira: write token",
-      "description": "The secret that holds the token a change you make is sent to Jira with. It has to be one saved for changing, which the background jobs can't open. Without one, Jira's items are read-only here.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"writeToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "${secret:jira.write}",
       "type": "string",
       "pattern": "^\\$\\{secret:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\\}$",
-      "patternErrorMessage": "Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file.",
-      "defaultSnippets": [
-        {
-          "label": "${secret:name}",
-          "description": "A secret from Settings, under Secrets, by its name.",
-          "body": "^\"\\${secret:${1:name}}\""
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"writeToken\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "jira.writeToken": {
       "description": "This is called connections.jira.writeToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -265,10 +739,11 @@
       "deprecationMessage": "This is called connections.jira.writeToken now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "connections.jira.me": {
-      "title": "This is me, in Jira",
-      "description": "Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"me\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"me\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "jira.me": {
       "description": "This is called connections.jira.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.",
@@ -278,8 +753,7 @@
       "deprecationMessage": "This is called connections.jira.me now. sluis still reads it; Rename them, at the top of Settings, gives it its new name."
     },
     "mapping.azureDevOps.storyPointsField": {
-      "title": "Azure DevOps: story points field",
-      "description": "The field a work item's story points are in: StoryPoints (Agile), Effort (Scrum, Basic) or Size (CMMI). A list when projects use different processes: each item uses the first one it has.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"storyPointsField\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "anyOf": [
         {
           "type": "string",
@@ -294,15 +768,11 @@
           }
         }
       ],
-      "examples": [
-        [
-          "Microsoft.VSTS.Scheduling.StoryPoints"
-        ]
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"storyPointsField\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.azureDevOps.kinds": {
-      "title": "Azure DevOps: kinds by work item type",
-      "description": "Which kind a work item type is in sluis, by the type's name. A type that isn't named goes by its category in Azure DevOps.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"kinds\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": {},
       "type": "object",
       "propertyNames": {
@@ -318,36 +788,30 @@
           "bug"
         ]
       },
-      "examples": [
-        {
-          "Issue": "story"
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"kinds\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.azureDevOps.resolvedStatus": {
-      "title": "Azure DevOps: Resolved counts as",
-      "description": "Whether a work item in Azure DevOps' Resolved category is still in progress, or done.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"resolvedStatus\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "in_progress",
       "type": "string",
       "enum": [
         "in_progress",
         "done"
       ],
-      "enumDescriptions": [
-        "Resolved is still in progress, until it's closed.",
-        "Resolved is done."
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"resolvedStatus\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.azureDevOps.startDateField": {
-      "title": "Azure DevOps: start date field",
-      "description": "The field a work item's start date is read from.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"startDateField\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "Microsoft.VSTS.Scheduling.StartDate",
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"startDateField\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.azureDevOps.endDateFields": {
-      "title": "Azure DevOps: end date fields",
-      "description": "The fields a work item's end date is read from. Each item uses the first one that's set.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"endDateFields\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": [
         "Microsoft.VSTS.Scheduling.TargetDate",
         "Microsoft.VSTS.Scheduling.DueDate",
@@ -358,21 +822,19 @@
       "items": {
         "type": "string",
         "minLength": 1
-      }
+      },
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"endDateFields\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.azureDevOps.timeZone": {
-      "title": "Azure DevOps: time zone of dates",
-      "description": "Where the people who pick dates are. Azure DevOps stores a picked day as its midnight there, so a date is read as the day it is in this time zone.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"timeZone\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "Europe/Amsterdam",
       "type": "string",
-      "examples": [
-        "Europe/Amsterdam",
-        "America/New_York"
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"timeZone\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.azureDevOps.boards": {
-      "title": "Azure DevOps: boards",
-      "description": "The team boards that card places are read from, each by its project, team and backlog.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"boards\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": [],
       "type": "array",
       "items": {
@@ -398,19 +860,11 @@
         ],
         "additionalProperties": false
       },
-      "examples": [
-        [
-          {
-            "project": "Webshop",
-            "team": "Webshop Team",
-            "backlog": "Stories"
-          }
-        ]
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"azureDevOps\" › \"mapping\" › \"boards\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.github.kinds": {
-      "title": "GitHub: kinds by issue type",
-      "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"kinds\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": {},
       "type": "object",
       "propertyNames": {
@@ -426,15 +880,11 @@
           "bug"
         ]
       },
-      "examples": [
-        {
-          "Incident": "bug"
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"kinds\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.github.kindLabels": {
-      "title": "GitHub: kinds by label",
-      "description": "Which kind an issue without a type is, by a label it has. The first of its labels that's named here counts; an issue with none of them is a task. To start with, the label bug makes a bug.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"kindLabels\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": {
         "bug": "bug"
       },
@@ -452,16 +902,11 @@
           "bug"
         ]
       },
-      "examples": [
-        {
-          "bug": "bug",
-          "epic": "epic"
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"kindLabels\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.github.statuses": {
-      "title": "GitHub: what a Status means",
-      "description": "What a Project's Status option means in sluis, by the option's name: todo, in_progress or done. An option that isn't named goes by its name, and is to do when its name doesn't say.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"statuses\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": {},
       "type": "object",
       "propertyNames": {
@@ -475,41 +920,33 @@
           "done"
         ]
       },
-      "examples": [
-        {
-          "Triage": "todo",
-          "On staging": "in_progress"
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"github\" › \"mapping\" › \"statuses\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.jira.storyPointsField": {
-      "title": "Jira: story points field",
-      "description": "The Jira field an issue's story points are in. Its id differs per site.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"storyPointsField\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "type": "string",
       "minLength": 1,
-      "examples": [
-        "customfield_10016"
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"storyPointsField\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.jira.sprintField": {
-      "title": "Jira: sprint field",
-      "description": "The Jira field an issue's sprint is in. Its id differs per site.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"sprintField\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "type": "string",
       "minLength": 1,
-      "examples": [
-        "customfield_10020"
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"sprintField\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.jira.rankField": {
-      "title": "Jira: rank field",
-      "description": "The Jira field that keeps an issue's place in the backlog.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"rankField\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": "customfield_10019",
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"rankField\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.jira.startDateField": {
-      "title": "Jira: start date field",
-      "description": "The custom field Jira's timeline calls Start date; its id differs per site. With null, issues have a due date and no start.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"startDateField\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "anyOf": [
         {
           "type": "string",
@@ -519,13 +956,11 @@
           "type": "null"
         }
       ],
-      "examples": [
-        "customfield_10015"
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"startDateField\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.jira.kinds": {
-      "title": "Jira: kinds by issue type",
-      "description": "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its level in Jira's hierarchy.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"kinds\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": {},
       "type": "object",
       "propertyNames": {
@@ -541,15 +976,11 @@
           "bug"
         ]
       },
-      "examples": [
-        {
-          "Initiative": "epic"
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"kinds\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.jira.priorities": {
-      "title": "Jira: priorities by name",
-      "description": "Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium, 4 Low.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"priorities\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": {},
       "type": "object",
       "propertyNames": {
@@ -564,15 +995,11 @@
           4
         ]
       },
-      "examples": [
-        {
-          "Blocker": 1
-        }
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"priorities\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "mapping.jira.boards": {
-      "title": "Jira: boards",
-      "description": "The ids of the Jira boards that card places and sprints are read from.",
+      "description": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"boards\". sluis still reads it here; Rename them, at the top of Settings, moves it there.",
       "default": [],
       "type": "array",
       "items": {
@@ -580,12 +1007,8 @@
         "exclusiveMinimum": 0,
         "maximum": 9007199254740991
       },
-      "examples": [
-        [
-          12,
-          40
-        ]
-      ]
+      "deprecated": true,
+      "deprecationMessage": "This is written inside \"connections\" now: \"connections\" › \"jira\" › \"mapping\" › \"boards\". sluis still reads it here; Rename them, at the top of Settings, moves it there."
     },
     "ai.chat.address": {
       "title": "Chat model: address",

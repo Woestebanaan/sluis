@@ -15,8 +15,13 @@
  *
  * A check written in code (a time zone that exists, say) has no place in a schema, so the schema
  * allows a little more than sluis takes; what sluis says when it reads the file is what counts.
+ *
+ * A connection's setting is a property inside the list of connections, where the file has it
+ * (settings-file-shape.ts; M40, choice 3). Under its id as a line of its own it's still taken,
+ * and marked as one to move there.
  */
 import { z } from "zod";
+import { settingFilePath, settingFilePlaceWords } from "./settings-file-shape";
 import type { Setting, SettingList } from "./settings-list";
 
 const DRAFT = "http://json-schema.org/draft-07/schema#";
@@ -41,6 +46,22 @@ function valueSchema(setting: Setting): Record<string, unknown> {
   return !setting.secret && typeof shape.pattern === "string" ? { ...shape, pattern: orVariable(shape.pattern) } : shape;
 }
 
+interface ObjectSchema {
+  type: "object";
+  properties: Record<string, unknown>;
+  additionalProperties: false;
+}
+
+/** The list of connections: each connection by its name, with its settings inside and its mapping's under "mapping". */
+const listSchema = (): ObjectSchema & { title: string; description: string } => ({
+  title: "Connections",
+  description:
+    "The places sluis reads and changes, each under its name. Inside a connection are its own settings, and under \"mapping\" what sluis guessed wrong in that tool. A token is never written here: a connection names a secret, as ${secret:name}.",
+  type: "object",
+  properties: {},
+  additionalProperties: false,
+});
+
 export function settingsJsonSchema(list: SettingList): Record<string, unknown> {
   const properties: Record<string, unknown> = {
     $schema: { type: "string", description: "Where this file's schema is, so an editor can complete and check it. sluis writes ./settings.schema.json beside the file." },
@@ -60,6 +81,15 @@ export function settingsJsonSchema(list: SettingList): Record<string, unknown> {
       const renamed = `This is called ${id} now. sluis still reads it; Rename them, at the top of Settings, gives it its new name.`;
       properties[old] = { description: renamed, ...shape, deprecated: true, deprecationMessage: renamed };
     }
+    // A connection's setting is written inside the list of connections; as a line of its own it's the earlier way.
+    const [root, ...inside] = settingFilePath(id);
+    if (root === undefined || inside.length === 0) continue;
+    const own = properties[id];
+    const moved = `This is written inside ${JSON.stringify(root)} now: ${settingFilePlaceWords(id)}. sluis still reads it here; Rename them, at the top of Settings, moves it there.`;
+    properties[id] = { description: moved, ...shape, deprecated: true, deprecationMessage: moved };
+    let holder = (properties[root] ??= listSchema()) as ObjectSchema;
+    for (const key of inside.slice(0, -1)) holder = (holder.properties[key] ??= { type: "object", properties: {}, additionalProperties: false }) as ObjectSchema;
+    holder.properties[inside.at(-1) ?? ""] = own;
   }
   return {
     $schema: DRAFT,

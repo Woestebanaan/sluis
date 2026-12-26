@@ -42,6 +42,8 @@ import {
   PLANNER_EVENTS_CHANNEL,
   plannerEventSchema,
   relationSchema,
+  SETTINGS_FILE_SHAPE,
+  settingsFileOf,
   SKILLS_FOLDER,
   versionJobSchema,
   type ItemScan,
@@ -420,9 +422,10 @@ app.post("/__test/synced-change", async (c) => {
 });
 app.get("/__test/schedules-taken", (c) => c.json({ count: schedulesTaken }));
 app.post("/__test/settings-file", async (c) => {
-  // settings.jsonc written as an editor outside the app would: the text as given, and the store reads it as it would any change of the file.
-  const { text } = (await c.req.json()) as { text: string };
-  writeFileSync(store.file, text);
+  // settings.jsonc written as an editor outside the app would: the text as given, or these lines each where the file has it (a connection's
+  // inside the list of connections), and the store reads it as it would any change of the file.
+  const { text, lines = {} } = (await c.req.json()) as { text?: string; lines?: Record<string, unknown> };
+  writeFileSync(store.file, text ?? `${JSON.stringify(settingsFileOf(lines), null, 2)}\n`);
   await store.reload();
   await settings.followed();
   return c.json({ ok: true });
@@ -434,8 +437,8 @@ app.get("/__test/settings-file", (c) => {
   } catch {
     // No file: nothing differs from the defaults.
   }
-  // The text, and its lines as the store reads them: the file has comments, so it isn't JSON to parse.
-  return c.json({ text, lines: readSettingsText(text).values });
+  // The text, and its lines as the store reads them, a connection's by its id though it's written in the list: the file has comments, so it isn't JSON to parse.
+  return c.json({ text, lines: readSettingsText(text, undefined, SETTINGS_FILE_SHAPE).values });
 });
 app.post("/__test/memories-file", async (c) => {
   // memories.jsonc written as an editor outside the app would: the text as given, read as any change of the file.

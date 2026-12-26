@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView, type VariablesView } from "@planner/core";
+import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, resolveSettings, SETTINGS, SETTINGS_FILE_SHAPE, settingsFileOf, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView, type VariablesView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
 import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
@@ -53,14 +53,14 @@ const saveSecret = (desktop: RunningDesktop, name: string, use: "read" | "write"
 const CHAT_MODEL = { "ai.chat.address": "http://127.0.0.1:9/v1", "ai.chat.model": "a-model" };
 const turnAiOn = async (desktop: RunningDesktop) => expect((await change(desktop, { set: CHAT_MODEL })).status).toBe(200);
 const settingsFile = (folder: string) => path.join(folder, "settings.jsonc");
-/** The lines settings.jsonc holds, without the one that names its schema. Nothing while there's no file. */
+/** The lines settings.jsonc holds, each by its id though a connection's is inside the list of connections, without the one that names its schema. Nothing while there's no file. */
 function linesIn(folder: string): Record<string, unknown> {
   if (!existsSync(settingsFile(folder))) return {};
-  const { $schema: _schema, ...lines } = readSettingsText(readFileSync(settingsFile(folder), "utf8")).values;
+  const { $schema: _schema, ...lines } = readSettingsText(readFileSync(settingsFile(folder), "utf8"), undefined, SETTINGS_FILE_SHAPE).values;
   return lines;
 }
-/** Writes settings.jsonc as an editor would: outside the app's window, while sluis runs. */
-const writeByHand = (folder: string, lines: Record<string, unknown>) => writeFileSync(settingsFile(folder), `${JSON.stringify({ $schema: "./settings.schema.json", ...lines }, null, 2)}\n`);
+/** Writes settings.jsonc as an editor would: outside the app's window, while sluis runs, each line where the file has it. */
+const writeByHand = (folder: string, lines: Record<string, unknown>) => writeFileSync(settingsFile(folder), `${JSON.stringify({ $schema: "./settings.schema.json", ...settingsFileOf(lines) }, null, 2)}\n`);
 const until = async (what: string, check: () => Promise<boolean>, timeoutMs = 20_000) => {
   const deadline = Date.now() + timeoutMs;
   while (!(await check())) {

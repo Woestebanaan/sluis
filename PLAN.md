@@ -2325,12 +2325,13 @@ Still open:
       entry per field, Add a field agent, and a section per place on a field's page, shown in a
       prototype's pictures. Next box: showing and filtering.
 - [ ] M40: connections, several of a tool, one tool alone, and tools as parts that can be
-      added (below), asked and proposed 2026-12-25; nothing built. A connection is one site,
-      organization or account of a tool, with a name of its own, and a tool has none, one or
-      several. The app speaks only of the tools that are connected. A tool is one description
-      and its reader and writer, added and removed as one. Six choices wait for me, first how
-      far "extension" goes (a tool from outside needs new words in the hard rules), and whether
-      a connection goes into the ids, which changes stored data.
+      added (below), asked and proposed 2026-12-25. A connection is one site, organization or
+      account of a tool, with a name of its own, and a tool has none, one or several. The app
+      speaks only of the tools that are connected. A tool is one description and its reader and
+      writer, added and removed as one. All six choices are answered (2026-12-26). Built: a
+      tool in one place, only what's connected shows, and settings.jsonc's one list of
+      connections. Open: connections by any name, and the connection in the database and the
+      ids, which changes stored data.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -7904,8 +7905,8 @@ model is set.
 Asked on 2026-12-25: "can you (re) architect / design how the connections work? I expect to
 have 1 or more ado, jira or GitHub connection. It's not a 1:1 relation. I also expect users to
 just use only one tool. And can you make the tools as extensions? So people can add/remove
-tools?" **Proposed, and nothing of it is built.** The choices at the end are mine to answer
-first, the first one above all: it decides how far the third part goes.
+tools?" **Proposed on 2026-12-25; the choices at the end are all answered, and the steps
+below say what's built.** The first choice decided how far the third part goes.
 
 **What's there today, counted on 2026-12-25.**
 
@@ -8038,8 +8039,32 @@ a second rewrite.
    one migration, tried on a copy of my own data folder first.
 3. **The settings' shape**: lines by the connection's name (`connections.work.address`), so
    today's file stays as it is, or one line `connections` that holds them all, as
-   `ai.mcp.servers` does. *Proposed: lines by name.* **Asked 2026-12-26, and I asked back
-   for an example of how each looks: open until I've seen them.**
+   `ai.mcp.servers` does. *Proposed: lines by name.* **Answered 2026-12-26, having seen an
+   example of each: "One list is easier to read."** So settings.jsonc has one `connections`,
+   a name for each connection with its lines inside and its mapping under `mapping`:
+
+   ```jsonc
+   "connections": {
+     "jira": {
+       "address": "https://your-site.atlassian.net",
+       "projects": ["SHOP", "OPS"],
+       "readToken": "${secret:jira.read}",
+       "mapping": { "storyPointsField": "customfield_10016" }
+     }
+   }
+   ```
+
+   **How it's built, which is less than I said it would cost**: the list is how the *file*
+   is written. Inside sluis each line of a connection stays a setting of its own, under the
+   id it has (`connections.jira.address`, `mapping.jira.storyPointsField`), which is its place
+   in the file with dots: so a row on the page, Reset setting, Changed, the search, what sluis
+   found in the tool standing under what I chose, and above all which lines wait for my yes
+   and which secret is opened for reading and which only for an Apply, all stay as they are,
+   line by line. The page needs no editor of its own for the list, and what's stored by a
+   setting's id (what I said yes to, what was found) needs no migration. The lines as they
+   were written before, `"connections.jira.address": …`, are still read, and are moved into
+   the list by Rename them at the top of Settings, or the first time a connection is changed
+   in the app.
 4. **Two connections to the same site** (the same Jira address, the same organization):
    refused, with "add the project to the connection there is". *Proposed: refused.* GitHub is
    the one tool where two make sense, an account each. **Answered 2026-12-26: refused.**
@@ -8052,9 +8077,8 @@ a second rewrite.
 **The steps**, each leaving the app working, and each with `pnpm typecheck`, `pnpm lint` and
 `pnpm test`:
 
-- [ ] **The choices**: my answers to the six. *So far: choices 1 and 2 (2026-12-25), and 4,
-  5 and 6 (2026-12-26). Choice 3, the settings' shape, waits for me, and with it the steps
-  from "Connections by name" on.*
+- [x] **The choices**: my answers to the six. *Choices 1 and 2 (2026-12-25), and 4, 5 and 6
+  (2026-12-26), and 3 the same day, after an example of each shape.*
 - [x] **A tool in one place**, with no change in what the app does: the description in core,
   the tables folded into it, the web's parts made from it. The tests stay as they are.
   *Built 2026-12-25.* `packages/core/src/tools/`: `tool.ts` says what a description holds
@@ -8114,6 +8138,29 @@ a second rewrite.
   tool; the problem report; and `apps/web/e2e/one-tool.spec.ts` in a browser, which answers
   the api's meta as it is but for the tools in use, on the sample data (so Azure DevOps'
   items are still in the list there: what the test holds is what the app names and offers).
+- [x] **settings.jsonc has one list of connections** (choice 3), with the three connections
+  there are, under their tools' names. *Built 2026-12-26.* Where a setting is written in the
+  file is its own fact, apart from its id: `settingFilePath` in
+  `packages/core/src/settings-file-shape.ts` puts `connections.<name>.<field>` at
+  `"connections" › name › field` and `mapping.<name>.<field>` at `"connections" › name ›
+  "mapping" › field`, and every other setting on a line of its own. The file's reader gives
+  each line inside the list under its id, with the line it's on, so the layers, the lines
+  that wait for my yes, the secrets and the page are as they were. The writer changes a
+  value where it is, adds a line below its connection's last one, makes the connection and
+  the list where they aren't there, and takes an empty mapping, connection and list out
+  again; in a file sluis made the list waits as `// "connections": {},` and goes back to
+  that. A connection's line written as a line of its own is still read, and said as a line
+  with a new place (kind `moved`, not something wrong): Rename them moves each into the
+  list with its value, with the copy it always keeps, and so does the first change of a
+  connection made in the app, so the file is never half one way. A line that waited for my
+  yes still waits after it's moved: what I said yes to goes by id and value. A comment at
+  the end of a moved line isn't taken along (it's in the copy); a comment above it stays.
+  The JSON Schema has the list, with each connection's settings and its mapping's inside and
+  nothing else allowed there, and marks the lines written apart as ones to move; a new file
+  says how the list is written and where each connection's setting goes in it; Copy as JSON
+  copies a connection's setting as the list has it. *Not in this step:* a connection under
+  a name of my own. The reader takes any key inside the list, and one that's no setting's
+  place is said as a line sluis doesn't know.
 - [ ] **Connections by name in the settings and the code**: the pattern in the list of
   settings, the list of connections handed to the worker and the apply path, a reader and a
   writer for each, the page with Add connection. Still one connection for each tool, refused

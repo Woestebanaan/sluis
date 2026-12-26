@@ -17,7 +17,13 @@
  * made in the file waits for a yes, and then its line with its default, or with an example for
  * one that has no default. Every line ends with a comma, which the file takes after the last
  * one too, so a line fits wherever it's put.
+ *
+ * A connection's setting has no line of its own: it's written inside the one list of
+ * connections (settings-file-shape.ts; M40, choice 3). The list is said once, above the first
+ * of them, with how it's written and its own line, which waits empty; each of those settings
+ * then says where it goes in the list and how it's written there (`shownLines`).
  */
+import { CONNECTIONS_KEY, isInConnectionsList, settingFilePath } from "./settings-file-shape";
 import type { Setting, SettingList } from "./settings-list";
 import { settingsJsonSchema } from "./settings-schema";
 
@@ -100,8 +106,68 @@ function shown(setting: Setting, shape: Record<string, unknown>): { value: unkno
  * default or an example. Indented as the file's lines are. Nothing for an id that's no setting.
  */
 export function waitingLines(list: SettingList, id: string): string[] | undefined {
-  const setting = list[id];
+  // The list of connections waits empty; a line inside it has no line of its own to wait as.
+  if (id === CONNECTIONS_KEY) return waiting(id, {});
+  const setting = isInConnectionsList(id) ? undefined : list[id];
   return setting ? waiting(id, shown(setting, shapesOf(list)[id] ?? {}).value) : undefined;
+}
+
+/**
+ * A setting's line as a filled-in file shows it while it isn't set: the line that waits, or, for
+ * a connection's, where it goes in the list and how it's written there. Nothing for an id
+ * that's no setting.
+ */
+export function shownLines(list: SettingList, id: string): string[] | undefined {
+  const setting = list[id];
+  if (!setting) return undefined;
+  const { value } = shown(setting, shapesOf(list)[id] ?? {});
+  return isInConnectionsList(id) ? insideList(id, value) : waiting(id, value);
+}
+
+/** Where a connection's setting goes in the list, and how it's written there: no line that waits, since the list is one line of the file. */
+function insideList(id: string, value: unknown): string[] {
+  const [root, name, ...rest] = settingFilePath(id);
+  const key = rest.at(-1) ?? "";
+  const inner = rest.slice(0, -1).map((holder) => `, in ${JSON.stringify(holder)}`).join("");
+  const short = `${COMMENT}  ${JSON.stringify(key)}: ${onOneLine(value)},`;
+  const written = short.length <= WIDTH ? [short] : `${JSON.stringify(key)}: ${JSON.stringify(value, null, INDENT.length)},`.split("\n").map((line) => `${COMMENT}  ${line}`);
+  return [...comment(`In ${JSON.stringify(root)}, under ${JSON.stringify(name)}${inner}:`), ...written];
+}
+
+/**
+ * What's said of the list of connections, before the first of its settings: how it's written,
+ * with the first connection's settings that have an example for one, and the list's own line,
+ * which waits empty.
+ */
+function listEntry(list: SettingList): string[] {
+  const inside = Object.entries(list).filter(([id]) => isInConnectionsList(id));
+  const name = settingFilePath(inside[0]?.[0] ?? "")[1];
+  const example: Record<string, unknown> = {};
+  for (const [id, setting] of inside) {
+    const [, of, ...rest] = settingFilePath(id);
+    const one = setting.examples?.[0];
+    if (of !== name || one === undefined) continue;
+    const [key = "", inner] = rest;
+    if (inner === undefined) example[key] = one;
+    // One line of its mapping is enough to show where they go.
+    else example[key] ??= { [inner]: one };
+  }
+  const shownAs = [
+    `${JSON.stringify(CONNECTIONS_KEY)}: {`,
+    `${INDENT}${JSON.stringify(name ?? "")}: {`,
+    ...Object.entries(example).map(([key, value], index, all) => `${INDENT}${INDENT}${JSON.stringify(key)}: ${onOneLine(value)}${index === all.length - 1 ? "" : ","}`),
+    `${INDENT}}`,
+    "},",
+  ];
+  return [
+    ...comment("Connections"),
+    ...comment(
+      'Every place sluis reads is one entry of this list, under its name. A connection\'s own settings are inside its entry, and under "mapping" there what sluis guessed wrong in that tool. What each one does is said below, under Connections and Mapping, with where it goes. For example:',
+    ),
+    ...shownAs.map((line) => `${COMMENT}  ${line}`),
+    ...comment('To add one, take the "//" off the line below and write it between the { and }, or add it in sluis, under Settings, which does the same here.'),
+    ...waiting(CONNECTIONS_KEY, {}),
+  ];
 }
 
 /** What's said of one setting, and its line as a comment. */
@@ -117,7 +183,7 @@ function entry(id: string, setting: Setting, shape: Record<string, unknown>): st
   if (setting.secret) lines.push(...comment('Its value is a secret\'s name, written "${secret:name}".'));
   if (setting.restricted) lines.push(...comment("Changed in this file, it isn't used until you've said yes to it in sluis, under Settings."));
   if (from !== "default") lines.push(...comment(from === "example" ? "No default: it isn't set until you set it. For example:" : "No default: it isn't set until you set it. Its line would be:"));
-  return [...lines, ...waiting(id, value)];
+  return [...lines, ...(isInConnectionsList(id) ? insideList(id, value) : waiting(id, value))];
 }
 
 /** A place's name with a rule after it, as wide as the file. */
@@ -135,11 +201,15 @@ const title = (label: string): string => {
 export function newSettingsFile(list: SettingList, names: { place: (id: string) => string | undefined; schemaFile: string }): string {
   const shapes = shapesOf(list);
   let last: string | undefined;
+  let listSaid = false;
   const body = Object.entries(list).flatMap(([id, setting]) => {
     const place = names.place(id) ?? id.split(".")[0] ?? id;
     const heading = place === last ? [] : ["", title(place)];
     last = place;
-    return [...heading, "", ...entry(id, setting, shapes[id] ?? {})];
+    // The list itself, once, above the first setting that's written inside it.
+    const about = isInConnectionsList(id) && !listSaid ? ["", title("Connections"), "", ...listEntry(list)] : [];
+    listSaid ||= about.length > 0;
+    return [...about, ...heading, "", ...entry(id, setting, shapes[id] ?? {})];
   });
   return [...HEAD, "{", `${INDENT}"$schema": "./${names.schemaFile}",`, ...body, "}", ""].join("\n");
 }

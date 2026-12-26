@@ -32,6 +32,11 @@
  *   `rename`, on my click in the app's own window, gives every such line its id of today in
  *   place (M36), after keeping the file as it was beside it (`RENAMED_COPY_FILE`). What I said
  *   yes to under an earlier id is that setting's yes.
+ * - A connection's line is written inside the file's one list of connections, and read under
+ *   its id all the same (core's settings-file-shape.ts; M40, choice 3). One still written as
+ *   a line of its own, as before the list, is read, and said (`moved`); `rename` writes it
+ *   inside, and so does the first `change` of a connection's line, so the file is never half
+ *   one way. Its id and its value stay, and with them my yes to it, or its wait for one.
  * - Settings' Reset of settings.jsonc puts the file aside, before the store opens
  *   (`putSettingsFileAside`, PLAN.md M37): it's kept as `RESET_SETTINGS_COPY_FILE`, and every
  *   setting is at its default until one is set.
@@ -50,6 +55,7 @@ import {
   RENAMED_COPY_FILE,
   RESET_SETTINGS_COPY_FILE,
   checkSetting,
+  CONNECTIONS_KEY,
   effectsOf,
   FILLED_IN_MARK,
   GONE_SETTINGS,
@@ -57,8 +63,10 @@ import {
   newSettingsFile,
   resolveSettings,
   sameValue,
+  settingFilePlaceWords,
   settingPlaceWords,
   SETTINGS,
+  SETTINGS_FILE_SHAPE,
   settingsJsonSchema,
   variablesNamedIn,
   waitingLines,
@@ -74,7 +82,7 @@ import {
   type VariablesProblem,
   turns,
 } from "@planner/core";
-import { changeSettingsText, readSettingsText, renameSettingLines, type FilledIn } from "./file";
+import { changeSettingsText, nestSettingLines, readSettingsText, renameSettingLines, type FilledIn } from "./file";
 import { follow, isMissing, keepSchema, withoutMark, writeWhole } from "./followed-file";
 import { readMachine, type ReadMachine } from "./machine";
 import { openVariablesStore, VariablesFileError, type VariablesChange } from "./variables-store";
@@ -264,6 +272,8 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let closedToMe = false;
   let fileProblems: SettingsProblem[] = [];
   let lineOf: (id: string) => number | undefined = () => undefined;
+  /** The connections' lines the file has as lines of their own. */
+  let apart: readonly string[] = [];
   let found: Readonly<Record<string, unknown>> = options.found ?? {};
   /** What I said yes to. Undefined: nobody keeps it, and every line counts. */
   let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? yesOfToday(await options.confirmed.read()) : undefined;
@@ -365,10 +375,15 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     }
     if (next === text && readOnce && !closedToMe) return;
     [text, closedToMe] = [next, false];
-    const parsed = readSettingsText(next ?? "");
+    const parsed = readSettingsText(next ?? "", undefined, SETTINGS_FILE_SHAPE);
     unreadable = !parsed.readable;
     if (parsed.readable) {
-      [lines, lineOf, fileProblems, readOnce] = [parsed.values, parsed.lineOf, parsed.problems, true];
+      // A connection's line written as a line of its own is the earlier way (M40, choice 3): read, and said, so the page offers to move it.
+      const moved = parsed.apart.map((id): SettingsProblem => {
+        const line = parsed.lineOf(id);
+        return { kind: "moved", id, ...(line === undefined ? {} : { line }), message: `${id} is written inside ${JSON.stringify(CONNECTIONS_KEY)} now: ${settingFilePlaceWords(id)}. It's still read; Rename them, at the top of Settings, moves it there.` };
+      });
+      [lines, lineOf, fileProblems, readOnce, apart] = [parsed.values, parsed.lineOf, [...parsed.problems, ...moved], true, parsed.apart];
     } else {
       const meanwhile = readOnce ? "Until that's fixed, sluis goes by the settings it read before." : "Until that's fixed, nothing in the file counts.";
       fileProblems = parsed.problems.map((problem) => ({ ...problem, message: `${problem.message} ${meanwhile}` }));
@@ -423,7 +438,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       if (Object.hasOwn(lines, id) && wrongWith(lines[id]) === undefined) toRemove.add(id);
     }
 
-    const next = changeSettingsText(text ?? NEW_SETTINGS_FILE, { set: toSet, remove: [...toRemove] }, FILLED_IN);
+    const next = changeSettingsText(text ?? NEW_SETTINGS_FILE, { set: toSet, remove: [...toRemove] }, FILLED_IN, SETTINGS_FILE_SHAPE);
     // What the window writes is said yes to as it's written, before the file is read again.
     const before = confirmed;
     if (confirmed) {
@@ -517,8 +532,9 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     if (unreadable) {
       throw new SettingsFileError([`${fileProblems[0]?.message ?? "settings.jsonc can't be read."} sluis doesn't write in a file it can't read, so nothing was renamed: fix it in the file first.`]);
     }
-    if (text === undefined || !Object.keys(lines).some((id) => Object.hasOwn(EARLIER_SETTING_IDS, id))) return current;
-    const next = renameSettingLines(text, EARLIER_SETTING_IDS);
+    if (text === undefined || (apart.length === 0 && !Object.keys(lines).some((id) => Object.hasOwn(EARLIER_SETTING_IDS, id)))) return current;
+    // Each line under its id of today, and then a connection's inside the list of connections.
+    const next = nestSettingLines(renameSettingLines(text, EARLIER_SETTING_IDS), SETTINGS_FILE_SHAPE);
     // The file as it was first, beside it: without that copy nothing is renamed.
     const copy = path.join(options.folder, RENAMED_COPY_FILE);
     await writeFile(copy, text, { mode: 0o600 }).catch((error: unknown) => {

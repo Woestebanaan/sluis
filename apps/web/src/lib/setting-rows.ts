@@ -12,6 +12,7 @@ import {
   listWords,
   sameValue,
   secretNameOf,
+  settingFilePath,
   SETTINGS,
   settingSection,
   settingsJsonSchema,
@@ -217,10 +218,12 @@ export function resetWords(id: SettingId, withoutFile: unknown): string {
 
 /**
  * A setting as the line settings.jsonc has for it, or would have: what "Copy as JSON" copies. One
- * that isn't set is given with its example, or empty, so there's a line to fill in.
+ * that isn't set is given with its example, or empty, so there's a line to fill in. A
+ * connection's is given inside the list of connections, where the file has it (M40, choice 3).
  */
 export function jsonLineOf(id: SettingId, value: unknown): string {
-  return `${JSON.stringify(id)}: ${JSON.stringify(value ?? settingOfId(id).examples?.[0] ?? "")}`;
+  const path = settingFilePath(id);
+  return path.reduceRight((inner, key, index) => `${JSON.stringify(key)}: ${index === path.length - 1 ? inner : `{ ${inner} }`}`, JSON.stringify(value ?? settingOfId(id).examples?.[0] ?? ""));
 }
 
 /** A title such as "Jira: read token" in two: whose it is, and what it is. A title without a colon is all the second. */
@@ -316,9 +319,9 @@ export function putBack(view: SettingsView, id: SettingId): SettingsChange {
   return sameValue(inUse, view.withoutFile[id]) ? { reset: [id] } : { set: { [id]: inUse } };
 }
 
-/** What's wrong in settings.jsonc, besides the lines that wait for my yes and the ones under an earlier id, which have a notice each of their own. */
+/** What's wrong in settings.jsonc, besides the lines that wait for my yes and the ones under an earlier id or in an earlier place, which have a notice each of their own. */
 export function fileProblems(view: SettingsView): { line?: number; message: string }[] {
-  return view.problems.filter((problem) => problem.kind !== "held" && problem.kind !== "renamed").map(({ line, message }) => ({ ...(line === undefined ? {} : { line }), message }));
+  return view.problems.filter((problem) => problem.kind !== "held" && problem.kind !== "renamed" && problem.kind !== "moved").map(({ line, message }) => ({ ...(line === undefined ? {} : { line }), message }));
 }
 
 /** A tool's connection settings: its rows under Connections. */

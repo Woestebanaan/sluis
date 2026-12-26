@@ -1,6 +1,7 @@
 export * from "./schemas";
 export * from "./tools";
 export * from "./tools-in-use";
+export * from "./settings-file-shape";
 export * from "./dates";
 export * from "./words";
 export * from "./turns";

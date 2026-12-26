@@ -64,7 +64,7 @@
  *   button that opens a dialog to clear what sluis keeps, the parts I pick or all of it
  *   (reset-settings.tsx), only in the desktop app, whose api has the reset route.
  */
-import { aiOn, aiSettingsOf, ALL_TOOLS, connectedTools, isAiOnlyPart, isAiOnlySetting, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
+import { aiOn, aiSettingsOf, ALL_TOOLS, connectedTools, CONNECTIONS_KEY, isAiOnlyPart, isAiOnlySetting, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingFilePlaceWords, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
@@ -569,8 +569,10 @@ function SectionBlock({ section }: { section: SettingsSection }) {
 }
 
 /**
- * The lines of settings.jsonc under an id their setting had before (M36): still read, and one
- * click gives each its id of today in place, with a copy of the file as it was kept beside it.
+ * The lines of settings.jsonc under an id their setting had before (M36), and a connection's
+ * written as lines of their own, as they were before the list of connections (M40, choice 3):
+ * still read, and one click gives each its id of today in place and writes a connection's inside
+ * the list, with a copy of the file as it was kept beside it.
  */
 function RenamedLines({ view }: { view: SettingsView }) {
   const rename = useRenameSettingLines();
@@ -579,13 +581,20 @@ function RenamedLines({ view }: { view: SettingsView }) {
     const now = problem.kind === "renamed" && problem.id ? settingIdNow(problem.id) : undefined;
     return problem.id && now ? [{ from: problem.id, to: now, line: problem.line }] : [];
   });
-  if (renamed.length === 0) return null;
+  const moved = view.problems.flatMap((problem) => (problem.kind === "moved" && problem.id ? [{ from: problem.id, to: settingFilePlaceWords(problem.id), line: problem.line }] : []));
+  const lines = [...renamed, ...moved].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  if (lines.length === 0) return null;
+  const [one, more] = moved.length === 0 ? ["a new name", "new names"] : renamed.length === 0 ? ["a new place", "new places"] : ["a new name or place", "new names or places"];
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-2 rounded-lg border p-4 text-sm">
       <h2 id={titleId} className="font-medium">
-        {renamed.length === 1 ? "A line of settings.jsonc has a new name" : `${renamed.length} lines of settings.jsonc have new names`}
+        {lines.length === 1 ? `A line of settings.jsonc has ${one}` : `${lines.length} lines of settings.jsonc have ${more}`}
       </h2>
-      <p className="text-muted-foreground">They still work. Rename them gives each its new name, where it is, with its value and its comment.</p>
+      <p className="text-muted-foreground">
+        {moved.length === 0
+          ? "They still work. Rename them gives each its new name, where it is, with its value and its comment."
+          : `They still work. Rename them writes a connection's lines inside "${CONNECTIONS_KEY}", each under its connection and with its value${renamed.length === 0 ? "" : ", and gives the others their new names"}.`}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={rename.isPending} onClick={() => rename.mutate()}>
           {rename.isPending ? "Renaming…" : "Rename them"}
@@ -594,11 +603,13 @@ function RenamedLines({ view }: { view: SettingsView }) {
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer select-none">More</summary>
         <p className="mt-1">
-          The ids now say where Settings shows each setting. A copy of the file as it was stays beside it, as {RENAMED_COPY_FILE}. A line whose new name is in the file too is taken
-          out, since the new one counts.
+          {moved.length === 0
+            ? "The ids now say where Settings shows each setting."
+            : `A connection's settings are one list in the file now, "${CONNECTIONS_KEY}", with each connection under its name. A comment at the end of a line that moves isn't taken along.`}{" "}
+          A copy of the file as it was stays beside it, as {RENAMED_COPY_FILE}. A line whose new name is in the file too is taken out, since the new one counts.
         </p>
-        <ul aria-label="Lines with a new name" className="mt-1 flex flex-col gap-0.5">
-          {renamed.map(({ from, to, line }) => (
+        <ul aria-label={moved.length === 0 ? "Lines with a new name" : "Lines with a new name or place"} className="mt-1 flex flex-col gap-0.5">
+          {lines.map(({ from, to, line }) => (
             <li key={`${from} ${line ?? ""}`}>
               {line !== undefined && <span>Line {line}: </span>}
               <code className="font-mono">{from}</code> → <code className="font-mono">{to}</code>
