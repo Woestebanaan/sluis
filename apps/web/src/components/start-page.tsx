@@ -7,7 +7,7 @@
  * and the agent. Under them, once connected, a line with the pages and the command menu, each
  * with its keys.
  */
-import { connectedTools, shortcutAria, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, TOOLS, type SettingsValues, type Shortcut, type Source } from "@planner/core";
+import { connectedTools, shortcutAria, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, TOOLS, type SettingsValues, type Shortcut, type Source, mappingLinesOf } from "@planner/core";
 import { useNavigate } from "@tanstack/react-router";
 import { Bot, KeyRound, Plug, Shuffle, type LucideIcon } from "lucide-react";
 import { useState } from "react";
@@ -25,8 +25,8 @@ import { rememberedFilters, rememberedTools, VIEW_TYPES, VIEWS, type ViewType } 
 
 /** Whether a board of the tool is read: Jira's and Azure DevOps's are each switched on, a GitHub Project's is read with it. */
 const BOARD_READ: Record<Source, (values: SettingsValues) => boolean> = {
-  jira: (values) => values["mapping.jira.boards"].length > 0,
-  "azure-devops": (values) => values["mapping.azureDevOps.boards"].length > 0,
+  jira: (values) => (mappingLinesOf(values, "jira").boards ?? []).length > 0,
+  "azure-devops": (values) => (mappingLinesOf(values, "azure-devops").boards ?? []).length > 0,
   github: (values) => connectedTools(values).github !== null,
 };
 

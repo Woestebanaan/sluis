@@ -9,7 +9,7 @@ import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
-import { resolveSettings, SETTINGS, type SettingId, type SettingsReader, type TreeLevel, type TreeLevelsRequest } from "@planner/core";
+import { readSettings, type SettingId, type SettingsReader, type TreeLevel, type TreeLevelsRequest } from "@planner/core";
 import type { Connection, Db } from "./client";
 import { readTreeLevels } from "./graph";
 import { MIGRATIONS_FOLDER } from "./migrations-folder";
@@ -26,7 +26,7 @@ export function testSettings(lines: Partial<Record<SettingId, unknown>> = {}, db
   let found: Partial<Record<SettingId, unknown>> = {};
   let revision = 0;
   return {
-    values: () => resolveSettings(SETTINGS, { file, found }).values,
+    values: () => readSettings({ file, found }).values,
     revision: () => revision,
     set: (next) => {
       file = Object.fromEntries(Object.entries({ ...file, ...next }).filter(([, value]) => value !== undefined));

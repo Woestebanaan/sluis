@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, SETTINGS_FILE_SHAPE, settingsFileOf, settingsProposalSchema, settingsViewSchema } from "@planner/core";
+import { connectedTools, connectionNameOf, DEFAULT_SETTINGS, SETTINGS_FILE_SHAPE, settingsFileOf, settingsFor, settingsProposalSchema, settingsViewSchema } from "@planner/core";
 import { confirmedSettings, proposeSettings, readFoundSettings, readSettingsProposal, resetData, saveDetectedMe, saveMappingFound, saveNamedSecret, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, readSettingsText, type SettingsStore } from "@planner/settings";
@@ -282,6 +282,61 @@ describe("PATCH /api/settings", () => {
     expect(lines()).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] });
     // The same organization written another way is no other one, and its projects are mine to change.
     expect((await change({ set: { "connections.azureDevOps.organization": "Example", "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } })).status).toBe(200);
+  });
+
+  it("adds a connection under a name of my own with its tool, checks its lines as that tool's, and takes it away with all of them (M40)", async () => {
+    await upsertPeople(db, [{ id: "sanne@example.com", name: "Sanne", jiraAccountId: "abc" }]);
+    const work = { "connections.work.tool": "jira", "connections.work.title": "Work", "connections.work.address": "https://example.atlassian.net/", "connections.work.email": "me@example.com", "connections.work.projects": ["SHOP"] };
+    const added = await viewOf(await change({ set: work }));
+    expect(added.connections).toEqual([
+      { name: "azureDevOps", tool: "azure-devops", title: "Azure DevOps" },
+      { name: "github", tool: "github", title: "GitHub" },
+      { name: "work", tool: "jira", title: "Work" },
+    ]);
+    expect(added.values).toMatchObject({ "connections.work.tool": "jira", "connections.work.address": "https://example.atlassian.net", "connections.work.readToken": "${secret:work.read}" });
+    expect(added.values).not.toHaveProperty(["connections.jira.tool"]);
+    expect(lines()).toEqual({ ...work, "connections.work.address": "https://example.atlassian.net" });
+    // The app reads it as Jira's connection.
+    expect(((await (await send(app(), "GET", "/api/secrets")).json()) as { secrets: { name: string }[] }).secrets.map((secret) => secret.name)).toEqual(expect.arrayContaining(["work.read", "work.write"]));
+
+    // Each line by its own check, said under the setting; who I am is someone the sync has seen.
+    const wrong = await change({ set: { "connections.work.address": "not an address", "connections.work.me": "stranger@example.com" } });
+    expect(wrong.status).toBe(400);
+    expect(Object.keys((await refusal(wrong)).fields ?? {})).toEqual(["connections.work.address"]);
+    const stranger = await change({ set: { "connections.work.me": "stranger@example.com" } });
+    expect((await refusal(stranger)).fields).toEqual({ "connections.work.me": "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read." });
+    expect((await change({ set: { "connections.work.me": "sanne@example.com" } })).status).toBe(200);
+    expect(((await (await send(app(), "GET", "/api/meta")).json()) as { me: string[] }).me).toEqual(["sanne@example.com"]);
+
+    // One connection of a tool for now, and a connection stays its tool's.
+    const second = await change({ set: jira });
+    expect(second.status).toBe(409);
+    expect((await refusal(second)).error).toBe("jira would be a second connection of Jira, which has one, work, and sluis reads one connection of a tool for now. Change work, or remove it first. Nothing was saved.");
+    expect((await refusal(await change({ set: { "connections.work.tool": "github" } }))).error).toBe("work is a connection of Jira, and stays one. Add another connection for GitHub, under another name. Nothing was saved.");
+    expect((await refusal(await change({ set: { "connections.side.projects": ["acme/1"] } }))).fields).toEqual({ "connections.side.projects": "There's no setting connections.side.projects." });
+
+    // Its tool line can't go alone: every line of it goes, as Remove connection sends them.
+    expect((await refusal(await change({ reset: ["connections.work.tool"] }))).error).toMatch(/^The connection work doesn't say which tool it's of, so none of its lines are read\./);
+    const gone = await viewOf(await change({ reset: Object.keys(settingsFor(added.connections)).filter((id) => connectionNameOf(id) === "work") }));
+    expect(gone.connections.map((connection) => connection.name)).toEqual(["azureDevOps", "github", "jira"]);
+    expect(lines()).toEqual({});
+  });
+
+  it("guards the organization of Azure DevOps' connection under whatever name it has", async () => {
+    await change({ set: { "connections.ops.tool": "azure-devops", "connections.ops.organization": "example", "connections.ops.projects": ["Phoenix"] } });
+    await seedSampleData(db);
+    const response = await change({ set: { "connections.ops.organization": "other" } });
+    expect(response.status).toBe(409);
+    expect(Object.keys((await refusal(response)).fields ?? {})).toEqual(["connections.ops.organization"]);
+    expect(lines()["connections.ops.organization"]).toBe("example");
+
+    // Also of a second connection written in the file, which would be read before this one by its name: my yes to its organization is refused.
+    await writeOutside({ ...lines(), "connections.alpha.tool": "azure-devops", "connections.alpha.organization": "other", "connections.alpha.projects": ["Griffin"] });
+    expect(connectedTools(store.state().values).azureDevOps).toMatchObject({ org: "example", projects: ["Phoenix"] });
+    const yes = await send(app(), "POST", "/api/settings/confirm", { lines: { "connections.alpha.tool": "azure-devops", "connections.alpha.organization": "other" } });
+    expect(yes.status).toBe(409);
+    expect(Object.keys((await refusal(yes)).fields ?? {})).toEqual(["connections.alpha.organization"]);
+    expect(connectedTools(store.state().values).azureDevOps).toMatchObject({ org: "example", projects: ["Phoenix"] });
   });
 
   it("lets what follows the settings follow before it answers, and is saved even when that fails", async () => {

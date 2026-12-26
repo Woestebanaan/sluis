@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { isInConnectionsList, settingFilePath } from "./settings-file-shape";
-import { settingPlaceWords, SETTINGS, type Setting, type SettingList } from "./settings-list";
+import { SETTINGS_TO_START as SETTINGS } from "./connection-settings";
+import { settingPlaceWords, type Setting, type SettingList } from "./settings-list";
 import { newSettingsFile, shownLines, waitingLines } from "./settings-new-file";
 
 const NAMES = { place: settingPlaceWords, schemaFile: "settings.schema.json" };
@@ -107,7 +108,7 @@ describe("a new settings.jsonc", () => {
     expect(waitingLines(SETTINGS, "connections.jira.projects")).toBeUndefined();
     // The list itself waits empty, and is said once with an example of how it's written.
     expect(waitingLines(SETTINGS, "connections")).toEqual(['  // "connections": {},']);
-    expect(text).toContain(['  //   "connections": {', '  //     "azureDevOps": {', '  //       "organization": "your-organization",', '  //       "projects": ["Webshop"],'].join("\n"));
+    expect(text).toContain(['  //   "connections": {', '  //     "azureDevOps": {', '  //       "title": "Work",', '  //       "organization": "your-organization",', '  //       "projects": ["Webshop"],'].join("\n"));
   });
 
   it("has a line that would be taken as it is: with the comment off, every default and every example passes its setting's check", () => {

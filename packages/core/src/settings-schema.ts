@@ -21,6 +21,8 @@
  * and marked as one to move there.
  */
 import { z } from "zod";
+import { SOURCE_LABELS } from "./board";
+import { connectionSettingsOf, mappingSettingsOf, OWN_CONNECTIONS, SETTINGS_TO_START } from "./connection-settings";
 import { settingFilePath, settingFilePlaceWords } from "./settings-file-shape";
 import type { Setting, SettingList } from "./settings-list";
 
@@ -62,7 +64,12 @@ const listSchema = (): ObjectSchema & { title: string; description: string } => 
   additionalProperties: false,
 });
 
-export function settingsJsonSchema(list: SettingList): Record<string, unknown> {
+/**
+ * `anyOther`: the settings of one connection each, under any name: what an object of the file
+ * that holds lines (the list of connections) takes under a name the list doesn't have, so a
+ * connection under a name of my own is checked as one of its tool.
+ */
+export function settingsJsonSchema(list: SettingList, anyOther: readonly SettingList[] = []): Record<string, unknown> {
   const properties: Record<string, unknown> = {
     $schema: { type: "string", description: "Where this file's schema is, so an editor can complete and check it. sluis writes ./settings.schema.json beside the file." },
   };
@@ -91,6 +98,16 @@ export function settingsJsonSchema(list: SettingList): Record<string, unknown> {
     for (const key of inside.slice(0, -1)) holder = (holder.properties[key] ??= { type: "object", properties: {}, additionalProperties: false }) as ObjectSchema;
     holder.properties[inside.at(-1) ?? ""] = own;
   }
+  // What a holder takes under another name: one of these, each said apart by a line it has to have.
+  const others = new Map<string, unknown[]>();
+  for (const one of anyOther) {
+    for (const [root, held] of Object.entries(settingsJsonSchema(one).properties as Record<string, { properties?: Record<string, ObjectSchema> }>)) {
+      const [shape] = Object.values(held.properties ?? {});
+      const told = Object.entries(shape?.properties ?? {}).filter(([, line]) => Object.hasOwn(line as object, "const")).map(([name]) => name);
+      if (shape && told.length > 0) others.set(root, [...(others.get(root) ?? []), { ...shape, required: told }]);
+    }
+  }
+  for (const [root, shapes] of others) if (properties[root]) (properties[root] as { additionalProperties: unknown }).additionalProperties = { oneOf: shapes };
   return {
     $schema: DRAFT,
     title: "sluis settings",
@@ -103,3 +120,12 @@ export function settingsJsonSchema(list: SettingList): Record<string, unknown> {
     additionalProperties: false,
   };
 }
+
+/** A connection under a name of my own, of each tool: what the file's list of connections takes beside the ones it names. */
+const ANY_CONNECTION: readonly SettingList[] = OWN_CONNECTIONS.map(({ tool }) => {
+  const ref = { name: "name", tool, title: SOURCE_LABELS[tool] };
+  return { ...connectionSettingsOf(ref), ...mappingSettingsOf(ref) };
+});
+
+/** settings.jsonc's schema as sluis writes it beside the file: each tool's connection under its own name, and one of each tool under any other. */
+export const settingsSchemaOfToday = (): Record<string, unknown> => settingsJsonSchema(SETTINGS_TO_START, ANY_CONNECTION);

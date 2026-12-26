@@ -203,6 +203,14 @@ sluis makes lists every setting with what it does and its default, each as a com
 [docs/settings.new.jsonc](docs/settings.new.jsonc) is what a new one looks like. Only the lines without `//` are set.
 No token is ever in that file: a token's setting holds the name of its secret, such as `${secret:jira.read}`.
 
+Each tool has a connection under its own name: `jira`, `azureDevOps`, `github`. A connection can go by a name of
+your own instead, written in the file: `"connections": { "work": { "tool": "jira", "title": "Work", … } }`. Its
+`"tool"` line says which tool it's of, and it then has that tool's settings, with its tokens in the secrets
+`work.read` and `work.write`. Because that line decides where a token is sent, sluis asks before it uses a
+connection you wrote in the file, at the top of Settings. Its **shown as** row is what it's called in the app; its
+name in the file stays. sluis reads one connection of each tool for now: a second one in the file is kept, and
+shown as **Not read**.
+
 A text that isn't secret can have a name too. **Variables** lists what sluis knows of this computer, such as
 `machine.clusterAddress`, its address as a terminal's container reaches it, and the ones you add with **New variable**.
 Any setting can name one, as `${variable:machine.clusterAddress}`; **Copy** beside it copies that text. The setting

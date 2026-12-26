@@ -734,12 +734,29 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
 
 `PLAN.md` M28, and M36 for where each setting is shown.
 
-- **The list of settings**, each declared once: `SETTINGS` in `packages/core/src/settings-list.ts`.
+- **The list of settings**, each declared once: `OWN_SETTINGS` in
+  `packages/core/src/settings-list.ts` for what is no connection's, and a connection's as its
+  tool's pattern, below. The list as a whole is made for the connections there are
+  (`settingsFor`), and is `SETTINGS_TO_START` for a new sluis.
+- **A connection's settings, by its name** (M40): `packages/core/src/connection-settings.ts`.
+  Each tool's lines once, as a pattern (`CONNECTION_LINES`, `MAPPING_LINES`), made into
+  `connections.<name>.<line>` and `mapping.<name>.<line>`; which connections a file's lines
+  have, and what's wrong with one (`connectionRefsIn`); the one read for each tool
+  (`connectionOfEachTool`); the connections in use among the values (`connectionsNamedIn`,
+  `settingsOf`); a connection's lines typed by its tool (`connectionLines`, `mappingLines`).
+  Reading the layers with them: `readSettings` in `settings-values.ts`, which also gives what
+  sluis found in a tool to the connection in use for it (`foundForConnections`). The store
+  keeps the list and the connections of the file it read (`state().list`,
+  `state().connections`) and refuses a second connection of a tool and a connection changing
+  tool; the page draws a box for each (`components/connection-settings.tsx`,
+  `mapping-settings.tsx`) with the rows its list has (`lib/setting-rows.ts`, `listOf`,
+  `connectionSettings`, `everyLineOf`).
 - **Where each is shown**, read from its id: `SETTING_SECTIONS`, `SETTING_PARTS` (each part's
   title), `settingSection`, `settingPart` and `settingPlaceWords` there, which the page
   (`apps/web/src/lib/settings-sections.ts`, `partsOf`; `components/settings-part.tsx`), the command
   menu and a new file's headings use.
-- **An id a setting had before**: `was`, `EARLIER_SETTING_IDS` and `settingIdNow`. Renaming them in
+- **An id a setting had before**: `was`, and `EARLIER_SETTING_IDS` and `settingIdNow` in
+  `connection-settings.ts`. Renaming them in
   the file: `RenamedLines` in `components/settings-page.tsx`, `POST /api/settings/rename`, the
   store's `rename`, and `renameSettingLines` in `packages/settings/src/file.ts`.
 - **The layers a value comes from**, what's wrong in the file, and the restricted lines that wait

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SETTINGS } from "./settings-list";
+import { OWN_SETTINGS } from "./settings-list";
 import { DEFAULT_SHORTCUTS, isPressed, readShortcuts, samePress, SHORTCUTS, shortcutAria, shortcutCaps, shortcutOfPress, shortcutSchema, shortcutText, shortcutWords, type KeyPress, type Shortcut } from "./shortcuts";
 
 const press = (key: string, code: string, held: Partial<KeyPress> = {}): KeyPress => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...held });
@@ -47,7 +47,7 @@ describe("the shortcuts' own keys", () => {
     for (const id of SHORTCUTS) {
       expect(readShortcuts(id, DEFAULT_SHORTCUTS[id]).shortcuts.map(shortcutText).join(" or ")).toBe(DEFAULT_SHORTCUTS[id]);
       expect(samePress(id, DEFAULT_SHORTCUTS)).toEqual([]);
-      expect(SETTINGS[`shortcuts.${id}`].schema.parse(undefined)).toBe(DEFAULT_SHORTCUTS[id]);
+      expect(OWN_SETTINGS[`shortcuts.${id}`].schema.parse(undefined)).toBe(DEFAULT_SHORTCUTS[id]);
     }
   });
 

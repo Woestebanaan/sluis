@@ -162,7 +162,7 @@ function listEntry(list: SettingList): string[] {
   return [
     ...comment("Connections"),
     ...comment(
-      'Every place sluis reads is one entry of this list, under its name. A connection\'s own settings are inside its entry, and under "mapping" there what sluis guessed wrong in that tool. What each one does is said below, under Connections and Mapping, with where it goes. For example:',
+      'Every place sluis reads is one entry of this list, under its name. A connection\'s own settings are inside its entry, and under "mapping" there what sluis guessed wrong in that tool. One named after its tool is that tool\'s; under any other name, its "tool" line says which it\'s of, and it has the settings of that tool\'s. What each one does is said below, under Connections and Mapping, with where it goes. For example:',
     ),
     ...shownAs.map((line) => `${COMMENT}  ${line}`),
     ...comment('To add one, take the "//" off the line below and write it between the { and }, or add it in sluis, under Settings, which does the same here.'),

@@ -19,10 +19,12 @@
   // Connections
   // Every place sluis reads is one entry of this list, under its name. A connection's own
   // settings are inside its entry, and under "mapping" there what sluis guessed wrong in that
-  // tool. What each one does is said below, under Connections and Mapping, with where it goes.
-  // For example:
+  // tool. One named after its tool is that tool's; under any other name, its "tool" line says
+  // which it's of, and it has the settings of that tool's. What each one does is said below,
+  // under Connections and Mapping, with where it goes. For example:
   //   "connections": {
   //     "azureDevOps": {
+  //       "title": "Work",
   //       "organization": "your-organization",
   //       "projects": ["Webshop"],
   //       "mapping": { "storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] }
@@ -33,6 +35,20 @@
   // "connections": {},
 
   // ── Connections › Azure DevOps ─────────────────────────────────────────────────────────────
+
+  // Azure DevOps: tool
+  // Which tool this connection is of: jira, azure-devops, github. It's said when the connection
+  // is added, and never changes: another tool's connection is another connection.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "azureDevOps":
+  //   "tool": "azure-devops",
+
+  // Azure DevOps: shown as
+  // What this connection is called in sluis: Azure DevOps, while this is left out. Its name in
+  // settings.jsonc, azureDevOps, stays as it is.
+  // No default: it isn't set until you set it. For example:
+  // In "connections", under "azureDevOps":
+  //   "title": "Work",
 
   // Azure DevOps organization
   // The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved
@@ -74,6 +90,20 @@
 
   // ── Connections › GitHub ───────────────────────────────────────────────────────────────────
 
+  // GitHub: tool
+  // Which tool this connection is of: jira, azure-devops, github. It's said when the connection
+  // is added, and never changes: another tool's connection is another connection.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "github":
+  //   "tool": "github",
+
+  // GitHub: shown as
+  // What this connection is called in sluis: GitHub, while this is left out. Its name in
+  // settings.jsonc, github, stays as it is.
+  // No default: it isn't set until you set it. For example:
+  // In "connections", under "github":
+  //   "title": "Work",
+
   // GitHub Projects
   // The GitHub Projects sluis reads, each by its owner and number, such as acme/1, or by its
   // address on github.com. Only the issues in a Project are read, from whichever repositories
@@ -107,6 +137,20 @@
   //   "me": "…",
 
   // ── Connections › Jira ─────────────────────────────────────────────────────────────────────
+
+  // Jira: tool
+  // Which tool this connection is of: jira, azure-devops, github. It's said when the connection
+  // is added, and never changes: another tool's connection is another connection.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "jira":
+  //   "tool": "jira",
+
+  // Jira: shown as
+  // What this connection is called in sluis: Jira, while this is left out. Its name in
+  // settings.jsonc, jira, stays as it is.
+  // No default: it isn't set until you set it. For example:
+  // In "connections", under "jira":
+  //   "title": "Work",
 
   // Jira's address
   // Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes

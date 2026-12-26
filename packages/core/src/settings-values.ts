@@ -8,17 +8,42 @@
  * It also holds what goes the other way round: what sluis found in the tools as the layer under
  * the file (foundSettings), and what the api tells the page (settingsViewSchema).
  *
+ * A connection's settings go by its name (connection-settings.ts; M40), so the list of
+ * settings follows from the file's own lines: `readSettings` reads the layers with the
+ * connections they have. The shapes here ask for a tool's connection, the one in use for it
+ * (`connectionOfTool`, `linesOf`), and what uses them doesn't know its name.
+ *
  * Pure like the rest of core: whoever calls hands in the values, the secrets' days, the time.
  */
 import { z } from "zod";
 import type { JobSchedules } from "./jobs";
 import { mappingFoundSchema, USUAL_KINDS, type Mapping, type MappingFound } from "./mapping";
 import type { NotificationSettings, TokenExpiry } from "./notifications";
+import {
+  CONNECTION_LINE_NAMES,
+  connectionLines,
+  connectionNameOf,
+  connectionOfEachTool,
+  connectionRefsIn,
+  connectionsThatCount,
+  foundForConnections,
+  settingsFor,
+  siteSettingOf,
+  connectionSettingId,
+  connectionsNamedIn,
+  mappingLines,
+  OWN_CONNECTIONS,
+  SETTINGS_TO_START,
+  type ConnectionLines,
+  type ConnectionRef,
+  type MappingLines,
+  unusedAmong,
+} from "./connection-settings";
 import { SOURCE_SLOT, sourceSchema, type Source } from "./schemas";
 import { secretNameOf, type SavedSecret, type SecretUse } from "./secrets";
 import type { AdoConnection, AiSettings, GithubConnection, JiraConnection } from "./settings";
-import { resolveSettings } from "./settings-layers";
-import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
+import { resolveSettings, type ResolvedSettings, type SettingsLayers } from "./settings-layers";
+import { OWN_SETTINGS, type Setting, type SettingId, type SettingList, type SettingsValues } from "./settings-list";
 import { earliestDate, type Meta } from "./sync";
 import { listWords } from "./words";
 
@@ -32,14 +57,85 @@ export interface SettingsReader {
   revision(): number;
 }
 
-/** Every setting as it is when nothing sets it: a new installation, and a test that needs no more. */
-export const DEFAULT_SETTINGS: SettingsValues = resolveSettings(SETTINGS, {}).values;
+/** Every setting as it is when nothing sets it: a new installation, with each tool's connection under its own name and nothing in it, and a test that needs no more. */
+export const DEFAULT_SETTINGS: SettingsValues = resolveSettings(SETTINGS_TO_START, {}).values as SettingsValues;
 
-export const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTINGS, id);
+/** The settings as they're read: every value in use, what's wrong, and the connections there are with the list of settings they make. */
+export interface SettingsRead extends Omit<ResolvedSettings<SettingList>, "values"> {
+  values: SettingsValues;
+  /** Every setting there is with these connections. */
+  list: SettingList;
+  /** The connections the file has, and one under its own name for each tool without one. */
+  connections: ConnectionRef[];
+  /** Those of them whose lines count: without one that waits for my yes to its tool. What sluis found in a tool is for the one read among these. */
+  inUse: ConnectionRef[];
+}
+
+/**
+ * Every setting's value from its layers (settings-layers.ts), with the connections the file's
+ * own lines have: which settings there are follows from them. A connection whose lines say no
+ * tool is no connection: its lines are passed over, and said once.
+ */
+export function readSettings(layers: SettingsLayers): SettingsRead {
+  const file = layers.file ?? {};
+  const { refs, written, toolless } = connectionRefsIn(file);
+  const passed = new Set(toolless.map((one) => one.name));
+  const lines = Object.fromEntries(Object.entries(file).filter(([id]) => !passed.has(connectionNameOf(id) ?? "")));
+  const list = settingsFor(refs);
+  const settle = (reading: readonly ConnectionRef[]) => resolveSettings(list, { ...layers, file: lines, found: foundForConnections(layers.found ?? {}, reading) });
+  let inUse = refs;
+  let resolved = settle(inUse);
+  // With several of a tool, which one is read follows from the lines that count: one that waits for my yes to its tool takes nothing from the one in use.
+  if (new Set(written.map((ref) => ref.tool)).size < written.length) {
+    inUse = connectionsThatCount(refs, resolved.held);
+    resolved = settle(inUse);
+  }
+  // Said at the connection's first line in the file.
+  const about = [...toolless.map((one) => ({ ...one, kind: "unknown" as const })), ...unusedAmong(inUse).map((one) => ({ ...one, kind: "invalid" as const }))].map(({ name, kind, message }) => {
+    const id = Object.keys(file).find((line) => connectionNameOf(line) === name);
+    return { kind, ...(id === undefined ? {} : { id }), message };
+  });
+  return { ...resolved, values: resolved.values as SettingsValues, problems: [...about, ...resolved.problems], list, connections: refs, inUse };
+}
+
+/** Whether an id is a setting's, in a list: with the connections of a new installation when none is given. */
+export const isSettingId = (id: string, list: SettingList = SETTINGS_TO_START): id is SettingId => Object.hasOwn(list, id);
 
 // ---------------------------------------------------------------------------
 // The connections
 // ---------------------------------------------------------------------------
+
+/** The connection in use for a tool: sluis reads one of each for now (connection-settings.ts, connectionOfEachTool). */
+export function connectionOfTool<Tool extends Source>(values: SettingsValues, tool: Tool): (ConnectionRef & { tool: Tool }) | undefined {
+  const ref = connectionOfEachTool(connectionsNamedIn(values))[tool];
+  return ref ? { ...ref, tool } : undefined;
+}
+
+/**
+ * Where each tool's connection in use is: its site or its organization, as its setting has it.
+ * Nothing for a tool without a connection, or one whose connection has no such line. When this
+ * differs, what was found in the tool and read from it is another place's.
+ */
+export function sitesOf(values: SettingsValues): Partial<Record<Source, unknown>> {
+  return Object.fromEntries(
+    sourceSchema.options.flatMap((tool) => {
+      const ref = connectionOfTool(values, tool);
+      const id = ref ? siteSettingOf(ref) : undefined;
+      return id === undefined || values[id] === undefined ? [] : [[tool, values[id]]];
+    }),
+  );
+}
+
+/** The lines of a tool's connection in use, by the line's name. None for a tool without one. */
+export const linesOf = <Tool extends Source>(values: SettingsValues, tool: Tool): Partial<ConnectionLines<Tool>> => {
+  const ref = connectionOfTool(values, tool);
+  return ref ? connectionLines(values, ref) : {};
+};
+/** The same of its part of the mapping. */
+export const mappingLinesOf = <Tool extends Source>(values: SettingsValues, tool: Tool): Partial<MappingLines<Tool>> => {
+  const ref = connectionOfTool(values, tool);
+  return ref ? mappingLines(values, ref) : {};
+};
 
 export interface Connections {
   jira: JiraConnection | null;
@@ -52,12 +148,11 @@ export interface Connections {
  * set, Azure DevOps once its organization and a project are, GitHub once a Project is.
  */
 export function connectedTools(values: SettingsValues): Connections {
-  const { "connections.jira.address": baseUrl, "connections.jira.email": email, "connections.jira.projects": projects } = values;
-  const { "connections.azureDevOps.organization": org, "connections.azureDevOps.projects": adoProjects, "connections.github.projects": githubProjects } = values;
+  const [jira, azureDevOps, github] = [linesOf(values, "jira"), linesOf(values, "azure-devops"), linesOf(values, "github")];
   return {
-    jira: baseUrl && email && projects ? { baseUrl, email, projects } : null,
-    azureDevOps: org && adoProjects ? { org, projects: adoProjects } : null,
-    github: githubProjects ? { projects: githubProjects } : null,
+    jira: jira.address && jira.email && jira.projects ? { baseUrl: jira.address, email: jira.email, projects: jira.projects } : null,
+    azureDevOps: azureDevOps.organization && azureDevOps.projects ? { org: azureDevOps.organization, projects: azureDevOps.projects } : null,
+    github: github.projects ? { projects: github.projects } : null,
   };
 }
 
@@ -68,10 +163,11 @@ export function connectedTools(values: SettingsValues): Connections {
  * with this where one is saved for a tool that lacks the rest.
  */
 export function connectionNeeds(values: SettingsValues): { jira: string[]; azureDevOps: string[]; github: string[] } {
+  const [jira, azureDevOps, github] = [linesOf(values, "jira"), linesOf(values, "azure-devops"), linesOf(values, "github")];
   return {
-    github: values["connections.github.projects"] ? [] : ["a Project"],
-    jira: [values["connections.jira.address"] ? undefined : "its address", values["connections.jira.email"] ? undefined : "the account's email", values["connections.jira.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
-    azureDevOps: [values["connections.azureDevOps.organization"] ? undefined : "its organization", values["connections.azureDevOps.projects"] ? undefined : "a project"].flatMap((missing) => missing ?? []),
+    github: github.projects ? [] : ["a Project"],
+    jira: [jira.address ? undefined : "its address", jira.email ? undefined : "the account's email", jira.projects ? undefined : "a project"].flatMap((missing) => missing ?? []),
+    azureDevOps: [azureDevOps.organization ? undefined : "its organization", azureDevOps.projects ? undefined : "a project"].flatMap((missing) => missing ?? []),
   };
 }
 
@@ -84,18 +180,10 @@ export function unfinishedConnections(values: SettingsValues): string[] {
   ];
 }
 
-/**
- * The setting that names a tool's token, by the use it needs of the secret. A tool whose items
- * sluis can't change yet has none to write with, as GitHub had until its writer (PLAN.md M34).
- */
-const TOKEN_SETTINGS: Record<Source, Partial<Record<SecretUse, SettingId>>> = {
-  jira: { read: "connections.jira.readToken", write: "connections.jira.writeToken" },
-  "azure-devops": { read: "connections.azureDevOps.readToken", write: "connections.azureDevOps.writeToken" },
-  github: { read: "connections.github.readToken", write: "connections.github.writeToken" },
-};
-
-/** Whether a tool has a setting for a token of this use at all. */
-export const hasTokenSetting = (tool: Source, token: SecretUse): boolean => TOKEN_SETTINGS[tool][token] !== undefined;
+/** Whether a tool's connection has a line for a token of this use at all. */
+export const hasTokenSetting = (tool: Source, token: SecretUse): boolean => CONNECTION_LINE_NAMES[tool].includes(TOKEN_LINE[token]);
+/** The line of a connection that names its token, by the use it needs of the secret. */
+const TOKEN_LINE: Record<SecretUse, string> = { read: "readToken", write: "writeToken" };
 
 /** A secret as a setting names it: the setting, the secret's name, and what the setting needs it for. Nothing when the setting names none. */
 export interface NamedSecret {
@@ -104,19 +192,21 @@ export interface NamedSecret {
   use: SecretUse;
 }
 
-function namedBy(values: SettingsValues, id: SettingId): NamedSecret | undefined {
+const named = (values: SettingsValues, id: SettingId, use: SecretUse | undefined): NamedSecret | undefined => {
   const name = secretNameOf(values[id]);
-  const use = (SETTINGS[id] as Setting).secret;
   return name !== undefined && use ? { id, name, use } : undefined;
-}
+};
 
-/** The secret a tool's read or write token is taken from. */
+/** The secret a tool's read or write token is taken from: the one its connection names. */
 export const tokenSecretOf = (values: SettingsValues, tool: Source, token: SecretUse): NamedSecret | undefined => {
-  const id = TOKEN_SETTINGS[tool][token];
-  return id ? namedBy(values, id) : undefined;
+  const ref = connectionOfTool(values, tool);
+  return ref && hasTokenSetting(tool, token) ? named(values, connectionSettingId(ref.name, TOKEN_LINE[token]), token) : undefined;
 };
 /** The secret a model server's key is taken from. */
-export const modelKeySecretOf = (values: SettingsValues, model: "chat" | "embeddings"): NamedSecret | undefined => namedBy(values, model === "chat" ? "ai.chat.key" : "ai.duplicates.embeddingsKey");
+export const modelKeySecretOf = (values: SettingsValues, model: "chat" | "embeddings"): NamedSecret | undefined => {
+  const id = model === "chat" ? "ai.chat.key" : "ai.duplicates.embeddingsKey";
+  return named(values, id, (OWN_SETTINGS[id] as Setting).secret);
+};
 
 /**
  * Each token of a connected tool with the day it runs out, for the banner and the daily check's
@@ -142,7 +232,7 @@ export function tokenExpiryOf(dates: readonly TokenExpiry[]): Meta["tokenExpiry"
 
 /** My person ids across the tools: for each, whom I chose, else whom its read token belongs to (the layer under the file). */
 export function myIdsOf(values: SettingsValues): string[] {
-  return [...new Set([values["connections.jira.me"], values["connections.azureDevOps.me"], values["connections.github.me"]].flatMap((id) => id ?? []))];
+  return [...new Set(sourceSchema.options.flatMap((tool) => linesOf(values, tool).me ?? []))];
 }
 
 // ---------------------------------------------------------------------------
@@ -157,38 +247,35 @@ export function myIdsOf(values: SettingsValues): string[] {
  * Project is its own board.
  */
 export function mappingOf(values: SettingsValues): Mapping {
-  const { "mapping.jira.storyPointsField": points, "mapping.jira.sprintField": sprint, "mapping.jira.startDateField": start } = values;
-  const adoPoints = values["mapping.azureDevOps.storyPointsField"];
+  const [jira, azureDevOps, github] = [mappingLinesOf(values, "jira"), mappingLinesOf(values, "azure-devops"), mappingLinesOf(values, "github")];
   return {
-    ...(points && sprint
+    ...(jira.storyPointsField && jira.sprintField && jira.rankField && jira.kinds && jira.priorities
       ? {
           jira: {
-            storyPointsField: points,
-            sprintField: sprint,
-            rankField: values["mapping.jira.rankField"],
-            ...(start ? { startDateField: start } : {}),
-            kinds: values["mapping.jira.kinds"],
-            priorities: values["mapping.jira.priorities"],
+            storyPointsField: jira.storyPointsField,
+            sprintField: jira.sprintField,
+            rankField: jira.rankField,
+            ...(jira.startDateField ? { startDateField: jira.startDateField } : {}),
+            kinds: jira.kinds,
+            priorities: jira.priorities,
           },
         }
       : {}),
-    ...(adoPoints
+    ...(azureDevOps.storyPointsField && azureDevOps.kinds && azureDevOps.resolvedStatus && azureDevOps.startDateField && azureDevOps.endDateFields && azureDevOps.timeZone && azureDevOps.boards
       ? {
           azureDevOps: {
-            storyPointsField: adoPoints,
-            kinds: values["mapping.azureDevOps.kinds"],
-            resolvedStatus: values["mapping.azureDevOps.resolvedStatus"],
-            startDateField: values["mapping.azureDevOps.startDateField"],
-            endDateFields: values["mapping.azureDevOps.endDateFields"],
-            timeZone: values["mapping.azureDevOps.timeZone"],
-            boards: values["mapping.azureDevOps.boards"],
+            storyPointsField: azureDevOps.storyPointsField,
+            kinds: azureDevOps.kinds,
+            resolvedStatus: azureDevOps.resolvedStatus,
+            startDateField: azureDevOps.startDateField,
+            endDateFields: azureDevOps.endDateFields,
+            timeZone: azureDevOps.timeZone,
+            boards: azureDevOps.boards,
           },
         }
       : {}),
-    ...(values["connections.github.projects"]
-      ? { github: { kinds: values["mapping.github.kinds"], kindLabels: values["mapping.github.kindLabels"], statuses: values["mapping.github.statuses"] } }
-      : {}),
-    jiraBoards: values["mapping.jira.boards"],
+    ...(connectedTools(values).github && github.kinds && github.kindLabels && github.statuses ? { github: { kinds: github.kinds, kindLabels: github.kindLabels, statuses: github.statuses } } : {}),
+    jiraBoards: jira.boards ?? [],
   };
 }
 
@@ -202,6 +289,10 @@ export interface FoundInTools {
  * The layer under the file, by id (settings-layers.ts): the first field of each kind a tool
  * offers, Bug as a bug, and the read token's owner as me. A setting I chose in the file counts
  * over it; one I take out of the file goes back to it. No board is picked: that's mine.
+ *
+ * What's found is kept by tool, so the ids here are those of each tool's connection under its
+ * own name; `foundForConnections` gives them to the connection in use for the tool, whatever
+ * its name (until what's found is kept by connection, with M40's database step).
  */
 export function foundSettings(found: FoundInTools): Partial<Record<SettingId, unknown>> {
   const { jira, azureDevOps } = found.mapping;
@@ -299,6 +390,12 @@ export const settingsViewSchema = z.object({
   held: z.record(z.string(), z.unknown()),
   /** The line each setting is on in the file, by id, counted from 1: only the ones that have a line there. */
   lineNumbers: z.record(z.string(), z.number()).default({}),
+  /**
+   * The connections there are: the ones the file has, and one under its own name for each tool
+   * without one, to fill in. Which settings there are follows from them (connection-settings.ts,
+   * settingsFor). One whose `tool` line waits for my yes is here too, with no value in use.
+   */
+  connections: z.array(z.object({ name: z.string(), tool: sourceSchema, title: z.string() })).default(() => [...OWN_CONNECTIONS]),
   /** What the worker found in each connected tool to pick from, and when it last looked. */
   mappingFound: mappingFoundSchema,
 });

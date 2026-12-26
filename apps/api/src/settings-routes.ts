@@ -30,19 +30,22 @@
  */
 import {
   checkSetting,
-  isSettingId,
-  secretWrittenOut,
+  connectedTools,
+  connectionLineOf,
+  type ModelEfforts,
   modelEffortsInputSchema,
   modelListInputSchema,
-  SETTINGS,
+  secretWrittenOut,
+  type SettingId,
   settingsChangeSchema,
   settingsConfirmSchema,
+  settingSection,
   settingsProposalView,
-  settingValueWords,
-  type ModelEfforts,
-  type SettingId,
   type SettingsValues,
   type SettingsView,
+  settingsWith,
+  settingValueWords,
+  siteSettingsAmong,
 } from "@planner/core";
 import {
   decideSettingsProposal,
@@ -109,8 +112,6 @@ async function formBody<T extends z.ZodType>(c: Context, schema: T): Promise<{ v
   return { response: c.json({ error: [...new Set(Object.values(fields))].join(" "), fields }, 400) };
 }
 
-/** The settings that say who I am in a tool: a person the sync has seen there. */
-const ME: readonly SettingId[] = ["connections.jira.me", "connections.azureDevOps.me", "connections.github.me"];
 
 export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void {
   const { db, keys, store } = deps;
@@ -131,6 +132,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       problems: state.problems,
       held: state.held,
       lineNumbers: state.lineNumbers,
+      connections: state.connections,
       mappingFound,
     };
   };
@@ -144,9 +146,9 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
    * per organization, so another organization's items would take the place of the ones stored,
    * and a draft waiting for one would be applied to the other.
    */
-  const otherOrganization = async (before: SettingsValues, after: string | undefined): Promise<string | undefined> => {
-    const was = before["connections.azureDevOps.organization"];
-    if (!was || !after || was.toLowerCase() === after.toLowerCase()) return undefined;
+  const otherOrganization = async (before: SettingsValues, after: unknown): Promise<string | undefined> => {
+    const was = connectedTools(before).azureDevOps?.org;
+    if (!was || typeof after !== "string" || after === "" || was.toLowerCase() === after.toLowerCase()) return undefined;
     const items = await storedItemsOf(db, "azure-devops");
     if (items === 0) return undefined;
     return `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. To switch organizations, reset the work items first, in Settings, under About.`;
@@ -164,8 +166,24 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
    * setting with the status to answer: PATCH's, and my Apply of a change the agent proposed.
    */
   type Refusal = { fields: Partial<Record<string, string>>; status: 400 | 409 } | { error: string };
+  /**
+   * Another organization than the one the items here were read from, under each setting of a
+   * change that says a connection of Azure DevOps' organization: whichever connection it is,
+   * since sluis reads one of a tool and its items say no connection yet.
+   */
+  const otherOrganizations = async (before: SettingsValues, lines: Readonly<Record<string, unknown>>): Promise<Record<string, string>> => {
+    const refused: Record<string, string> = {};
+    for (const id of siteSettingsAmong(Object.keys(lines), "azure-devops")) {
+      const organization = await otherOrganization(before, lines[id]);
+      if (organization) refused[id] = organization;
+    }
+    return refused;
+  };
   const change = async (set: Record<string, unknown>, reset: readonly string[]): Promise<Refusal | undefined> => {
     const state = store.state();
+    // The settings there are, and those of a connection this change adds.
+    const list = settingsWith(state.connections, set);
+    const isSettingId = (id: string): id is SettingId => Object.hasOwn(list, id);
 
     // Each value by its own check first, so the page can say under which setting what is wrong.
     const fields: Record<string, string> = {};
@@ -175,7 +193,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       else after[id] = state.withoutFile[id];
     }
     for (const [id, value] of Object.entries(set)) {
-      const checked = checkSetting(SETTINGS, id, value, state.variables);
+      const checked = checkSetting(list, id, value, state.variables);
       if ("problem" in checked) fields[id] = checked.problem.startsWith(`${id}: `) ? checked.problem.slice(id.length + 2) : checked.problem;
       else after[id] = checked.value ?? (isSettingId(id) ? state.withoutFile[id] : undefined);
     }
@@ -183,8 +201,9 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
 
     // Then what only the database can say.
     const candidate = after as SettingsValues;
-    for (const id of ME) {
-      const person = Object.hasOwn(set, id) ? candidate[id] : undefined;
+    // Who I am in a tool is a person the sync has seen there.
+    for (const id of Object.keys(set).filter((one) => connectionLineOf(one) === "me" && settingSection(one) === "connections")) {
+      const person = candidate[id as SettingId];
       if (typeof person === "string" && !(await isKnownPerson(db, person))) {
         fields[id] = "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read.";
       }
@@ -197,9 +216,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     }
     if (Object.keys(fields).length > 0) return { fields, status: 400 };
     // What's refused although every value passes its own check.
-    const together: Partial<Record<SettingId, string>> = {};
-    const organization = await otherOrganization(state.values, candidate["connections.azureDevOps.organization"]);
-    if (organization) together["connections.azureDevOps.organization"] = organization;
+    const together: Partial<Record<string, string>> = await otherOrganizations(state.values, Object.fromEntries(Object.keys(set).map((id) => [id, after[id]])));
     if (Object.keys(together).length > 0) return { fields: together, status: 409 };
 
     try {
@@ -247,7 +264,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     }
     const refusal = await change(Object.fromEntries(lines.filter((line) => !line.reset).map((line) => [line.id, line.after])), lines.filter((line) => line.reset).map((line) => line.id));
     if (refusal) {
-      const why = "error" in refusal ? refusal.error : [...new Set(Object.entries(refusal.fields).map(([id, problem]) => `${isSettingId(id) ? SETTINGS[id].title : id}: ${problem}`))].join(" ");
+      const why = "error" in refusal ? refusal.error : [...new Set(Object.entries(refusal.fields).map(([id, problem]) => `${store.state().list[id]?.title ?? id}: ${problem}`))].join(" ");
       return c.json({ error: `${why} Nothing was changed.` }, "error" in refusal ? 409 : refusal.status);
     }
     await deps.followed?.().catch((error: unknown) => log.warn(`The settings were saved, but not everything follows yet: ${safeErrorText(error)}`));
@@ -272,11 +289,9 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     const { lines } = body.value;
     // What the file says is in use only after the yes: checked as a change in the window would be.
     // The value checked is the one the yes is to: the store refuses the yes when the line says another (errors.ts answers that).
-    const waiting = lines["connections.azureDevOps.organization"];
-    if (typeof waiting === "string") {
-      const organization = await otherOrganization(store.state().values, waiting);
-      if (organization) return c.json({ error: `${organization} Nothing changed.`, fields: { "connections.azureDevOps.organization": organization } }, 409);
-    }
+    const organizations = await otherOrganizations(store.state().values, lines);
+    const [organization] = Object.values(organizations);
+    if (organization) return c.json({ error: `${organization} Nothing changed.`, fields: organizations }, 409);
     await store.confirm(lines);
     return answer(c);
   });

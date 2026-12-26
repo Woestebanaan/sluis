@@ -1,7 +1,7 @@
 /** Where a setting is written in settings.jsonc (PLAN.md M40, choice 3). */
 import { describe, expect, it } from "vitest";
 import { isInConnectionsList, settingAtFilePath, settingFilePath, settingFilePlaceWords, settingsFileOf } from "./settings-file-shape";
-import { SETTINGS } from "./settings-list";
+import { SETTINGS_TO_START as SETTINGS } from "./connection-settings";
 
 describe("where a setting is written", () => {
   it("is inside the list of connections for a connection's own, and under mapping there for its mapping's", () => {

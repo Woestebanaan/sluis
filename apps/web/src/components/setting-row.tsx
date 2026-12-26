@@ -45,7 +45,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { VariablesNow } from "@/components/variables-now";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useChangeSettings, useSetting, useSettings } from "@/lib/queries";
+import { useChangeSettings, useSetting, useSettings, useSettingsList } from "@/lib/queries";
 import { briefOf, controlOf, jsonLineOf, listOfText, resetWords, settingOfId, textOf, titleParts, valueWords, writtenOf, type Choice } from "@/lib/setting-rows";
 
 // ---------------------------------------------------------------------------
@@ -145,13 +145,14 @@ const sideBySide = (choices: readonly Choice[]): boolean => choices.every((choic
  * `help`: for a tool's token, what it is and how to get it, in place of what the setting does.
  */
 export function SettingRow({ id, control, whole = false, compact = false, help }: { id: SettingId; control?: SettingControl | undefined; whole?: boolean; compact?: boolean; help?: TokenHelp | undefined }) {
-  const setting = settingOfId(id);
+  const list = useSettingsList();
+  const setting = settingOfId(id, list);
   const state = useSetting(id);
   const change = useChangeSettings();
   const { ref, marked } = useSettingMark(id);
   const base = useId();
   const [controlId, labelId, describedBy] = [`${base}-control`, `${base}-label`, `${base}-description`];
-  const shape = controlOf(id);
+  const shape = controlOf(id, list);
   const kind = shape.kind;
   const Control = control ?? DEFAULT_CONTROLS[kind];
   // A short control sits beside its words: a switch, a time, a pick from a list. Everything else under them.
@@ -273,7 +274,7 @@ export function SettingRow({ id, control, whole = false, compact = false, help }
       ) : (
         state.problem && <p className="text-xs text-destructive">{state.problem}</p>
       )}
-      {state.held && <p className="text-xs text-muted-foreground">{state.heldValue !== null && typeof state.heldValue === "object" ? "settings.jsonc has a change here" : `settings.jsonc says ${valueWords(id, state.heldValue)} here`}, which isn't used until you say so, above.</p>}
+      {state.held && <p className="text-xs text-muted-foreground">{state.heldValue !== null && typeof state.heldValue === "object" ? "settings.jsonc has a change here" : `settings.jsonc says ${valueWords(id, state.heldValue, list)} here`}, which isn't used until you say so, above.</p>}
     </div>
   );
 }
@@ -284,6 +285,7 @@ export function SettingRow({ id, control, whole = false, compact = false, help }
  */
 function RowMenu({ id, title, value, changed, withoutFile, busy, onReset }: { id: SettingId; title: string; value: unknown; changed: boolean; withoutFile: unknown; busy: boolean; onReset: () => void }) {
   const view = useSettings().data;
+  const list = useSettingsList();
   const open = useMutation({ mutationFn: api.openSettingsFile });
   const [said, setSaid] = useState<string | null>(null);
   useEffect(() => {
@@ -313,7 +315,7 @@ function RowMenu({ id, title, value, changed, withoutFile, busy, onReset }: { id
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-64">
-            <DropdownMenuItem disabled={!changed || busy} title={changed ? resetWords(id, withoutFile) : "Nothing to reset: it has no line in settings.jsonc"} onSelect={onReset}>
+            <DropdownMenuItem disabled={!changed || busy} title={changed ? resetWords(id, withoutFile, list) : "Nothing to reset: it has no line in settings.jsonc"} onSelect={onReset}>
               <RotateCcw />
               Reset setting
             </DropdownMenuItem>
@@ -321,7 +323,7 @@ function RowMenu({ id, title, value, changed, withoutFile, busy, onReset }: { id
               <Copy />
               Copy setting ID
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => copy(jsonLineOf(id, value))}>
+            <DropdownMenuItem onSelect={() => copy(jsonLineOf(id, value, list))}>
               <Braces />
               Copy as JSON
             </DropdownMenuItem>
@@ -354,7 +356,7 @@ function SwitchControl({ value, pending, controlId, describedBy, save }: Setting
 
 /** One of a few values: side by side with what the chosen one means when the list says what each means, a list to pick from otherwise. */
 function ChoiceControl({ id, value, pending, controlId, labelId, describedBy, invalid, save }: SettingControlProps) {
-  const control = controlOf(id);
+  const control = controlOf(id, useSettingsList());
   const choices: Choice[] = control.kind === "choice" ? control.choices : [];
   const shown = String(pending ? pending.value : value);
   const pick = (next: string) => {
@@ -432,12 +434,13 @@ export function draftKeys(commit: () => void, giveUp: () => void) {
  * setting's line is taken out, so it's the default again, what sluis found, or not set.
  */
 export function TextControl({ id, value, changed, controlId, describedBy, invalid, save, reset, touched, placeholder }: SettingControlProps & { placeholder?: string }) {
-  const kind = controlOf(id).kind;
+  const list = useSettingsList();
+  const kind = controlOf(id, list).kind;
   const stored = textOf(value);
   const draft = useDraftText(stored);
   // What was refused isn't sent again as it is.
   const [refusedText, setRefusedText] = useState<string | null>(null);
-  const example = settingOfId(id).examples?.[0];
+  const example = settingOfId(id, list).examples?.[0];
 
   const commit = () => {
     if (!draft.dirty || draft.text === refusedText) return;
@@ -493,5 +496,6 @@ export function SecretsLink({ children, secret }: { children: ReactNode; secret?
 
 /** A setting this page has no control for: what it holds, and where to change it. */
 function InTheFile({ id, value }: SettingControlProps) {
-  return <p className="text-sm text-muted-foreground">Now: {valueWords(id, value)}. This one is changed in settings.jsonc itself.</p>;
+  const list = useSettingsList();
+  return <p className="text-sm text-muted-foreground">Now: {valueWords(id, value, list)}. This one is changed in settings.jsonc itself.</p>;
 }

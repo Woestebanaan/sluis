@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
 import { mappingSchema, NO_MAPPING, USUAL_KINDS, type MappingFound } from "./mapping";
 import { aiOn, aiSettingsSchema, NO_AI } from "./settings";
-import { resolveSettings } from "./settings-layers";
-import { SETTINGS, type Setting, type SettingId, type SettingsValues } from "./settings-list";
+import { SETTINGS_TO_START as SETTINGS } from "./connection-settings";
+import type { Setting, SettingId, SettingsValues } from "./settings-list";
 import {
   aiSettingsOf,
   connectedTools,
@@ -24,11 +24,12 @@ import {
   connectionNeeds,
   hasTokenSetting,
   unfinishedConnections,
+  readSettings,
 } from "./settings-values";
 
 /** The values in use for a file with these lines, over what sluis found. */
 function valuesOf(file: Partial<Record<SettingId, unknown>>, found: Partial<Record<SettingId, unknown>> = {}): SettingsValues {
-  const resolved = resolveSettings(SETTINGS, { file, found });
+  const resolved = readSettings({ file, found });
   expect(resolved.problems).toEqual([]);
   return resolved.values;
 }
@@ -40,7 +41,7 @@ const AT = "2030-01-01T08:00:00.000Z";
 
 describe("the settings of a new installation", () => {
   it("are every setting's default, and the same as no file gives", () => {
-    expect(DEFAULT_SETTINGS).toEqual(resolveSettings(SETTINGS, {}).values);
+    expect(DEFAULT_SETTINGS).toEqual(readSettings({}).values);
     expect(Object.keys(DEFAULT_SETTINGS).sort()).toEqual(Object.keys(SETTINGS).sort());
   });
 
@@ -312,13 +313,13 @@ describe("what sluis found in the tools, as the layer under the file", () => {
     const found = foundSettings({ mapping, me: { jira: "me@example.com", azureDevOps: "me@example.org" } });
     for (const [id, value] of Object.entries(found)) {
       expect(isSettingId(id), id).toBe(true);
-      expect((SETTINGS[id as SettingId] as Setting).schema.safeParse(value).success, id).toBe(true);
+      expect((SETTINGS[id] as Setting).schema.safeParse(value).success, id).toBe(true);
     }
   });
 
   it("makes a mapping by itself, and gives way to a line of mine in the file", () => {
     const found = foundSettings({ mapping, me: { jira: "bot@example.com" } });
-    const byItself = resolveSettings(SETTINGS, { found });
+    const byItself = readSettings({ found });
     expect(byItself.from["mapping.jira.sprintField"]).toBe("found");
     expect(mappingOf(byItself.values)).toEqual({
       jira: { storyPointsField: "customfield_10016", sprintField: "customfield_10020", rankField: "customfield_10019", startDateField: "customfield_10015", kinds: { Bug: "bug" }, priorities: {} },
@@ -327,7 +328,7 @@ describe("what sluis found in the tools, as the layer under the file", () => {
     });
     expect(myIdsOf(byItself.values)).toEqual(["bot@example.com"]);
 
-    const mine = resolveSettings(SETTINGS, { found, file: { "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.kinds": {}, "connections.jira.me": "me@example.com" } }).values;
+    const mine = readSettings({ found, file: { "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.kinds": {}, "connections.jira.me": "me@example.com" } }).values;
     expect(mappingOf(mine).jira).toMatchObject({ storyPointsField: "customfield_10028", sprintField: "customfield_10020", kinds: {} });
     expect(myIdsOf(mine)).toEqual(["me@example.com"]);
   });

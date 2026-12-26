@@ -1,0 +1,239 @@
+import { describe, expect, it } from "vitest";
+import {
+  CONNECTION_LINE_NAMES,
+  connectionLineOf,
+  connectionLines,
+  connectionNameOf,
+  connectionOfEachTool,
+  connectionRefsIn,
+  connectionSettingsOf,
+  connectionsNamedIn,
+  EARLIER_SETTING_IDS,
+  foundForConnections,
+  hasToolsName,
+  isConnectionName,
+  MAPPING_LINE_NAMES,
+  mappingLines,
+  mappingSettingsOf,
+  OWN_CONNECTIONS,
+  ownConnection,
+  settingIdNow,
+  SETTINGS_TO_START,
+  settingsFor,
+  settingsOf,
+  settingsWith,
+  siteSettingOf,
+  siteSettingsAmong,
+  staysWritten,
+  toolNamed,
+  toolOfSetting,
+  unusedAmong,
+  type ConnectionRef,
+} from "./connection-settings";
+import { sourceSchema } from "./schemas";
+import { OWN_SETTINGS, type Setting } from "./settings-list";
+import { connectedTools, mappingOf, myIdsOf, readSettings, sitesOf, tokenSecretOf } from "./settings-values";
+
+const WORK: ConnectionRef = { name: "work", tool: "jira", title: "Work" };
+const names = (refs: readonly ConnectionRef[]) => refs.map((ref) => `${ref.name}: ${ref.tool} (${ref.title})`);
+
+describe("a connection's name", () => {
+  it("is letters, digits and hyphens, starting with a letter: no dot, which parts an id", () => {
+    expect(["work", "Work-2", "a", "azureDevOps"].every(isConnectionName)).toBe(true);
+    expect(["", "2work", "-work", "my.work", "my work", "work_1", "a".repeat(41)].some(isConnectionName)).toBe(false);
+  });
+
+  it("is its tool's own for the three every sluis starts with, which need no line to say which tool they're of", () => {
+    expect([toolNamed("jira"), toolNamed("azureDevOps"), toolNamed("github"), toolNamed("work"), toolNamed("azure-devops")]).toEqual(["jira", "azure-devops", "github", undefined, undefined]);
+    expect(names(OWN_CONNECTIONS)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "jira: jira (Jira)"]);
+    expect([hasToolsName(ownConnection("github")), hasToolsName(WORK)]).toEqual([true, false]);
+  });
+});
+
+describe("a connection's settings", () => {
+  it("are its tool's lines under its name, titled by what it's called", () => {
+    const own = connectionSettingsOf(WORK);
+    expect(Object.keys(own)).toEqual(["tool", "title", "address", "email", "projects", "readToken", "writeToken", "me"].map((line) => `connections.work.${line}`));
+    expect(own["connections.work.address"]?.title).toBe("Work's address");
+    expect(own["connections.work.me"]?.title).toBe("This is me, in Work");
+    expect(Object.keys(mappingSettingsOf(WORK))).toEqual(["storyPointsField", "sprintField", "rankField", "startDateField", "kinds", "priorities", "boards"].map((line) => `mapping.work.${line}`));
+    expect(mappingSettingsOf({ name: "side", tool: "github", title: "Side" })["mapping.side.statuses"]?.title).toBe("Side: what a Status means");
+    // Every tool has the lines every connection has, and its own.
+    for (const tool of sourceSchema.options) {
+      expect(CONNECTION_LINE_NAMES[tool], tool).toEqual(expect.arrayContaining(["tool", "title", "readToken", "writeToken", "me", "projects"]));
+      expect(MAPPING_LINE_NAMES[tool].length, tool).toBeGreaterThan(0);
+    }
+  });
+
+  it("name its secrets after the connection, and after the tool for one under the tool's own name, as they always were", () => {
+    const start = (setting: Setting | undefined): unknown => setting?.schema.parse(undefined);
+    expect(start(connectionSettingsOf(WORK)["connections.work.readToken"])).toBe("${secret:work.read}");
+    expect(start(connectionSettingsOf(WORK)["connections.work.writeToken"])).toBe("${secret:work.write}");
+    expect(start(SETTINGS_TO_START["connections.azureDevOps.readToken"])).toBe("${secret:azure-devops.read}");
+    expect([connectionSettingsOf(WORK)["connections.work.readToken"]?.secret, connectionSettingsOf(WORK)["connections.work.writeToken"]?.secret]).toEqual(["read", "write"]);
+  });
+
+  it("say which tool it's of: a line that waits for my yes, and that only one under its tool's own name can do without", () => {
+    const tool = connectionSettingsOf(WORK)["connections.work.tool"];
+    expect(tool?.restricted).toBe(true);
+    expect([tool?.schema.safeParse(undefined).data, tool?.schema.safeParse("jira").data, tool?.schema.safeParse("github").success]).toEqual([undefined, "jira", false]);
+    const own = SETTINGS_TO_START["connections.jira.tool"];
+    expect([own?.schema.safeParse(undefined).data, own?.schema.safeParse("github").success]).toEqual(["jira", false]);
+    expect(own?.schema.safeParse("github").error?.issues[0]?.message).toBe('The connection jira is one of Jira: its "tool" is "jira". A connection of another tool needs another name.');
+    expect([staysWritten("connections.work.tool"), staysWritten("connections.jira.tool"), staysWritten("connections.work.address")]).toEqual([true, false, false]);
+  });
+
+  it("keep the ids a tool's own had before the settings were in sections, and no others", () => {
+    expect(EARLIER_SETTING_IDS["jira.address"]).toBe("connections.jira.address");
+    expect(EARLIER_SETTING_IDS["azureDevOps.organization"]).toBe("connections.azureDevOps.organization");
+    expect(connectionSettingsOf(WORK)["connections.work.address"]?.was).toBeUndefined();
+    expect([settingIdNow("jira.email"), settingIdNow("connections.jira.email"), settingIdNow("connections.work.email"), settingIdNow("connections.work.email", settingsFor([WORK]))]).toEqual([
+      "connections.jira.email",
+      "connections.jira.email",
+      undefined,
+      "connections.work.email",
+    ]);
+  });
+
+  it("come before the settings that are no connection's, each connection's own and then each one's mapping, in the settings' order", () => {
+    const list = settingsFor([WORK, ownConnection("github")]);
+    const ids = Object.keys(list);
+    expect(ids.slice(0, 3)).toEqual(["connections.github.tool", "connections.github.title", "connections.github.projects"]);
+    expect(ids.indexOf("connections.work.tool")).toBeLessThan(ids.indexOf("mapping.github.kinds"));
+    expect(ids.slice(-Object.keys(OWN_SETTINGS).length)).toEqual(Object.keys(OWN_SETTINGS));
+    // The same connections give the same list, whatever order they're handed in.
+    expect(settingsFor([ownConnection("github"), WORK])).toBe(list);
+    expect(settingsFor([{ ...WORK, title: "Other" }, ownConnection("github")])).not.toBe(list);
+  });
+
+  it("are told apart by an id: whose line it is, which line, and of which tool", () => {
+    expect([connectionNameOf("connections.work.address"), connectionNameOf("mapping.work.kinds"), connectionNameOf("planning.days"), connectionNameOf("connections.work")]).toEqual(["work", "work", undefined, undefined]);
+    expect([connectionLineOf("connections.work.address"), connectionLineOf("mapping.work.kinds"), connectionLineOf("ai.chat.model")]).toEqual(["address", "kinds", undefined]);
+    expect([toolOfSetting("mapping.work.kinds", [WORK]), toolOfSetting("mapping.jira.kinds", [WORK]), toolOfSetting("planning.days", [WORK])]).toEqual(["jira", undefined, undefined]);
+    expect([siteSettingOf(WORK), siteSettingOf(ownConnection("azure-devops")), siteSettingOf(ownConnection("github"))]).toEqual(["connections.work.address", "connections.azureDevOps.organization", undefined]);
+  });
+});
+
+describe("the connections a file's lines have", () => {
+  it("are each tool's own, with nothing in them, while the file has none", () => {
+    expect(connectionRefsIn({})).toEqual({ refs: OWN_CONNECTIONS, written: [], toolless: [] });
+    expect(connectionRefsIn({ "planning.days": "working" }).written).toEqual([]);
+  });
+
+  it("are every name with a line, of the tool its tool line says or it's named after, and no other of that tool is offered beside it", () => {
+    const read = connectionRefsIn({ "connections.work.tool": "jira", "connections.work.title": " Work's Jira ", "mapping.github.kinds": {}, "connections.work.address": "https://example.atlassian.net" });
+    expect(names(read.written)).toEqual(["github: github (GitHub)", "work: jira (Work's Jira)"]);
+    expect(names(read.refs)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "work: jira (Work's Jira)"]);
+    expect([read.toolless, unusedAmong(read.written)]).toEqual([[], []]);
+    // A line under an id a tool's own setting had before is that connection's.
+    expect(names(connectionRefsIn({ "jira.address": "https://example.atlassian.net" }).written)).toEqual(["jira: jira (Jira)"]);
+    // Without a title of its own it's called by its name, which tells it from another of its tool; so is one whose title its check wouldn't take.
+    expect(connectionRefsIn({ "connections.work.tool": "jira" }).written[0]?.title).toBe("work");
+    expect(connectionRefsIn({ "connections.work.tool": "jira", "connections.work.title": "x".repeat(41) }).written[0]?.title).toBe("work");
+  });
+
+  it("say a name that says no tool, a tool sluis doesn't know, and a name no connection can have: their lines are no settings", () => {
+    const read = connectionRefsIn({ "connections.loose.address": "x", "connections.odd.tool": "trello", "connections.9lives.tool": "github" });
+    expect(read.written).toEqual([]);
+    expect(read.toolless).toEqual([
+      { name: "loose", message: 'The connection loose doesn\'t say which tool it\'s of, so none of its lines are read. Give it a "tool" line in settings.jsonc, with one of "jira", "azure-devops", "github".' },
+      { name: "odd", message: 'The connection odd says a tool sluis doesn\'t know, so none of its lines are read. Give it a "tool" line in settings.jsonc, with one of "jira", "azure-devops", "github".' },
+      {
+        name: "9lives",
+        message: '"9lives" can\'t be a connection\'s name, so none of its lines are read. A connection\'s name is letters, digits and hyphens, starting with a letter, 40 at most. Give it another name in settings.jsonc.',
+      },
+    ]);
+  });
+
+  it("read one connection of a tool for now: the one under the tool's own name, else the first by name, and say the others", () => {
+    const two = connectionRefsIn({ "connections.work.tool": "jira", "connections.home.tool": "jira" });
+    expect(connectionOfEachTool(two.written).jira?.name).toBe("home");
+    expect(unusedAmong(two.written)).toEqual([{ name: "work", message: "Jira has two connections, home and work, and sluis reads one of a tool for now: home. work's lines are kept and not used. Take one of the two out of settings.jsonc." }]);
+    const withOwn = connectionRefsIn({ "connections.home.tool": "jira", "connections.jira.email": "me@example.com" });
+    expect(connectionOfEachTool(withOwn.written).jira?.name).toBe("jira");
+    expect(unusedAmong(withOwn.written).map((one) => one.name)).toEqual(["home"]);
+  });
+
+  it("make the settings a change is checked by: those there are, and those of a connection the change adds", () => {
+    const list = settingsWith(OWN_CONNECTIONS, { "connections.work.tool": "jira", "connections.work.address": "https://example.atlassian.net" });
+    expect(list).toHaveProperty(["connections.work.address"]);
+    expect(list).toHaveProperty(["connections.azureDevOps.organization"]);
+    expect(settingsWith(OWN_CONNECTIONS, { "planning.days": "working" })).toBe(SETTINGS_TO_START);
+    expect(settingsWith([WORK], {})["connections.work.address"]?.title).toBe("Work's address");
+  });
+});
+
+describe("the settings read with their connections", () => {
+  const SITE = "https://example.atlassian.net";
+  const FILE = { "connections.work.tool": "jira", "connections.work.address": SITE, "connections.work.email": "me@example.com", "connections.work.projects": ["SHOP"] };
+
+  it("has a connection under a name of my own as its tool's: connected, with its secrets, its mapping and who I am", () => {
+    const found = { "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.sprintField": "customfield_10020", "connections.jira.me": "me@example.com" };
+    const read = readSettings({ file: FILE, found });
+    expect(read.problems).toEqual([]);
+    expect(names(read.connections)).toContain("work: jira (work)");
+    expect(connectedTools(read.values)).toEqual({ jira: { baseUrl: SITE, email: "me@example.com", projects: ["SHOP"] }, azureDevOps: null, github: null });
+    expect(tokenSecretOf(read.values, "jira", "write")).toEqual({ id: "connections.work.writeToken", name: "work.write", use: "write" });
+    // What sluis found in the tool, which it keeps by tool, is this connection's.
+    expect(foundForConnections(found, read.connections)).toEqual({ "mapping.work.storyPointsField": "customfield_10016", "mapping.work.sprintField": "customfield_10020", "connections.work.me": "me@example.com" });
+    expect(read.from["mapping.work.sprintField"]).toBe("found");
+    expect(mappingOf(read.values).jira).toMatchObject({ storyPointsField: "customfield_10016", sprintField: "customfield_10020" });
+    expect(myIdsOf(read.values)).toEqual(["me@example.com"]);
+    expect(sitesOf(read.values)).toEqual({ jira: SITE });
+    // Its lines by name, typed by its tool.
+    const [work] = connectionsNamedIn(read.values).filter((ref) => ref.name === "work");
+    expect(work).toEqual({ name: "work", tool: "jira", title: "work" });
+    expect(connectionLines(read.values, { name: "work", tool: "jira" })).toMatchObject({ tool: "jira", address: SITE, projects: ["SHOP"], readToken: "${secret:work.read}" });
+    expect(mappingLines(read.values, { name: "work", tool: "jira" }).rankField).toBe("customfield_10019");
+    expect(settingsOf(read.values)).toBe(read.list);
+  });
+
+  it("uses nothing of a connection written outside the app until I've said yes to its tool", () => {
+    const waiting = readSettings({ file: FILE, confirmed: {} });
+    expect(Object.keys(waiting.held)).toEqual(["connections.work.tool", "connections.work.address"]);
+    expect(connectionsNamedIn(waiting.values).map((ref) => ref.name)).toEqual(["azureDevOps", "github"]);
+    expect(connectedTools(waiting.values).jira).toBeNull();
+    expect(tokenSecretOf(waiting.values, "jira", "read")).toBeUndefined();
+    // It's a connection there is all the same, to show and to say yes to.
+    expect(waiting.connections.map((ref) => ref.name)).toContain("work");
+    const said = readSettings({ file: FILE, confirmed: { "connections.work.tool": "jira", "connections.work.address": SITE } });
+    expect(said.held).toEqual({});
+    expect(connectedTools(said.values).jira).toMatchObject({ baseUrl: SITE });
+    // Made another tool's since: what I said yes to was a Jira connection, so nothing of it counts.
+    const other = readSettings({ file: { "connections.work.tool": "github", "connections.work.projects": ["acme/1"] }, confirmed: { "connections.work.tool": "jira", "connections.work.address": SITE } });
+    expect(Object.keys(other.held)).toEqual(["connections.work.tool"]);
+    expect(connectedTools(other.values)).toEqual({ jira: null, azureDevOps: null, github: null });
+  });
+
+  it("reads, of two connections of a tool, the one whose lines count: one that waits for my yes takes nothing from it (M40)", () => {
+    // "alpha" would be read before "work" by its name, and is written outside the app.
+    const file = { ...FILE, "connections.alpha.tool": "jira", "connections.alpha.address": "https://elsewhere.example.com", "connections.alpha.email": "x@example.com", "connections.alpha.projects": ["X"] };
+    const confirmed = { "connections.work.tool": "jira", "connections.work.address": SITE };
+    const found = { "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.sprintField": "customfield_10020", "connections.jira.me": "me@example.com" };
+    const waiting = readSettings({ file, found, confirmed });
+    expect(Object.keys(waiting.held)).toEqual(["connections.alpha.tool", "connections.alpha.address"]);
+    expect(waiting.inUse.map((ref) => ref.name)).not.toContain("alpha");
+    expect(connectedTools(waiting.values).jira).toMatchObject({ baseUrl: SITE, projects: ["SHOP"] });
+    expect(tokenSecretOf(waiting.values, "jira", "read")?.name).toBe("work.read");
+    // What sluis found in Jira stays work's, and nothing is said to be unused: alpha isn't a connection in use yet.
+    expect(mappingOf(waiting.values).jira).toMatchObject({ sprintField: "customfield_10020" });
+    expect(myIdsOf(waiting.values)).toEqual(["me@example.com"]);
+    expect(waiting.problems.map((problem) => problem.kind)).toEqual(["held", "held"]);
+    // My yes to its tool makes it the one read, by its name, and then work is said to be the one that isn't.
+    const said = readSettings({ file, found, confirmed: { ...confirmed, "connections.alpha.tool": "jira" } });
+    expect(said.problems.filter((problem) => problem.kind === "invalid").map((problem) => problem.message)).toEqual(["Jira has two connections, alpha and work, and sluis reads one of a tool for now: alpha. work's lines are kept and not used. Take one of the two out of settings.jsonc."]);
+    // Its address still waits, so it's connected to nothing: no token goes where I haven't said yes to.
+    expect(connectedTools(said.values).jira).toBeNull();
+    expect(siteSettingsAmong(Object.keys(file), "jira")).toEqual(["connections.work.address", "connections.alpha.address"]);
+    expect(siteSettingsAmong(Object.keys(file), "github")).toEqual([]);
+  });
+
+  it("passes over the lines of a name that's no connection, and says so once at its first line", () => {
+    const read = readSettings({ file: { "connections.loose.address": SITE, "connections.loose.email": "me@example.com", "planning.days": "working" } });
+    expect(read.problems).toEqual([
+      { kind: "unknown", id: "connections.loose.address", message: 'The connection loose doesn\'t say which tool it\'s of, so none of its lines are read. Give it a "tool" line in settings.jsonc, with one of "jira", "azure-devops", "github".' },
+    ]);
+    expect(read.values["planning.days"]).toBe("working");
+    expect(Object.keys(read.list).some((id) => id.includes(".loose."))).toBe(false);
+  });
+});

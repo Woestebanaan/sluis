@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { isInConnectionsList, settingFilePath } from "./settings-file-shape";
-import { SETTINGS, type Setting, type SettingList } from "./settings-list";
-import { settingsJsonSchema } from "./settings-schema";
+import { SETTINGS_TO_START as SETTINGS } from "./connection-settings";
+import type { Setting, SettingList } from "./settings-list";
+import { settingsJsonSchema, settingsSchemaOfToday } from "./settings-schema";
 
 type Properties = Record<string, Record<string, unknown>>;
 const propertiesOf = (list: SettingList) => settingsJsonSchema(list).properties as Properties;
@@ -12,7 +13,7 @@ const entryOf = (properties: Properties, id: string): Record<string, unknown> | 
 
 describe("settings.jsonc's schema", () => {
   it("is what docs/settings.schema.json shows: a change of the file's shape is one made on purpose", async () => {
-    await expect(`${JSON.stringify(settingsJsonSchema(SETTINGS), null, 2)}\n`).toMatchFileSnapshot("../../../docs/settings.schema.json");
+    await expect(`${JSON.stringify(settingsSchemaOfToday(), null, 2)}\n`).toMatchFileSnapshot("../../../docs/settings.schema.json");
   });
 
   it("is draft-07, of one object with comments allowed, and flags a line that's no setting", () => {
@@ -43,7 +44,7 @@ describe("settings.jsonc's schema", () => {
     expect(list).toMatchObject({ title: "Connections", type: "object", additionalProperties: false });
     expect(Object.keys(list.properties)).toEqual(["azureDevOps", "github", "jira"]);
     expect(list.properties.jira).toMatchObject({ type: "object", additionalProperties: false });
-    expect(Object.keys(list.properties.jira?.properties ?? {})).toEqual(["address", "email", "projects", "readToken", "writeToken", "me", "mapping"]);
+    expect(Object.keys(list.properties.jira?.properties ?? {})).toEqual(["tool", "title", "address", "email", "projects", "readToken", "writeToken", "me", "mapping"]);
     expect(list.properties.jira?.properties.mapping).toMatchObject({ type: "object", additionalProperties: false });
     expect(Object.keys((list.properties.jira?.properties.mapping?.properties ?? {}) as object)).toEqual(Object.keys(SETTINGS).filter((id) => id.startsWith("mapping.jira.")).map((id) => id.slice("mapping.jira.".length)));
     // As a line of its own it's the earlier way: still taken, and marked as one to move.
@@ -53,6 +54,22 @@ describe("settings.jsonc's schema", () => {
       deprecationMessage: 'This is written inside "connections" now: "connections" › "jira" › "address". sluis still reads it here; Rename them, at the top of Settings, moves it there.',
     });
     expect(properties["connections.jira.address"]).not.toHaveProperty("title");
+  });
+
+  it("takes a connection under a name of my own, as one of the tool its tool line says (M40)", () => {
+    const list = (settingsSchemaOfToday().properties as Properties).connections as unknown as { properties: Record<string, unknown>; additionalProperties: { oneOf: { required: string[]; properties: Properties }[] } };
+    // The three under their tools' own names are named; any other name is one of the three kinds, told apart by its tool.
+    expect(Object.keys(list.properties)).toEqual(["azureDevOps", "github", "jira"]);
+    expect(list.additionalProperties.oneOf.map((one) => [one.required, (one.properties.tool as { const?: unknown }).const])).toEqual([
+      [["tool"], "azure-devops"],
+      [["tool"], "github"],
+      [["tool"], "jira"],
+    ]);
+    const jira = list.additionalProperties.oneOf[2];
+    expect((jira?.properties.readToken as { default?: unknown }).default).toBe("${secret:name.read}");
+    expect(Object.keys(jira?.properties ?? {})).toEqual(["tool", "title", "address", "email", "projects", "readToken", "writeToken", "me", "mapping"]);
+    // Without the list of other connections, a name the list doesn't have is refused.
+    expect((propertiesOf(SETTINGS).connections as { additionalProperties: unknown }).additionalProperties).toBe(false);
   });
 
   it("describes what may be written, before it's tidied", () => {

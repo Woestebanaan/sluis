@@ -35,7 +35,7 @@
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { displayIdOf, isAiOnlyPart, isAiOnlySetting, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, SETTINGS, settingSection, SOURCE_LABELS, type ViewItem } from "@planner/core";
+import { displayIdOf, isAiOnlyPart, isAiOnlySetting, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, settingSection, SOURCE_LABELS, type SettingId, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Bot, Bug, CircleFadingArrowUp, FileJson, Filter, History, House, Loader2, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -55,7 +55,8 @@ import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId, useSelectItem } from "@/lib/details";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
-import { useAiOn, useMemories, useMeta, useSettings, useTerminalsOn } from "@/lib/queries";
+import { useAiOn, useConnections, useMemories, useMeta, useSettings, useSettingsList, useTerminalsOn } from "@/lib/queries";
+import { isRow, settingOfId } from "@/lib/setting-rows";
 import { useShortcut, useShortcuts } from "@/lib/shortcuts";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
@@ -98,6 +99,10 @@ export function CommandMenu() {
   const report = updates?.report;
   // Whether this sluis can hand a file to the computer's editor: the desktop app can.
   const canOpenFile = useSettings().data?.canOpen ?? false;
+  // The settings there are follow from the connections there are, and a connection's part is called what it is.
+  const connections = useConnections();
+  const settingsList = useSettingsList();
+  const connectionTitles = Object.fromEntries(connections.map((connection) => [connection.name, connection.title]));
   const canOpenMemories = useMemories().data?.file.canOpen ?? false;
   const router = useRouter();
   const canGoBack = useCanGoBack();
@@ -205,7 +210,7 @@ export function CommandMenu() {
         run: () => void navigate({ to: "/settings", search: settingsSearch(key) }),
       },
       // A part that's for a model isn't there while AI is off: AI's Memories, Skills and MCP servers.
-      ...partsOf(key)
+      ...partsOf(key, connections)
         .filter((part) => ai || !isListSection(key) || !isAiOnlyPart(key, part.key))
         .map(
           (part): MenuCommand => ({
@@ -315,7 +320,7 @@ export function CommandMenu() {
   const results = search.items;
   // From two letters on, as the items are.
   // What's for a model isn't found while AI is off.
-  const settings = words.length >= 2 ? searchSettings(SETTINGS, words).filter((id) => ai || !isAiOnlySetting(id)).slice(0, SETTING_RESULTS) : [];
+  const settings = words.length >= 2 ? (searchSettings(settingsList, words) as SettingId[]).filter((id) => isRow(id) && (ai || !isAiOnlySetting(id))).slice(0, SETTING_RESULTS) : [];
 
   return (
     <>
@@ -417,9 +422,9 @@ export function CommandMenu() {
                     return (
                       <CommandItem key={id} value={`setting-${id}`} onSelect={run(() => void navigate({ to: "/settings", search: settingsSearch(settingSection(id), id) }))}>
                         <SlidersHorizontal />
-                        <span className="min-w-0 flex-1 truncate">{SETTINGS[id].title}</span>
+                        <span className="min-w-0 flex-1 truncate">{settingOfId(id, settingsList).title}</span>
                         {/* Where it is, as the page's headings and the file's say it: "AI › MCP servers". */}
-                        <CommandShortcut className="tracking-normal">{settingPlaceWords(id)}</CommandShortcut>
+                        <CommandShortcut className="tracking-normal">{settingPlaceWords(id, connectionTitles)}</CommandShortcut>
                       </CommandItem>
                     );
                   })}

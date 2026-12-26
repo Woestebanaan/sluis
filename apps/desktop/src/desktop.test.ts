@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, resolveSettings, SETTINGS, SETTINGS_FILE_SHAPE, settingsFileOf, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView, type VariablesView } from "@planner/core";
+import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, readSettings, SETTINGS_FILE_SHAPE, settingsFileOf, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView, type VariablesView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
 import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
@@ -307,7 +307,7 @@ describe("sluis as one process, connected to nothing yet", () => {
     expect(linesIn(folder)).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"], "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] });
 
     // What the jobs and the agent's port are handed is the first key alone, which doesn't open it.
-    const values = resolveSettings(SETTINGS, { file: linesIn(folder) }).values;
+    const values = readSettings({ file: linesIn(folder) }).values;
     const forJobs = await readToolAccess(desktop.db, { settings: settingsKey(folder) }, values, "write");
     expect(forJobs.azureDevOps).toEqual({ org: "example", projects: ["Phoenix"] });
     expect(forJobs.problems[0]).toMatch(/Azure DevOps's write token is saved, but this part of sluis has no key to open it/);

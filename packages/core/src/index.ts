@@ -66,6 +66,7 @@ export * from "./kind-addresses";
 export * from "./terminal-reads";
 export * from "./shortcuts";
 export * from "./settings-list";
+export * from "./connection-settings";
 export * from "./settings-new-file";
 export * from "./settings-layers";
 export * from "./settings-schema";

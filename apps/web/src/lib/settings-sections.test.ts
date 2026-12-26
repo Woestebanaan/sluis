@@ -1,7 +1,9 @@
-import { settingSection } from "@planner/core";
+import { OWN_CONNECTIONS, settingSection, SETTINGS_TO_START, type SettingId } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { isListSection, LIST_SECTIONS, partAnchor, partSearch, partsOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, settingsSearch } from "./settings-sections";
-import { SETTING_IDS } from "./setting-rows";
+
+/** Every setting of a new sluis: each tool's connection under its own name. */
+const SETTING_IDS = Object.keys(SETTINGS_TO_START) as SettingId[];
 
 describe("the Settings page's sections", () => {
   it("has the settings' sections first, in the menu's order, and then what isn't a setting", () => {
@@ -22,13 +24,19 @@ describe("the Settings page's sections", () => {
   });
 
   it("has a section's parts as the ids name them, in the page's order, and none for what holds no settings (M36)", () => {
-    expect(partsOf("ai").map(({ label }) => label)).toEqual(["Chat model", "Memories", "Skills", "MCP servers", "Duplicate detection"]);
-    expect(partsOf("connections")).toEqual([
+    expect(partsOf("ai", OWN_CONNECTIONS).map(({ label }) => label)).toEqual(["Chat model", "Memories", "Skills", "MCP servers", "Duplicate detection"]);
+    expect([partsOf("planning", OWN_CONNECTIONS), partsOf("secrets", OWN_CONNECTIONS)]).toEqual([[], []]);
+  });
+
+  it("has the connections there are as Connections' parts and Mapping's, each by its name and called what it's called (M40)", () => {
+    expect(partsOf("connections", OWN_CONNECTIONS)).toEqual([
       { key: "azureDevOps", label: "Azure DevOps" },
       { key: "github", label: "GitHub" },
       { key: "jira", label: "Jira" },
     ]);
-    expect([partsOf("planning"), partsOf("secrets")]).toEqual([[], []]);
+    const work = { name: "work", tool: "jira", title: "Work's Jira" } as const;
+    expect(partsOf("mapping", [work])).toEqual([{ key: "work", label: "Work's Jira" }]);
+    expect(partsOf("connections", [])).toEqual([]);
   });
 
   it("names a part of a section in the address, after its section", () => {

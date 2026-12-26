@@ -5,40 +5,67 @@
  * Reset goes back to, what "Put it back" sends, and what the page lists as changed, as waiting
  * for my yes, and as wrong in the file. Pure: the hooks are in queries.ts, the rows in
  * components/setting-row.tsx.
+ *
+ * Which settings there are follows from the connections the api says there are (M40; core's
+ * connection-settings.ts): `listOf` gives them for a reading, and whatever goes by a setting's
+ * declaration takes that list.
  */
 import {
+  connectionLineOf,
+  connectionNameOf,
   FIELD_AGENT_CALLS,
   DEFAULT_SETTINGS,
   listWords,
   sameValue,
   secretNameOf,
   settingFilePath,
-  SETTINGS,
+  SETTINGS_TO_START,
   settingSection,
+  settingsFor,
   settingsJsonSchema,
   SYNC_EVERY_MINUTES,
   type DayCount,
   type SecretUse,
   type Setting,
   type SettingId,
+  type SettingList,
   type SettingSection,
   type SettingsChange,
   type SettingsValues,
   type SettingsView,
-  type MappingPart,
 } from "@planner/core";
+import { z } from "zod";
 import { scheduleWords } from "./jobs";
 import { valueChanges, type ValueChange } from "./value-changes";
 
-export const SETTING_IDS = Object.keys(SETTINGS) as SettingId[];
+/** Every setting there is with the connections the api says there are. Those of a new sluis until it has said. */
+export const listOf = (view: SettingsView | undefined): SettingList => (view ? settingsFor(view.connections) : SETTINGS_TO_START);
+
+/**
+ * Whether a setting shows as a row. A connection's `tool` line doesn't: it's said when the
+ * connection is added and never changes, and the page says a connection's tool by its box.
+ */
+export const isRow = (id: string): boolean => !(settingSection(id) === "connections" && connectionLineOf(id) === "tool");
+
+/** The settings that show as rows, in the list's order. */
+const rowsOf = (list: SettingList): SettingId[] => (Object.keys(list) as SettingId[]).filter(isRow);
+
+/** A setting sluis has no declaration of, as far as a row needs one: the api may be newer than this page. */
+const unknownSetting = (id: string): Setting => ({ title: id, description: "", schema: z.unknown() });
 
 /** The list's declaration of a setting, as the plain shape every setting has. */
-export const settingOfId = (id: SettingId): Setting => SETTINGS[id];
+export const settingOfId = (id: SettingId, list: SettingList): Setting => list[id] ?? unknownSetting(id);
+
+/** What a setting is when nothing sets it. */
+const defaultOf = (setting: Setting): unknown => {
+  const parsed = setting.schema.safeParse(undefined);
+  return parsed.success ? parsed.data : undefined;
+};
 
 /** A value as its setting's check takes it, or the default when it isn't one: the api may be newer than this page. */
-function typed<Id extends SettingId>(id: Id, raw: unknown): SettingsValues[Id] {
-  const parsed = settingOfId(id).schema.safeParse(raw);
-  return (parsed.success ? parsed.data : DEFAULT_SETTINGS[id]) as SettingsValues[Id];
+function typed(setting: Setting, raw: unknown): unknown {
+  const parsed = setting.schema.safeParse(raw);
+  return parsed.success ? parsed.data : defaultOf(setting);
 }
 
 const typedValues = new WeakMap<SettingsView, { values: SettingsValues; withoutFile: SettingsValues }>();
@@ -46,7 +73,7 @@ const typedValues = new WeakMap<SettingsView, { values: SettingsValues; withoutF
 function typedOf(view: SettingsView): { values: SettingsValues; withoutFile: SettingsValues } {
   let kept = typedValues.get(view);
   if (!kept) {
-    const all = (from: Record<string, unknown>) => Object.fromEntries(SETTING_IDS.map((id) => [id, typed(id, from[id])])) as SettingsValues;
+    const all = (from: Record<string, unknown>) => Object.fromEntries(Object.entries(listOf(view)).map(([id, setting]) => [id, typed(setting, from[id])])) as SettingsValues;
     kept = { values: all(view.values), withoutFile: all(view.withoutFile) };
     typedValues.set(view, kept);
   }
@@ -78,7 +105,7 @@ export interface SettingState<Id extends SettingId = SettingId> {
 }
 
 /** A problem of the file that is about this setting, under its id of today or an earlier one. */
-const isAbout = (id: SettingId, problemId: string | undefined): boolean => problemId === id || (problemId !== undefined && (settingOfId(id).was ?? []).includes(problemId));
+const isAbout = (setting: Setting, id: SettingId, problemId: string | undefined): boolean => problemId === id || (problemId !== undefined && (setting.was ?? []).includes(problemId));
 
 /** A setting as its line has it, when that names variables, else its value in use. */
 export const writtenOf = (view: SettingsView, id: SettingId): unknown => (Object.hasOwn(view.written, id) ? view.written[id] : view.values[id]);
@@ -96,7 +123,7 @@ export function settingOf<Id extends SettingId>(view: SettingsView | undefined, 
     withoutFile: withoutFile[id],
     held,
     heldValue: held ? view.held[id] : undefined,
-    problem: view.problems.find((problem) => problem.kind !== "held" && isAbout(id, problem.id))?.message,
+    problem: view.problems.find((problem) => problem.kind !== "held" && isAbout(settingOfId(id, listOf(view)), id, problem.id))?.message,
   };
 }
 
@@ -128,15 +155,19 @@ export type SettingControl =
 /** The words for a choice's values where the list has only what each means. */
 export const CHOICE_LABELS = {
   "planning.days": { calendar: "Calendar days", working: "Working days" } satisfies Record<DayCount, string>,
-  "mapping.azureDevOps.resolvedStatus": { in_progress: "Still in progress", done: "Done" },
   "jobs.syncChanges.everyMinutes": Object.fromEntries(
     SYNC_EVERY_MINUTES.map((minutes) => [String(minutes), scheduleWords("poll", { poll: { on: true, everyMinutes: minutes }, full: { on: true, at: "00:00" }, notifyDaily: { on: true, at: "00:00" } })]),
   ),
   // Its reading gets two fewer: one call is the answer, and one is kept for a value sent back (core's FIELD_AGENT_CALLS).
   "ai.memories.fieldAgentCalls": { auto: "Automatic: 3, or 5 with an MCP server's tool on", "2": "2: it answers from the item alone", "3": "3: it reads once first", "4": "4: it reads twice first", "5": "5: it reads three times first", "6": "6: it reads four times first", "8": "8: it reads six times first" } satisfies Record<(typeof FIELD_AGENT_CALLS)[number], string>,
 } as const satisfies Partial<Record<SettingId, Record<string, string>>>;
+/** The same for a line of a connection's mapping, whichever connection it's of: by the line's name. */
+const MAPPING_CHOICE_LABELS: Readonly<Record<string, Record<string, string>>> = { resolvedStatus: { in_progress: "Still in progress", done: "Done" } };
 
-const choiceLabel = (id: SettingId, value: unknown): string | undefined => (CHOICE_LABELS as Partial<Record<SettingId, Record<string, string>>>)[id]?.[String(value)];
+const choiceLabel = (id: SettingId, value: unknown): string | undefined => {
+  const labels = settingSection(id) === "mapping" ? MAPPING_CHOICE_LABELS[connectionLineOf(id) ?? ""] : (CHOICE_LABELS as Partial<Record<SettingId, Record<string, string>>>)[id];
+  return labels?.[String(value)];
+};
 
 interface Shape {
   type?: string;
@@ -145,15 +176,24 @@ interface Shape {
   anyOf?: Shape[];
 }
 
-/** Each setting's value as a JSON Schema, the one settings.jsonc's own schema has. */
-const SHAPES = (settingsJsonSchema(SETTINGS).properties ?? {}) as Record<string, Shape>;
+/** Each setting's value as a JSON Schema, the one settings.jsonc's own schema has, for each list asked about. */
+const shapes = new WeakMap<SettingList, Record<string, Shape>>();
+function shapesOf(list: SettingList): Record<string, Shape> {
+  let kept = shapes.get(list);
+  if (!kept) {
+    kept = (settingsJsonSchema(list).properties ?? {}) as Record<string, Shape>;
+    shapes.set(list, kept);
+  }
+  return kept;
+}
 
 const TIME = /^\d\d:\d\d$/;
 
-export function controlOf(id: SettingId): SettingControl {
-  const setting = settingOfId(id);
+export function controlOf(id: SettingId, list: SettingList): SettingControl {
+  const setting = settingOfId(id, list);
   if (setting.secret) return { kind: "secret", use: setting.secret };
-  const shape = SHAPES[id] ?? {};
+  const shape = shapesOf(list)[id] ?? {};
+  const byDefault = defaultOf(setting);
   // A value that may also be null, or one thing or a list of them, is several shapes.
   const shapes = (shape.anyOf ?? [shape]).filter((one) => one.type !== "null");
   const [only] = shapes.length === 1 ? shapes : [];
@@ -167,7 +207,7 @@ export function controlOf(id: SettingId): SettingControl {
     return { kind: "choice", choices };
   }
   if (shapes.some((one) => one.type === "array" && one.items?.type === "string")) return { kind: "list" };
-  if (only?.type === "string") return { kind: typeof DEFAULT_SETTINGS[id] === "string" && TIME.test(DEFAULT_SETTINGS[id]) ? "time" : "text" };
+  if (only?.type === "string") return { kind: typeof byDefault === "string" && TIME.test(byDefault) ? "time" : "text" };
   return { kind: "other" };
 }
 
@@ -189,10 +229,10 @@ export const listOfText = (text: string): string[] =>
     .filter(Boolean);
 
 /** A value in words, for a sentence: what's in use, what the file says, what Reset goes back to. */
-export function valueWords(id: SettingId, value: unknown): string {
+export function valueWords(id: SettingId, value: unknown, list: SettingList): string {
   if (value === undefined) return "not set";
   if (value === null) return "none";
-  const secret = settingOfId(id).secret ? secretNameOf(value) : undefined;
+  const secret = settingOfId(id, list).secret ? secretNameOf(value) : undefined;
   if (secret !== undefined) return `the secret ${secret}`;
   if (typeof value === "boolean") return value ? "on" : "off";
   const label = choiceLabel(id, value);
@@ -211,9 +251,9 @@ export function valueWords(id: SettingId, value: unknown): string {
 }
 
 /** What Reset does, for its tooltip: back to the default, or to what sluis found in the tool. */
-export function resetWords(id: SettingId, withoutFile: unknown): string {
-  const back = sameValue(withoutFile, DEFAULT_SETTINGS[id]) ? "the default" : "what sluis found";
-  return `Takes it out of settings.jsonc, so it goes back to ${back}: ${valueWords(id, withoutFile)}.`;
+export function resetWords(id: SettingId, withoutFile: unknown, list: SettingList): string {
+  const back = sameValue(withoutFile, defaultOf(settingOfId(id, list))) ? "the default" : "what sluis found";
+  return `Takes it out of settings.jsonc, so it goes back to ${back}: ${valueWords(id, withoutFile, list)}.`;
 }
 
 /**
@@ -221,9 +261,9 @@ export function resetWords(id: SettingId, withoutFile: unknown): string {
  * that isn't set is given with its example, or empty, so there's a line to fill in. A
  * connection's is given inside the list of connections, where the file has it (M40, choice 3).
  */
-export function jsonLineOf(id: SettingId, value: unknown): string {
+export function jsonLineOf(id: SettingId, value: unknown, list: SettingList): string {
   const path = settingFilePath(id);
-  return path.reduceRight((inner, key, index) => `${JSON.stringify(key)}: ${index === path.length - 1 ? inner : `{ ${inner} }`}`, JSON.stringify(value ?? settingOfId(id).examples?.[0] ?? ""));
+  return path.reduceRight((inner, key, index) => `${JSON.stringify(key)}: ${index === path.length - 1 ? inner : `{ ${inner} }`}`, JSON.stringify(value ?? settingOfId(id, list).examples?.[0] ?? ""));
 }
 
 /** A title such as "Jira: read token" in two: whose it is, and what it is. A title without a colon is all the second. */
@@ -248,7 +288,7 @@ export function briefOf(description: string): { first: string; rest: string } {
 /** The settings whose value is from the file, by the section they're set in, in the list's order. Sections with none are left out. */
 export function changedBySection(view: SettingsView): { section: SettingSection; ids: SettingId[] }[] {
   const groups = new Map<SettingSection, SettingId[]>();
-  for (const id of SETTING_IDS) {
+  for (const id of rowsOf(listOf(view))) {
     if (view.from[id] !== "file") continue;
     const section = settingSection(id);
     groups.set(section, [...(groups.get(section) ?? []), id]);
@@ -257,7 +297,7 @@ export function changedBySection(view: SettingsView): { section: SettingSection;
 }
 
 /** How many settings have a line in the file: the number on the Changed filter. */
-export const changedCount = (view: SettingsView): number => SETTING_IDS.filter((id) => view.from[id] === "file").length;
+export const changedCount = (view: SettingsView): number => rowsOf(listOf(view)).filter((id) => view.from[id] === "file").length;
 
 /** A setting whose line was changed outside sluis and isn't used until I say so. */
 export interface WaitingSetting {
@@ -298,10 +338,11 @@ export function whyAsked(ids: readonly SettingId[]): string {
 
 export function waitingSettings(view: SettingsView): WaitingSetting[] {
   const values = valuesOf(view);
-  return SETTING_IDS.filter((id) => Object.hasOwn(view.held, id)).map((id) => {
+  const list = listOf(view);
+  return (Object.keys(list) as SettingId[]).filter((id) => Object.hasOwn(view.held, id)).map((id) => {
     const says = view.held[id];
-    const setting = { id, title: settingOfId(id).title };
-    if (says === null || typeof says !== "object") return { ...setting, inUse: valueWords(id, values[id]), fileSays: valueWords(id, says) };
+    const setting = { id, title: settingOfId(id, list).title };
+    if (says === null || typeof says !== "object") return { ...setting, inUse: valueWords(id, values[id], list), fileSays: valueWords(id, says, list) };
     // As it's written, with its variables by name on both sides: one filled in would look like a change.
     const was = writtenOf(view, id);
     const whole = (value: unknown) => (value === undefined ? "not set" : JSON.stringify(value, null, 2));
@@ -324,11 +365,14 @@ export function fileProblems(view: SettingsView): { line?: number; message: stri
   return view.problems.filter((problem) => problem.kind !== "held" && problem.kind !== "renamed" && problem.kind !== "moved").map(({ line, message }) => ({ ...(line === undefined ? {} : { line }), message }));
 }
 
-/** A tool's connection settings: its rows under Connections. */
-export const connectionSettings = (tool: MappingPart): SettingId[] => SETTING_IDS.filter((id) => id.startsWith(`connections.${tool}.`));
+/** A connection's own settings, by its name: its rows under Connections. */
+export const connectionSettings = (name: string, list: SettingList): SettingId[] => rowsOf(list).filter((id) => settingSection(id) === "connections" && connectionNameOf(id) === name);
+
+/** A connection's part of the mapping: its rows under Mapping. */
+export const mappingSettings = (name: string, list: SettingList): SettingId[] => rowsOf(list).filter((id) => settingSection(id) === "mapping" && connectionNameOf(id) === name);
 
 /**
- * A tool's part of the mapping: its rows under Mapping. "Remove connection" takes these out of
- * the file with the connection's own, since field ids chosen for one site are wrong for another.
+ * Every line a connection has, its `tool` line and its mapping's with them: what "Remove
+ * connection" takes out of the file, since field ids chosen for one site are wrong for another.
  */
-export const mappingSettings = (tool: MappingPart): SettingId[] => SETTING_IDS.filter((id) => id.startsWith(`mapping.${tool}.`));
+export const everyLineOf = (name: string, list: SettingList): SettingId[] => (Object.keys(list) as SettingId[]).filter((id) => connectionNameOf(id) === name);

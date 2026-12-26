@@ -42,7 +42,7 @@
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
  * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { errorText, isSettingId, KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, settingPlace, showSettingInputSchema, showSettingOutputSchema, type FieldQuestion, type SettingId, type ShowSettingInput, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec } from "@planner/core";
+import { errorText, isSettingId, KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, settingPlace, showSettingInputSchema, showSettingOutputSchema, type FieldQuestion, type SettingId, type ShowSettingInput, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec, type SettingsView } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,6 +76,7 @@ import { takeFieldRunProgress } from "@/lib/field-run-progress";
 import { lookBackMessage } from "@/lib/look-back";
 import { knowledgeOpening, openingMessage, talkOf } from "@/lib/memory-talk";
 import { queryKeys, useItem, useMemories, useMeta, useSetting, useSkills } from "@/lib/queries";
+import { listOf } from "@/lib/setting-rows";
 import { useQueryNames } from "@/lib/query-names";
 import { remember, remembered } from "@/lib/remembered";
 import { useScreenContext } from "@/lib/screen";
@@ -511,13 +512,15 @@ function ChatConversation({
           return { opened: true, ...viewOpened(input, count) };
         }),
         showSettingDef.client(async ({ id }: ShowSettingInput) => {
-          const place = settingPlace(id.trim());
-          if (!place || !isSettingId(place.setting)) return { error: `There's no setting ${id}. Use an id as read_settings gives it.` };
+          // Among the settings there are now: a connection's are there by the connections the api last said.
+          const list = listOf(queryClient.getQueryData<SettingsView>(queryKeys.settings));
+          const place = settingPlace(id.trim(), list);
+          if (!place || !isSettingId(place.setting, list)) return { error: `There's no setting ${id}. Use an id as read_settings gives it.` };
           onShowSetting(place.setting);
           return { opened: true as const, section: place.section };
         }),
       ),
-    [onShowView, onShowSetting],
+    [onShowView, onShowSetting, queryClient],
   );
 
   const { messages, setMessages, sendMessage, isLoading, error, stop: stopReading } = useChat({

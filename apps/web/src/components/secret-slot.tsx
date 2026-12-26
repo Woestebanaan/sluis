@@ -18,7 +18,7 @@
  * A token saved for a tool that isn't connected does nothing yet, and the slot says so right
  * where it was saved, with what the tool still needs: its rows are above the token's.
  */
-import { connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, SOURCE_LABELS, SOURCE_SLOT, sourceSchema, useMismatch, type SettingId } from "@planner/core";
+import { connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, SOURCE_LABELS, SOURCE_SLOT, toolOfSetting, useMismatch, type SettingId } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -31,7 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
-import { useSecrets, useSettings } from "@/lib/queries";
+import { useConnections, useSecrets, useSettings, useSettingsList } from "@/lib/queries";
 import { secretsToMind, soonWords } from "@/lib/secret-rows";
 import { controlOf, settingOfId, valuesOf } from "@/lib/setting-rows";
 
@@ -53,9 +53,10 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
   const view = useSecrets().data;
   const secrets = view?.secrets;
   const show = useShowSecrets();
-  const control = controlOf(id);
+  const list = useSettingsList();
+  const control = controlOf(id, list);
   const use = control.kind === "secret" ? control.use : "read";
-  const title = settingOfId(id).title;
+  const title = settingOfId(id, list).title;
   const thing = id.endsWith(".key") ? "key" : "token";
   const named = secretNameOf(pending ? pending.value : value) ?? "";
   const fitting = (secrets ?? []).filter((secret) => secret.saved && secret.use === use);
@@ -66,7 +67,7 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
   const locked = view && !view.canSave[use] ? NO_KEY : undefined;
   const values = valuesOf(useSettings().data);
   // The tool this is a token of, when it's a tool's, and what its connection still needs.
-  const source = sourceSchema.options.find((one) => id.startsWith(`connections.${SOURCE_SLOT[one]}.`));
+  const source = toolOfSetting(id, useConnections());
   const tool = source ? { needs: SOURCE_SLOT[source], name: SOURCE_LABELS[source] } : undefined;
   const needs = tool ? connectionNeeds(values)[tool.needs] : [];
   const missing = secrets !== undefined && secretsToMind(values, secrets, new Date()).some((one) => one.name === named && one.about === "missing");

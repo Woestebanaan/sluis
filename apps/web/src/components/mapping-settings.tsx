@@ -1,9 +1,9 @@
 /**
  * The mapping on the settings page (PLAN.md milestone 25's "after it", and milestone 28; core's
- * mapping.ts): for each connected tool, which of its fields hold story points, the sprint and
- * the dates, which type names count as which kind, and which boards are read. Each is a
- * setting, a row that saves on its own change (setting-row.tsx), most with a control of their
- * own (mapping-controls.tsx).
+ * mapping.ts): for each connection that's read (M40), which of its tool's fields hold story
+ * points, the sprint and the dates, which type names count as which kind, and which boards are
+ * read. Each is a setting, a row that saves on its own change (setting-row.tsx), most with a
+ * control of their own (mapping-controls.tsx).
  *
  * The worker looks in a tool before its first read and again at each full sync, so most rows
  * are filled in by what it found, and the page has what the tool offers to pick from. What I
@@ -11,7 +11,7 @@
  * or Azure DevOps; it starts a full sync, since every item is read differently with another
  * mapping.
  */
-import { ANY_TOOL, connectedTools, mappingOf, SOURCE_LABELS, SOURCE_SLOT, type Source } from "@planner/core";
+import { ANY_TOOL, connectedTools, connectionOfTool, mappingOf, SOURCE_LABELS, SOURCE_SLOT, type ConnectionRef, type Source } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
@@ -24,8 +24,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { dateTime, errorMessage } from "@/lib/format";
 import { queryKeys, useSettings } from "@/lib/queries";
-import { mappingSettings, valuesOf } from "@/lib/setting-rows";
-import { nothingConnected, TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
+import { listOf, mappingSettings, valuesOf } from "@/lib/setting-rows";
+import { nothingConnected } from "@/lib/tools-in-settings";
 
 /** When the worker last looked in the tool, what it couldn't read then, and a way to have it look now. */
 function Looked({ tool, at, problems, missing }: { tool: Source; at: string | undefined; problems: string[]; missing: boolean }) {
@@ -62,13 +62,13 @@ function Looked({ tool, at, problems, missing }: { tool: Source; at: string | un
   );
 }
 
-/** A tool's part of the section: its settings' ids name it as they name the tool. */
+/** A tool's place in what's connected, in the mapping and in what was found. */
 const PART = SOURCE_SLOT;
 
-/** A tool's rows in its box, as the connections have theirs. */
-function ToolBox({ tool, inUse, children }: { tool: Source; inUse: boolean; children: ReactNode }) {
+/** A connection's rows in its box, as the connections have theirs: the part is the connection's, by its name. */
+function ToolBox({ connection, inUse, children }: { connection: ConnectionRef; inUse: boolean; children: ReactNode }) {
   return (
-    <SettingsPart section="mapping" part={PART[tool]} name={`${SOURCE_LABELS[tool]} mapping`} badge={<Badge variant={inUse ? "secondary" : "outline"}>{inUse ? "In use" : "Not filled in"}</Badge>}>
+    <SettingsPart section="mapping" part={connection.name} title={connection.title} name={`${connection.title} mapping`} badge={<Badge variant={inUse ? "secondary" : "outline"}>{inUse ? "In use" : "Not filled in"}</Badge>}>
       {children}
     </SettingsPart>
   );
@@ -82,6 +82,7 @@ export function MappingSettings() {
     return <Skeleton className="h-72" aria-label="Loading the mapping" />;
   }
   const values = valuesOf(view);
+  const list = listOf(view);
   const connected = connectedTools(values);
   // A tool's part is in use once the fields it can't do without are known, found or set.
   const mapping = mappingOf(values);
@@ -91,14 +92,20 @@ export function MappingSettings() {
       {view.sampleData && <Note>This sluis runs on sample data, which has a mapping of its own. What you set here is kept, and used once it runs on your own tools.</Note>}
       {nothingConnected(values) && <Note>Nothing is connected yet. Connect {ANY_TOOL} under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
       {/* A tool's mapping shows once the tool is connected. GitHub's part is there from then on, so it's never the one that's missing. */}
-      {TOOLS_IN_SETTINGS.filter((tool) => connected[PART[tool]]).map((tool) => (
-        <ToolBox key={tool} tool={tool} inUse={mapping[PART[tool]] !== undefined}>
-          <Looked tool={tool} at={found[PART[tool]]?.at} problems={found[PART[tool]]?.problems ?? []} missing={!mapping[PART[tool]]} />
-          {mappingSettings(PART[tool]).map((id) => (
-            <Setting key={id} id={id} />
-          ))}
-        </ToolBox>
-      ))}
+      {view.connections
+        // The connection that's read for its tool: sluis reads one of each for now.
+        .filter((connection) => connected[PART[connection.tool]] && connectionOfTool(values, connection.tool)?.name === connection.name)
+        .map((connection) => {
+          const { tool } = connection;
+          return (
+            <ToolBox key={connection.name} connection={connection} inUse={mapping[PART[tool]] !== undefined}>
+              <Looked tool={tool} at={found[PART[tool]]?.at} problems={found[PART[tool]]?.problems ?? []} missing={!mapping[PART[tool]]} />
+              {mappingSettings(connection.name, list).map((id) => (
+                <Setting key={id} id={id} />
+              ))}
+            </ToolBox>
+          );
+        })}
     </div>
   );
 }

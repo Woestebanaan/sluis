@@ -24,7 +24,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { errorText, CONTEXT_WHEN_UNSAID, FIELD_AGENTS, fieldAgentCalls, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, resolveSettings, SETTINGS, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
+import { errorText, CONTEXT_WHEN_UNSAID, FIELD_AGENTS, fieldAgentCalls, mcpResultText, fieldPressMessage, fieldPressPrompt, isSuggestedField, readSettings, type FieldPressResponse, type FieldPressSubject } from "@planner/core";
 import { editItemFields } from "@planner/db";
 import { memoriesInMemory, saveFieldMemory } from "@planner/memories";
 import { sql } from "drizzle-orm";
@@ -63,7 +63,7 @@ const cases = z.array(fieldCaseSchema).parse(parse(readFileSync(fromHere(values.
 const { db, close } = await sampleData();
 
 let calls: number | undefined;
-const settings = () => resolveSettings(SETTINGS, { file: { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com", ...(calls ? { "ai.memories.fieldAgentCalls": calls } : {}) } }).values;
+const settings = () => readSettings({ file: { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com", ...(calls ? { "ai.memories.fieldAgentCalls": calls } : {}) } }).values;
 // The memories of a run, in memory: no file is made.
 const memories = memoriesInMemory();
 /** The browser of the case being pressed, while it's on: a new one for each press, on no page. */

@@ -1,5 +1,8 @@
 /**
  * The list of settings (PLAN.md milestone 28): every setting that isn't a secret, declared once.
+ * A connection's settings aren't in this file: each tool's are declared once in
+ * connection-settings.ts and made for every connection there is (M40), and `settingsFor` there
+ * gives the whole list, with this one after them.
  * What's kept in settings.jsonc in the data folder, the file's JSON Schema (settings-schema.ts),
  * the layers a value comes from (settings-layers.ts) and, in time, the Settings page all follow
  * from this list, as VS Code's follow from its own.
@@ -24,15 +27,15 @@
  *   database. A setting that needs one names it, `${secret:name}` (secrets.ts), and takes nothing
  *   else; any other line that looks like a token is refused where the file is read.
  */
-import { ALL_TOOLS } from "./board";
+import { ALL_TOOLS, SOURCE_LABELS } from "./board";
 import { z } from "zod";
 import { DEFAULT_FIELD_AGENT_CALLS, FIELD_AGENT_CALLS } from "./field-agents";
 import { DEFAULT_JOB_SCHEDULES, JOB_NAMES, jobSchedulesSchema } from "./jobs";
-import { adoMappingSchema, githubMappingSchema, jiraMappingSchema, mappingSchema } from "./mapping";
 import { NOTIFICATION_KIND_LABELS, type NotificationKind } from "./notifications";
 import { dayCountSchema } from "./plan";
 import { secretReference, secretReferenceSchema, type SecretUse } from "./secrets";
-import { adoConnectionSchema, aiSettingsSchema, githubConnectionSchema, jiraConnectionSchema } from "./settings";
+import { SOURCE_SLOT, sourceSchema } from "./schemas";
+import { aiSettingsSchema } from "./settings";
 import { DEFAULT_SHORTCUTS, SHORTCUT_WORDS, shortcutSchema, type ShortcutId } from "./shortcuts";
 import { mcpServersSchema, mcpToolsSchema, secretsOfMcpServers, sluisToolsOffSchema } from "./mcp-servers";
 import { skillsOnSchema } from "./skills";
@@ -61,11 +64,12 @@ export const SETTING_SECTION_LABELS = {
 /**
  * Each section's parts, in the page's order, each by its key, which is the second part of the
  * ids in it, with its title on the page: a heading there, and in a new settings.jsonc. Keyboard
- * shortcuts, Planning and Notifications have none. The tools' parts are their settings' own names for them.
+ * shortcuts, Planning and Notifications have none. Connections' and Mapping's parts are the
+ * connections there are, each by its name (connection-settings.ts), so they aren't listed here.
  */
 export const SETTING_PARTS = {
-  connections: { azureDevOps: "Azure DevOps", github: "GitHub", jira: "Jira" },
-  mapping: { azureDevOps: "Azure DevOps", github: "GitHub", jira: "Jira" },
+  connections: {},
+  mapping: {},
   ai: { chat: "Chat model", memories: "Memories", skills: "Skills", mcp: "MCP servers", duplicates: "Duplicate detection" },
   terminals: { clusters: "Clusters", pods: "Pods" },
   shortcuts: {},
@@ -84,11 +88,17 @@ export function settingSection(id: string): SettingSection | undefined {
   return (SETTING_SECTIONS as readonly string[]).includes(first) ? (first as SettingSection) : undefined;
 }
 
-/** The part of its section an id is in: its second part, when that's one of the section's parts. */
+/** The sections whose parts are the connections, each by its name. */
+const BY_CONNECTION: readonly SettingSection[] = ["connections", "mapping"];
+export const isConnectionsSection = (section: SettingSection): boolean => BY_CONNECTION.includes(section);
+
+/** The part of its section an id is in: its second part, when that's one of the section's parts, or a connection's name. */
 export function settingPart(id: string): string | undefined {
   const section = settingSection(id);
-  const second = id.split(".")[1];
-  return section && second !== undefined && Object.hasOwn(SETTING_PARTS[section], second) ? second : undefined;
+  const [, second, third] = id.split(".");
+  if (!section || second === undefined) return undefined;
+  if (isConnectionsSection(section)) return third === undefined ? undefined : second;
+  return Object.hasOwn(SETTING_PARTS[section], second) ? second : undefined;
 }
 
 /**
@@ -109,16 +119,27 @@ export function isAiOnlySetting(id: SettingId): boolean {
   return AI_ONLY_SETTINGS.has(id) || (part !== undefined && isAiOnlyPart(settingSection(id), part));
 }
 
+/**
+ * What each connection is called, by its name: what a part of Connections and of Mapping is
+ * titled. Left out, a connection under its tool's own name is called by its tool, and any other
+ * by its name.
+ */
+export type ConnectionTitles = Readonly<Record<string, string>>;
+const TOOLS_OWN_TITLES: ConnectionTitles = Object.fromEntries(sourceSchema.options.map((tool) => [SOURCE_SLOT[tool], SOURCE_LABELS[tool]]));
+
 /** Where an id is, in words, as the page and the command bar say it: "AI › MCP servers", or "Planning". */
-export function settingPlaceWords(id: string): string | undefined {
+export function settingPlaceWords(id: string, connections?: ConnectionTitles): string | undefined {
   const section = settingSection(id);
   if (!section) return undefined;
   const part = settingPart(id);
-  return part ? `${SETTING_SECTION_LABELS[section]} › ${partTitle(section, part)}` : SETTING_SECTION_LABELS[section];
+  return part ? `${SETTING_SECTION_LABELS[section]} › ${partTitle(section, part, connections)}` : SETTING_SECTION_LABELS[section];
 }
 
 /** A part's title. */
-export const partTitle = (section: SettingSection, part: string): string => (SETTING_PARTS[section] as Readonly<Record<string, string>>)[part] ?? part;
+export function partTitle(section: SettingSection, part: string, connections: ConnectionTitles = TOOLS_OWN_TITLES): string {
+  if (isConnectionsSection(section)) return (Object.hasOwn(connections, part) ? connections[part] : undefined) ?? TOOLS_OWN_TITLES[part] ?? part;
+  return (SETTING_PARTS[section] as Readonly<Record<string, string>>)[part] ?? part;
+}
 
 /**
  * What has to happen after a setting changed, besides the page showing it: the readers and
@@ -178,7 +199,6 @@ const setting = <Schema extends z.ZodType>(declaration: Setting<Schema>): Settin
 
 const chatModel = aiSettingsSchema.shape.chat.unwrap().shape;
 const embeddingsModel = aiSettingsSchema.shape.embeddings.unwrap().shape;
-const personId = z.string().trim().min(1, { error: "Give the person's id as sluis reads it from the tool, or leave this out to go by the read token." });
 const schedules = jobSchedulesSchema.shape;
 
 /** A shortcut (shortcuts.ts): its keys, or an empty text for none. */
@@ -194,268 +214,8 @@ const shortcut = (id: ShortcutId) =>
 const notificationKind = (kind: NotificationKind) =>
   setting({ title: NOTIFICATION_KIND_LABELS[kind].label, description: NOTIFICATION_KIND_LABELS[kind].description, schema: z.boolean().default(true) });
 
-export const SETTINGS = {
-  // -------------------------------------------------------------------------
-  // Connections. A tool is connected once its address (or organization) and a project are set
-  // and it has a read token, which is saved in the app and never here.
-  // -------------------------------------------------------------------------
-  "connections.azureDevOps.organization": setting({
-    was: ["azureDevOps.organization"],
-    title: "Azure DevOps organization",
-    description: "The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved in Settings, under Secrets.",
-    schema: adoConnectionSchema.shape.org.optional(),
-    follows: "connections",
-    restricted: true,
-    examples: ["your-organization"],
-  }),
-  "connections.azureDevOps.projects": setting({
-    was: ["azureDevOps.projects"],
-    title: "Azure DevOps projects",
-    description: "The Azure DevOps projects sluis reads, each by its name.",
-    schema: adoConnectionSchema.shape.projects.optional(),
-    follows: "connections",
-    examples: [["Webshop"]],
-  }),
-  "connections.azureDevOps.readToken": setting({
-    was: ["azureDevOps.readToken"],
-    title: "Azure DevOps: read token",
-    description: "The secret that holds the token sluis reads Azure DevOps with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
-    schema: secretReferenceSchema.default(secretReference("azure-devops.read")),
-    follows: "connections",
-    restricted: true,
-    secret: "read",
-  }),
-  "connections.azureDevOps.writeToken": setting({
-    was: ["azureDevOps.writeToken"],
-    title: "Azure DevOps: write token",
-    description: "The secret that holds the token a change you make is sent to Azure DevOps with. It has to be one saved for changing, which the background jobs can't open. Without one, Azure DevOps's items are read-only here.",
-    schema: secretReferenceSchema.default(secretReference("azure-devops.write")),
-    follows: "connections",
-    restricted: true,
-    secret: "write",
-  }),
-  "connections.azureDevOps.me": setting({
-    was: ["azureDevOps.me"],
-    title: "This is me, in Azure DevOps",
-    description: "Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
-    schema: personId.optional(),
-  }),
-  "connections.github.projects": setting({
-    title: "GitHub Projects",
-    description: "The GitHub Projects sluis reads, each by its owner and number, such as acme/1, or by its address on github.com. Only the issues in a Project are read, from whichever repositories they're in.",
-    schema: githubConnectionSchema.shape.projects.optional(),
-    follows: "connections",
-    examples: [["acme/1"]],
-  }),
-  "connections.github.readToken": setting({
-    title: "GitHub: read token",
-    description: "The secret that holds the token sluis reads GitHub with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
-    schema: secretReferenceSchema.default(secretReference("github.read")),
-    follows: "connections",
-    restricted: true,
-    secret: "read",
-  }),
-  "connections.github.writeToken": setting({
-    title: "GitHub: write token",
-    description: "The secret that holds the token a change you make is sent to GitHub with. It has to be one saved for changing, which the background jobs can't open. Without one, GitHub's items are read-only here.",
-    schema: secretReferenceSchema.default(secretReference("github.write")),
-    follows: "connections",
-    restricted: true,
-    secret: "write",
-  }),
-  "connections.github.me": setting({
-    title: "This is me, in GitHub",
-    description: "Which person you are in GitHub, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
-    schema: personId.optional(),
-  }),
-  "connections.jira.address": setting({
-    was: ["jira.address"],
-    title: "Jira's address",
-    description:
-      "Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes through Atlassian's gateway instead: https://api.atlassian.com/ex/jira/<cloudId>. Its tokens are saved in Settings, under Secrets.",
-    schema: jiraConnectionSchema.shape.baseUrl.optional(),
-    follows: "connections",
-    restricted: true,
-    examples: ["https://your-site.atlassian.net"],
-  }),
-  "connections.jira.email": setting({
-    was: ["jira.email"],
-    title: "Jira account's email",
-    description: "The email of the Atlassian account the tokens belong to.",
-    schema: jiraConnectionSchema.shape.email.optional(),
-    follows: "connections",
-    examples: ["you@example.com"],
-  }),
-  "connections.jira.projects": setting({
-    was: ["jira.projects"],
-    title: "Jira projects",
-    description: "The Jira projects sluis reads, each by its key.",
-    schema: jiraConnectionSchema.shape.projects.optional(),
-    follows: "connections",
-    examples: [["SHOP", "OPS"]],
-  }),
-  "connections.jira.readToken": setting({
-    was: ["jira.readToken"],
-    title: "Jira: read token",
-    description: "The secret that holds the token sluis reads Jira with, by its name on Settings, under Secrets. The token itself is never written in settings.jsonc.",
-    schema: secretReferenceSchema.default(secretReference("jira.read")),
-    follows: "connections",
-    restricted: true,
-    secret: "read",
-  }),
-  "connections.jira.writeToken": setting({
-    was: ["jira.writeToken"],
-    title: "Jira: write token",
-    description: "The secret that holds the token a change you make is sent to Jira with. It has to be one saved for changing, which the background jobs can't open. Without one, Jira's items are read-only here.",
-    schema: secretReferenceSchema.default(secretReference("jira.write")),
-    follows: "connections",
-    restricted: true,
-    secret: "write",
-  }),
-  "connections.jira.me": setting({
-    was: ["jira.me"],
-    title: "This is me, in Jira",
-    description: "Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by whom the read token belongs to.",
-    schema: personId.optional(),
-  }),
-
-  // -------------------------------------------------------------------------
-  // Mapping. sluis looks in a tool and finds most of these itself; what's here is where it
-  // guessed wrong. A change has everything read again.
-  // -------------------------------------------------------------------------
-  "mapping.azureDevOps.storyPointsField": setting({
-    title: "Azure DevOps: story points field",
-    description:
-      "The field a work item's story points are in: StoryPoints (Agile), Effort (Scrum, Basic) or Size (CMMI). A list when projects use different processes: each item uses the first one it has.",
-    schema: adoMappingSchema.shape.storyPointsField.optional(),
-    follows: "mapping",
-    restricted: true,
-    examples: [["Microsoft.VSTS.Scheduling.StoryPoints"]],
-  }),
-  "mapping.azureDevOps.kinds": setting({
-    title: "Azure DevOps: kinds by work item type",
-    description: "Which kind a work item type is in sluis, by the type's name. A type that isn't named goes by its category in Azure DevOps.",
-    schema: adoMappingSchema.shape.kinds,
-    follows: "mapping",
-    restricted: true,
-    examples: [{ Issue: "story" }],
-  }),
-  "mapping.azureDevOps.resolvedStatus": setting({
-    title: "Azure DevOps: Resolved counts as",
-    description: "Whether a work item in Azure DevOps' Resolved category is still in progress, or done.",
-    schema: adoMappingSchema.shape.resolvedStatus,
-    follows: "mapping",
-    restricted: true,
-    choices: { in_progress: "Resolved is still in progress, until it's closed.", done: "Resolved is done." },
-  }),
-  "mapping.azureDevOps.startDateField": setting({
-    title: "Azure DevOps: start date field",
-    description: "The field a work item's start date is read from.",
-    schema: adoMappingSchema.shape.startDateField,
-    follows: "mapping",
-    restricted: true,
-  }),
-  "mapping.azureDevOps.endDateFields": setting({
-    title: "Azure DevOps: end date fields",
-    description: "The fields a work item's end date is read from. Each item uses the first one that's set.",
-    schema: adoMappingSchema.shape.endDateFields,
-    follows: "mapping",
-    restricted: true,
-  }),
-  "mapping.azureDevOps.timeZone": setting({
-    title: "Azure DevOps: time zone of dates",
-    description: "Where the people who pick dates are. Azure DevOps stores a picked day as its midnight there, so a date is read as the day it is in this time zone.",
-    schema: adoMappingSchema.shape.timeZone,
-    follows: "mapping",
-    restricted: true,
-    examples: ["Europe/Amsterdam", "America/New_York"],
-  }),
-  "mapping.azureDevOps.boards": setting({
-    title: "Azure DevOps: boards",
-    description: "The team boards that card places are read from, each by its project, team and backlog.",
-    schema: adoMappingSchema.shape.boards,
-    follows: "mapping",
-    examples: [[{ project: "Webshop", team: "Webshop Team", backlog: "Stories" }]],
-  }),
-  "mapping.github.kinds": setting({
-    title: "GitHub: kinds by issue type",
-    description: "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise.",
-    schema: githubMappingSchema.shape.kinds,
-    follows: "mapping",
-    restricted: true,
-    examples: [{ Incident: "bug" }],
-  }),
-  "mapping.github.kindLabels": setting({
-    title: "GitHub: kinds by label",
-    description: "Which kind an issue without a type is, by a label it has. The first of its labels that's named here counts; an issue with none of them is a task. To start with, the label bug makes a bug.",
-    schema: githubMappingSchema.shape.kindLabels,
-    follows: "mapping",
-    restricted: true,
-    examples: [{ bug: "bug", epic: "epic" }],
-  }),
-  "mapping.github.statuses": setting({
-    title: "GitHub: what a Status means",
-    description: "What a Project's Status option means in sluis, by the option's name: todo, in_progress or done. An option that isn't named goes by its name, and is to do when its name doesn't say.",
-    schema: githubMappingSchema.shape.statuses,
-    follows: "mapping",
-    restricted: true,
-    examples: [{ Triage: "todo", "On staging": "in_progress" }],
-  }),
-  "mapping.jira.storyPointsField": setting({
-    title: "Jira: story points field",
-    description: "The Jira field an issue's story points are in. Its id differs per site.",
-    schema: jiraMappingSchema.shape.storyPointsField.optional(),
-    follows: "mapping",
-    restricted: true,
-    examples: ["customfield_10016"],
-  }),
-  "mapping.jira.sprintField": setting({
-    title: "Jira: sprint field",
-    description: "The Jira field an issue's sprint is in. Its id differs per site.",
-    schema: jiraMappingSchema.shape.sprintField.optional(),
-    follows: "mapping",
-    restricted: true,
-    examples: ["customfield_10020"],
-  }),
-  "mapping.jira.rankField": setting({
-    title: "Jira: rank field",
-    description: "The Jira field that keeps an issue's place in the backlog.",
-    schema: jiraMappingSchema.shape.rankField,
-    follows: "mapping",
-    restricted: true,
-  }),
-  "mapping.jira.startDateField": setting({
-    title: "Jira: start date field",
-    description: "The custom field Jira's timeline calls Start date; its id differs per site. With null, issues have a due date and no start.",
-    schema: z.string().trim().min(1, { error: "Name the field that holds an issue's start date, or give null for none." }).nullable().optional(),
-    follows: "mapping",
-    restricted: true,
-    examples: ["customfield_10015"],
-  }),
-  "mapping.jira.kinds": setting({
-    title: "Jira: kinds by issue type",
-    description: "Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by its level in Jira's hierarchy.",
-    schema: jiraMappingSchema.shape.kinds,
-    follows: "mapping",
-    restricted: true,
-    examples: [{ Initiative: "epic" }],
-  }),
-  "mapping.jira.priorities": setting({
-    title: "Jira: priorities by name",
-    description: "Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium, 4 Low.",
-    schema: jiraMappingSchema.shape.priorities,
-    follows: "mapping",
-    restricted: true,
-    examples: [{ Blocker: 1 }],
-  }),
-  "mapping.jira.boards": setting({
-    title: "Jira: boards",
-    description: "The ids of the Jira boards that card places and sprints are read from.",
-    schema: mappingSchema.shape.jiraBoards,
-    follows: "mapping",
-    examples: [[12, 40]],
-  }),
-
+/** The settings that are no connection's. A connection's own, and its mapping's, are made from its tool's lines for each connection there is (connection-settings.ts). */
+export const OWN_SETTINGS = {
   // -------------------------------------------------------------------------
   // AI. A model's key is saved in the app, with the address it's for. There's no switch: AI is
   // on while the chat model's address and name are set (settings.ts, aiOn).
@@ -780,19 +540,15 @@ export const GONE_SETTINGS: Readonly<Record<string, (value: unknown) => string |
       : undefined,
 };
 
-export type SettingId = keyof typeof SETTINGS;
-export type SettingsValues = ValuesOf<typeof SETTINGS>;
+/** The id of a connection's line, or of a line of its mapping: by the connection's name, so no list of them is fixed (connection-settings.ts). */
+type ConnectionSettingId = `connections.${string}` | `mapping.${string}`;
+/** A setting that's no connection's: one of the list above. */
+export type SettingId = keyof typeof OWN_SETTINGS | ConnectionSettingId;
+/**
+ * Every setting's value in use, by id. A connection's lines are read by its name
+ * (`connectionLines`, `mappingLines`), which says what each is; by id they're unknown here.
+ */
+export type SettingsValues = ValuesOf<typeof OWN_SETTINGS> & { readonly [id: ConnectionSettingId]: unknown };
 
 /** settings.jsonc as it was before its lines were given their ids of today (M36), kept beside it: one copy, of the last time. */
 export const RENAMED_COPY_FILE = "settings-before-renaming.jsonc";
-
-/** Every id a setting had before (`was`), with its id of today. */
-export const EARLIER_SETTING_IDS: Readonly<Record<string, SettingId>> = Object.fromEntries(
-  (Object.entries(SETTINGS) as [SettingId, Setting][]).flatMap(([id, setting]) => (setting.was ?? []).map((earlier) => [earlier, id])),
-);
-
-/** The setting an id names: its own, or one it had before (`was`). Undefined for none. */
-export function settingIdNow(id: string): SettingId | undefined {
-  if (Object.hasOwn(SETTINGS, id)) return id as SettingId;
-  return Object.hasOwn(EARLIER_SETTING_IDS, id) ? EARLIER_SETTING_IDS[id] : undefined;
-}

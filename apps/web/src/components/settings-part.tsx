@@ -4,7 +4,8 @@
  * doing beside it, and the page's menu lists it under its section and brings it into view
  * (settings-page.tsx, lib/settings-sections.ts). Its key is the second part of the ids of the
  * settings in it, and its title is core's (SETTING_PARTS, M36): the same words as the command
- * bar's and settings.jsonc's headings. A note above a section's parts is here too (Note).
+ * bar's and settings.jsonc's headings. A connection's part is keyed by the connection's name and
+ * called what the connection is (M40). A note above a section's parts is here too (Note).
  */
 import { partTitle, type SettingSection } from "@planner/core";
 import type { ReactNode } from "react";
@@ -18,6 +19,7 @@ export function Note({ children }: { children: ReactNode }) {
 export function SettingsPart({
   section,
   part,
+  title: given,
   name,
   badge,
   detail,
@@ -26,6 +28,8 @@ export function SettingsPart({
   /** The section it's in and its own key there: together where the menu finds it, and its title. */
   section: SettingSection;
   part: string;
+  /** Its title, when that isn't core's for the part: what a connection is called. */
+  title?: string;
   /** What the part is called for a screen reader, when that's more than its title: "Jira mapping". */
   name?: string;
   /** How it's doing, beside the title. */
@@ -34,7 +38,7 @@ export function SettingsPart({
   detail?: ReactNode;
   children: ReactNode;
 }) {
-  const title = partTitle(section, part);
+  const title = given ?? partTitle(section, part);
   return (
     <section id={partAnchor(section, part)} {...{ [ANCHOR]: "" }} aria-label={name ?? title} className="flex flex-col gap-4">
       <header className="flex flex-col gap-0.5 border-b pb-2">

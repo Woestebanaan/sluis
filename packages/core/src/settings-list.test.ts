@@ -3,7 +3,8 @@ import { DEFAULT_JOB_SCHEDULES } from "./jobs";
 import { keyOfUse, looksSecret } from "./secrets";
 import { NO_AI } from "./settings";
 import { resolveSettings, sameValue, secretsUsed } from "./settings-layers";
-import { isAiOnlyPart, isAiOnlySetting, partTitle, SETTING_PARTS, SETTING_SECTIONS, settingIdNow, settingPart, settingPlaceWords, SETTINGS, settingSection, type Setting } from "./settings-list";
+import { settingIdNow, SETTINGS_TO_START as SETTINGS } from "./connection-settings";
+import { isAiOnlyPart, isAiOnlySetting, isConnectionsSection, partTitle, SETTING_PARTS, SETTING_SECTIONS, settingPart, settingPlaceWords, settingSection, type Setting, type SettingId } from "./settings-list";
 
 const all = Object.entries<Setting>(SETTINGS);
 const ids = Object.keys(SETTINGS);
@@ -38,9 +39,13 @@ describe("the list of settings", () => {
     for (const section of SETTING_SECTIONS) {
       const inIt = ids.filter((id) => settingSection(id) === section);
       expect(together(inIt.map((id) => settingPart(id) ?? `outside: ${id}`)), section).toBe(true);
-      expect([...new Set(inIt.flatMap((id) => settingPart(id) ?? []))], section).toEqual(Object.keys(SETTING_PARTS[section]));
+      // Connections' and Mapping's parts are the connections there are, each by its name.
+      expect([...new Set(inIt.flatMap((id) => settingPart(id) ?? []))], section).toEqual(isConnectionsSection(section) ? ["azureDevOps", "github", "jira"] : Object.keys(SETTING_PARTS[section]));
     }
     expect(partTitle("ai", "mcp")).toBe("MCP servers");
+    // A connection's part is called what the connection is: by its tool, by a title of its own, or else by its name.
+    expect([partTitle("connections", "azureDevOps"), partTitle("mapping", "work", { work: "Work's Jira" }), partTitle("connections", "work")]).toEqual(["Azure DevOps", "Work's Jira", "work"]);
+    expect(settingPlaceWords("mapping.work.kinds", { work: "Work's Jira" })).toBe("Mapping › Work's Jira");
   });
 
   it("keeps each earlier id for one setting only, and none that's a setting's id of today", () => {
@@ -92,6 +97,9 @@ describe("the list of settings", () => {
 
   it("starts where sluis starts today", () => {
     expect(defaults).toEqual({
+      "connections.jira.tool": "jira",
+      "connections.azureDevOps.tool": "azure-devops",
+      "connections.github.tool": "github",
       "connections.jira.readToken": "${secret:jira.read}",
       "connections.jira.writeToken": "${secret:jira.write}",
       "connections.azureDevOps.readToken": "${secret:azure-devops.read}",
@@ -188,11 +196,14 @@ describe("the list of settings", () => {
   it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory or a skill waits for my click, where a terminal may run, which MCP servers' tools and skills the agents have, and which of sluis's own MCP server's tools another client gets", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
+      "connections.azureDevOps.tool",
       "connections.azureDevOps.organization",
       "connections.azureDevOps.readToken",
       "connections.azureDevOps.writeToken",
+      "connections.github.tool",
       "connections.github.readToken",
       "connections.github.writeToken",
+      "connections.jira.tool",
       "connections.jira.address",
       "connections.jira.readToken",
       "connections.jira.writeToken",
@@ -255,7 +266,7 @@ describe("the list of settings", () => {
 
 describe("the settings that are for a model (CLAUDE.md, hard rule 10)", () => {
   it("are the memories', the skills' and the MCP servers' parts, the embeddings model, the judge, the agent's notification and the Memories page's shortcut", () => {
-    const forAi = (Object.keys(SETTINGS) as (keyof typeof SETTINGS)[]).filter((id) => isAiOnlySetting(id));
+    const forAi = (Object.keys(SETTINGS) as SettingId[]).filter((id) => isAiOnlySetting(id));
     expect(forAi.filter((id) => !id.startsWith("ai.memories.") && !id.startsWith("ai.skills.") && !id.startsWith("ai.mcp."))).toEqual([
       "ai.duplicates.embeddingsAddress",
       "ai.duplicates.embeddingsKey",

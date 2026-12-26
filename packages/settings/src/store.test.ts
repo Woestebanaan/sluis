@@ -1,7 +1,7 @@
 import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SETTINGS, settingsJsonSchema, VARIABLES_SCHEMA_FILE } from "@planner/core";
+import { connectedTools, DEFAULT_SETTINGS, mappingOf, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, settingsSchemaOfToday, tokenSecretOf, VARIABLES_SCHEMA_FILE } from "@planner/core";
 import { parse as parseJsonc } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readSettingsText } from "./file";
@@ -77,13 +77,13 @@ describe("the settings store, opened", () => {
   it("writes the schema beside it, and again only when it isn't this version's", async () => {
     const schemaFile = path.join(folder, SETTINGS_SCHEMA_FILE);
     (await open()).close();
-    expect(JSON.parse(await readFile(schemaFile, "utf8"))).toEqual(settingsJsonSchema(SETTINGS));
+    expect(JSON.parse(await readFile(schemaFile, "utf8"))).toEqual(settingsSchemaOfToday());
     const written = (await stat(schemaFile)).mtimeMs;
     (await open()).close();
     expect((await stat(schemaFile)).mtimeMs).toBe(written);
     await writeFile(schemaFile, "{}");
     await open();
-    expect(JSON.parse(await readFile(schemaFile, "utf8"))).toEqual(settingsJsonSchema(SETTINGS));
+    expect(JSON.parse(await readFile(schemaFile, "utf8"))).toEqual(settingsSchemaOfToday());
   });
 
   it("reads what the file holds, tidied, and says where each value is from", async () => {
@@ -896,6 +896,126 @@ describe("a connection's lines written as lines of their own, as they were befor
     await store.change({ reset: ["connections.jira.address"] });
     // As sluis made it: the list waits again.
     expect(await fileText()).toBe(NEW_SETTINGS_FILE);
+  });
+});
+
+describe("a connection under a name of my own (M40)", () => {
+  const SITE = "https://example.atlassian.net";
+  const WORK = `{\n  "connections": {\n    "work": { "tool": "jira", "title": "Work", "address": "${SITE}", "email": "me@example.com", "projects": ["SHOP"] }\n  }\n}\n`;
+  const names = (store: SettingsStore) => store.state().connections.map((one) => `${one.name}: ${one.tool} (${one.title})`);
+
+  it("offers each tool a connection under its own name while it has none, with nothing in it", async () => {
+    const store = await open();
+    expect(names(store)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "jira: jira (Jira)"]);
+    expect(store.state().values["connections.jira.tool"]).toBe("jira");
+    expect(Object.keys(store.state().list).filter((id) => id.startsWith("connections.jira."))).toEqual([
+      "connections.jira.tool",
+      "connections.jira.title",
+      "connections.jira.address",
+      "connections.jira.email",
+      "connections.jira.projects",
+      "connections.jira.readToken",
+      "connections.jira.writeToken",
+      "connections.jira.me",
+    ]);
+    expect(connectedTools(store.state().values)).toEqual({ jira: null, azureDevOps: null, github: null });
+  });
+
+  it("is its tool's connection: read with that tool's lines, its secrets named after it, and what sluis found in the tool is its", async () => {
+    await save(WORK);
+    const store = await open({ found: { "mapping.jira.sprintField": "customfield_10020", "mapping.jira.storyPointsField": "customfield_10016", "connections.jira.me": "me@example.com" } });
+    const { values, problems, from } = store.state();
+    expect(problems).toEqual([]);
+    // Jira's own name isn't offered beside it: Jira has its connection.
+    expect(names(store)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "work: jira (Work)"]);
+    expect(Object.keys(store.state().list).some((id) => id.startsWith("connections.jira."))).toBe(false);
+    expect(connectedTools(values).jira).toEqual({ baseUrl: SITE, email: "me@example.com", projects: ["SHOP"] });
+    expect(tokenSecretOf(values, "jira", "read")).toEqual({ id: "connections.work.readToken", name: "work.read", use: "read" });
+    expect(tokenSecretOf(values, "jira", "write")).toEqual({ id: "connections.work.writeToken", name: "work.write", use: "write" });
+    expect([values["mapping.work.sprintField"], from["mapping.work.sprintField"], values["connections.work.me"]]).toEqual(["customfield_10020", "found", "me@example.com"]);
+    expect(mappingOf(values).jira).toMatchObject({ sprintField: "customfield_10020", storyPointsField: "customfield_10016" });
+    expect(store.state().withoutFile["mapping.work.sprintField"]).toBe("customfield_10020");
+  });
+
+  it("is added from the window with its tool, which stays written, and goes with all its lines", async () => {
+    const store = await open();
+    const changes = heard(store);
+    await store.change({ set: { "connections.work.tool": "jira", "connections.work.address": SITE, "connections.work.email": "me@example.com", "connections.work.projects": ["SHOP"] } });
+    expect(parseJsonc(await fileText())).toMatchObject({ connections: { work: { tool: "jira", address: SITE, email: "me@example.com", projects: ["SHOP"] } } });
+    expect(names(store)).toContain("work: jira (work)");
+    expect(connectedTools(store.state().values).jira).toMatchObject({ baseUrl: SITE });
+    expect(changes.at(-1)?.ids).toEqual(expect.arrayContaining(["connections.work.tool", "connections.work.address", "connections.jira.tool"]));
+    expect(changes.at(-1)?.follows).toContain("connections");
+    // Its tool line can't go alone: the rest would be no one's.
+    expect(await refusal(store.change({ reset: ["connections.work.tool"] }))).toBe('The connection work doesn\'t say which tool it\'s of, so none of its lines are read. Give it a "tool" line in settings.jsonc, with one of "jira", "azure-devops", "github". Nothing was saved.');
+    // Nor become another tool's: that's another connection.
+    expect(await refusal(store.change({ set: { "connections.work.tool": "github" } }))).toBe("work is a connection of Jira, and stays one. Add another connection for GitHub, under another name. Nothing was saved.");
+    await store.change({ reset: Object.keys(store.state().list).filter((id) => id.startsWith("connections.work.") || id.startsWith("mapping.work.")) });
+    expect(parseJsonc(await fileText())).not.toHaveProperty("connections");
+    expect(names(store)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "jira: jira (Jira)"]);
+    expect(connectedTools(store.state().values).jira).toBeNull();
+  });
+
+  it("refuses a second connection of a tool for now, a name no connection can have, and a tool sluis doesn't know", async () => {
+    await save(WORK);
+    const store = await open();
+    const before = await fileText();
+    expect(await refusal(store.change({ set: { "connections.jira.address": "https://other.atlassian.net" } }))).toBe(
+      "jira would be a second connection of Jira, which has one, work, and sluis reads one connection of a tool for now. Change work, or remove it first. Nothing was saved.",
+    );
+    expect(await refusal(store.change({ set: { "connections.home.tool": "jira", "connections.home.address": "https://home.atlassian.net" } }))).toContain("home would be a second connection of Jira, which has one, work");
+    expect(await refusal(store.change({ set: { "connections.9lives.tool": "github" } }))).toContain(`"9lives" can't be a connection's name`);
+    expect(await refusal(store.change({ set: { "connections.side.tool": "trello" } }))).toContain("The connection side says a tool sluis doesn't know");
+    expect(await refusal(store.change({ set: { "connections.side.projects": ["acme/1"] } }))).toContain("The connection side doesn't say which tool it's of");
+    expect(await fileText()).toBe(before);
+    // Another tool's is one more connection.
+    await store.change({ set: { "connections.side.tool": "github", "connections.side.projects": ["acme/1"] } });
+    expect(connectedTools(store.state().values)).toMatchObject({ jira: { baseUrl: SITE }, github: { projects: ["acme/1"] } });
+  });
+
+  it("says a file with two connections of one tool, and reads the one under the tool's own name", async () => {
+    await save(`{\n  "connections": {\n    "work": { "tool": "jira", "address": "${SITE}", "email": "me@example.com", "projects": ["SHOP"] },\n    "jira": { "address": "https://own.atlassian.net", "email": "me@example.com", "projects": ["OPS"] },\n    "loose": { "address": "https://loose.example.com" }\n  }\n}\n`);
+    const store = await open();
+    expect(store.state().problems).toEqual([
+      { kind: "unknown", id: "connections.loose.address", line: 5, message: 'The connection loose doesn\'t say which tool it\'s of, so none of its lines are read. Give it a "tool" line in settings.jsonc, with one of "jira", "azure-devops", "github".' },
+      { kind: "invalid", id: "connections.work.tool", line: 3, message: "Jira has two connections, jira and work, and sluis reads one of a tool for now: jira. work's lines are kept and not used. Take one of the two out of settings.jsonc." },
+    ]);
+    expect(connectedTools(store.state().values).jira).toMatchObject({ baseUrl: "https://own.atlassian.net", projects: ["OPS"] });
+    // What's wrong there already stands in the way of no other change.
+    await store.change({ set: { "planning.days": "working" } });
+    expect(store.state().values["planning.days"]).toBe("working");
+  });
+
+  it("written outside the app, isn't a connection in use until I've said yes to its tool and to where its tokens go", async () => {
+    const yes = keeper();
+    await save(WORK);
+    const store = await open({ confirmed: yes });
+    expect(Object.keys(store.state().held)).toEqual(["connections.work.tool", "connections.work.address"]);
+    expect(store.state().values["connections.work.tool"]).toBeUndefined();
+    expect(connectedTools(store.state().values).jira).toBeNull();
+    // It's there to look at all the same.
+    expect(names(store)).toContain("work: jira (Work)");
+    await store.confirm({ "connections.work.tool": "jira", "connections.work.address": SITE });
+    expect(connectedTools(store.state().values).jira).toMatchObject({ baseUrl: SITE });
+    expect(yes.kept()).toEqual({ "connections.work.tool": "jira", "connections.work.address": SITE });
+
+    // Made another tool's in the file, with where that one is: my yes to both, in whatever order they're sent, keeps both and nothing of before.
+    await save(WORK.replace('"tool": "jira"', '"tool": "azure-devops"').replace(`"address": "${SITE}", "email": "me@example.com", "projects": ["SHOP"]`, '"organization": "example", "projects": ["Phoenix"]'));
+    await store.reload();
+    expect(Object.keys(store.state().held)).toEqual(["connections.work.tool", "connections.work.organization"]);
+    expect(connectedTools(store.state().values)).toEqual({ jira: null, azureDevOps: null, github: null });
+    await store.confirm({ "connections.work.organization": "example", "connections.work.tool": "azure-devops" });
+    expect(yes.kept()).toEqual({ "connections.work.tool": "azure-devops", "connections.work.organization": "example" });
+    expect(connectedTools(store.state().values).azureDevOps).toMatchObject({ org: "example", projects: ["Phoenix"] });
+
+    // And another's again: nothing of it is used, and a yes to that is to that alone.
+    await save(WORK.replace('"tool": "jira"', '"tool": "github"').replace(`"address": "${SITE}", "email": "me@example.com", "projects": ["SHOP"]`, '"projects": ["acme/1"], "readToken": "${secret:work.read}"'));
+    await store.reload();
+    expect(Object.keys(store.state().held)).toEqual(["connections.work.tool"]);
+    expect(connectedTools(store.state().values)).toEqual({ jira: null, azureDevOps: null, github: null });
+    await store.confirm({ "connections.work.tool": "github" });
+    expect(yes.kept()).toEqual({ "connections.work.tool": "github" });
+    expect(connectedTools(store.state().values).github).toEqual({ projects: ["acme/1"] });
   });
 });
 

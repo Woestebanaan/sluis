@@ -1,5 +1,5 @@
 import type { Mapping, MappingFound, ToolAccess } from "@planner/core";
-import { foundSettings, mappingOf, resolveSettings, SETTINGS } from "@planner/core";
+import { foundSettings, mappingOf, readSettings } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { findMapping } from "./find-mapping";
 import { createReplayFetch, loadFixtureFile } from "./fixtures";
@@ -15,7 +15,7 @@ const githubFixture = loadFixtureFile("github.json");
 const GITHUB_BASE = "https://api.github.com";
 const replayGithub = createReplayFetch(githubFixture.exchanges, GITHUB_BASE);
 /** The mapping the readers take with nothing chosen in settings.jsonc: what was found is the layer under the file. */
-const mappingFrom = (found: MappingFound): Mapping => mappingOf(resolveSettings(SETTINGS, { found: foundSettings({ mapping: found, me: {} }) }).values);
+const mappingFrom = (found: MappingFound): Mapping => mappingOf(readSettings({ found: foundSettings({ mapping: found, me: {} }) }).values);
 /** The recorded sites, each at its own address. */
 const fetch: FetchLike = (url, init) => (url.startsWith(FIXTURE_JIRA_BASE_URL) ? replayJira(url, init) : url.startsWith(GITHUB_BASE) ? replayGithub(url, init) : replayAdo(url, init));
 
@@ -71,8 +71,8 @@ describe("looking in the tools for the mapping", () => {
 
     // Nothing found is needed to read it: its part of the mapping has an answer for everything, with or without a look.
     const lines = { "connections.github.projects": github.projects };
-    expect(mappingOf(resolveSettings(SETTINGS, { file: lines, found: foundSettings({ mapping: found, me: {} }) }).values).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
-    expect(mappingOf(resolveSettings(SETTINGS, { file: lines }).values).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+    expect(mappingOf(readSettings({ file: lines, found: foundSettings({ mapping: found, me: {} }) }).values).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
+    expect(mappingOf(readSettings({ file: lines }).values).github).toEqual({ kinds: {}, kindLabels: { bug: "bug" }, statuses: {} });
   });
 
   it("says why when GitHub can't be asked, and looks in the other tools all the same", async () => {

@@ -22,7 +22,7 @@
  * brings the address `secret=`: that secret's Add opens with the cursor in its value, or New
  * secret with its name filled in when the table hasn't the name.
  */
-import { SECRET_USE_WORDS, secretNameSchema, secretReference, SETTINGS, type SecretsView, type SecretUse, type SecretView, type SettingId } from "@planner/core";
+import { SECRET_USE_WORDS, secretNameSchema, secretReference, settingSection, type SecretsView, type SecretUse, type SecretView, type SettingId } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -226,7 +226,7 @@ function SecretRows({ secret, canSave, mind, asked, onAsked }: { secret: SecretV
             <ul aria-label={`Settings that use ${secret.name}`} className="flex flex-col gap-0.5">
               {secret.usedBy.map((by) => (
                 <li key={`${by.id} ${by.title}`}>
-                  {Object.hasOwn(SETTINGS, by.id) ? (
+                  {settingSection(by.id) !== undefined ? (
                     <Link
                       to="/settings"
                       search={settingsSearch(sectionOf(by.id as SettingId), by.id as SettingId)}

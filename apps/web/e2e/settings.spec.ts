@@ -7,7 +7,8 @@
  * search result opening its row, and the sections: the settings as one list to scroll with the
  * menu following it, and what isn't a setting on its own. Every row is in the section and the
  * part its id names, and Rename them gives a line under an earlier id its id of today (M36)
- * and writes a connection's lines inside the file's list of connections (M40).
+ * and writes a connection's lines inside the file's list of connections (M40). A connection
+ * under a name of my own, written in the file: its box, its yes, its title and its removal (M40).
  * About's Reset (M37), with the desktop app's reset route stood in for: this api has none.
  * A token is never here: its setting names a secret, and its row is a window on that secret,
  * where the token is added or replaced. The e2e api keeps a real settings.jsonc in
@@ -183,8 +184,9 @@ test.describe("the connections on the Settings page", () => {
     const github = tool(page, "GitHub");
     await expect(github).toContainText("Not connected");
     await expect(github).toContainText("Nothing is read from it.");
-    // No address: GitHub is github.com.
-    await expect(github.locator("[data-setting]")).toHaveCount(4);
+    // What it's shown as, its Projects, its two tokens and who I am. No address: GitHub is github.com.
+    await expect(github.locator("[data-setting]")).toHaveCount(5);
+    await expect(control(page, "GitHub: shown as")).toHaveValue("");
     await expect(row(page, "connections.github.readToken")).toContainText("github.read");
     await expect(row(page, "connections.github.writeToken")).toContainText("github.write");
     await expect(sections(page).getByRole("link", { name: "GitHub", exact: true })).toHaveCount(1);
@@ -734,6 +736,78 @@ test.describe("settings.jsonc and the page", () => {
     await expect(control(page, "Jira's address")).toHaveValue("https://other.atlassian.net");
     expect((await inUse(request))["connections.jira.address"]).toBe("https://other.atlassian.net");
     expect((await fileLines(request))["connections.jira.address"]).toBe("https://other.atlassian.net");
+  });
+
+  test("a connection under a name of my own, written in the file, is used after my yes as its tool's, takes another title, and is removed whole (M40)", async ({ page, request }) => {
+    const before = await fileLines(request);
+    const others = Object.fromEntries(Object.entries(before).filter(([id]) => !id.includes(".jira.")));
+    const work = {
+      "connections.work.tool": "jira",
+      "connections.work.title": "Work",
+      "connections.work.address": "https://example.atlassian.net",
+      "connections.work.email": "sanne@example.com",
+      "connections.work.projects": ["SHOP"],
+    };
+    const box = (name: string) => connections(page).getByRole("region", { name, exact: true });
+    await openListening(page, "/settings");
+    await expect(box("Jira")).toContainText("Project SHOP.");
+    await writeFile(request, { ...others, ...work });
+
+    // It's there under what it's called, with the tool it's of, and nothing of it is used: which tool a connection is of, and where, decide where a token goes.
+    await expect(box("Work")).toContainText("Waits for your yes");
+    await expect(box("Work")).toContainText("It was added in settings.jsonc, outside sluis. Nothing is read from it until you've said yes to it, at the top of Settings.");
+    await expect(box("Work").getByText("Jira", { exact: true })).toBeVisible();
+    await expect(box("Jira")).toHaveCount(0);
+    await expect(waitingFor(page, "Work: tool")).toContainText("The file saysjira");
+    await expect(waitingFor(page, "Work's address")).toContainText("The file sayshttps://example.atlassian.net");
+    expect(await inUse(request)).not.toHaveProperty(["connections.work.tool"]);
+    expect(await inUse(request)).not.toHaveProperty(["connections.work.address"]);
+
+    // My yes, and it's Jira's connection: its rows, its secrets by its own name, its place in the menu and its mapping.
+    await waiting(page).getByRole("button", { name: "Use all" }).click();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(box("Work")).toContainText("Project SHOP.");
+    await expect(control(page, "Work's address")).toHaveValue("https://example.atlassian.net");
+    await expect(row(page, "connections.work.readToken")).toContainText("work.read");
+    await expect(row(page, "connections.work.writeToken")).toContainText("work.write");
+    await expect(sections(page).getByRole("link", { name: "Work", exact: true })).toHaveCount(1);
+    await expect(sections(page).getByRole("link", { name: "Jira", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Work mapping", exact: true })).toBeVisible();
+    expect(await inUse(request)).toMatchObject({ "connections.work.tool": "jira", "connections.work.address": "https://example.atlassian.net" });
+
+    // What it's shown as is a row like any other; its name stays.
+    const shownAs = control(page, "Work: shown as");
+    await shownAs.fill("Day job");
+    await shownAs.press("Enter");
+    await expect(box("Day job")).toContainText("Project SHOP.");
+    await expect(control(page, "Day job's address")).toHaveValue("https://example.atlassian.net");
+    expect((await fileLines(request))["connections.work.title"]).toBe("Day job");
+
+    // Removed, every line of it goes, the one that says its tool too, and Jira is offered under its own name again.
+    await box("Day job").getByRole("button", { name: "Remove connection" }).click();
+    await box("Day job").getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(box("Jira")).toContainText("Not connected");
+    await expect(box("Day job")).toHaveCount(0);
+    expect(await fileLines(request)).toEqual(others);
+  });
+
+  test("a second connection of a tool written in the file is said, and isn't read (M40)", async ({ page, request }) => {
+    const before = await fileLines(request);
+    await openListening(page, "/settings");
+    await writeFile(request, { ...before, "connections.home.tool": "jira", "connections.home.projects": ["HOME"] });
+    const home = connections(page).getByRole("region", { name: "home", exact: true });
+    // Without a title of its own it's called by its name.
+    await expect(connections(page).getByRole("region", { name: "Jira", exact: true })).toContainText("Project SHOP.");
+    await expect(home).toContainText("Not read");
+    await expect(home).toContainText("sluis reads one connection of Jira for now, and that's Jira. Remove one of the two.");
+    // My yes to its tool doesn't make it read: Jira's own is.
+    await waitingFor(page, "home: tool").getByRole("button", { name: "Use it" }).click();
+    await expect(waiting(page)).toHaveCount(0);
+    await expect(wrong(page)).toContainText("Jira has two connections, jira and home, and sluis reads one of a tool for now: jira. home's lines are kept and not used. Take one of the two out of settings.jsonc.");
+    await expect(home).toContainText("Not read");
+    await expect(page.getByRole("region", { name: "home mapping", exact: true })).toHaveCount(0);
+    // Nothing of the app took it for Jira's.
+    expect((await inUse(request))["connections.jira.projects"]).toEqual(["SHOP"]);
   });
 
   test("a list that waits shows only what differs, and both whole when I ask", async ({ page, request }) => {

@@ -57,6 +57,7 @@ import {
   AI_IS_OFF,
   aiOn,
   aiSettingsOf,
+  settingsOf,
   AGENT_SETTINGS_SECTIONS,
   checkSettingsProposal,
   proposalLineWords,
@@ -296,7 +297,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("problem" in checked) return c.json({ error: checked.problem }, 400);
     const kept = await proposeSettings(db, { lines: checked.lines, reason: body.value.reason.trim(), threadId: body.value.threadId }, clock.now());
     if ("problem" in kept) return c.json({ error: kept.problem }, 409);
-    return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map(proposalLineWords) });
+    return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map((line) => proposalLineWords(line, settingsOf(values()))) });
   });
 
   // A terminal's screen, read once for each yes (PLAN.md M33). The read waits for my Allow this once

@@ -64,7 +64,7 @@
  *   button that opens a dialog to clear what sluis keeps, the parts I pick or all of it
  *   (reset-settings.tsx), only in the desktop app, whose api has the reset route.
  */
-import { aiOn, aiSettingsOf, ALL_TOOLS, connectedTools, CONNECTIONS_KEY, isAiOnlyPart, isAiOnlySetting, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingFilePlaceWords, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
+import { aiOn, aiSettingsOf, ALL_TOOLS, connectedTools, connectionOfTool, CONNECTIONS_KEY, isAiOnlyPart, isAiOnlySetting, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingFilePlaceWords, settingIdNow, SOURCE_SLOT, type ConnectionRef, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
@@ -90,9 +90,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { dateTime, errorMessage } from "@/lib/format";
-import { useAiOn, useRenameSettingLines, useSecrets, useSettings } from "@/lib/queries";
+import { useAiOn, useConnections, useRenameSettingLines, useSecrets, useSettings, useSettingsList } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
-import { changedBySection, changedCount, fileProblems, valuesOf } from "@/lib/setting-rows";
+import { changedBySection, changedCount, fileProblems, isRow, listOf, settingOfId, valuesOf } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, partsOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
 
 /** A part of a section: a heading in it that the menu lists under the section. A tool's settings, a model's, the skills. */
@@ -114,7 +114,7 @@ interface Section {
    * Its parts as they show now, when that's fewer than its settings' ids name (lib/settings-sections.ts,
    * partsOf; components/settings-part.tsx gives each its place).
    */
-  parts?: (values: SettingsValues) => Part[];
+  parts?: (values: SettingsValues, connections: readonly ConnectionRef[]) => Part[];
   /** What's beside its title. */
   action?: () => ReactNode;
   content: () => ReactNode;
@@ -133,11 +133,10 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Shuffle,
     title: "Mapping",
     description: "Which of your tools' fields hold what, and which boards are read. sluis fills this in from the tool; change it when it guessed wrong, which reads everything again.",
-    // A tool's mapping shows once the tool is connected.
-    parts: (values) => {
-      // A part of the mapping is named as its tool's connection is.
-      const connected: Partial<Record<string, unknown>> = { ...connectedTools(values) };
-      return partsOf("mapping").filter(({ key }) => Boolean(connected[key]));
+    // A connection's mapping shows once its tool is connected, for the connection that's read.
+    parts: (values, connections) => {
+      const connected = connectedTools(values);
+      return partsOf("mapping", connections.filter((connection) => connected[SOURCE_SLOT[connection.tool]] && connectionOfTool(values, connection.tool)?.name === connection.name));
     },
     content: () => <MappingSettings />,
   },
@@ -149,7 +148,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     aiWords:
       "memories memories.jsonc general knowledge field agents skill skills SKILL.md instructions learn how to steps command mcp model context protocol server servers tools playwright browser search",
     // While AI is off, only the chat model and duplicate detection (hard rule 10).
-    parts: (values) => partsOf("ai").filter(({ key }) => aiOn(aiSettingsOf(values)) || !isAiOnlyPart("ai", key)),
+    parts: (values, connections) => partsOf("ai", connections).filter(({ key }) => aiOn(aiSettingsOf(values)) || !isAiOnlyPart("ai", key)),
     content: () => <AiSettings />,
   },
   terminals: {
@@ -322,6 +321,7 @@ export function SettingsPage() {
   const current = search.section ?? SETTINGS_SECTIONS[0];
   const view = useSettings().data;
   const values = valuesOf(view);
+  const connections = useConnections();
   const secrets = useSecrets().data?.secrets;
   const [typed, setTyped] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
@@ -425,7 +425,7 @@ export function SettingsPage() {
               {SETTINGS_SECTIONS.map((key) => {
                 const { label, icon: Icon, parts } = SECTIONS[key];
                 const active = key === marked;
-                const shown = active && showingList ? (parts?.(values) ?? partsOf(key)) : [];
+                const shown = active && showingList ? (parts?.(values, connections) ?? partsOf(key, connections)) : [];
                 return (
                   <Fragment key={key}>
                     {/* What isn't a setting is under a line: Variables, Secrets and About. */}
@@ -578,7 +578,7 @@ function RenamedLines({ view }: { view: SettingsView }) {
   const rename = useRenameSettingLines();
   const titleId = useId();
   const renamed = view.problems.flatMap((problem) => {
-    const now = problem.kind === "renamed" && problem.id ? settingIdNow(problem.id) : undefined;
+    const now = problem.kind === "renamed" && problem.id ? settingIdNow(problem.id, listOf(view)) : undefined;
     return problem.id && now ? [{ from: problem.id, to: now, line: problem.line }] : [];
   });
   const moved = view.problems.flatMap((problem) => (problem.kind === "moved" && problem.id ? [{ from: problem.id, to: settingFilePlaceWords(problem.id), line: problem.line }] : []));
@@ -652,7 +652,7 @@ function FileProblems({ view }: { view: SettingsView }) {
 function ChangedSettings({ view, query }: { view: SettingsView | undefined; query: string }) {
   const ai = useAiOn();
   if (!view) return <Skeleton className="h-72" aria-label="Loading the settings" />;
-  const found = query ? new Set<string>(searchSettings(SETTINGS, query)) : null;
+  const found = query ? new Set<string>(searchSettings(listOf(view), query)) : null;
   const groups = changedBySection(view)
     // A setting for a model isn't there while AI is off (hard rule 10), changed or not.
     .map((group) => ({ ...group, ids: group.ids.filter((id) => (!found || found.has(id)) && (ai || !isAiOnlySetting(id))) }))
@@ -690,8 +690,9 @@ function ChangedSettings({ view, query }: { view: SettingsView | undefined; quer
 function SearchResults({ query, onOpen }: { query: string; onOpen: () => void }) {
   const ai = useAiOn();
   const sections = SETTINGS_SECTIONS.filter((key) => matchesSearch(`${SECTIONS[key].label} ${SECTIONS[key].title} ${SECTIONS[key].description ?? ""} ${SECTIONS[key].words ?? ""} ${ai ? (SECTIONS[key].aiWords ?? "") : ""}`, query));
-  // What's for a model isn't found while AI is off (hard rule 10).
-  const settings = searchSettings(SETTINGS, query).filter((id) => ai || !isAiOnlySetting(id));
+  const list = useSettingsList();
+  // Only what shows as a row; and what's for a model isn't found while AI is off (hard rule 10).
+  const settings = (searchSettings(list, query) as SettingId[]).filter((id) => isRow(id) && (ai || !isAiOnlySetting(id)));
   const count = sections.length + settings.length;
   // The section before the setting in the address, whichever was there before; an item that's open stays open.
   const to =
@@ -721,7 +722,7 @@ function SearchResults({ query, onOpen }: { query: string; onOpen: () => void })
             );
           })}
           {settings.map((id) => {
-            const { title, description } = SETTINGS[id];
+            const { title, description } = settingOfId(id, list);
             const section = sectionOf(id);
             return (
               <li key={id}>

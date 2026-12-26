@@ -2329,9 +2329,10 @@ Still open:
       account of a tool, with a name of its own, and a tool has none, one or several. The app
       speaks only of the tools that are connected. A tool is one description and its reader and
       writer, added and removed as one. All six choices are answered (2026-12-26). Built: a
-      tool in one place, only what's connected shows, and settings.jsonc's one list of
-      connections. Open: connections by any name, and the connection in the database and the
-      ids, which changes stored data.
+      tool in one place, only what's connected shows, settings.jsonc's one list of
+      connections, and a connection under a name of my own in the settings. Open: Add
+      connection on the page, a reader and a writer for each connection, and the connection
+      in the database and the ids, which changes stored data.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -8159,12 +8160,47 @@ a second rewrite.
   nothing else allowed there, and marks the lines written apart as ones to move; a new file
   says how the list is written and where each connection's setting goes in it; Copy as JSON
   copies a connection's setting as the list has it. *Not in this step:* a connection under
-  a name of my own. The reader takes any key inside the list, and one that's no setting's
-  place is said as a line sluis doesn't know.
-- [ ] **Connections by name in the settings and the code**: the pattern in the list of
-  settings, the list of connections handed to the worker and the apply path, a reader and a
-  writer for each, the page with Add connection. Still one connection for each tool, refused
-  beyond that, until the next step.
+  a name of my own (the next step).
+- [x] **Connections by name in the settings**: a connection under a name of my own, with its
+  tool's settings. *Built 2026-12-26.* A connection's settings are no fixed entries of the
+  list any more. Each tool's lines are declared once, as a pattern
+  (`packages/core/src/connection-settings.ts`), and made into the settings
+  `connections.<name>.<line>` and `mapping.<name>.<line>` of each connection there is. Which
+  there are is read from settings.jsonc's own lines: every name in the list of connections.
+  A connection says which tool it's of with a `tool` line; one named after its tool (`jira`,
+  `azureDevOps`, `github`) needs none, and a tool with no connection at all is offered one
+  under its own name, so a new sluis is as it was. Every connection also has a `title`, what
+  it's shown as (choice 6: the name stays, the title is a row like any other); without one,
+  the tool's own is called by its tool and any other by its name. Its secrets are named
+  after it to start with (`work.read`, `work.write`).
+  **What decides where a token goes waits for my yes**, as before, and `tool` is such a
+  line: a connection written outside the app is no connection in use until I've said yes to
+  its tool, and nothing of it is read, connected or sent anywhere meanwhile. A connection's
+  tool never changes: the window refuses it, and in the file it's a new line to say yes to,
+  which drops what I said yes to for that name under the other tool. A name that says no
+  tool, a tool sluis doesn't know, or that no connection can have (letters, digits and
+  hyphens, starting with a letter, 40 at most) is said once as something wrong in the file,
+  and none of its lines are settings.
+  **Still one connection of a tool is read**: the one under the tool's own name, else the
+  first by name. A second one is refused from the window, and written in the file it's said
+  as something wrong, shown on the page as Not read, and kept. Which of two is read follows
+  only from the lines that count: one that waits for my yes to its tool takes nothing from
+  the one in use, and the guard on another Azure DevOps organization holds for any
+  connection of it. What sluis found in a tool
+  (its mapping, who I am) is still kept by tool, and counts for the connection in use for
+  that tool; so does everything past the settings, which reads "Jira's connection" through
+  `connectedTools`, `tokenSecretOf` and `mappingOf` and doesn't know its name.
+  The store keeps the list of settings that goes with the file it read and hands it on
+  (`state().list`, `state().connections`); the api's view has the connections, and the page
+  draws a box for each, with its tool beside its title where the title doesn't say, and
+  Remove connection, which takes every line of it out. The agent reads and proposes by the
+  same list, and can't propose a connection into being: a setting of one that isn't there is
+  no setting. The JSON Schema takes a connection under any other name as one of a tool, by
+  its `tool` line.
+- [ ] **Connections by name in the code**: the page's Add connection (a tool, a name, a
+  title), the list of connections handed to the worker and the apply path, a reader and a
+  writer for each, and what sluis found kept by connection. Still one connection for each
+  tool, refused beyond that, until the next step.
 - [ ] **The connection in the database and the ids** (choice 2): the columns, the keys, a
   person's accounts, the migration, tried on a copy of my own data folder first. Then several
   connections of one tool, and the guard on changing an organization goes.

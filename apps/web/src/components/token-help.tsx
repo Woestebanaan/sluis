@@ -7,7 +7,7 @@
  *
  * The steps and the scopes are the README's (steps 3, 4, 11 and 21): change both together.
  */
-import type { SettingId } from "@planner/core";
+import { linesOf, type Source } from "@planner/core";
 import { ExternalLink } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { useSettings } from "@/lib/queries";
@@ -108,7 +108,7 @@ function cloudIdPage(address: string | undefined): string | undefined {
 }
 
 function JiraSteps({ name, scopes }: { name: string; scopes: readonly string[] }) {
-  const address = valuesOf(useSettings().data)["connections.jira.address"];
+  const { address } = linesOf(valuesOf(useSettings().data), "jira");
   const cloudId = cloudIdPage(address);
   return (
     <Steps>
@@ -148,7 +148,7 @@ function JiraSteps({ name, scopes }: { name: string; scopes: readonly string[] }
 // ---------------------------------------------------------------------------
 
 function AzureDevOpsSteps({ name, children }: { name: string; children: ReactNode }) {
-  const organization = valuesOf(useSettings().data)["connections.azureDevOps.organization"];
+  const { organization } = linesOf(valuesOf(useSettings().data), "azure-devops");
   return (
     <Steps>
       <li>
@@ -168,28 +168,35 @@ function AzureDevOpsSteps({ name, children }: { name: string; children: ReactNod
 
 // ---------------------------------------------------------------------------
 
-export const TOKEN_HELP: Partial<Record<SettingId, TokenHelp>> = {
-  "connections.github.readToken": { what: "A classic GitHub token that can read your Projects.", Steps: GithubSteps },
-  "connections.github.writeToken": { what: "A second GitHub token, for the changes you make here. Without one, GitHub's items are read-only in sluis.", Steps: GithubWriteSteps },
-  "connections.jira.readToken": { what: "A Jira API token with scopes that can only read.", Steps: () => <JiraSteps name="sluis-read" scopes={JIRA_READ} /> },
-  "connections.jira.writeToken": {
-    what: "A second Jira API token, for the changes you make here. Without one, Jira's items are read-only in sluis.",
-    Steps: () => <JiraSteps name="sluis-write" scopes={JIRA_WRITE} />,
+/** Each tool's tokens, by the line of its connection that names one. */
+export const TOKEN_HELP: Record<Source, Readonly<Record<string, TokenHelp>>> = {
+  github: {
+    readToken: { what: "A classic GitHub token that can read your Projects.", Steps: GithubSteps },
+    writeToken: { what: "A second GitHub token, for the changes you make here. Without one, GitHub's items are read-only in sluis.", Steps: GithubWriteSteps },
   },
-  "connections.azureDevOps.readToken": {
-    what: "An Azure DevOps personal access token that can only read.",
-    Steps: () => (
-      <AzureDevOpsSteps name="sluis-read">
-        Under <Named>Scopes</Named>, choose <Named>Custom defined</Named> and tick only <Named>Work Items: Read</Named> and <Named>Project and Team: Read</Named>. <Named>Show all scopes</Named> brings up the second.
-      </AzureDevOpsSteps>
-    ),
+  jira: {
+    readToken: { what: "A Jira API token with scopes that can only read.", Steps: () => <JiraSteps name="sluis-read" scopes={JIRA_READ} /> },
+    writeToken: {
+      what: "A second Jira API token, for the changes you make here. Without one, Jira's items are read-only in sluis.",
+      Steps: () => <JiraSteps name="sluis-write" scopes={JIRA_WRITE} />,
+    },
   },
-  "connections.azureDevOps.writeToken": {
-    what: "A second Azure DevOps token, for the changes you make here. Without one, Azure DevOps's items are read-only in sluis.",
-    Steps: () => (
-      <AzureDevOpsSteps name="sluis-write">
-        Under <Named>Scopes</Named>, choose <Named>Custom defined</Named> and tick only <Named>Work Items: Read &amp; write</Named>.
-      </AzureDevOpsSteps>
-    ),
+  "azure-devops": {
+    readToken: {
+      what: "An Azure DevOps personal access token that can only read.",
+      Steps: () => (
+        <AzureDevOpsSteps name="sluis-read">
+          Under <Named>Scopes</Named>, choose <Named>Custom defined</Named> and tick only <Named>Work Items: Read</Named> and <Named>Project and Team: Read</Named>. <Named>Show all scopes</Named> brings up the second.
+        </AzureDevOpsSteps>
+      ),
+    },
+    writeToken: {
+      what: "A second Azure DevOps token, for the changes you make here. Without one, Azure DevOps's items are read-only in sluis.",
+      Steps: () => (
+        <AzureDevOpsSteps name="sluis-write">
+          Under <Named>Scopes</Named>, choose <Named>Custom defined</Named> and tick only <Named>Work Items: Read &amp; write</Named>.
+        </AzureDevOpsSteps>
+      ),
+    },
   },
 };

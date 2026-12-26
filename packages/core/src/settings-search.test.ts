@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SETTINGS } from "./settings-list";
+import { SETTINGS_TO_START as SETTINGS } from "./connection-settings";
 import { matchesSearch, searchSettings } from "./settings-search";
 
 describe("searching the settings", () => {
