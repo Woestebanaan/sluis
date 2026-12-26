@@ -30,8 +30,10 @@
  */
 import {
   checkSetting,
-  connectedTools,
   connectionLineOf,
+  connectionNameOf,
+  connectionsIn,
+  sameSiteTwice,
   type ModelEfforts,
   modelEffortsInputSchema,
   modelListInputSchema,
@@ -47,6 +49,8 @@ import {
   settingValueWords,
   noSettingWords,
   siteSettingsAmong,
+  ownConnection,
+  sourceSchema,
 } from "@planner/core";
 import {
   decideSettingsProposal,
@@ -142,19 +146,6 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
   const refused = (c: Context, fields: Partial<Record<string, string>>, status: 400 | 409) =>
     c.json({ error: `${[...new Set(Object.values(fields))].join(" ")} Nothing was saved.`, fields }, status);
 
-  /**
-   * What a change is refused for besides each value's own check: Azure DevOps numbers work items
-   * per organization, so another organization's items would take the place of the ones stored,
-   * and a draft waiting for one would be applied to the other.
-   */
-  const otherOrganization = async (before: SettingsValues, after: unknown): Promise<string | undefined> => {
-    const was = connectedTools(before).azureDevOps?.org;
-    if (!was || typeof after !== "string" || after === "" || was.toLowerCase() === after.toLowerCase()) return undefined;
-    const items = await storedItemsOf(db, "azure-devops");
-    if (items === 0) return undefined;
-    return `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. To switch organizations, reset the work items first, in Settings, under About.`;
-  };
-
   const answer = async (c: Context): Promise<Response> => {
     await deps.followed?.().catch((error: unknown) => log.warn(`The settings were saved, but not everything follows yet: ${safeErrorText(error)}`));
     return c.json(await view());
@@ -168,17 +159,42 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
    */
   type Refusal = { fields: Partial<Record<string, string>>; status: 400 | 409 } | { error: string };
   /**
-   * Another organization than the one the items here were read from, under each setting of a
-   * change that says a connection of Azure DevOps' organization: whichever connection it is,
-   * since sluis reads one of a tool and its items say no connection yet.
+   * What a change is refused for besides each value's own check, under each setting of it that
+   * says a connection of Azure DevOps' organization: another organization than the one that
+   * connection's items here were read from. Azure DevOps numbers work items per organization and
+   * an item's id says its connection, not its organization, so the other one's items would take
+   * the place of the ones stored, and a draft waiting for one would be applied to the other.
+   * Another organization is another connection (PLAN.md M40).
    */
   const otherOrganizations = async (before: SettingsValues, lines: Readonly<Record<string, unknown>>): Promise<Record<string, string>> => {
     const refused: Record<string, string> = {};
     for (const id of siteSettingsAmong(Object.keys(lines), "azure-devops")) {
-      const organization = await otherOrganization(before, lines[id]);
-      if (organization) refused[id] = organization;
+      const [was, after, name] = [before[id as SettingId], lines[id], connectionNameOf(id)];
+      if (name === undefined || typeof was !== "string" || was === "" || typeof after !== "string" || after === "" || was.toLowerCase() === after.toLowerCase()) continue;
+      const items = await storedItemsOf(db, name);
+      if (items === 0) continue;
+      refused[id] =
+        `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. ` +
+        `To read "${after}" as well, add a connection for it, with Add connection. To switch this one, reset the work items first, in Settings, under About.`;
     }
     return refused;
+  };
+  /**
+   * A site that a connection of this change would be a second connection to (PLAN.md M40,
+   * choice 4), under the setting that says so: of whichever of the two the change is to, also
+   * the one that would be read, since the other would then silently no longer be.
+   */
+  const sitesTwice = (after: SettingsValues, set: Readonly<Record<string, unknown>>): Record<string, string> => {
+    const changed = new Set(Object.keys(set).map((id) => connectionNameOf(id)));
+    const named = connectionsIn(after);
+    // A tool's connection under its own name needs no `tool` line, so one this change adds isn't among those the values name yet.
+    const added = sourceSchema.options.map((tool) => ownConnection(tool)).filter((own) => changed.has(own.name) && !named.some((one) => one.name === own.name));
+    return Object.fromEntries(
+      sameSiteTwice(after, [...named, ...added]).flatMap((twice) => {
+        if (changed.has(twice.name)) return [[twice.setting, twice.refusal]];
+        return changed.has(twice.first.name) ? [[twice.first.setting, twice.first.refusal]] : [];
+      }),
+    );
   };
   const change = async (set: Record<string, unknown>, reset: readonly string[]): Promise<Refusal | undefined> => {
     const state = store.state();
@@ -221,7 +237,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
     }
     if (Object.keys(fields).length > 0) return { fields, status: 400 };
     // What's refused although every value passes its own check.
-    const together: Partial<Record<string, string>> = await otherOrganizations(state.values, Object.fromEntries(Object.keys(set).map((id) => [id, after[id]])));
+    const together: Partial<Record<string, string>> = { ...sitesTwice(candidate, set), ...(await otherOrganizations(state.values, Object.fromEntries(Object.keys(set).map((id) => [id, after[id]])))) };
     if (Object.keys(together).length > 0) return { fields: together, status: 409 };
 
     try {

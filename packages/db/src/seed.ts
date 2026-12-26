@@ -11,7 +11,7 @@ import { sampleAttachments, sampleComments, sampleConfig, sampleDuplicates, samp
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db } from "./client";
 import { linkRowId, relationToRow, itemToRow } from "./mapping";
-import { boards, duplicateCandidates, localLinks, people, placements, relations, workItemAttachments, workItemComments, workItemTypes, workItems, workItemVersions } from "./schema";
+import { boards, duplicateCandidates, localLinks, people, personAccounts, placements, relations, workItemAttachments, workItemComments, workItemTypes, workItems, workItemVersions } from "./schema";
 import { upsertSprints } from "./sync";
 import { rebuildTags } from "./tags";
 
@@ -117,7 +117,13 @@ export async function seedSampleData(db: Db): Promise<SeedCounts> {
     await tx.delete(duplicateCandidates).where(inArray(duplicateCandidates.pairId, candidates.map((c) => c.id)));
 
     // Accounts in both tools, so the sample people can be assigned anywhere.
-    await tx.insert(people).values(samplePeople.map((p) => ({ id: p.id, name: p.name, jiraAccountId: `sample-${p.id}`, adoUniqueName: p.id })));
+    await tx.insert(people).values(samplePeople.map((p) => ({ id: p.id, name: p.name })));
+    await tx.insert(personAccounts).values(
+      samplePeople.flatMap((p) => [
+        { personId: p.id, connection: SOURCE_SLOT.jira, source: "jira" as const, account: `sample-${p.id}` },
+        { personId: p.id, connection: SOURCE_SLOT["azure-devops"], source: "azure-devops" as const, account: p.id },
+      ]),
+    );
     await tx
       .delete(workItemTypes)
       .where(or(and(eq(workItemTypes.source, "jira"), eq(workItemTypes.project, "SHOP")), and(eq(workItemTypes.source, "azure-devops"), eq(workItemTypes.project, "Phoenix"))));

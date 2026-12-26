@@ -64,7 +64,7 @@
  *   button that opens a dialog to clear what sluis keeps, the parts I pick or all of it
  *   (reset-settings.tsx), only in the desktop app, whose api has the reset route.
  */
-import { aiOn, aiSettingsOf, ALL_TOOLS, connectedTools, connectionOfTool, CONNECTIONS_KEY, isAiOnlyPart, isAiOnlySetting, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingFilePlaceWords, settingIdNow, SOURCE_SLOT, type ConnectionRef, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
+import { aiOn, aiSettingsOf, ALL_TOOLS, CONNECTIONS_KEY, isAiOnlyPart, isAiOnlySetting, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingFilePlaceWords, settingIdNow, type ConnectionRef, type SettingId, type SettingsValues, type SettingsView, connectedOf } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
@@ -135,10 +135,10 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Shuffle,
     title: "Mapping",
     description: "Which of your tools' fields hold what, and which boards are read. sluis fills this in from the tool; change it when it guessed wrong, which reads everything again.",
-    // A connection's mapping shows once its tool is connected, for the connection that's read.
+    // A connection's mapping shows once it's connected, each its own.
     parts: (values, connections) => {
-      const connected = connectedTools(values);
-      return partsOf("mapping", connections.filter((connection) => connected[SOURCE_SLOT[connection.tool]] && connectionOfTool(values, connection.tool)?.name === connection.name));
+      const connected = new Set(connectedOf(values).map((one) => one.name));
+      return partsOf("mapping", connections.filter((connection) => connected.has(connection.name)));
     },
     content: () => <MappingSettings />,
   },

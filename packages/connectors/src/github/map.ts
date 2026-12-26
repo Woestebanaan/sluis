@@ -100,7 +100,7 @@ const githubPersonId = (login: string) => `github-user:${login.toLowerCase()}`;
 /** A GitHub account as the person the sync stores: by their public email when they show one, else by their login. */
 export function githubPerson(user: GithubUser): PersonSighting {
   const email = user.email?.trim().toLowerCase();
-  return { id: email || githubPersonId(user.login), name: user.name?.trim() || user.login, githubLogin: user.login };
+  return { id: email || githubPersonId(user.login), name: user.name?.trim() || user.login, account: user.login };
 }
 
 /** A work item's id for an issue: `gh:owner/repo#12`. */
@@ -199,7 +199,7 @@ export function mapProjectItem(raw: unknown, context: GithubMapContext): MappedI
   const labels = (issue.labels ?? []).flatMap((label) => (typeof label === "string" ? [label] : label.name ? [label.name] : []));
   const type = issue.type?.name;
   const logins = (issue.assignees ?? []).map((assignee) => assignee.login);
-  const people = logins.map((login) => context.person(login) ?? { id: githubPersonId(login), name: login, githubLogin: login });
+  const people = logins.map((login) => context.person(login) ?? { id: githubPersonId(login), name: login, account: login });
   const first = people[0];
   const assignee = first ? personById(first.id, first.name) : undefined;
 

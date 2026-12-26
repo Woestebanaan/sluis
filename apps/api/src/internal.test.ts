@@ -821,14 +821,14 @@ describe("the internal port's route table", () => {
     expect(await me()).toEqual(["sanne@example.com"]);
     try {
       // The read token's owner, found by the sync, counts where I chose nobody; where I chose, my choice does.
-      await saveDetectedMe(db, "azure-devops", "daan@example.com", new Date());
+      await saveDetectedMe(db, "azureDevOps", "daan@example.com", new Date());
       await saveDetectedMe(db, "jira", "daan@example.com", new Date());
       await settings.refound();
       expect(await me()).toEqual(["daan@example.com", "sanne@example.com"]);
       settings.set({ "connections.jira.me": undefined });
       expect(await me()).toEqual(["daan@example.com"]);
     } finally {
-      await saveDetectedMe(db, "azure-devops", null, new Date());
+      await saveDetectedMe(db, "azureDevOps", null, new Date());
       await saveDetectedMe(db, "jira", null, new Date());
       await settings.refound();
       settings.set({ "connections.jira.me": "sanne@example.com" });

@@ -28,7 +28,7 @@ beforeAll(async () => {
   await saveNamedSecret(db, keys, { name: "jira.write", use: "write", value: "not-a-token", expiresAt: "2027-06-01" }, new Date());
   // Whom each read token belongs to, as the sync would have found: Sanne in Jira, the guest in Azure DevOps.
   await saveDetectedMe(db, "jira", "sanne@example.com", new Date());
-  await saveDetectedMe(db, "azure-devops", "ado-user:live.com#x@y.com", new Date());
+  await saveDetectedMe(db, "azureDevOps", "ado-user:live.com#x@y.com", new Date());
   await settings.refound();
 });
 
@@ -62,10 +62,8 @@ describe("GET /api/meta", () => {
       ],
       { complete: true },
     );
-    await upsertPeople(db, [
-      { id: "sanne@example.com", name: "Sanne", jiraAccountId: "abc" },
-      { id: "ado-user:live.com#x@y.com", name: "Guest", adoUniqueName: "live.com#x@y.com" },
-    ]);
+    await upsertPeople(db, [{ id: "sanne@example.com", name: "Sanne", account: "abc" }], { source: "jira", connection: "jira" });
+    await upsertPeople(db, [{ id: "ado-user:live.com#x@y.com", name: "Guest", account: "live.com#x@y.com" }], { source: "azure-devops", connection: "azureDevOps" });
     await saveSyncState(db, { source: "jira", connection: "jira" }, "SHOP", {
       lastPollAt: new Date("2026-11-06T10:00:00.000Z"),
       lastFullAt: new Date("2026-11-06T03:17:00.000Z"),
@@ -78,7 +76,8 @@ describe("GET /api/meta", () => {
     const response = await request();
     const meta = metaSchema.parse(await response.json());
 
-    expect(meta.tokenExpiry).toEqual({ jira: "2027-03-01", azureDevOps: null, github: null });
+    // The connections that are read, each with the day its read token runs out: Jira is the one connected here.
+    expect(meta.connections).toEqual([{ name: "jira", tool: "jira", title: "Jira", writable: false, tokenExpiry: "2027-03-01" }]);
     expect(meta.projects).toContainEqual({
       source: "jira",
       connection: "jira",
@@ -107,13 +106,16 @@ describe("GET /api/meta", () => {
 
   it("only calls an email an email", async () => {
     const meta = metaSchema.parse(await (await request()).json());
-    expect(meta.people).toContainEqual({ id: "sanne@example.com", name: "Sanne", email: "sanne@example.com", tools: ["jira"] });
-    expect(meta.people).toContainEqual({ id: "ado-user:live.com#x@y.com", name: "Guest", tools: ["azure-devops"] });
+    // Each with the connections that know them by an account, by name and never the account itself.
+    expect(meta.people).toContainEqual({ id: "sanne@example.com", name: "Sanne", email: "sanne@example.com", tools: ["jira"], connections: ["jira"] });
+    expect(meta.people).toContainEqual({ id: "ado-user:live.com#x@y.com", name: "Guest", tools: ["azure-devops"], connections: ["azureDevOps"] });
   });
 
-  it("says which tools the app can change, without saying how", async () => {
+  it("says which connections the app can change, without saying how", async () => {
     const meta = metaSchema.parse(await (await request()).json());
-    expect(meta.writable).toEqual({ jira: false, azureDevOps: false, github: false });
+    expect(meta.connections.map((one) => [one.name, one.writable])).toEqual([["jira", false]]);
+    const writing = createPublicApp({ ...deps(), applier: { ...deps().applier, writable: () => [{ name: "jira", tool: "jira" as const }] } });
+    expect(metaSchema.parse(await (await writing.request("/api/meta")).json()).connections.map((one) => [one.name, one.writable])).toEqual([["jira", true]]);
   });
 
   it("doesn't expose account ids or tool internals", async () => {

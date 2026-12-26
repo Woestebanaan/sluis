@@ -27,7 +27,7 @@ export function Discussion({ item, comments, draftItem }: { item: WorkItem; comm
   const [posting, setPosting] = useState(false);
   const system = item.source.system;
   const tool = SOURCE_LABELS[system];
-  const writable = canWrite(meta, system);
+  const writable = canWrite(meta, item);
   const removed = item.status === "removed";
   const newestFirst = [...comments].reverse();
 
@@ -77,7 +77,7 @@ export function Discussion({ item, comments, draftItem }: { item: WorkItem; comm
             className="max-h-[40dvh] overflow-y-auto"
           />
           <div className="flex items-center justify-end gap-2">
-            {!writable && <p className="mr-auto text-xs text-muted-foreground">{NOT_WRITABLE(system)}</p>}
+            {!writable && <p className="mr-auto text-xs text-muted-foreground">{NOT_WRITABLE(meta, item)}</p>}
             {writable && text.trim() && <p className="mr-auto text-xs text-muted-foreground">Posts to {tool} at once.</p>}
             <Button type="submit" size="sm" disabled={posting || !writable || !text.trim()} title={send.words || undefined}>
               {posting ? "Posting…" : "Comment"}

@@ -18,7 +18,7 @@
  * A token saved for a tool that isn't connected does nothing yet, and the slot says so right
  * where it was saved, with what the tool still needs: its rows are above the token's.
  */
-import { connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, SOURCE_LABELS, SOURCE_SLOT, toolOfSetting, useMismatch, type SettingId } from "@planner/core";
+import { connectionNameOf, connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, useMismatch, type SettingId } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -66,10 +66,9 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
   const wrong = !secrets || !named ? null : !saved ? "not saved yet" : otherUse ? `saved for ${SECRET_USE_WORDS[otherUse].label.toLowerCase()}` : null;
   const locked = view && !view.canSave[use] ? NO_KEY : undefined;
   const values = valuesOf(useSettings().data);
-  // The tool this is a token of, when it's a tool's, and what its connection still needs.
-  const source = toolOfSetting(id, useConnections());
-  const tool = source ? { needs: SOURCE_SLOT[source], name: SOURCE_LABELS[source] } : undefined;
-  const needs = tool ? connectionNeeds(values)[tool.needs] : [];
+  // The connection this is a token of, when it's one's, and what that connection still needs.
+  const tool = useConnections().find((one) => one.name === connectionNameOf(id));
+  const needs = tool ? connectionNeeds(values, tool) : [];
   const missing = secrets !== undefined && secretsToMind(values, secrets, new Date()).some((one) => one.name === named && one.about === "missing");
 
   const inputId = useId();
@@ -212,7 +211,7 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
       {wrong === "not saved yet" && !typing && <p className={cn("text-xs", missing ? "text-destructive" : "text-muted-foreground")}>Nothing is saved under {named} yet, so there's none to use.</p>}
       {tool && saved && !otherUse && needs.length > 0 && !typing && (
         <p className={cn("text-xs", KEY)}>
-          Saved, but not in use yet: {tool.name} isn't connected. It still needs {listWords(needs)}, above.
+          Saved, but not in use yet: {tool.title} isn't connected. It still needs {listWords(needs)}, above.
         </p>
       )}
       {otherUse && <p className="text-xs text-destructive">{useMismatch(named, otherUse, { title, use })}</p>}

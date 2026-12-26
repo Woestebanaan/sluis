@@ -10,7 +10,7 @@
  * it's opened. A cell that first appears while the list is scrolling shows plain text,
  * as M3's list did, and becomes editable once scrolling stops (`useLite`).
  */
-import { SOURCE_LABELS, type EditableFields, type Meta, type Source, type WorkItem } from "@planner/core";
+import { SOURCE_LABELS, type EditableFields, type Meta, type WorkItem } from "@planner/core";
 import { Pencil } from "lucide-react";
 import { createContext, memo, useContext, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { draftOf } from "@/components/draft-mark";
@@ -30,7 +30,8 @@ type Submit = ReturnType<typeof useChanges>["submit"];
 interface ListEditing {
   meta: Meta | undefined;
   submit: Submit;
-  writable: Record<Source, boolean>;
+  /** Whether the app can change an item: by the connection it's of. */
+  writable: (item: WorkItem) => boolean;
 }
 
 const ListEditingContext = createContext<ListEditing | null>(null);
@@ -45,7 +46,7 @@ export function ListEditingProvider({ scrolling, children }: { scrolling: boolea
   const { data: meta } = useMeta();
   const { submit } = useChanges();
   const value = useMemo<ListEditing>(
-    () => ({ meta, submit, writable: { jira: canWrite(meta, "jira"), "azure-devops": canWrite(meta, "azure-devops"), github: canWrite(meta, "github") } }),
+    () => ({ meta, submit, writable: (item) => canWrite(meta, item) }),
     [meta, submit],
   );
   return (
@@ -88,7 +89,7 @@ function useCellSave(item: WorkItem) {
 /** A row with drafts on shows what the drafts would make it, so editing it in place would start from the wrong values. */
 function useWritable(item: WorkItem) {
   const { meta, writable } = useListEditing();
-  return { meta, writable: writable[item.source.system] && item.status !== "removed" && !draftOf(item) };
+  return { meta, writable: writable(item) && item.status !== "removed" && !draftOf(item) };
 }
 
 function Status({ saving, children }: { saving: boolean; children: ReactNode }) {
@@ -279,7 +280,7 @@ export const StateCell = memo(function StateCell({ item }: { item: WorkItem }) {
 const EditableState = memo(function EditableState({ item }: { item: WorkItem }) {
   const { meta } = useListEditing();
   const options = () => {
-    const states = statesOf(meta, item.source.system, item.source.project, item.source.type);
+    const states = statesOf(meta, item.source, item.source.type);
     return [...new Set([item.source.state, ...states.map((s) => s.name)])].map((name) => ({ value: name, label: name }));
   };
   return (
@@ -301,7 +302,7 @@ export const AssigneeCell = memo(function AssigneeCell({ item }: { item: WorkIte
 const EditableAssignee = memo(function EditableAssignee({ item }: { item: WorkItem }) {
   const { meta } = useListEditing();
   const options = () => {
-    const people = assignablePeople(meta, item.source.system);
+    const people = assignablePeople(meta, item.source);
     return [
       { value: UNASSIGNED, label: "Unassigned" },
       ...(item.assignee && !people.some((p) => p.id === item.assignee?.id) ? [{ value: item.assignee.id, label: item.assignee.name }] : []),

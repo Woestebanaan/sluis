@@ -130,6 +130,10 @@ describe("moving an item under another parent", () => {
     expect(reason("ado:azureDevOps/101", "ado:azureDevOps/100")).toBe("An Epic stays at the top level");
     expect(reason("jira:jira/SHOP-14", "ado:azureDevOps/101")).toBe("A parent has to be in the same tool. SHOP-14 is in Jira, #101 in Azure DevOps.");
     expect(reason("jira:jira/SHOP-14", "jira:jira/SHOP-1")).toBe("SHOP-14 is already there.");
+    // Two connections of a tool are two sites (PLAN.md M40): the same project key in each is two projects.
+    const elsewhere = { ...item("jira:jira/SHOP-1"), id: "jira:work/SHOP-1", parentId: undefined, source: { ...item("jira:jira/SHOP-1").source, connection: "work" } };
+    const two = checkMove(buildTree([...sampleItems, elsewhere]), "jira:jira/SHOP-14", "jira:work/SHOP-1");
+    expect(two).toEqual({ ok: false, reason: "A parent has to be in the item's own connection of Jira. SHOP-14 and SHOP-1 are in two." });
     expect(reason("jira:jira/SHOP-18", "group:jira:bug")).toBe("SHOP-18 has no parent.");
     expect(reason("jira:jira/SHOP-14", "group:jira:bug")).toBe("Only Jira bugs without a parent go here.");
     expect(reason("ado:azureDevOps/1230", "ado:azureDevOps/101")).toBe("A User Story can only go under a Feature, not an Epic.");

@@ -27,7 +27,7 @@
  * Nothing here changes Jira or Azure DevOps: what follows is building and reading (CLAUDE.md,
  * hard rule 1). One thing at a time, in the order the changes came.
  */
-import { jobSchedulesOf, sameValue, sitesOf, sourceSchema, type SettingEffect } from "@planner/core";
+import { jobSchedulesOf, sameValue, sitesOf, type SettingEffect } from "@planner/core";
 import { forgetFound, notifyEvent, readFoundSettings, safeErrorText, type Db } from "@planner/db";
 import type { SettingsStore } from "@planner/settings";
 import { log } from "@planner/telemetry";
@@ -99,16 +99,16 @@ export async function followSettings(deps: SettingsFollowDeps): Promise<Settings
   // What was found in the tools before this start is the layer under the file from the first moment.
   await refound();
 
-  /** Where each tool's connection is, as last seen. */
+  /** Where each connection is, by its name, as last seen. */
   let sites = sitesOf(store.state().values);
   const stop = store.onChange(({ ids, follows }) => {
     const read = !fromWorker;
-    // With another site in a tool's place, or another connection, what was found in that tool was found elsewhere.
+    // With another site in a connection's place, what was found in that connection was found elsewhere.
     const next = sitesOf(store.state().values);
-    const moved = sourceSchema.options.filter((tool) => !sameValue(sites[tool], next[tool]));
+    const moved = [...new Set([...Object.keys(sites), ...Object.keys(next)])].filter((name) => !sameValue(sites[name], next[name]));
     sites = next;
     void inTurn(async () => {
-      for (const tool of moved) await forgetFound(db, tool, now());
+      for (const connection of moved) await forgetFound(db, connection, now());
       if (moved.length > 0) await refound();
       await follow(follows, { read, embeddings: ids.some(forEmbeddings) });
       await notifyEvent(db, { type: "settings.changed" }).catch(warn("Couldn't announce the new settings"));

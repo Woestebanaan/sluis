@@ -1,6 +1,6 @@
 import { createFixtureReaders, type ToolReader } from "@planner/connectors";
 import { SOURCE_SLOT, type ItemPage, type Source, type SyncedItem, type ToolCatalog } from "@planner/core";
-import { boards, people, placements, readDrafts, readSyncState, readToolFields, relations, saveDrafts, sprints, workItemTypes, workItems, workItemVersions, type Db } from "@planner/db";
+import { boards, people, personAccounts, placements, readDrafts, readSyncState, readToolFields, relations, saveDrafts, sprints, workItemTypes, workItems, workItemVersions, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -109,6 +109,52 @@ describe("sync.full with SYNC_DONE_DAYS", () => {
   });
 });
 
+describe("two connections of one tool (PLAN.md M40)", () => {
+  /** An item as the reader of another organization hands it on: the same number, another connection in its id. */
+  const inOther = (id: number, overrides: Parameters<typeof fakeItem>[1] = {}): SyncedItem => {
+    const one = fakeItem(id, overrides);
+    return { ...one, workItem: { ...one.workItem, id: `ado:other/${id}` }, people: [{ id: "sanne@example.com", name: "Sanne", account: "sanne@other.example" }] };
+  };
+
+  it("are each read into their own items, sync state and accounts, though project and number are the same", async () => {
+    const mine = fakeReader({ pages: () => [page({ ...fakeItem(1, { title: "Mine" }), people: [{ id: "sanne@example.com", name: "Sanne", account: "sanne@example.com" }] })] });
+    const other = { ...fakeReader({ pages: () => [page(inOther(1, { title: "The other's" }), inOther(2))] }), connection: "other" };
+    const summary = await syncFull({ db, readers: [mine, other], now });
+    expect(summary.projects.map((project) => [project.connection, project.project, project.read])).toEqual([
+      ["azureDevOps", "P", 1],
+      ["other", "P", 2],
+    ]);
+    const rows = await db.select({ id: workItems.id, connection: workItems.connection, title: workItems.title }).from(workItems).orderBy(workItems.id);
+    expect(rows).toEqual([
+      { id: "ado:azureDevOps/1", connection: "azureDevOps", title: "Mine" },
+      { id: "ado:other/1", connection: "other", title: "The other's" },
+      { id: "ado:other/2", connection: "other", title: "Item 2" },
+    ]);
+    expect((await readSyncState(db, "azureDevOps", "P"))?.lastFullAt).toEqual(NOW);
+    expect((await readSyncState(db, "other", "P"))?.lastFullAt).toEqual(NOW);
+    const accounts = await db.select().from(personAccounts).orderBy(personAccounts.connection);
+    expect(accounts.map((row) => [row.connection, row.account])).toEqual([
+      ["azureDevOps", "sanne@example.com"],
+      ["other", "sanne@other.example"],
+    ]);
+  });
+
+  it("each call removed only what its own read no longer has", async () => {
+    let others = [inOther(1), inOther(2)];
+    const mine = fakeReader({ pages: () => [page(fakeItem(1), fakeItem(2))] });
+    const other = { ...fakeReader({ pages: () => [page(...others)] }), connection: "other" };
+    await syncFull({ db, readers: [mine, other], now });
+    others = [inOther(1)];
+    const summary = await syncFull({ db, readers: [mine, other], now });
+    expect(summary.projects.map((project) => [project.connection, project.removed])).toEqual([
+      ["azureDevOps", 0],
+      ["other", 1],
+    ]);
+    expect(await item("ado:other/2")).toMatchObject({ status: "removed" });
+    expect(await item("ado:azureDevOps/2")).toMatchObject({ status: "todo" });
+  });
+});
+
 describe("sync.full on the fixtures", () => {
   it("loads both tools, and counts match what the tools report", async () => {
     const readers = fixtureReaders();
@@ -152,15 +198,12 @@ describe("sync.full on the fixtures", () => {
 
   it("joins people by email across tools", async () => {
     await syncFull({ db, readers: fixtureReaders(), now });
-    const rows = await db.select().from(people).where(eq(people.id, "sanne@example.com"));
-    expect(rows).toEqual([
-      {
-        id: "sanne@example.com",
-        name: "Sanne de Vries",
-        jiraAccountId: "5b10a2844c20165700ede21g",
-        adoUniqueName: "SANNE@example.com",
-        githubLogin: null,
-      },
+    expect(await db.select().from(people).where(eq(people.id, "sanne@example.com"))).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries" }]);
+    // What each connection knows her by is that connection's own.
+    const accounts = await db.select().from(personAccounts).where(eq(personAccounts.personId, "sanne@example.com")).orderBy(personAccounts.connection);
+    expect(accounts.map((row) => [row.connection, row.source, row.account])).toEqual([
+      ["azureDevOps", "azure-devops", "SANNE@example.com"],
+      ["jira", "jira", "5b10a2844c20165700ede21g"],
     ]);
   });
 
@@ -188,7 +231,7 @@ describe("sync.full on the fixtures", () => {
     await syncFull({ db, readers: fixtureReaders(), now });
     const jira = await readToolFields(db, "jira", "SHOP");
     expect(jira.find((field) => field.id === "customfield_10050" && field.type === "Story")).toMatchObject({ name: "Team", fieldType: "oneOf" });
-    expect((await readToolFields(db, "azure-devops", "Phoenix")).map((field) => field.id)).toContain("Custom.Team");
+    expect((await readToolFields(db, "azureDevOps", "Phoenix")).map((field) => field.id)).toContain("Custom.Team");
 
     const failing = fakeReader({ system: "jira", projects: ["SHOP"], catalog: { fields: [], errors: ["Couldn't read the fields of Jira project SHOP: Jira answered 403."] } });
     await syncFull({ db, readers: [failing], now }).catch(() => undefined);
@@ -196,7 +239,7 @@ describe("sync.full on the fixtures", () => {
   });
 
   it("reads each item's own fields' values once the catalog has the project's fields, without a version for it (PLAN.md M35)", async () => {
-    const readers = createFixtureReaders({ now, sleep: async () => {}, toolFields: (source, project) => readToolFields(db, source, project) }).readers;
+    const readers = createFixtureReaders({ now, sleep: async () => {}, toolFields: (connection, project) => readToolFields(db, connection, project) }).readers;
     await syncFull({ db, readers, now });
     // The catalog is read after the items: the first full sync keeps the fields, the next reads their values.
     expect((await item("jira:jira/SHOP-14"))?.fields).toBeNull();
@@ -598,7 +641,7 @@ describe("drafts.reconcile", () => {
 });
 
 describe("a sync's line on the settings page", () => {
-  const project = (overrides: Partial<ProjectResult>): ProjectResult => ({ source: "azure-devops", project: "P", read: 0, changed: 0, removed: 0, forgotten: 0, ignored: 0, skipped: [], notifications: [], ...overrides });
+  const project = (overrides: Partial<ProjectResult>): ProjectResult => ({ source: "azure-devops", connection: "azureDevOps", project: "P", read: 0, changed: 0, removed: 0, forgotten: 0, ignored: 0, skipped: [], notifications: [], ...overrides });
 
   it("adds up the projects it read, and names removals and failures only when there are some", () => {
     expect(syncLine({ projects: [project({ read: 3, changed: 1 }), project({ read: 2 })], catalogErrors: [], changed: true })).toBe("Read 5, changed 1.");

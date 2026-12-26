@@ -8,12 +8,16 @@
 import { randomBytes } from "node:crypto";
 import type { FetchLike } from "@planner/connectors";
 import { createReplayFetch, loadFixtureFile } from "@planner/connectors/fixtures";
-import { mappingOf, type SettingId } from "@planner/core";
+import { foundIn, mappingOf, ownConnection, type MappingFound, type SettingId } from "@planner/core";
 import { boards, placements, readFound, readMappingFound, removeNamedSecret, saveNamedSecret, workItems, type Connection, type SettingsKeys } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { detectMe, rebuildPlacements, syncFull, syncPoll } from "./jobs";
 import { liveModels, liveReaders, lookForMapping, type WorkerSettings } from "./live";
+
+/** What was found in the connection under each tool's own name. */
+const jiraFound = (found: MappingFound) => foundIn(found, "jira", "jira");
+const adoFound = (found: MappingFound) => foundIn(found, "azureDevOps", "azure-devops");
 
 let connection: Connection & { migrate(): Promise<void> };
 const db = () => connection.db;
@@ -109,7 +113,7 @@ describe("a GitHub Project, from the settings to the database (PLAN.md M34)", ()
     const counted = { refounds: 0, settings: settingsOf({ "connections.github.projects": ["acme/1"] }) };
     const settings: WorkerSettings = { ...counted.settings, refound: async () => void (counted.refounds += 1) };
     expect(await lookForMapping(db(), workerKeys, settings, env, { fetch: site.fetch, now: () => NOW })).toBe(true);
-    expect(await readMappingFound(db())).toEqual({ github: { at: NOW.toISOString(), problems: [], statuses: ["Todo", "In Progress", "Done"], types: ["Task", "Bug", "Feature"] } });
+    expect(await readMappingFound(db())).toEqual({ github: { tool: "github", at: NOW.toISOString(), problems: [], statuses: ["Todo", "In Progress", "Done"], types: ["Task", "Bug", "Feature"] } });
     expect(counted.refounds).toBe(1);
   });
 
@@ -276,15 +280,15 @@ describe("a tool connected a moment ago", () => {
     expect((await readers()).readers.map((reader) => reader.system)).toEqual(["jira", "azure-devops"]);
 
     // What was found counts as the settings in use: the layer under the file, where I chose nothing.
-    const mapping = mappingOf(settings.values());
-    expect(mapping.jira).toMatchObject({ storyPointsField: "customfield_10016", sprintField: "customfield_10020", rankField: "customfield_10019", startDateField: "customfield_10015", kinds: { Bug: "bug" } });
-    expect(mapping.azureDevOps).toMatchObject({ storyPointsField: ["Microsoft.VSTS.Scheduling.StoryPoints"], kinds: { Bug: "bug" }, boards: [] });
+    const [inJira, inAdo] = [mappingOf(settings.values(), ownConnection("jira")), mappingOf(settings.values(), ownConnection("azure-devops"))];
+    expect(inJira.jira).toMatchObject({ storyPointsField: "customfield_10016", sprintField: "customfield_10020", rankField: "customfield_10019", startDateField: "customfield_10015", kinds: { Bug: "bug" } });
+    expect(inAdo.azureDevOps).toMatchObject({ storyPointsField: ["Microsoft.VSTS.Scheduling.StoryPoints"], kinds: { Bug: "bug" }, boards: [] });
     // No board is picked for me, and the page gets the ones there are to pick from.
-    expect(mapping.jiraBoards).toEqual([]);
+    expect(inJira.jiraBoards).toEqual([]);
     const found = await readMappingFound(db());
-    expect(found.jira?.at).toBe(NOW.toISOString());
-    expect(found.jira?.boards.map((board) => board.id)).toContain(43);
-    expect(found.azureDevOps?.boards).toContainEqual({ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" });
+    expect(jiraFound(found)?.at).toBe(NOW.toISOString());
+    expect(jiraFound(found)?.boards.map((board) => board.id)).toContain(43);
+    expect(adoFound(found)?.boards).toContainEqual({ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" });
 
     // The next job builds on what was found and asks the tools nothing more for it.
     const asked = sites.calls;
@@ -298,21 +302,20 @@ describe("a tool connected a moment ago", () => {
     const sites = recorded();
     const readers = liveReaders(db(), workerKeys, settings, env, { fetch: sites.fetch, now: () => NOW });
     await readers();
-    const found = await readMappingFound(db());
-    expect(found.jira?.storyPoints.length).toBeGreaterThan(0);
-    expect(settings.values()["mapping.jira.storyPointsField"]).toBe(found.jira?.storyPoints[0]?.id);
-    expect(settings.values()["mapping.jira.sprintField"]).toBe(found.jira?.sprint[0]?.id);
+    const found = jiraFound(await readMappingFound(db()));
+    expect(found?.storyPoints.length).toBeGreaterThan(0);
+    expect(settings.values()["mapping.jira.storyPointsField"]).toBe(found?.storyPoints[0]?.id);
+    expect(settings.values()["mapping.jira.sprintField"]).toBe(found?.sprint[0]?.id);
 
     const asked = sites.calls;
     settings.set({ "mapping.jira.storyPointsField": "customfield_10099", "mapping.azureDevOps.storyPointsField": ["Custom.Size"] });
     expect((await readers()).readers.map((reader) => reader.system)).toEqual(["jira", "azure-devops"]);
-    const mapping = mappingOf(settings.values());
-    expect(mapping.jira).toMatchObject({ storyPointsField: "customfield_10099", sprintField: found.jira?.sprint[0]?.id });
-    expect(mapping.azureDevOps?.storyPointsField).toEqual(["Custom.Size"]);
+    expect(mappingOf(settings.values(), ownConnection("jira")).jira).toMatchObject({ storyPointsField: "customfield_10099", sprintField: found?.sprint[0]?.id });
+    expect(mappingOf(settings.values(), ownConnection("azure-devops")).azureDevOps?.storyPointsField).toEqual(["Custom.Size"]);
     expect(sites.calls).toBe(asked);
     // My line taken out again: back to what the tool offers first.
     settings.set({ "mapping.jira.storyPointsField": undefined });
-    expect(settings.values()["mapping.jira.storyPointsField"]).toBe(found.jira?.storyPoints[0]?.id);
+    expect(settings.values()["mapping.jira.storyPointsField"]).toBe(found?.storyPoints[0]?.id);
   });
 
   it("says that something was found, so whoever holds the settings reads it again and tells the page", async () => {
@@ -392,14 +395,14 @@ describe("a tool connected a moment ago", () => {
     refuse = false;
     settings.set({ "connections.azureDevOps.projects": adoFixture.config?.projects ?? [] });
     expect((await readers()).readers.map((reader) => reader.system)).toEqual(["azure-devops"]);
-    expect(mappingOf(settings.values()).azureDevOps?.storyPointsField).toEqual(["Microsoft.VSTS.Scheduling.StoryPoints"]);
+    expect(mappingOf(settings.values(), ownConnection("azure-devops")).azureDevOps?.storyPointsField).toEqual(["Microsoft.VSTS.Scheduling.StoryPoints"]);
   });
 
   it("isn't looked in on sample data", async () => {
     const settings = await connectBoth();
     const { mode } = await liveReaders(db(), workerKeys, settings, { CONNECTORS_MODE: "fixtures" }, { fetch: noNetwork })();
     expect(mode).toBe("fixtures");
-    expect(mappingOf(settings.values())).toEqual({ jiraBoards: [] });
+    expect(mappingOf(settings.values(), ownConnection("jira"))).toEqual({ jiraBoards: [] });
     expect(await readMappingFound(db())).toEqual({});
   });
 });

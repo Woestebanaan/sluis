@@ -7,8 +7,8 @@
  *
  * With CONNECTORS_MODE=fixtures, changes go to a pretend tool in memory instead.
  */
-import { mappingSection, placeOf, writerConfig, writerEnvSchema, type ReadyConnection, type ToolWriter, type WriterConfig } from "@planner/connectors";
-import { githubMappingSchema, NO_MAPPING, sourceSchema, type SettingsValues, type ToolAccess } from "@planner/core";
+import { mappingSection, placeOf, writerConfig, writerEnvSchema, type ReadyConnection, type ToolWriter } from "@planner/connectors";
+import { githubMappingSchema, type SettingsValues, type ToolAccess } from "@planner/core";
 import { createAdoWriter } from "@planner/connectors/azure-devops/writer";
 import { createGithubWriter } from "@planner/connectors/github/writer";
 import { createJiraWriter } from "@planner/connectors/jira/writer";
@@ -37,42 +37,36 @@ function createWriters(access: ToolAccess, env: Record<string, string | undefine
   }
 
   const config = writerConfig(access);
-  const writers: Writers = {};
-  // One writer for each connection. The applier takes a tool's, since an item doesn't say its connection yet and sluis reads one of a
-  // tool (PLAN.md M40, the database step): the first stays, should the settings ever hand in two.
-  const to: string[] = [];
-  for (const connection of config.connections) {
-    if (writers[connection.tool]) continue;
-    writers[connection.tool] = liveWriter(connection, config, db);
-    to.push(connection.title);
-  }
-  return { writers, mode: "live", notes: config.notes, to };
+  // One writer for each connection, by its name: the applier takes the writer of the item's connection (PLAN.md M40).
+  const writers: Writers = Object.fromEntries(config.connections.map((connection) => [connection.name, liveWriter(connection, db)]));
+  return { writers, mode: "live", notes: config.notes, to: config.connections.map((connection) => connection.title) };
 }
 
 /** The item read again after a change keeps its own fields' values (PLAN.md M35). */
-const ownFields = (db: Db, source: "jira" | "azure-devops") => (project: string) => readToolFields(db, source, project);
+const ownFields = (db: Db, connection: ReadyConnection) => (project: string) => readToolFields(db, connection.name, project);
 
 /**
- * A connection's writer, from where it is, its write token and its tool's part of the mapping:
- * one for each connection, and the only place a writer is made (CLAUDE.md, hard rule 2;
- * PLAN.md M40). `config` holds only connections that can be written to.
+ * A connection's writer, from where it is, its write token and its own mapping's part for its
+ * tool: one for each connection, and the only place a writer is made (CLAUDE.md, hard rule 2;
+ * PLAN.md M40). `connection` is one that can be written to.
  */
-function liveWriter(connection: ReadyConnection, config: WriterConfig, db: Db): ToolWriter {
+function liveWriter(connection: ReadyConnection, db: Db): ToolWriter {
+  const { mapping } = connection;
   switch (connection.tool) {
     case "jira":
-      return createJiraWriter({ ...placeOf(connection), mapping: mappingSection(config.mapping ?? NO_MAPPING, "jira"), ownFields: ownFields(db, "jira") });
+      return createJiraWriter({ ...placeOf(connection), mapping: mappingSection(mapping, "jira"), ownFields: ownFields(db, connection) });
     case "azure-devops": {
       const { token, ...place } = placeOf(connection);
-      return createAdoWriter({ ...place, pat: token, mapping: mappingSection(config.mapping ?? NO_MAPPING, "azureDevOps"), ownFields: ownFields(db, "azure-devops") });
+      return createAdoWriter({ ...place, pat: token, mapping: mappingSection(mapping, "azureDevOps"), ownFields: ownFields(db, connection) });
     }
     case "github":
       // GitHub's part of the mapping has an answer for everything left out, so a Project is changed before sluis looked in it.
-      return createGithubWriter({ ...placeOf(connection), mapping: config.mapping?.github ?? githubMappingSchema.parse({}) });
+      return createGithubWriter({ ...placeOf(connection), mapping: mapping.github ?? githubMappingSchema.parse({}) });
   }
 }
 
 export interface FollowingWriters {
-  /** The object the applier keeps: the tools in it change as the settings do. */
+  /** The object the applier keeps, by connection: the writers in it change as the settings do. */
   writers: Writers;
   /** CONNECTORS_MODE=fixtures: changes go to the pretend tools. Known once `follow` has run. */
   sampleData(): boolean;
@@ -100,11 +94,9 @@ export function writersFromSettings(options: { db: Db; keys: SettingsKeys; value
   const build = async (): Promise<void> => {
     if (built && sampleData) return;
     const setup = createWriters(await readToolAccess(db, keys, options.values(), "write"), env, db);
-    for (const tool of sourceSchema.options) {
-      const writer = setup.writers[tool];
-      if (writer) writers[tool] = writer;
-      else delete writers[tool];
-    }
+    // The same object, so the applier's writers follow: a connection that went loses its writer.
+    for (const name of Object.keys(writers)) if (!Object.hasOwn(setup.writers, name)) delete writers[name];
+    Object.assign(writers, setup.writers);
     sampleData = setup.mode === "fixtures";
     built = true;
     const lines = [...setup.notes, `Changes go to: ${sampleData ? "a pretend tool in memory" : setup.to.length > 0 ? setup.to.join(", ") : "nowhere: no tool is connected with a write token"}.`];

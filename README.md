@@ -204,14 +204,16 @@ sluis makes lists every setting with what it does and its default, each as a com
 No token is ever in that file: a token's setting holds the name of its secret, such as `${secret:jira.read}`.
 
 Each tool has a connection under its own name: `jira`, `azureDevOps`, `github`. A connection can go by a name of
-your own instead: **Add connection**, beside the Connections title, asks which tool, the name and what it's shown
+your own, and a tool can have several, each to another site, organization or account: **Add connection**, beside the Connections title, asks which tool, the name and what it's shown
 as, and then shows its box to fill in. The name is lower-case letters, digits and hyphens, such as `work` or
 `client-acme`, and stays as you give it; what it's **shown as** can change. Its tokens are the secrets `work.read`
 and `work.write`. You can also write one in the file: `"connections": { "work": { "tool": "jira", "title": "Work", … } }`.
 Its `"tool"` line says which tool it's of. Because that line decides where a token is sent, sluis asks before it
-uses a connection you wrote in the file, at the top of Settings. sluis reads one connection of each tool for now:
-Add connection offers only a tool that has none yet, and a second one in the file is kept, and shown as
-**Not read**.
+uses a connection you wrote in the file, at the top of Settings. Every connection is read, each with its own
+tokens and mapping, and an item is changed with the write token of the connection it was read from. One site or
+organization is read once: a second connection to the same one is refused on the page, and one written in the
+file is kept and shown as **Not read**. Where a tool has more than one connection, sluis says which an item is
+of: in its details, and beside a project's name when you make a new item.
 
 A text that isn't secret can have a name too. **Variables** lists what sluis knows of this computer, such as
 `machine.clusterAddress`, its address as a terminal's container reaches it, and the ones you add with **New variable**.

@@ -745,15 +745,14 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
   have, and what's wrong with one (`connectionRefsIn`); the one read for each tool
   (`connectionOfEachTool`); the connections in use among the values (`connectionsNamedIn`,
   `settingsOf`); a connection's lines typed by its tool (`connectionLines`, `mappingLines`).
-  Reading the layers with them: `readSettings` in `settings-values.ts`, which also gives what
-  sluis found in a tool to the connection in use for it (`foundForConnections`). The store
+  Reading the layers with them: `readSettings` in `settings-values.ts`. The store
   keeps the list and the connections of the file it read (`state().list`,
-  `state().connections`) and refuses a second connection of a tool and a connection changing
+  `state().connections`) and refuses a connection changing
   tool; the page draws a box for each (`components/connection-settings.tsx`,
   `mapping-settings.tsx`) with the rows its list has (`lib/setting-rows.ts`, `listOf`,
   `connectionSettings`, `everyLineOf`).
 - **Add connection** (M40): `apps/web/src/components/add-connection.tsx`, beside
-  Connections' title; the tools it offers, `toolsToAdd` in `lib/setting-rows.ts`; what a
+  Connections' title, offering every tool; what a
   name of my own may be and what's wrong with one, `isConnectionName` and
   `newConnectionNameProblem` in `connection-settings.ts`, where `noSettingWords` says why a
   line the api is sent is no setting's.
@@ -763,9 +762,38 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
   `packages/db/src/settings.ts`. What can be read and written of them, and why not:
   `packages/connectors/src/config.ts` (`liveConfig`, `writerConfig`, `ReadyConnection`,
   `placeOf`). A reader for each: `createReaders` in `packages/connectors/src/readers.ts`. A
-  writer for each, kept by tool for the applier: `createWriters` in
+  writer for each, kept by the connection's name: `createWriters` in
   `apps/api/src/apply/writers.ts`. For tests, connections under their tools' own names:
   `packages/connectors/src/test-access.ts`.
+- **Several connections of one tool** (M40): which are read and in what order, `connectedOf`
+  in `settings-values.ts` and `byConnectionOrder` in `ids.ts`. Each one's own mapping and
+  what was found in it: `mappingOf`, `MappingFound` and `foundIn` (core), `saveMappingFound`,
+  `saveDetectedMe`, `forgetFound` and `storedItemsOf` in `packages/db/src/settings.ts`. Two to
+  one site: `sameSiteTwice` (core), refused by `sitesTwice` in
+  `apps/api/src/settings-routes.ts`, where the guard on a connection's organization is too.
+  A person's accounts by connection: `person_accounts` in `packages/db/src/schema.ts`
+  (migration `0048_person_accounts.sql`, `person-accounts-migration.test.ts`), written by
+  `upsertPeople` in `sync.ts` and read by `readPeopleAccounts` and `accountIn` in
+  `apply-reads.ts`. An item's own
+  connection: `source.connection`, `connectionOfItem`, `projectIn` and `projectOfItem` in
+  `ids.ts`, filled by `rowToItem` in `packages/db/src/items.ts`. The writer an apply takes:
+  `writerFor` in `apps/api/src/apply/applier.ts`, with `readItemConnection` and
+  `readProjectConnection` in `packages/db/src/apply-reads.ts`
+  (`apply/applier-connections.test.ts`). A new item's connection: `target.connection`,
+  filled by `saveDrafts` in `packages/db/src/draft-store.ts` and checked in
+  `packages/core/src/drafts/validate.ts`. A short id among the connections: `idsNow` and
+  `typedItemIds` in `ids.ts`, `idsNowIn` and `itemIdNow` in `packages/db/src/ids.ts`. A
+  GitHub issue two connections read: `keptBy` in `upsertSyncedItems`
+  (`packages/db/src/sync.ts`). What stays within one connection, a parent, a tool's own link
+  and an order: `acrossConnections` in `ids.ts`, asked by `opProblem`
+  (`drafts/apply.ts`), `checkMove` (`tree.ts`), the agent's link (`relationOf` in
+  `packages/tools/src/item-tools.ts`) and the page's (`components/item-links.tsx`). The
+  connections in `GET /api/meta`: `connectionsOfMeta` in `settings-values.ts`. On the page:
+  `canWrite`, `typesOf`, `statesOf`, `assignablePeople` and `sprintsFor` in
+  `apps/web/src/lib/editing.ts`, a new item's project in `lib/new-item.ts`
+  (`projectChoices`, `targetWith`), and what a connection is called where its tool has more
+  than one (`connectionTitleOf`, `whoseItem`). The notifications by connection:
+  `apps/worker/src/notify.ts`.
 - **Where each is shown**, read from its id: `SETTING_SECTIONS`, `SETTING_PARTS` (each part's
   title), `settingSection`, `settingPart` and `settingPlaceWords` there, which the page
   (`apps/web/src/lib/settings-sections.ts`, `partsOf`; `components/settings-part.tsx`), the command

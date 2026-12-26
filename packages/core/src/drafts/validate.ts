@@ -6,9 +6,9 @@
  * Messages say what's wrong and what to use instead, in words the agent can act on.
  * Nothing here reaches a tool: the facts are what the last sync stored.
  */
-import { ITEM_ID_EXAMPLES_OR } from "../ids";
+import { connectionOfId, ITEM_ID_EXAMPLES_OR, projectIn, projectOfItem } from "../ids";
 import { TOOLS } from "../tools";
-import { listUpTo } from "../words";
+import { listUpTo, listWords } from "../words";
 import { dayText, END_DATE_LABELS } from "../dates";
 import { displayIdOf, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD, type Placement } from "../board";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
@@ -26,7 +26,8 @@ export interface DraftFacts {
   /** Links touching those items, from the tools and this app's own. */
   relations: readonly Relation[];
   /** Synced projects, with their types and each type's workflow states. */
-  projects: readonly { source: Source; key: string; types: readonly { name: string; states: readonly WorkflowState[] }[] }[];
+  /** The projects that are read, each of its connection (PLAN.md M40): two connections of a tool can each have one of a key. */
+  projects: readonly { source: Source; connection: string; key: string; types: readonly { name: string; states: readonly WorkflowState[] }[] }[];
   boards: readonly BoardSnapshot[];
   /** Where the named items sit on the boards. */
   placements: readonly Placement[];
@@ -86,13 +87,13 @@ class Checker {
     return [`The file "${file.name}" isn't stored here any more. Add it again.`];
   }
 
-  private states(system: Source, project: string, type: string): readonly WorkflowState[] | undefined {
-    const states = this.facts.projects.find((p) => p.source === system && p.key === project)?.types.find((t) => t.name === type)?.states;
+  private states(target: { system: Source; connection?: string | undefined; project: string; type: string }): readonly WorkflowState[] | undefined {
+    const states = projectIn(this.facts.projects, target)?.types.find((t) => t.name === target.type)?.states;
     return states && states.length > 0 ? states : undefined;
   }
 
   /** Problems with the values a draft sets on an item of this type. */
-  fields(fields: EditableFields, target: { system: Source; project: string; type: string }, ownId?: string, current?: { startDate?: string | undefined; endDate?: string | undefined }): string[] {
+  fields(fields: EditableFields, target: { system: Source; connection?: string | undefined; project: string; type: string }, ownId?: string, current?: { startDate?: string | undefined; endDate?: string | undefined }): string[] {
     const problems: string[] = [];
     // The dates as they'd be once this is applied: what the draft sets, else what the item has.
     if (fields.startDate !== undefined || fields.endDate !== undefined) {
@@ -104,7 +105,7 @@ class Checker {
     }
     const tool = SOURCE_LABELS[target.system];
     if (fields.state !== undefined) {
-      const states = this.states(target.system, target.project, target.type);
+      const states = this.states(target);
       if (states && !states.some((s) => s.name === fields.state)) {
         problems.push(
           `"${fields.state}" isn't a ${STATE_WORD[target.system]} of ${target.type} in ${target.project}. Use one of: ${listUpTo(states.map((s) => s.name))}.`,
@@ -167,13 +168,13 @@ class Checker {
         if (!item) break;
         const { system, project } = item.source;
         if (op.fields.type !== undefined) {
-          const types = this.facts.projects.find((p) => p.source === system && p.key === project)?.types ?? [];
+          const types = projectOfItem(this.facts.projects, item)?.types ?? [];
           const problem = typeChangeProblem(item, op.fields.type, op.fields.state, { types });
           // A type that isn't one says so; its states would only add noise.
           if (problem && !types.some((t) => t.name === op.fields.type)) return [...problems, problem];
           if (problem) problems.push(problem);
         }
-        problems.push(...this.fields(op.fields, { system, project, type: op.fields.type ?? item.source.type }, item.id, item));
+        problems.push(...this.fields(op.fields, { system, connection: connectionOfId(item.id), project, type: op.fields.type ?? item.source.type }, item.id, item));
         break;
       }
       case "move": {
@@ -205,9 +206,12 @@ class Checker {
         break;
       case "create": {
         const { target } = op;
-        const project = this.facts.projects.find((p) => p.source === target.system && p.key === target.project);
+        const project = projectIn(this.facts.projects, target);
         const tool = SOURCE_LABELS[target.system];
-        if (!project) {
+        const keyed = this.facts.projects.filter((p) => p.source === target.system && p.key === target.project);
+        if (target.connection === undefined && keyed.length > 1) {
+          problems.push(`${listWords(keyed.map((p) => p.connection))} each have a ${tool} project "${target.project}". Say which connection the new item goes to, in its target.`);
+        } else if (!project) {
           const known = this.facts.projects.filter((p) => p.source === target.system).map((p) => p.key);
           problems.push(`This app doesn't read a ${tool} project "${target.project}".${known.length > 0 ? ` Projects: ${listUpTo(known)}.` : ""}`);
         } else if (project.types.length > 0 && !project.types.some((t) => t.name === target.type)) {

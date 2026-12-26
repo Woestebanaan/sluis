@@ -43,12 +43,12 @@ import {
   SETTINGS_SECRETS,
   type SettingsReader,
   type SettingsValues,
-  type Source,
-  SOURCE_SLOT,
   tokenSecretOf,
   type ToolAccess,
   type Connected,
   connectedOf,
+  type ConnectionAccess,
+  foundIn,
   unfinishedConnections,
   useOfKey,
 } from "@planner/core";
@@ -104,20 +104,16 @@ export function fromSettings<T>(db: Db, settings: SettingsReader, build: () => P
 // What sluis found by itself
 // ---------------------------------------------------------------------------
 
-const meFoundSchema = z.object({
-  jira: z.string().min(1).nullable().optional(),
-  azureDevOps: z.string().min(1).nullable().optional(),
-  github: z.string().min(1).nullable().optional(),
-});
-const PART = SOURCE_SLOT;
+/** Whom each connection's read token belongs to, by the connection's name: null when its tool didn't say. */
+const meFoundSchema = z.record(z.string(), z.string().min(1).nullable());
 
-/** What the worker found in each tool the last time it looked. */
+/** What the worker found in each connection the last time it looked, by the connection's name. */
 export async function readMappingFound(db: Db): Promise<MappingFound> {
   const parsed = mappingFoundSchema.safeParse((await stored(db, [MAPPING_FOUND])).get(MAPPING_FOUND));
   return parsed.success ? parsed.data : {};
 }
 
-/** Everything sluis found by itself: what the tools offer, and whom each read token belongs to. */
+/** Everything sluis found by itself: what each connection's tool offers, and whom each read token belongs to. */
 export async function readFound(db: Db): Promise<FoundInTools> {
   const values = await stored(db, [MAPPING_FOUND, ME_FOUND]);
   const mapping = mappingFoundSchema.safeParse(values.get(MAPPING_FOUND));
@@ -130,7 +126,7 @@ export async function readFoundSettings(db: Db): Promise<Partial<Record<SettingI
   return foundSettings(await readFound(db));
 }
 
-/** Keeps what the worker found in the tools it looked in. The other tool's stays. */
+/** Keeps what the worker found in the connections it looked in. Another connection's stays. */
 export async function saveMappingFound(db: Db, found: MappingFound, now: Date): Promise<void> {
   await db.transaction(async (tx) => {
     await put(tx, MAPPING_FOUND, { ...(await readMappingFound(tx)), ...found }, now);
@@ -138,24 +134,24 @@ export async function saveMappingFound(db: Db, found: MappingFound, now: Date): 
   });
 }
 
-/** Whom the tool says its read token belongs to: null when it didn't say. */
-export async function saveDetectedMe(db: Db, tool: Source, personId: string | null, now: Date): Promise<void> {
+/** Whom a connection's tool says its read token belongs to: null when it didn't say. */
+export async function saveDetectedMe(db: Db, connection: string, personId: string | null, now: Date): Promise<void> {
   await db.transaction(async (tx) => {
-    await put(tx, ME_FOUND, { ...(await readFound(tx)).me, [PART[tool]]: personId }, now);
+    await put(tx, ME_FOUND, { ...(await readFound(tx)).me, [connection]: personId }, now);
     await changed(tx, now);
   });
 }
 
 /**
- * Forgets what was found in a tool: its fields and boards, and whose its read token is. For a
- * tool whose address or organization changed, since another site has other field ids and other
- * people; the worker looks again before its next read.
+ * Forgets what was found in a connection: its fields and boards, and whose its read token is.
+ * For one whose address or organization changed, since another site has other field ids and
+ * other people; the worker looks again before its next read.
  */
-export async function forgetFound(db: Db, tool: Source, now: Date): Promise<void> {
+export async function forgetFound(db: Db, connection: string, now: Date): Promise<void> {
   await db.transaction(async (tx) => {
     const found = await readFound(tx);
-    const { [PART[tool]]: _mapping, ...mapping } = found.mapping;
-    const { [PART[tool]]: _me, ...me } = found.me;
+    const { [connection]: _mapping, ...mapping } = found.mapping;
+    const { [connection]: _me, ...me } = found.me;
     await put(tx, MAPPING_FOUND, mapping, now);
     await put(tx, ME_FOUND, me, now);
     await changed(tx, now);
@@ -168,9 +164,9 @@ export async function isKnownPerson(db: Db, id: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** How many work items read from a tool are stored: what another Azure DevOps organization's items would take the place of. */
-export async function storedItemsOf(db: Db, source: Source): Promise<number> {
-  const [row] = await db.select({ items: count() }).from(workItems).where(eq(workItems.source, source));
+/** How many work items read from a connection are stored, by its name: what another site's items would take the place of. */
+export async function storedItemsOf(db: Db, connection: string): Promise<number> {
+  const [row] = await db.select({ items: count() }).from(workItems).where(eq(workItems.connection, connection));
   return row?.items ?? 0;
 }
 
@@ -279,10 +275,11 @@ export async function removeNamedSecret(db: Db, name: string, now: Date): Promis
 export async function readToolAccess(db: Db, keys: SettingsKeys, values: SettingsValues, kind: SecretUse): Promise<ToolAccess> {
   const connected = connectedOf(values);
   const named = connected.flatMap((one) => {
-    const secret = tokenSecretOf(values, one.tool, kind);
+    const secret = tokenSecretOf(values, one, kind);
     return secret ? [{ ...secret, connection: one.name, what: `${one.title}'s ${kind} token` }] : [];
   });
   const opened = await openSecrets(db, keys, named);
+  const found = await readMappingFound(db);
   const problems: string[] = unfinishedConnections(values);
   const token = (one: Connected): { token?: string } => {
     // A tool with no setting for this kind of token has none, and that's no problem to report: its items are read-only until its writer is built.
@@ -297,9 +294,11 @@ export async function readToolAccess(db: Db, keys: SettingsKeys, values: Setting
     return {};
   };
   return {
-    connections: connected.map((one) => ({ ...one, ...token(one) })),
-    mapping: mappingOf(values),
-    mappingFound: await readMappingFound(db),
+    connections: connected.map((one) => {
+      const looked = foundIn(found, one.name, one.tool);
+      // Each connection's own mapping, and what sluis found in it (PLAN.md M40).
+      return { ...one, ...token(one), mapping: mappingOf(values, one), ...(looked ? { found: looked } : {}) } as ConnectionAccess;
+    }),
     problems,
   };
 }

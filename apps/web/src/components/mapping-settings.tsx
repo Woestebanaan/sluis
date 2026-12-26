@@ -11,7 +11,7 @@
  * or Azure DevOps; it starts a full sync, since every item is read differently with another
  * mapping.
  */
-import { ANY_TOOL, connectedTools, connectionOfTool, mappingOf, SOURCE_LABELS, SOURCE_SLOT, type ConnectionRef, type Source } from "@planner/core";
+import { ANY_TOOL, connectedOf, mappingOf, SOURCE_LABELS, SOURCE_SLOT, type ConnectionRef, type Source } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
@@ -83,23 +83,23 @@ export function MappingSettings() {
   }
   const values = valuesOf(view);
   const list = listOf(view);
-  const connected = connectedTools(values);
-  // A tool's part is in use once the fields it can't do without are known, found or set.
-  const mapping = mappingOf(values);
+  const connected = new Set(connectedOf(values).map((one) => one.name));
   const found = view.mappingFound;
   return (
     <div className="flex flex-col gap-6">
       {view.sampleData && <Note>This sluis runs on sample data, which has a mapping of its own. What you set here is kept, and used once it runs on your own tools.</Note>}
       {nothingConnected(values) && <Note>Nothing is connected yet. Connect {ANY_TOOL} under Connections first: sluis then looks in it for these fields and fills them in.</Note>}
-      {/* A tool's mapping shows once the tool is connected. GitHub's part is there from then on, so it's never the one that's missing. */}
+      {/* A connection's mapping shows once it's connected, each its own. GitHub's part is there from then on, so it's never the one that's missing. */}
       {view.connections
-        // The connection that's read for its tool: sluis reads one of each for now.
-        .filter((connection) => connected[PART[connection.tool]] && connectionOfTool(values, connection.tool)?.name === connection.name)
+        .filter((connection) => connected.has(connection.name))
         .map((connection) => {
-          const { tool } = connection;
+          const { tool, name } = connection;
+          // A connection's part is in use once the fields it can't do without are known, found or set.
+          const inUse = mappingOf(values, connection)[PART[tool]] !== undefined;
+          const looked = Object.hasOwn(found, name) ? found[name] : undefined;
           return (
-            <ToolBox key={connection.name} connection={connection} inUse={mapping[PART[tool]] !== undefined}>
-              <Looked tool={tool} at={found[PART[tool]]?.at} problems={found[PART[tool]]?.problems ?? []} missing={!mapping[PART[tool]]} />
+            <ToolBox key={name} connection={connection} inUse={inUse}>
+              <Looked tool={tool} at={looked?.at} problems={looked?.problems ?? []} missing={!inUse} />
               {mappingSettings(connection.name, list).map((id) => (
                 <Setting key={id} id={id} />
               ))}

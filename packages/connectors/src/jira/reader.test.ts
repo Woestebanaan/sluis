@@ -139,13 +139,13 @@ describe("reading all issues", () => {
   it("uses the lowercased email as the person's id", () => {
     const { workItem, people } = item("SHOP-1");
     expect(workItem.assignee).toEqual({ id: "sanne@example.com", name: "Sanne de Vries", email: "sanne@example.com" });
-    expect(people).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries", jiraAccountId: "5b10a2844c20165700ede21g" }]);
+    expect(people).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries", account: "5b10a2844c20165700ede21g" }]);
   });
 
   it("falls back to the account id when Jira hides the email", () => {
     const { workItem, people } = item("SHOP-14");
     expect(workItem.assignee).toEqual({ id: "jira-account:70121:hidden-email", name: "Daan Bakker" });
-    expect(people[0]?.jiraAccountId).toBe("70121:hidden-email");
+    expect(people[0]?.account).toBe("70121:hidden-email");
   });
 
   it("handles missing optional fields", () => {

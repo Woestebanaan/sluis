@@ -4,17 +4,17 @@
  * hold the database), and each map.ts turns an item's values by the field's kind. A reader
  * without the lookup reads no values, and its items have no `fields`.
  */
-import { toolFieldKey, type Source, type ToolField, type ToolFieldValue } from "@planner/core";
+import { toolFieldKey, type ToolField, type ToolFieldValue } from "@planner/core";
 
 /** A project's own fields, as the catalog last kept them: none when it hasn't read them yet. */
 export type OwnFields = (project: string) => Promise<readonly ToolField[]>;
 
-/** The same for any tool's project, as the worker and the api hand it to the readers they build (readers.ts, the writers). */
-export type ToolFieldsOf = (source: Source, project: string) => Promise<readonly ToolField[]>;
+/** The same for any connection's project, by the connection's name, as the worker and the api hand it to the readers they build (readers.ts, the writers). */
+export type ToolFieldsOf = (connection: string, project: string) => Promise<readonly ToolField[]>;
 
-/** One tool's lookup, as a reader takes it. */
-export const ownFieldsOf = (lookup: ToolFieldsOf | undefined, source: Source): { ownFields?: OwnFields } =>
-  lookup ? { ownFields: (project) => lookup(source, project) } : {};
+/** One connection's lookup, as its reader takes it. */
+export const ownFieldsOf = (lookup: ToolFieldsOf | undefined, connection: { name: string }): { ownFields?: OwnFields } =>
+  lookup ? { ownFields: (project) => lookup(connection.name, project) } : {};
 
 /**
  * The values of one item's own fields, each under its key in the item's connection (core's

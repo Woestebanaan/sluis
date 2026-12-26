@@ -78,7 +78,7 @@ const GITHUB_STATES: { name: string; category: StatusCategory }[] = [
 /** One issue of it, as the reader hands an issue to the sync: its Status as its state, its labels, and Sanne by her login when it's hers. */
 function githubIssue(number: number, [type, kind]: readonly [string, Kind], title: string, state: string, extra: { labels?: string[]; mine?: boolean; description?: string } = {}): SyncedItem {
   const changed = new Date(Date.UTC(2026, 0, 31, 12) - number * 60 * 60 * 1000).toISOString();
-  const sanne = { id: "sanne@example.com", name: "Sanne de Vries", githubLogin: "sanne-dv" };
+  const sanne = { id: "sanne@example.com", name: "Sanne de Vries", account: "sanne-dv" };
   return {
     workItem: {
       id: `gh:${GITHUB_REPOSITORY}#${number}`,

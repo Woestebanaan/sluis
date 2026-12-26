@@ -15,7 +15,6 @@ const ADO_BASE = "https://dev.azure.com/";
 
 export interface Readers {
   readers: ToolReader[];
-  mapping: Mapping;
   mode: "live" | "fixtures";
   /** Why a connected tool has no reader, or that nothing is connected. Empty on fixtures. */
   problems: string[];
@@ -50,7 +49,6 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
   const ado = loadFixtureFile("azure-devops.json");
   return {
     mode: "fixtures",
-    mapping,
     problems: [],
     readers: [
       createJiraReader({
@@ -63,7 +61,7 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
         boards: mapping.jiraBoards,
         fetch: createReplayFetch(jira.exchanges, FIXTURE_JIRA_BASE_URL),
         ...timing,
-        ...ownFieldsOf(toolFields, "jira"),
+        ...ownFieldsOf(toolFields, { name: SOURCE_SLOT.jira }),
       }),
       createAdoReader({
         connection: SOURCE_SLOT["azure-devops"],
@@ -73,7 +71,7 @@ export function createFixtureReaders(deps: { now?: () => Date; sleep?: (ms: numb
         mapping: mappingSection(mapping, "azureDevOps"),
         fetch: createReplayFetch(ado.exchanges, `${ADO_BASE}${FIXTURE_ADO_ORG}`),
         ...(deps.sleep ? { sleep: deps.sleep } : {}),
-        ...ownFieldsOf(toolFields, "azure-devops"),
+        ...ownFieldsOf(toolFields, { name: SOURCE_SLOT["azure-devops"] }),
       }),
     ],
   };
@@ -84,18 +82,19 @@ type LiveDeps = { fetch?: FetchLike; toolFields?: ToolFieldsOf };
 /** What a live reader takes besides its connection and its mapping: how long finished work is read, and a test's fetch. */
 const forAll = (config: LiveConfig, deps: LiveDeps) => ({ ...(config.doneDays === undefined ? {} : { doneDays: config.doneDays }), ...(deps.fetch ? { fetch: deps.fetch } : {}) });
 
-/** A connection's reader, from where it is, its token and its tool's part of the mapping: one for each connection (PLAN.md M40). */
+/** A connection's reader, from where it is, its token and its own mapping's part for its tool: one for each connection (PLAN.md M40). */
 function liveReader(connection: ReadyConnection, config: LiveConfig, deps: LiveDeps): ToolReader {
+  const { mapping } = connection;
   switch (connection.tool) {
     case "jira":
-      return createJiraReader({ ...placeOf(connection), mapping: mappingSection(config.mapping, "jira"), boards: config.mapping.jiraBoards, ...forAll(config, deps), ...ownFieldsOf(deps.toolFields, "jira") });
+      return createJiraReader({ ...placeOf(connection), mapping: mappingSection(mapping, "jira"), boards: mapping.jiraBoards, ...forAll(config, deps), ...ownFieldsOf(deps.toolFields, connection) });
     case "azure-devops": {
       const { token, ...place } = placeOf(connection);
-      return createAdoReader({ ...place, pat: token, mapping: mappingSection(config.mapping, "azureDevOps"), ...forAll(config, deps), ...ownFieldsOf(deps.toolFields, "azure-devops") });
+      return createAdoReader({ ...place, pat: token, mapping: mappingSection(mapping, "azureDevOps"), ...forAll(config, deps), ...ownFieldsOf(deps.toolFields, connection) });
     }
     case "github":
       // GitHub's part of the mapping has an answer for everything left out, so a Project is read before any of it is set.
-      return createGithubReader({ ...placeOf(connection), mapping: config.mapping.github ?? githubMappingSchema.parse({}), ...(deps.fetch ? { fetch: deps.fetch } : {}) });
+      return createGithubReader({ ...placeOf(connection), mapping: mapping.github ?? githubMappingSchema.parse({}), ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   }
 }
 
@@ -112,5 +111,5 @@ export function createReaders(access: ToolAccess, env: Record<string, string | u
 
   const config = liveConfig(access, parsed.data);
   const readers = config.connections.map((connection) => liveReader(connection, config, deps));
-  return { readers, mapping: config.mapping, mode: "live", problems: config.problems };
+  return { readers, mode: "live", problems: config.problems };
 }

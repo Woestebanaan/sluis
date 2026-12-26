@@ -13,8 +13,7 @@ import { useMeta, useSettings } from "@/lib/queries";
 import { valuesOf } from "@/lib/setting-rows";
 import { nothingConnected } from "@/lib/tools-in-settings";
 
-function tokenMessage({ tool, date, daysLeft }: ExpiringToken): string {
-  const name = SOURCE_LABELS[tool];
+function tokenMessage({ title: name, date, daysLeft }: ExpiringToken): string {
   if (daysLeft < 0) return `The ${name} token expired on ${date}. Syncing from ${name} has stopped: create a new token, and save it in Settings.`;
   if (daysLeft === 0) return `The ${name} token expires today. Create a new one and save it in Settings to keep syncing from ${name}.`;
   return `The ${name} token expires in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}, on ${date}. Create a new one before then, and save it in Settings.`;
@@ -38,7 +37,7 @@ export function StatusBanners() {
   const nothing = settings !== undefined && !settings.sampleData && nothingConnected(valuesOf(settings));
   const banners: Banner[] = [
     ...(nothing && !onStart ? [{ message: `Nothing is connected yet, so there's no work to show. Connect ${ANY_TOOL} in Settings, at the bottom of the menu.`, destructive: false }] : []),
-    ...expiringTokens(meta.tokenExpiry, new Date()).map((token) => ({ message: tokenMessage(token), destructive: token.daysLeft <= 0 })),
+    ...expiringTokens(meta.connections, new Date()).map((token) => ({ message: tokenMessage(token), destructive: token.daysLeft <= 0 })),
     ...meta.projects
       .filter((project) => project.lastError)
       .map((project) => ({ message: `${SOURCE_LABELS[project.source]} project ${project.key} didn't sync: ${project.lastError}`, destructive: true })),

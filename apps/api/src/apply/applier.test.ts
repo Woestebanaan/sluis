@@ -308,7 +308,7 @@ describe("a comment", () => {
 
   it("isn't a conflict when the item changed in the tool since it was opened", async () => {
     const opened = await item("ado:azureDevOps/1207");
-    await writers["azure-devops"].changeOutside("ado:azureDevOps/1207", { title: "Someone else's title" });
+    await writers.azureDevOps.changeOutside("ado:azureDevOps/1207", { title: "Someone else's title" });
     expectApplied(await edit({ kind: "add-comment", itemId: "ado:azureDevOps/1207", body: "Still worth doing." }, opened.source.revision));
     expect((await readItemDetail(db, "ado:azureDevOps/1207"))!.comments.at(-1)?.body).toBe("Still worth doing.");
   });
@@ -321,7 +321,7 @@ describe("a file", () => {
   it("is attached to an item in its tool at once, kept with the item, and then forgotten here", async () => {
     const file = await stored("att_1", "declined.png");
     const opened = await item("ado:azureDevOps/1207");
-    await writers["azure-devops"].changeOutside("ado:azureDevOps/1207", { title: "Someone else's title" });
+    await writers.azureDevOps.changeOutside("ado:azureDevOps/1207", { title: "Someone else's title" });
     // Someone's change since it was opened isn't a conflict: a file doesn't depend on the item.
     const result = expectApplied(await edit({ kind: "add-attachment", itemId: "ado:azureDevOps/1207", file }, opened.source.revision));
     expect(result).toMatchObject({ system: "azure-devops", summary: '#1207 Retry failed card payments automatically: attach "declined.png".', focusId: "ado:azureDevOps/1207" });

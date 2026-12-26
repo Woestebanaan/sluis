@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionAccess, Source } from "@planner/core";
-import { accessOf, type AccessByTool as ByTool } from "./test-access";
-import { liveConfig, mappingSchema, missingParts as missingPartsOf, readerEnvSchema, writerConfig as writerConfigOf, writerEnvSchema, type ReadyConnection } from "./config";
+import { accessOf, mappingFor, type AccessByTool as ByTool } from "./test-access";
+import { liveConfig, mappingSchema, missingMappings, readerEnvSchema, writerConfig as writerConfigOf, writerEnvSchema, type ReadyConnection } from "./config";
 
 /** A tool's connection among those a config has. */
 const of = (config: { connections: ReadyConnection[] }, tool: Source) => config.connections.find((one) => one.tool === tool);
-const missingParts = (access: ByTool) => missingPartsOf(accessOf(access));
+/** The connections whose part of the mapping is missing, by name. */
+const missingParts = (access: ByTool) => missingMappings(accessOf(access)).map((connection) => connection.name);
 const writerConfig = (access: ByTool) => writerConfigOf(accessOf(access));
 
 /** A mapping with both tools' parts, as Settings holds it. */
@@ -34,10 +35,12 @@ describe("what a sync reads with", () => {
     const result = config(full);
     // One for each connection, with its name and what it's called (M40).
     expect(result.connections).toEqual([
-      { name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", token: "jira-token", projects: ["SHOP", "PAY"] },
-      { name: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", org: "example", token: "ado-token", projects: ["Phoenix"] },
+      { name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", token: "jira-token", projects: ["SHOP", "PAY"], mapping: mappingFor("jira", mapping) },
+      { name: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", org: "example", token: "ado-token", projects: ["Phoenix"], mapping: mappingFor("azure-devops", mapping) },
     ]);
-    expect(result.mapping).toBe(mapping);
+    // Each has its own mapping, with its tool's part and no other.
+    expect(Object.keys(of(result, "jira")!.mapping).sort()).toEqual(["jira", "jiraBoards"]);
+    expect(of(result, "azure-devops")!.mapping).toEqual({ azureDevOps: mapping.azureDevOps, jiraBoards: [] });
     expect(result.problems).toEqual([]);
   });
 
@@ -66,7 +69,7 @@ describe("what a sync reads with", () => {
 
   it("doesn't need the part of a tool that isn't connected, or of one that has no token to read with", () => {
     const { jira: _jira, ...withoutJira } = mapping;
-    expect(config({ ...adoOnly, mapping: withoutJira }).mapping.azureDevOps?.boards).toHaveLength(1);
+    expect(of(config({ ...adoOnly, mapping: withoutJira }), "azure-devops")?.mapping.azureDevOps?.boards).toHaveLength(1);
     const { token: _token, ...jiraWithoutToken } = full.jira!;
     expect(of(config({ ...full, jira: jiraWithoutToken, mapping: withoutJira }), "azure-devops")?.token).toBe("ado-token");
     expect(missingParts({ ...full, jira: jiraWithoutToken, mapping: withoutJira })).toEqual([]);
@@ -76,7 +79,7 @@ describe("what a sync reads with", () => {
     const { jira: _jira, ...withoutJira } = mapping;
     expect(missingParts({ ...full, mapping: withoutJira })).toEqual(["jira"]);
     expect(() => config({ ...full, mapping: withoutJira })).toThrow("Jira's fields aren't known yet: sluis hasn't looked in it yet. Fill them in on Settings, under Mapping.");
-    const looked = { at: "2030-01-01T00:00:00.000Z", storyPoints: [], sprint: [], rank: [], startDate: [], boards: [] };
+    const looked = { tool: "jira" as const, at: "2030-01-01T00:00:00.000Z", storyPoints: [], sprint: [], rank: [], startDate: [], boards: [] };
     expect(() => config({ ...full, mapping: withoutJira, mappingFound: { jira: { ...looked, problems: ["Read the field list: Jira refused the read token."] } } })).toThrow(
       "sluis looked and couldn't read what it needs: Read the field list: Jira refused the read token. Fill them in on Settings, under Mapping.",
     );
@@ -88,7 +91,7 @@ describe("what a sync reads with", () => {
   it("takes GitHub's Projects and its token, and needs nothing of the mapping for them (PLAN.md M34)", () => {
     const github = { projects: ["acme/1", "sam-lee/12"], token: "gh-token" };
     const result = config({ github, problems: [] });
-    expect(result.connections).toEqual([{ name: "github", title: "GitHub", tool: "github", token: "gh-token", projects: ["acme/1", "sam-lee/12"] }]);
+    expect(result.connections).toEqual([{ name: "github", title: "GitHub", tool: "github", token: "gh-token", projects: ["acme/1", "sam-lee/12"], mapping: { jiraBoards: [] } }]);
     expect(result.problems).toEqual([]);
     expect(missingParts({ github, problems: [] })).toEqual([]);
     // Without a token it's left out, as the others are, with why passed on.
@@ -137,8 +140,7 @@ describe("what the api writes with", () => {
   it("writes to each connected tool that has a write token", () => {
     const result = writerConfig(access);
     expect(of(result, "jira")).toMatchObject({ name: "jira", token: "jw" });
-    expect(of(result, "azure-devops")).toMatchObject({ name: "azureDevOps", token: "aw" });
-    expect(result.mapping).toBe(mapping);
+    expect(of(result, "azure-devops")).toMatchObject({ name: "azureDevOps", token: "aw", mapping: mappingFor("azure-devops", mapping) });
     expect(result.notes).toEqual([]);
   });
 
@@ -164,10 +166,23 @@ describe("what the api writes with", () => {
   });
 
   it("says a connection that can't be written to by what it's called, and writes to the others (M40)", () => {
-    const work: ConnectionAccess = { name: "work", title: "Work", tool: "jira", baseUrl: "http://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], token: "jw" };
-    const result = writerConfigOf({ connections: [work, ...accessOf({ azureDevOps: access.azureDevOps!, problems: [] }).connections], mapping, problems: [] });
+    const work: ConnectionAccess = { name: "work", title: "Work", tool: "jira", baseUrl: "http://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], token: "jw", mapping: mappingFor("jira", mapping) };
+    const result = writerConfigOf({ connections: [work, ...accessOf({ azureDevOps: access.azureDevOps!, mapping, problems: [] }).connections], problems: [] });
     expect(result.connections.map((one) => one.name)).toEqual(["azureDevOps"]);
     expect(result.notes).toEqual(["Work's address must start with https://, so the api doesn't write to Work. Change it in Settings, under Connections."]);
+  });
+
+  it("writes to two connections of a tool, each with its own mapping, and keeps the one whose mapping is missing read-only (M40)", () => {
+    const jira = accessOf({ jira: access.jira!, mapping, problems: [] }).connections[0] as ConnectionAccess<"jira">;
+    const other: ConnectionAccess = { ...jira, name: "work", title: "Work", baseUrl: "https://work.atlassian.net", token: "ww", mapping: { ...mappingFor("jira", mapping), jira: { ...mapping.jira!, sprintField: "customfield_10301" } } };
+    const unmapped: ConnectionAccess = { ...jira, name: "home", title: "Home", baseUrl: "https://home.atlassian.net", token: "hw", mapping: { jiraBoards: [] } };
+    const result = writerConfigOf({ connections: [jira, other, unmapped], problems: [] });
+    expect(result.connections.map((one) => [one.name, one.token, one.mapping.jira?.sprintField])).toEqual([
+      ["jira", "jw", "customfield_10020"],
+      ["work", "ww", "customfield_10301"],
+    ]);
+    expect(result.notes).toEqual([expect.stringMatching(/^Home has a write token, but it can't be changed from here yet\. Home's fields aren't known yet/)]);
+    expect(missingMappings({ connections: [jira, other, unmapped], problems: [] }).map((connection) => connection.name)).toEqual(["home"]);
   });
 
   it("takes no write token from the environment", () => {

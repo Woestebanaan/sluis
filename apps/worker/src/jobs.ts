@@ -6,7 +6,7 @@
  * These are plain functions, so they run the same from pg-boss, the CLI and tests.
  */
 import { placementPlan, type ToolReader } from "@planner/connectors";
-import { NOTIFY_MAX_AGE_MS, SOURCE_SLOT, spotNotifications, type NotifyJob, type SkippedItem, type Source, type SyncedItem, type SyncObservation, type VersionJob } from "@planner/core";
+import { NOTIFY_MAX_AGE_MS, spotNotifications, type NotifyJob, type SkippedItem, type Source, type SyncedItem, type SyncObservation, type VersionJob } from "@planner/core";
 import {
   countActiveItems,
   forgetUnseenFinished,
@@ -45,6 +45,8 @@ export interface JobDeps {
 
 export interface ProjectResult {
   source: Source;
+  /** The connection it's a project of, by its name: two of one tool can each have a project of this key (PLAN.md M40). */
+  connection: string;
   project: string;
   read: number;
   changed: number;
@@ -87,8 +89,8 @@ async function withProject<T>(connection: string, project: string, onBusy: () =>
   }
 }
 
-function emptyResult(source: Source, project: string): ProjectResult {
-  return { source, project, read: 0, changed: 0, removed: 0, forgotten: 0, ignored: 0, skipped: [], notifications: [] };
+function emptyResult(reader: Pick<ToolReader, "system" | "connection">, project: string): ProjectResult {
+  return { source: reader.system, connection: reader.connection, project, read: 0, changed: 0, removed: 0, forgotten: 0, ignored: 0, skipped: [], notifications: [] };
 }
 
 /** The items a read couldn't map, as one line for sync_state. Ids and field names only. */
@@ -147,7 +149,7 @@ async function readInto(
 ): Promise<ProjectResult & { cursor: Date | null }> {
   const { onItem } = options;
   const now = deps.now ?? (() => new Date());
-  const result = { ...emptyResult(reader.system, project), cursor: null as Date | null };
+  const result = { ...emptyResult(reader, project), cursor: null as Date | null };
   let latest: number | undefined;
   let queriedAt: number | undefined;
 
@@ -221,7 +223,7 @@ async function syncProjects(deps: JobDeps, job: "poll" | "full"): Promise<Projec
         await withProject<ProjectResult>(
           reader.connection,
           project,
-          () => ({ ...emptyResult(reader.system, project), busy: true }),
+          () => ({ ...emptyResult(reader, project), busy: true }),
           async () => {
             const state = await readSyncState(deps.db, reader.connection, project);
             const since = !full && state?.cursor ? new Date(state.cursor) : null;
@@ -254,7 +256,7 @@ async function syncProjects(deps: JobDeps, job: "poll" | "full"): Promise<Projec
               const message = safeErrorText(error);
               // A poll that failed still ran; a full sync that failed keeps when the last one ran.
               await saveSyncState(deps.db, { source: reader.system, connection: reader.connection }, project, { ...(full ? {} : { lastPollAt: now() }), lastError: message });
-              return { ...emptyResult(reader.system, project), error: message, notifications: spotted };
+              return { ...emptyResult(reader, project), error: message, notifications: spotted };
             }
           },
         ),
@@ -357,14 +359,14 @@ export async function detectMe(deps: Pick<JobDeps, "db" | "readers" | "now">, op
   const now = (deps.now ?? (() => new Date()))();
   const before = (await readFound(deps.db)).me;
   let changed = false;
-  for (const system of new Set(deps.readers.map((reader) => reader.system))) {
-    const known = before[SOURCE_SLOT[system]];
+  // Each connection is asked: another site's token is another account's.
+  for (const reader of deps.readers) {
+    const known = Object.hasOwn(before, reader.connection) ? before[reader.connection] : undefined;
     if (options.onlyNeverAsked && known !== undefined) continue;
-    const reader = deps.readers.find((candidate) => candidate.system === system);
-    const person = await reader?.whoAmI().catch(() => undefined);
-    if (person) await upsertPeople(deps.db, [person]);
+    const person = await reader.whoAmI().catch(() => undefined);
+    if (person) await upsertPeople(deps.db, [person], { source: reader.system, connection: reader.connection });
     if ((person?.id ?? null) === known) continue;
-    await saveDetectedMe(deps.db, system, person?.id ?? null, now);
+    await saveDetectedMe(deps.db, reader.connection, person?.id ?? null, now);
     changed = true;
   }
   return changed;

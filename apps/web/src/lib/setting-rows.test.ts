@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, OWN_CONNECTIONS, SETTINGS_TO_START as SETTINGS, type SettingId, type SettingsView } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, settingOf, textOf, valuesOf, valueWords, waitingSettings, whyAsked, everyLineOf, isRow, listOf, settingOfId, toolsToAdd } from "./setting-rows";
+import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, settingOf, textOf, valuesOf, valueWords, waitingSettings, whyAsked, everyLineOf, isRow, listOf, settingOfId } from "./setting-rows";
 
 
 /** Every setting of a new sluis: each tool's connection under its own name. */
@@ -256,14 +256,6 @@ describe("what the page lists", () => {
     expect(mappingSettings("github", SETTINGS)).toEqual(["mapping.github.kinds", "mapping.github.statuses"]);
     // None has another's, and every mapping setting is one tool's.
     expect([...mappingSettings("azureDevOps", SETTINGS), ...mappingSettings("github", SETTINGS), ...mappingSettings("jira", SETTINGS)]).toEqual(SETTING_IDS.filter((id) => id.startsWith("mapping.")));
-  });
-
-  it("offers a new connection only for a tool that has none in the file: sluis reads one of a tool for now (M40)", () => {
-    expect(toolsToAdd(viewOf())).toEqual(["azure-devops", "github", "jira"]);
-    // A tool's own connection with a line in the file is one; so is one of my own, also while it waits for my yes.
-    expect(toolsToAdd(viewOf({ lineNumbers: { "connections.jira.address": 3 } }))).toEqual(["azure-devops", "github"]);
-    const work = { name: "work", tool: "github", title: "work" } as const;
-    expect(toolsToAdd(viewOf({ connections: [...OWN_CONNECTIONS.filter((one) => one.tool !== "github"), work], lineNumbers: { "connections.work.tool": 3 }, held: { "connections.work.tool": "github" } }))).toEqual(["azure-devops", "jira"]);
   });
 
   it("has a connection under a name of my own with its tool's settings, called what the connection is (M40)", () => {

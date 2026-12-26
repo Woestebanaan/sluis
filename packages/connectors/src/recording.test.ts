@@ -82,7 +82,7 @@ const mapping = {
 const fetchOf = (tool: FixtureFile, base: string): FetchLike => createReplayFetch(tool.exchanges, base);
 
 /** Jira's connection as the recorder is handed it: under the tool's own name. */
-const JIRA = { ...ownConnection("jira"), baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"] };
+const JIRA = { ...ownConnection("jira"), baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"], mapping: { jiraBoards: [] } };
 
 describe("recording", () => {
   let dir: string;
@@ -96,7 +96,7 @@ describe("recording", () => {
       recordJira(JIRA, mapping, fetchOf(jiraTool, JIRA_BASE), dir),
     ).resolves.toBe(true);
     await expect(
-      recordAdo({ ...ownConnection("azure-devops"), org: "contoso-labs", token: ADO_PAT, projects: ["Contoso Web"] }, mapping, fetchOf(adoTool, ADO_BASE), dir),
+      recordAdo({ ...ownConnection("azure-devops"), org: "contoso-labs", token: ADO_PAT, projects: ["Contoso Web"], mapping: { jiraBoards: [] } }, mapping, fetchOf(adoTool, ADO_BASE), dir),
     ).resolves.toBe(true);
     jiraText = readFileSync(join(dir, "jira.json"), "utf8");
     adoText = readFileSync(join(dir, "azure-devops.json"), "utf8");

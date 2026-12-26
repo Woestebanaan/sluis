@@ -246,7 +246,7 @@ function personOf(user: z.output<typeof userSchema>): PersonSighting {
   return {
     id: email || `jira-account:${user.accountId}`,
     name: user.displayName ?? user.accountId,
-    jiraAccountId: user.accountId,
+    account: user.accountId,
   };
 }
 

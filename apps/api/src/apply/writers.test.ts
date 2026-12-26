@@ -51,12 +51,12 @@ describe("the writers follow the settings", () => {
     await saveToken();
     await follow();
     // A write token alone isn't enough: the writer needs the tool's fields.
-    expect(writers["azure-devops"]).toBeUndefined();
+    expect(writers.azureDevOps).toBeUndefined();
     expect(said.join("\n")).toMatch(/Azure DevOps has a write token, but it can't be changed from here yet/);
 
     settings.set(mapping);
     await follow();
-    expect(writers["azure-devops"]).toBeDefined();
+    expect(writers.azureDevOps).toBeDefined();
     expect(writers.jira).toBeUndefined();
     expect(said.at(-1)).toBe("Changes go to: Azure DevOps.");
 
@@ -78,8 +78,29 @@ describe("the writers follow the settings", () => {
 
     await saveToken("ops.write");
     await follow();
-    expect(writers["azure-devops"]).toBeDefined();
+    expect(writers.ops?.system).toBe("azure-devops");
+    expect(Object.keys(writers)).toEqual(["ops"]);
     expect(said.at(-1)).toBe("Changes go to: Ops.");
+  });
+
+  it("builds a writer for each connection of one tool, each from its own write token and mapping (several of one tool)", async () => {
+    const { writers, follow } = following();
+    settings.set({ ...ado, ...mapping, "connections.ops.tool": "azure-devops", "connections.ops.title": "Ops", "connections.ops.organization": "other", "connections.ops.projects": ["Griffin"], "mapping.ops.storyPointsField": "Custom.Size" });
+    await saveToken();
+    await follow();
+    // The first has its token; the second says what it needs, and is read-only until then.
+    expect(Object.keys(writers)).toEqual(["azureDevOps"]);
+    expect(said.join("\n")).toMatch(/Ops has no write token, so its items are read-only here\. Save one in Settings, under Secrets, as ops\.write, for changing/);
+    await saveToken("ops.write");
+    await follow();
+    expect(Object.keys(writers).sort()).toEqual(["azureDevOps", "ops"]);
+    expect(writers.ops).not.toBe(writers.azureDevOps);
+    expect(said.at(-1)).toBe("Changes go to: Azure DevOps, Ops.");
+    // One taken out leaves the other with its writer.
+    settings.set({ "connections.ops.organization": undefined });
+    await follow();
+    expect(Object.keys(writers)).toEqual(["azureDevOps"]);
+    expect(said.at(-1)).toBe("Changes go to: Azure DevOps.");
   });
 
   it("builds GitHub's writer from its Projects and a write token alone: its mapping has its answers without a look (PLAN.md M34)", async () => {
@@ -107,7 +128,7 @@ describe("the writers follow the settings", () => {
     // The name the setting had to start with is saved too, and isn't the one that counts.
     await saveToken("work.ado.write");
     await follow();
-    expect(writers["azure-devops"]).toBeDefined();
+    expect(writers.azureDevOps).toBeDefined();
 
     await removeNamedSecret(db, "work.ado.write", NOW);
     await saveToken("azure-devops.write");
@@ -131,7 +152,7 @@ describe("the writers follow the settings", () => {
     settings.set({ ...ado, ...mapping });
     await saveToken();
     await Promise.all([follow(), follow(), follow()]);
-    expect(writers["azure-devops"]).toBeDefined();
+    expect(writers.azureDevOps).toBeDefined();
     expect(said).toEqual(["Changes go to: Azure DevOps."]);
   });
 

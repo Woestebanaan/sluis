@@ -28,6 +28,7 @@
  * memory says they may ask first, the question they ask goes to the agent's sidebar, and what
  * the chat agent writes from my answer opens in the same places (lib/ask-agent.tsx).
  */
+import { projectChoices, projectChoiceOf } from "@/lib/new-item";
 import { displayIdOf, END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, TOOLS, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
 import { Loader2, Pencil, Undo2 } from "lucide-react";
@@ -54,7 +55,7 @@ import { useFieldAgent, useFieldAgentOn, useMeta } from "@/lib/queries";
 import { useSendKeys } from "@/lib/shortcuts";
 import { useFilterByTag } from "@/lib/tags";
 import { labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
-import { useTellsToolsApart } from "@/lib/tools-in-use";
+import { useConnectionTitle, useTellsToolsApart } from "@/lib/tools-in-use";
 
 /** Radix's Select can't hold an empty value, so "none" gets a name of its own. */
 const NONE = "__none";
@@ -527,9 +528,9 @@ export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
   const tool = SOURCE_LABELS[system];
   // A drafted type brings its own states; the tool's state stays a choice only while the type does.
   const retyped = drafted.source.type !== item.source.type;
-  const states = statesOf(meta, system, item.source.project, drafted.source.type);
-  const people = assignablePeople(meta, system);
-  const sprints = sprintsFor(meta, system, item.source.project);
+  const states = statesOf(meta, item.source, drafted.source.type);
+  const people = assignablePeople(meta, item.source);
+  const sprints = sprintsFor(meta, item.source);
   // The values the item has now, in the tool and in its drafts, stay in each list even when the sync doesn't offer them.
   const stateNames = [...new Set([drafted.source.state, ...(retyped ? [] : [item.source.state]), ...states.map((s) => s.name)].filter(Boolean))];
   const known = (list: { id: string; name: string }[], ...extra: ({ id: string; name: string } | undefined)[]) => {
@@ -557,17 +558,26 @@ export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
   const { setTarget } = fields;
   // Whose the item is goes unsaid, and unasked of a new one, while one tool is in use (PLAN.md M40, part 2).
   const tellsApart = useTellsToolsApart();
+  // And which connection of its tool, while the tool has more than one: two sites each have a SHOP-14.
+  const connection = useConnectionTitle(item);
   const tools = [...new Set((meta?.projects ?? []).map((project) => project.source))];
-  const projects = (meta?.projects ?? []).filter((project) => project.source === system).map((project) => project.key);
-  const types = typesOf(meta, system, item.source.project).map((type) => type.name);
+  // A project is one connection's: two of a tool can each have one of a key, so a choice says both.
+  const projects = projectChoices(meta, system);
+  const projectNow = projectChoiceOf(meta, item.source);
+  const projectsShown = projects.some((one) => one.value === projectNow) ? projects : [{ value: projectNow, label: item.source.project }, ...projects];
+  const chooseProject = async (value: string) => {
+    const chosen = projects.find((one) => one.value === value);
+    return chosen && setTarget ? setTarget({ project: chosen.project, connection: chosen.connection }) : false;
+  };
+  const types = typesOf(meta, item.source).map((type) => type.name);
   const withCurrent = (list: string[], current: string) => (list.includes(current) ? list : [current, ...list]);
   // A new type for an item in its tool goes with a state of that type: the one it has, when the type has it too.
   const retype = (type: string) => {
-    const state = stateForNewType(statesOf(meta, system, item.source.project, type), { state: drafted.source.state, status: drafted.status });
+    const state = stateForNewType(statesOf(meta, item.source, type), { state: drafted.source.state, status: drafted.status });
     return fields.set({ type, ...(state ? { state } : {}) });
   };
   // Keep on the type: the drafted state goes too when the tool's type doesn't have it.
-  const toolStates = statesOf(meta, system, item.source.project, item.source.type);
+  const toolStates = statesOf(meta, item.source, item.source.type);
   const keepWithType: FieldName[] = fields.byField.has("state") && toolStates.length > 0 && !toolStates.some((s) => s.name === drafted.source.state) ? ["state"] : [];
 
   return (
@@ -585,7 +595,7 @@ export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
             </Field>
           )}
           <Field label="Project">
-            <ChoiceField label="Project" value={item.source.project} options={withCurrent(projects, item.source.project).map((key) => ({ value: key, label: key }))} onChoose={(project) => setTarget({ project })} />
+            <ChoiceField label="Project" value={projectNow} options={projectsShown.map(({ value, label }) => ({ value, label }))} onChoose={chooseProject} />
           </Field>
           {/* A draft item's type has its agent too: Use moves the draft to that type, as choosing it does. */}
           <Field label="Type" field="type" fields={fields}>
@@ -595,6 +605,7 @@ export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
       ) : (
         <>
           {tellsApart && <Field label="Tool">{tool}</Field>}
+          {connection && <Field label="Connection">{connection}</Field>}
           <Field label="Project">{item.source.project}</Field>
           <Field label="Type" field="type" fields={fields} keepAlso={keepWithType}>
             <ChoiceField

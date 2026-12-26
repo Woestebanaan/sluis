@@ -1,8 +1,8 @@
 /**
  * What the readers and the writers are built from: the connections, a reader and a writer for
- * each (PLAN.md M40). Which tool, which projects, which token and the mapping all come from the
- * Settings page (ToolAccess, read by packages/db/src/settings.ts; PLAN.md milestone 24, and
- * core's mapping.ts for the mapping). The environment only says how the process runs: live or
+ * each (PLAN.md M40). Which tool, which projects, which token and the mapping, each connection's
+ * own, all come from the Settings page (ToolAccess, read by packages/db/src/settings.ts; PLAN.md
+ * milestone 24, and core's mapping.ts for the mapping). The environment only says how the process runs: live or
  * on fixtures, how long finished work is kept.
  */
 import {
@@ -10,14 +10,14 @@ import {
   adoMappingSchema,
   githubConnectionSchema,
   jiraMappingSchema,
-  mappingSchema,
+  MAPPING_PART_TOOL,
   missingMapping,
-  NO_MAPPING,
+  SETTINGS_MAPPING,
   SETTINGS_CONNECTIONS,
   SOURCE_SLOT,
-  sourceSchema,
   type Connected,
   type ConnectionAccess,
+  type ConnectionPlace,
   type Mapping,
   type MappingPart,
   type Source,
@@ -27,10 +27,10 @@ import { z } from "zod";
 
 export { mappingSchema, type AdoMapping, type JiraMapping, type Mapping } from "@planner/core";
 
-/** A tool's part of the mapping, for a tool that's connected. liveConfig has already checked it's there. */
+/** A tool's part of a connection's mapping, for one that's connected. liveConfig has already checked it's there. */
 export function mappingSection<S extends MappingPart>(mapping: Mapping, section: S): NonNullable<Mapping[S]> {
   const value = mapping[section];
-  if (!value) throw new Error(missingMapping(section, undefined));
+  if (!value) throw new Error(`${MAPPING_PART_TOOL[section]}'s fields aren't known yet. Fill them in on ${SETTINGS_MAPPING}.`);
   return value as NonNullable<Mapping[S]>;
 }
 
@@ -57,23 +57,20 @@ const JIRA_PROJECT_KEY = /^[A-Za-z][A-Za-z0-9_]*$/;
 /** What the sync says when no tool is connected. Not an error: a new installation starts like this. */
 const NOTHING_CONNECTED = `Nothing is connected yet, so there's nothing to read. Add ${ANY_TOOL} in ${SETTINGS_CONNECTIONS}.`;
 
-/** A connection with the token it's read or changed with. */
-export type ReadyConnection<Tool extends Source = Source> = Connected<Tool> & { token: string };
+/** A connection with the token it's read or changed with, and its own mapping. */
+export type ReadyConnection<Tool extends Source = Source> = ConnectionAccess<Tool> & { token: string };
 
-/** A connection's name, where it is and its token, as its tool's reader and writer take them: without what it's called. */
-export const placeOf = <Tool extends Source>({ name, title: _title, tool: _tool, ...place }: ReadyConnection<Tool>) => ({ connection: name, ...place });
+/** A connection's name, where it is and its token, as its tool's reader and writer take them: without what it's called, its mapping and what was found in it. */
+export const placeOf = <Tool extends Source>({ name, title: _title, tool: _tool, mapping: _mapping, found: _found, ...place }: ReadyConnection<Tool>) => ({ connection: name, ...place }) as unknown as { connection: string; token: string } & ConnectionPlace[Tool];
 
 export interface LiveConfig {
-  /** The connections that are read: those with a read token. */
+  /** The connections that are read: those with a read token, each with its own mapping. */
   connections: ReadyConnection[];
-  mapping: Mapping;
   /** Days a finished item keeps being synced. Undefined: all of them. */
   doneDays?: number;
   /** Why a connection isn't read, or that none is connected. The sync's run says so. */
   problems: string[];
 }
-
-const PARTS: readonly MappingPart[] = sourceSchema.options.map((tool) => SOURCE_SLOT[tool]);
 
 /**
  * The parts of the mapping a tool can't be read without, each with a stand-in to look with while
@@ -90,11 +87,15 @@ const STAND_IN: { [Part in MappingPart]: (() => NonNullable<Mapping[Part]>) | un
 /** A connection with its token, when it has one. */
 const ready = (connection: ConnectionAccess): ReadyConnection[] => (connection.token ? [{ ...connection, token: connection.token }] : []);
 
-/** The parts of the mapping that tools with a token need and don't have. A tool without a token is left out anyway. */
-export function missingParts(access: ToolAccess): MappingPart[] {
-  const mapping = access.mapping ?? NO_MAPPING;
-  const withToken = new Set(access.connections.flatMap(ready).map((connection) => SOURCE_SLOT[connection.tool]));
-  return PARTS.filter((part) => STAND_IN[part] && withToken.has(part) && !mapping[part]);
+/** Whether a connection lacks the part of the mapping its tool can't be read without. */
+const lacksItsPart = (connection: ConnectionAccess): boolean => {
+  const part = SOURCE_SLOT[connection.tool];
+  return STAND_IN[part] !== undefined && !connection.mapping[part];
+};
+
+/** The connections with a token whose mapping lacks the part their tool needs. One without a token is left out anyway. */
+export function missingMappings(access: ToolAccess): ConnectionAccess[] {
+  return access.connections.filter((connection) => connection.token && lacksItsPart(connection));
 }
 
 /**
@@ -117,35 +118,38 @@ function placeProblems(connection: Connected): string[] {
   }
 }
 
-/** The mapping with a stand-in for each part it lacks, to look with: `findMapping`, and `pnpm sync:check`. */
-export function withStandIns(mapping: Mapping): Mapping {
-  const standIns = PARTS.flatMap((part) => {
-    const standIn = STAND_IN[part];
-    return mapping[part] || !standIn ? [] : [[part, standIn()]];
-  });
-  return { ...mapping, ...Object.fromEntries(standIns) };
+/** Each connection's mapping with a stand-in for the part it lacks, to look with: `findMapping`, and `pnpm sync:check`. */
+export function withStandIns(access: ToolAccess): ToolAccess {
+  return {
+    ...access,
+    connections: access.connections.map((connection) => {
+      const part = SOURCE_SLOT[connection.tool];
+      const standIn = STAND_IN[part];
+      return connection.mapping[part] || !standIn ? connection : ({ ...connection, mapping: { ...connection.mapping, [part]: standIn() } } as ConnectionAccess);
+    }),
+  };
 }
 
 /**
- * What a live sync reads with: the connections, their read tokens and the mapping, all from
- * Settings. A tool without a token it can use is left out, with why in `problems`. A mapping
- * that lacks the part of a tool that would be read throws: nothing would be read right.
+ * What a live sync reads with: the connections, their read tokens and each one's mapping, all
+ * from Settings. One without a token it can use is left out, with why in `problems`. A
+ * connection that would be read and lacks its tool's part of the mapping throws: nothing would
+ * be read right.
  *
  * The address and the project keys were checked when they were saved; they're checked again
  * here, because a key goes into JQL and a token must never travel in the clear.
  */
 export function liveConfig(access: ToolAccess, env: ReaderEnv): LiveConfig {
   const doneDays = env.SYNC_DONE_DAYS === "all" ? {} : { doneDays: env.SYNC_DONE_DAYS };
-  if (access.connections.length === 0) return { connections: [], mapping: mappingSchema.parse({}), ...doneDays, problems: [NOTHING_CONNECTED] };
+  if (access.connections.length === 0) return { connections: [], ...doneDays, problems: [NOTHING_CONNECTED] };
 
   const problems = access.connections.flatMap(placeProblems).map((problem) => `${problem} Change it in ${SETTINGS_CONNECTIONS}.`);
   if (problems.length > 0) throw new Error(`The connections can't be used as they are:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
 
-  const mapping = access.mapping ?? NO_MAPPING;
-  const missing = missingParts(access);
-  if (missing.length > 0) throw new Error(missing.map((part) => missingMapping(part, access.mappingFound)).join("\n"));
+  const missing = missingMappings(access);
+  if (missing.length > 0) throw new Error(missing.map((connection) => missingMapping(connection, connection.found)).join("\n"));
 
-  return { connections: access.connections.flatMap(ready), mapping, ...doneDays, problems: [...access.problems] };
+  return { connections: access.connections.flatMap(ready), ...doneDays, problems: [...access.problems] };
 }
 
 /** What the api's writers take from the environment. The write tokens come from Settings, and only the api can open them. */
@@ -156,33 +160,29 @@ export const writerEnvSchema = z.object({
 export interface WriterConfig {
   /** The connections the api can change: those with a write token, and their tool's part of the mapping where it needs one. */
   connections: ReadyConnection[];
-  mapping?: Mapping;
   /** Why a connection can't be written to, for the api's log. Not having a write token is a choice, not an error. */
   notes: string[];
 }
 
 /**
- * Which tools the api can change: those connected in Settings with a write token it can open.
- * Never throws: without a tool's write token the app still reads everything, and editing that
- * tool's items says what's missing.
+ * Which connections the api can change: those connected in Settings with a write token it can
+ * open. Never throws: without a connection's write token the app still reads everything, and
+ * editing its items says what's missing.
  */
 export function writerConfig(access: ToolAccess): WriterConfig {
   const notes = [...access.problems];
-  const withToken = access.connections.flatMap(ready);
-  const mapping = withToken.length > 0 ? (access.mapping ?? NO_MAPPING) : undefined;
-  const connections = withToken.filter((connection) => {
+  const connections = access.connections.flatMap(ready).filter((connection) => {
     const [wrong] = placeProblems(connection);
     if (wrong) {
       notes.push(`${wrong.slice(0, -1)}, so the api doesn't write to ${connection.title}. Change it in ${SETTINGS_CONNECTIONS}.`);
       return false;
     }
     // A tool whose part of the mapping has an answer for everything left out is never missing one (STAND_IN).
-    const part = SOURCE_SLOT[connection.tool];
-    if (STAND_IN[part] && !mapping?.[part]) {
-      notes.push(`${connection.title} has a write token, but it can't be changed from here yet. ${missingMapping(part, access.mappingFound)}`);
+    if (lacksItsPart(connection)) {
+      notes.push(`${connection.title} has a write token, but it can't be changed from here yet. ${missingMapping(connection, connection.found)}`);
       return false;
     }
     return true;
   });
-  return { connections, ...(mapping ? { mapping } : {}), notes };
+  return { connections, notes };
 }

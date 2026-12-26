@@ -792,19 +792,20 @@ test.describe("settings.jsonc and the page", () => {
     expect(await fileLines(request)).toEqual(others);
   });
 
-  test("Add connection adds one under a name of my own for a tool that has none, and it's in use at once: I added it here (M40)", async ({ page, request }) => {
+  test("Add connection adds one under a name of my own, of any tool, and it's in use at once: I added it here (M40)", async ({ page, request }) => {
     const before = await fileLines(request);
     const box = (name: string) => connections(page).getByRole("region", { name, exact: true });
     await page.goto("/settings");
     await expect(box("GitHub")).toContainText("Not connected");
     await page.getByRole("button", { name: "Add connection" }).click();
     const dialog = page.getByRole("dialog", { name: "A new connection" });
-    // Jira and Azure DevOps have a connection, so only GitHub can get one, and it's picked.
-    await expect(dialog.getByRole("radio")).toHaveText(["GitHub"]);
-    await expect(dialog.getByRole("radio", { name: "GitHub" })).toBeChecked();
-    await expect(dialog).toContainText("Azure DevOps and Jira have a connection already, and sluis reads one connection of a tool for now.");
+    // Every tool is offered, also one that has a connection: several of a tool are read side by side. None is picked.
+    await expect(dialog.getByRole("radio")).toHaveCount(3);
+    for (const tool of ["Jira", "Azure DevOps", "GitHub"]) await expect(dialog.getByRole("radio", { name: tool, exact: true })).not.toBeChecked();
+    await expect(dialog).toContainText("A tool can have several, each to another site, organization or account.");
     const add = dialog.getByRole("button", { name: "Add connection" });
     await expect(add).toBeDisabled();
+    await dialog.getByRole("radio", { name: "GitHub", exact: true }).click();
 
     // The name is checked as it's typed: what one looks like, a tool's own, and one that's taken.
     const name = dialog.getByLabel("Name");
@@ -836,30 +837,60 @@ test.describe("settings.jsonc and the page", () => {
     await projects.press("Enter");
     await expect(box("Side projects")).toContainText("Project acme/1. Nothing can be read until the secret its read token names is saved.");
     await expect(row(page, "connections.side.readToken")).toContainText("side.read");
-
-    // Now every tool has one, and the form says so.
-    await page.getByRole("button", { name: "Add connection" }).click();
-    await expect(dialog).toContainText("Azure DevOps, GitHub and Jira each have a connection, and sluis reads one connection of a tool for now.");
-    await expect(dialog.getByLabel("Name")).toHaveCount(0);
   });
 
-  test("a second connection of a tool written in the file is said, and isn't read (M40)", async ({ page, request }) => {
+  test("Add connection adds a second one of a tool beside the first, and refuses it the first's site (M40, choice 4)", async ({ page, request }) => {
+    const before = await fileLines(request);
+    const box = (name: string) => connections(page).getByRole("region", { name, exact: true });
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Add connection" }).click();
+    const dialog = page.getByRole("dialog", { name: "A new connection" });
+    await dialog.getByRole("radio", { name: "Jira", exact: true }).click();
+    await dialog.getByLabel("Name").fill("work");
+    await dialog.getByLabel("Shown as").fill("Work");
+    await dialog.getByRole("button", { name: "Add connection" }).click();
+    await expect(dialog).toHaveCount(0);
+    // Both are there, each with its own rows.
+    await expect(box("Work").getByText("Jira", { exact: true })).toBeVisible();
+    await expect(box("Jira")).toContainText("Project SHOP.");
+
+    // The site Jira's own connection is of is refused, in words, and nothing is written.
+    const address = control(page, "Work's address");
+    await address.fill("https://example.atlassian.net/");
+    await address.press("Enter");
+    await expect(row(page, "connections.work.address").getByRole("alert")).toContainText("Jira is a connection to this site already, and one site is read once. Add the project to Jira instead.");
+    expect(await fileLines(request)).toEqual({ ...before, "connections.work.tool": "jira", "connections.work.title": "Work" });
+
+    // Another site is taken, and Jira's own stays as it was.
+    await address.fill("https://work.atlassian.net");
+    await address.press("Enter");
+    await expect(row(page, "connections.work.address").getByRole("alert")).toHaveCount(0);
+    await expect.poll(async () => (await fileLines(request))["connections.work.address"]).toBe("https://work.atlassian.net");
+    expect((await inUse(request))["connections.jira.address"]).toBe("https://example.atlassian.net");
+  });
+
+  test("a second connection of a tool written in the file is read beside the first, and one to the first's site isn't, in words (M40)", async ({ page, request }) => {
     const before = await fileLines(request);
     await openListening(page, "/settings");
-    await writeFile(request, { ...before, "connections.home.tool": "jira", "connections.home.projects": ["HOME"] });
+    await writeFile(request, { ...before, "connections.home.tool": "jira", "connections.home.address": "https://home.atlassian.net", "connections.home.projects": ["HOME"] });
     const home = connections(page).getByRole("region", { name: "home", exact: true });
-    // Without a title of its own it's called by its name.
+    // Without a title of its own it's called by its name. Its lines wait for my yes, as any the file brings do.
     await expect(connections(page).getByRole("region", { name: "Jira", exact: true })).toContainText("Project SHOP.");
-    await expect(home).toContainText("Not read");
-    await expect(home).toContainText("sluis reads one connection of Jira for now, and that's Jira. Remove one of the two.");
-    // My yes to its tool doesn't make it read: Jira's own is.
-    await waitingFor(page, "home: tool").getByRole("button", { name: "Use it" }).click();
+    for (const line of await waiting(page).getByRole("button", { name: "Use it" }).all()) await line.click();
     await expect(waiting(page)).toHaveCount(0);
-    await expect(wrong(page)).toContainText("Jira has two connections, jira and home, and sluis reads one of a tool for now: jira. home's lines are kept and not used. Take one of the two out of settings.jsonc.");
-    await expect(home).toContainText("Not read");
-    await expect(page.getByRole("region", { name: "home mapping", exact: true })).toHaveCount(0);
-    // Nothing of the app took it for Jira's.
+    // It's a connection of its own beside Jira's: nothing is wrong with it, and it has its own mapping.
+    await expect(wrong(page)).toHaveCount(0);
+    await expect(home).not.toContainText("Not read");
+    await expect(home).toContainText("Project HOME.");
+    expect((await inUse(request))["connections.home.projects"]).toEqual(["HOME"]);
     expect((await inUse(request))["connections.jira.projects"]).toEqual(["SHOP"]);
+
+    // The same site as Jira's own, written by hand: said among the file's problems, and the first of the two is read.
+    await writeFile(request, { ...before, "connections.home.tool": "jira", "connections.home.address": "https://example.atlassian.net", "connections.home.projects": ["HOME"] });
+    for (const line of await waiting(page).getByRole("button", { name: "Use it" }).all()) await line.click();
+    await expect(wrong(page)).toContainText("home (home) is of the same site as Jira (jira): https://example.atlassian.net. One site is read once, so home isn't read. Give it another site, or take it out in Settings, under Connections.");
+    await expect(home).toContainText("Not read");
+    await expect(home).toContainText("Jira is a connection to this site already, and one site is read once. Add the project to Jira instead.");
   });
 
   test("a list that waits shows only what differs, and both whole when I ask", async ({ page, request }) => {

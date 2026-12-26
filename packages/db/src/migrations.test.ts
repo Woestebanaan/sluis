@@ -37,6 +37,7 @@ describe("migrations on an empty database", () => {
       "mcp_calls",
       "memory_changes",
       "people",
+      "person_accounts",
       "placements",
       "relations",
       "settings_proposals",

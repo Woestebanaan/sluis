@@ -59,7 +59,7 @@ import { hierarchyOptions } from "@/lib/editing";
 import { useItemDrafts, type ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, safeUrl, shortDate } from "@/lib/format";
 import { labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
-import { useTellsToolsApart } from "@/lib/tools-in-use";
+import { useConnectionTitle, useTellsToolsApart } from "@/lib/tools-in-use";
 
 function Field({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
@@ -76,9 +76,12 @@ function Fields({ item, drafted = false, className }: { item: WorkItem; drafted?
   const tool = SOURCE_LABELS[item.source.system];
   // Whose the item is goes unsaid while one tool is in use (PLAN.md M40, part 2).
   const tellsApart = useTellsToolsApart();
+  // And which connection of its tool, while the tool has more than one: two sites each have a SHOP-14.
+  const connection = useConnectionTitle(item);
   return (
     <dl className={cn("grid grid-cols-2 gap-3", className)}>
       {tellsApart && <Field label="Tool">{tool}</Field>}
+      {connection && <Field label="Connection">{connection}</Field>}
       <Field label="Project">{item.source.project}</Field>
       <Field label="Type">
         <span className="flex items-center gap-1.5">

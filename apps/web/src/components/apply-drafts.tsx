@@ -33,7 +33,7 @@ function useApplyDrafts(item: WorkItem, drafts: readonly DraftRow[]) {
   const change = useChange();
   const waiting = useMemo(() => waitingDrafts(drafts), [drafts]);
   const tool = SOURCE_LABELS[item.source.system];
-  const writable = canWrite(meta, item.source.system);
+  const writable = canWrite(meta, item);
   const one = waiting.length === 1;
 
   const applyAll = () =>
@@ -62,7 +62,7 @@ function useApplyDrafts(item: WorkItem, drafts: readonly DraftRow[]) {
     });
 
   /** Why Apply is off, or what it does: its title. */
-  const applyTitle = writable ? `Apply ${one ? "the draft" : `all ${waiting.length} drafts, oldest first`}: this changes ${tool}` : NOT_WRITABLE(item.source.system);
+  const applyTitle = writable ? `Apply ${one ? "the draft" : `all ${waiting.length} drafts, oldest first`}: this changes ${tool}` : NOT_WRITABLE(meta, item);
   return { waiting, one, tool, writable, change, applyAll, discardAll, applyTitle };
 }
 
@@ -110,5 +110,5 @@ export function DraftsProblem({ item, drafts, onShowEach }: { item: WorkItem; dr
       </p>
     );
   }
-  return canWrite(meta, item.source.system) ? null : <p className="text-xs text-muted-foreground">{NOT_WRITABLE(item.source.system)}</p>;
+  return canWrite(meta, item) ? null : <p className="text-xs text-muted-foreground">{NOT_WRITABLE(meta, item)}</p>;
 }

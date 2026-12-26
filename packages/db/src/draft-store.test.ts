@@ -13,7 +13,7 @@ import {
 import { readDrafts } from "./drafts";
 import { drafts } from "./schema";
 import { seedSampleData } from "./seed";
-import { upsertSyncedItems } from "./sync";
+import { saveSyncState, saveTypes, upsertSyncedItems } from "./sync";
 import { createTestDb } from "./test-support";
 import { readBoard } from "./board";
 
@@ -155,6 +155,36 @@ describe("saveDrafts", () => {
     }
     const mine = await saveDrafts(db(), { author: "me", batchId: "bat_turn", drafts: [{ op: { kind: "update", itemId: shop14.id, fields: { title: "z" } } }] }, clock);
     expect(mine.ok).toBe(false);
+  });
+});
+
+describe("a new item's connection (M40)", () => {
+  const create = (target: { project: string; connection?: string }) => ({ kind: "create" as const, tempId: "new:1", target: { system: "jira" as const, type: "Story", ...target }, fields: { title: "x" } });
+  const targetOf = (saved: Awaited<ReturnType<typeof saveDrafts>>) => (saved.ok && saved.drafts[0]?.op.kind === "create" ? saved.drafts[0].op.target : saved);
+  /** A second Jira site, with one project of its own and one whose key the first has too. */
+  const withWork = async () => {
+    for (const project of ["OPS", "SHOP"]) {
+      await saveSyncState(db(), { source: "jira", connection: "work" }, project, { lastPollAt: new Date("2026-11-08T11:00:00Z") });
+      await saveTypes(db(), "work", [{ source: "jira", project, name: "Story", kind: "story", states: [{ name: "To Do", category: "todo" }] }]);
+    }
+  };
+
+  it("is written into its target where one connection of its tool has that project", async () => {
+    await withWork();
+    expect(targetOf(await saveDrafts(db(), { author: "agent", drafts: [{ op: create({ project: "OPS" }) }] }, clock))).toEqual({ system: "jira", project: "OPS", type: "Story", connection: "work" });
+  });
+
+  it("has to be said where two connections have a project of that key, and is kept as said", async () => {
+    await withWork();
+    const unsaid = await saveDrafts(db(), { author: "agent", drafts: [{ op: create({ project: "SHOP" }) }] }, clock);
+    expect(unsaid).toEqual({ ok: false, problems: [{ index: 0, message: expect.stringMatching(/each have a Jira project "SHOP"\. Say which connection the new item goes to, in its target\.$/) }] });
+    expect(targetOf(await saveDrafts(db(), { author: "agent", drafts: [{ op: create({ project: "SHOP", connection: "work" }) }] }, clock))).toMatchObject({ project: "SHOP", connection: "work" });
+    expect(targetOf(await saveDrafts(db(), { author: "agent", drafts: [{ op: create({ project: "SHOP", connection: "jira" }) }] }, clock))).toMatchObject({ project: "SHOP", connection: "jira" });
+  });
+
+  it("takes an item named the short way as the one its connection holds", async () => {
+    const saved = await saveDrafts(db(), { author: "agent", drafts: [{ op: { kind: "update", itemId: "jira:SHOP-14", fields: { title: "Clearer" } } }] }, clock);
+    expect(saved.ok && saved.drafts[0]?.op).toMatchObject({ itemId: "jira:jira/SHOP-14" });
   });
 });
 

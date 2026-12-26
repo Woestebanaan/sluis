@@ -4,17 +4,19 @@
  * have held up against my decisions. Everything here is pure; the worker does the I/O.
  *
  * Duplicates are looked for between the tools, within one tool across projects, and
- * within one project.
+ * within one project. Two connections of a tool each with a project of one key are two
+ * projects (PLAN.md M40).
  */
 import { z } from "zod";
 import { ANY_TOOL, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { pairKey } from "./duplicates";
+import { acrossConnections } from "./ids";
 import type { Kind, Relation, WorkItem } from "./schemas";
 
 export type PairScope = "between-tools" | "same-tool" | "same-project";
 
 export const pairScope = (a: WorkItem, b: WorkItem): PairScope =>
-  a.source.system !== b.source.system ? "between-tools" : a.source.project !== b.source.project ? "same-tool" : "same-project";
+  a.source.system !== b.source.system ? "between-tools" : a.source.project !== b.source.project || acrossConnections(a.id, b.id) ? "same-tool" : "same-project";
 
 export const SCOPE_LABELS: Record<PairScope, string> = {
   "between-tools": "Between the tools",

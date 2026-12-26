@@ -194,3 +194,24 @@ describe("the system prompt's tools", () => {
     expect(systemPrompt({ ...META, tools: [] }, TODAY).startsWith("You help plan work that lives in Jira, Azure DevOps and GitHub. This app shows its work items,")).toBe(true);
   });
 });
+
+describe("the projects in the system prompt, where a tool is read through several connections (PLAN.md M40)", () => {
+  const story = [{ name: "Story", kind: "story" as const, states: ["To Do", "Done"] }];
+  const project = (connection: string, key: string) => ({ source: "jira" as const, connection, key, types: story });
+
+  it("says each project's connection, and that a new item's target takes it", () => {
+    const prompt = systemPrompt({ ...META, projects: [project("jira", "SHOP"), project("work", "SHOP"), { source: "azure-devops", connection: "azureDevOps", key: "Phoenix", types: story }] }, TODAY);
+    expect(prompt).toContain('A project that says a connection is read through it: give that as "connection" in a new item\'s target.');
+    expect(prompt).toContain("- Jira SHOP (connection jira):");
+    expect(prompt).toContain("- Jira SHOP (connection work):");
+    // A tool with one connection says none.
+    expect(prompt).toContain("- Azure DevOps Phoenix:");
+  });
+
+  it("says no connection while each tool has one", () => {
+    const prompt = systemPrompt({ ...META, projects: [project("work", "SHOP"), project("work", "OPS")] }, TODAY);
+    expect(prompt).not.toContain("connection");
+    expect(prompt).toContain("- Jira SHOP:");
+  });
+});
+

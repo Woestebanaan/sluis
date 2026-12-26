@@ -1,6 +1,6 @@
 import type { Meta, WorkItem } from "@planner/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { childChoice, fieldsForTarget, newItemSubject, readLastChoice, rememberChoice, startingChoice, targetWith, typeFor } from "./new-item";
+import { childChoice, fieldsForTarget, newItemSubject, projectChoiceOf, projectChoices, readLastChoice, rememberChoice, startingChoice, targetWith, typeFor } from "./new-item";
 
 const type = (name: string, kind: "epic" | "feature" | "story" | "task" | "bug") => ({ name, kind, states: [] });
 const meta = {
@@ -36,7 +36,7 @@ describe("what the New item dialog starts with", () => {
     expect(startingChoice(meta, { system: "jira", project: "GONE", type: "Bug" })).toEqual({ system: "jira", project: "SHOP", type: "Bug" });
     // A type the project doesn't have: the project's own default.
     expect(startingChoice(meta, { system: "jira", project: "OPS", type: "Story" })).toEqual({ system: "jira", project: "OPS", type: "Task" });
-    expect(typeFor(meta, "jira", "OPS", "Epic")).toBe("Epic");
+    expect(typeFor(meta, { system: "jira", project: "OPS" }, "Epic")).toBe("Epic");
   });
 
   it("ignores something stored that isn't a choice, and has nothing to offer without projects", () => {
@@ -116,5 +116,54 @@ describe("a draft item moving to another tool, project or type", () => {
     const moved = fieldsForTarget(moving, { ...fields, assigneeId: "both@example.com" }, story, { system: "azure-devops", project: "Phoenix", type: "User Story" }, "epic");
     expect(moved).toEqual({ title: "Stored cards", description: "Pay faster.", assigneeId: "both@example.com", priority: 2 });
     expect(fieldsForTarget(moving, fields, story, { system: "azure-devops", project: "Phoenix", type: "User Story" })).not.toHaveProperty("assigneeId");
+  });
+});
+
+describe("a new item's project where a tool has two connections (PLAN.md M40)", () => {
+  const project = (connection: string, key: string, ...types: ReturnType<typeof type>[]) => ({ source: "jira", connection, key, types, lastPollAt: null, lastFullAt: null, lastError: null });
+  const two = {
+    projects: [project("jira", "SHOP", type("Story", "story")), project("work", "SHOP", type("Incident", "bug")), project("work", "OPS", type("Task", "task"))],
+    connections: [
+      { name: "jira", tool: "jira", title: "Jira", writable: true, tokenExpiry: null },
+      { name: "work", tool: "jira", title: "Work", writable: true, tokenExpiry: null },
+    ],
+    people: [],
+  } as unknown as Meta;
+
+  it("is offered with what its connection is called, and by its key alone while the tool has one", () => {
+    expect(projectChoices(two, "jira").map((choice) => [choice.value, choice.label])).toEqual([
+      ["jira/SHOP", "SHOP · Jira"],
+      ["work/SHOP", "SHOP · Work"],
+      ["work/OPS", "OPS · Work"],
+    ]);
+    const one = { ...two, projects: two.projects.filter((p) => p.connection === "work") } as Meta;
+    expect(projectChoices(one, "jira").map((choice) => choice.label)).toEqual(["SHOP", "OPS"]);
+    expect(projectChoices(two, "github")).toEqual([]);
+  });
+
+  it("is the choice an item stands on: its own connection's, or the one that has a project of that key", () => {
+    expect(projectChoiceOf(two, { system: "jira", project: "SHOP", connection: "work" })).toBe("work/SHOP");
+    expect(projectChoiceOf(two, { system: "jira", project: "OPS" })).toBe("work/OPS");
+  });
+
+  it("starts where it was last, with the connection that was said", () => {
+    expect(startingChoice(two, { system: "jira", connection: "work", project: "SHOP", type: "Incident" })).toEqual({ system: "jira", connection: "work", project: "SHOP", type: "Incident" });
+    // A choice from before connections were said: the first that has a project of that key.
+    expect(startingChoice(two, { system: "jira", project: "SHOP", type: "Story" })).toEqual({ system: "jira", connection: "jira", project: "SHOP", type: "Story" });
+  });
+
+  it("moves to the project of the same key in the other connection, with a type that one has", () => {
+    const from = { system: "jira" as const, connection: "jira", project: "SHOP", type: "Story" };
+    expect(targetWith(two, from, { project: "SHOP", connection: "work" })).toEqual({ system: "jira", connection: "work", project: "SHOP", type: "Incident" });
+    expect(targetWith(two, from, { project: "OPS" })).toEqual({ system: "jira", connection: "work", project: "OPS", type: "Task" });
+    // The same project again changes nothing.
+    expect(targetWith(two, from, { project: "SHOP", connection: "jira" })).toEqual(from);
+  });
+
+  it("lets an iteration go with a move to the other connection's project of that key", () => {
+    const from = { system: "jira" as const, connection: "jira", project: "SHOP", type: "Story" };
+    const fields = { title: "x", sprintId: "jira:jira/37" };
+    expect(fieldsForTarget(two, fields, from, { ...from, connection: "work", type: "Incident" })).toEqual({ title: "x" });
+    expect(fieldsForTarget(two, fields, from, from)).toEqual(fields);
   });
 });

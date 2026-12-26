@@ -54,8 +54,8 @@ export function idParts(id: string): IdParts | undefined {
   return { tool, connection: undefined, own: rest };
 }
 
-/** The connection a tool's ids are written with: the first of these that is the tool's, else the one under the tool's own name. */
-const connectionFor = (tool: Source, connections: readonly IdConnection[]): string => connections.find((one) => one.tool === tool)?.name ?? SOURCE_SLOT[tool];
+/** The connection a tool's ids are written with: the first of the tool's among these, else the one under the tool's own name. */
+const connectionFor = (tool: Source, connections: readonly IdConnection[]): string => connectionsFor(tool, connections)[0] ?? SOURCE_SLOT[tool];
 
 /** The connections of what's read, in the order given and each once: what a short id is written out with (idNow, typedItemId). */
 export function idConnectionsOf(read: readonly { source: Source; connection: string }[]): IdConnection[] {
@@ -75,6 +75,22 @@ export function idNow(id: string, connections: readonly IdConnection[] = []): st
   return toolId(parts.tool, connectionFor(parts.tool, connections), parts.own);
 }
 
+/** A tool's connections among these, in their order (byConnectionOrder); the one under its own name alone while it has none. */
+const connectionsFor = (tool: Source, connections: readonly IdConnection[]): string[] => {
+  const names = connections.filter((one) => one.tool === tool).map((one) => one.name);
+  return names.length > 0 ? [...new Set(names)].sort((a, b) => byConnectionOrder(tool, a, b)) : [SOURCE_SLOT[tool]];
+};
+
+/**
+ * Every id a short one may mean: one for each of its tool's connections, the first first, since
+ * two sites each have a SHOP-14. An id that says its connection, or needs none, is the one.
+ */
+export function idsNow(id: string, connections: readonly IdConnection[] = []): string[] {
+  const parts = idParts(id);
+  if (!parts || parts.connection !== undefined || !TOOLS[parts.tool].id.ofConnection) return [id];
+  return connectionsFor(parts.tool, connections).map((connection) => toolId(parts.tool, connection, parts.own));
+}
+
 /** An item's id as an example, of the connection under its tool's own name: `jira:jira/SHOP-14`. No item is meant by it. */
 export const exampleItemId = (tool: Source): string => toolId(tool, SOURCE_SLOT[tool], TOOLS[tool].id.example);
 const EXAMPLE_IDS = (Object.keys(TOOLS) as Source[]).map(exampleItemId);
@@ -91,14 +107,59 @@ export function externalIdOf(itemId: string): string {
 export const connectionOfId = (id: string): string | undefined => idParts(id)?.connection;
 
 /**
+ * Whether two ids are of two connections of one tool: two sites, and a tool's own link, parent
+ * or order doesn't go from one to the other (PLAN.md M40). Never so for ids that say no
+ * connection, as GitHub's: its issues are the same whichever connection reads them.
+ */
+export function acrossConnections(a: string, b: string): boolean {
+  const [one, other] = [connectionOfId(a), connectionOfId(b)];
+  return systemOfItemId(a) === systemOfItemId(b) && one !== undefined && other !== undefined && one !== other;
+}
+
+/** The connection an item is of: the one it was stored under, else its id's where the id says one. */
+export const connectionOfItem = (item: { id: string; source: { connection?: string | undefined } }): string | undefined => item.source.connection ?? connectionOfId(item.id);
+
+/**
+ * A tool's connections in order, as the settings list them: the one under the tool's own name
+ * first, then by name. Below zero when `a` comes first. The first that holds an item two of them
+ * read keeps it (PLAN.md M40, choice 5).
+ */
+export function byConnectionOrder(tool: Source, a: string, b: string): number {
+  return Number(b === SOURCE_SLOT[tool]) - Number(a === SOURCE_SLOT[tool]) || a.localeCompare(b);
+}
+
+/**
+ * The project an item or a new item's target is of, among those read: its connection's, where
+ * it says one, else the first of its tool with that key.
+ */
+export function projectIn<Project extends { source: Source; connection: string; key: string }>(
+  projects: readonly Project[],
+  of: { system: Source; project: string; connection?: string | undefined },
+): Project | undefined {
+  const keyed = projects.filter((project) => project.source === of.system && project.key === of.project);
+  return keyed.find((project) => project.connection === of.connection) ?? (of.connection === undefined ? [...keyed].sort((a, b) => byConnectionOrder(of.system, a.connection, b.connection))[0] : undefined);
+}
+
+/** The same for an item, by the connection it's of. */
+export const projectOfItem = <Project extends { source: Source; connection: string; key: string }>(
+  projects: readonly Project[],
+  item: { id: string; source: { system: Source; project: string; connection?: string | undefined } },
+): Project | undefined => projectIn(projects, { system: item.source.system, project: item.source.project, connection: connectionOfItem(item) });
+
+/**
  * An item's id from what I typed as its tool writes it: "SHOP-14" or "shop-14", "#1207" or
  * "1207", "acme/shop#12". Undefined for a text that is no tool's id. Each tool says what its own
  * looks like (tools/), and no two take the same text. The id is of the tool's connection in use.
  */
 export function typedItemId(text: string, connections: readonly IdConnection[] = []): string | undefined {
+  return typedItemIds(text, connections)[0];
+}
+
+/** The same in every connection of its tool, the first first: what I typed is found whichever site it's on. None for a text that is no tool's id. */
+export function typedItemIds(text: string, connections: readonly IdConnection[] = []): string[] {
   for (const [name, tool] of Object.entries(TOOLS)) {
     const own = tool.id.typed(text);
-    if (own !== undefined) return toolId(name as Source, connectionFor(name as Source, connections), own);
+    if (own !== undefined) return [...new Set(connectionsFor(name as Source, connections).map((connection) => toolId(name as Source, connection, own)))];
   }
-  return undefined;
+  return [];
 }

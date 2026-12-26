@@ -8,7 +8,7 @@
  * llama.cpp reuses its cached prefix. The memories come after the catalog and today's date is
  * its last line, since those change most often.
  */
-import { exampleItemId, fieldRulesPrompt, knowledgePrompt, linkTypesInWords, listWords, SOURCE_LABELS, tellsToolsApart, TOOLS, toolsInWords, toolsToSpeakOf, type AgentMeta, type FieldAgentsResponse, type Source, type TerminalKinds } from "@planner/core";
+import { exampleItemId, fieldRulesPrompt, knowledgePrompt, linkTypesInWords, listWords, SOURCE_LABELS, tellsToolsApart, TOOLS, toolsInWords, toolsToSpeakOf, type AgentMeta, type FieldAgentsResponse, type Source, type TerminalKinds, sourceSchema } from "@planner/core";
 
 /** The parts of the rules that follow the tools in use (rulesFor). */
 interface ToolWords {
@@ -119,8 +119,12 @@ function rulesFor(inUse: readonly Source[]): string {
 
 function catalog(meta: AgentMeta): string {
   const lines: string[] = ["Projects, their types and the states each type can have:"];
+  // A tool read through more than one connection: each project says which, since two can have one of a key (PLAN.md M40).
+  const several = new Set(sourceSchema.options.filter((tool) => new Set(meta.projects.filter((project) => project.source === tool).map((project) => project.connection)).size > 1));
+  if (several.size > 0) lines.push('A project that says a connection is read through it: give that as "connection" in a new item\'s target.');
   for (const project of meta.projects) {
-    lines.push(`- ${SOURCE_LABELS[project.source]} ${project.key}:`);
+    const of = several.has(project.source) && project.connection !== undefined ? ` (connection ${project.connection})` : "";
+    lines.push(`- ${SOURCE_LABELS[project.source]} ${project.key}${of}:`);
     for (const type of project.types) lines.push(`  - ${type.name} (${type.kind}): ${type.states.join(", ")}`);
   }
   if (meta.boards.length > 0) {

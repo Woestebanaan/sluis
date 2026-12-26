@@ -7,7 +7,7 @@
  * removed, forgotten and read back by connection and project (PLAN.md M40): one project key in
  * two connections of a tool stays apart.
  */
-import { connectionOfId, SOURCE_SLOT, toolFieldKey } from "@planner/core";
+import { byConnectionOrder, connectionOfId, SOURCE_SLOT, toolFieldKey } from "@planner/core";
 import type {
   BoardSnapshot,
   ItemComment,
@@ -28,6 +28,7 @@ import { relationToRow, itemToRow, type RelationInsert } from "./mapping";
 import {
   boards,
   people,
+  personAccounts,
   relations,
   sprints,
   syncState,
@@ -98,25 +99,52 @@ export async function upsertSyncedItems(db: Db, items: readonly SyncedItem[], no
     const existing = new Map(
       (
         await tx
-          .select({ id: workItems.id, revision: workItems.revision, updatedAt: workItems.updatedAt, assigneeId: workItems.assigneeId, rank: workItems.rank })
+          .select({ id: workItems.id, revision: workItems.revision, updatedAt: workItems.updatedAt, assigneeId: workItems.assigneeId, rank: workItems.rank, connection: workItems.connection, removedAt: workItems.removedAt })
           .from(workItems)
           .where(inArray(workItems.id, [...newest.keys()]))
       ).map((row) => [row.id, row]),
     );
 
-    // A slow read must not overwrite what a newer read or an apply already stored.
+    /**
+     * The connection an item is kept under. Its id's, where the tool's ids are one site's. An id
+     * that says none (a GitHub issue is one item whoever reads it) is of the connection that
+     * read it, unless one that comes before it among its tool's holds it already: the first
+     * keeps it (PLAN.md M40, choice 5). A read that names no connection, the one after an apply,
+     * leaves it where it is.
+     */
+    const keptBy = (item: SyncedItem): string => {
+      const { id, source } = item.workItem;
+      const said = connectionOfId(id);
+      if (said !== undefined) return said;
+      const stored = existing.get(id);
+      if (connection === undefined) return stored?.connection ?? SOURCE_SLOT[source.system];
+      const holds = stored && stored.removedAt === null ? stored.connection : undefined;
+      return holds !== undefined && byConnectionOrder(source.system, holds, connection) < 0 ? holds : connection;
+    };
+
+    // A slow read must not overwrite what a newer read or an apply already stored, nor a later connection's read what an earlier one holds.
     const fresh = [...newest.values()].filter((item) => {
       const stored = existing.get(item.workItem.id);
+      if (connection !== undefined && keptBy(item) !== connection) return false;
       return !(stored && stored.updatedAt.getTime() > Date.parse(item.workItem.updatedAt));
     });
     if (fresh.length === 0) return { changedIds: [], observations: [] };
 
-    await upsertPeople(tx, fresh.flatMap((item) => item.people));
+    // Each item's people under the connection that read it: what it knows them by is its own.
+    const readBy = new Map<string, { source: Source; connection: string; people: PersonSighting[] }>();
+    for (const item of fresh) {
+      const source = item.workItem.source.system;
+      const from = keptBy(item);
+      const seen = readBy.get(from) ?? { source, connection: from, people: [] };
+      seen.people.push(...item.people);
+      readBy.set(from, seen);
+    }
+    for (const { people: seen, ...seenIn } of readBy.values()) await upsertPeople(tx, seen, seenIn);
     await upsertSprints(tx, fresh.flatMap((item) => item.sprints), connection);
 
     for (const batch of chunks(fresh)) {
       const rows = batch.map((item) => ({
-        ...itemToRow(item.workItem, connectionFor(item.workItem.source.system, item.workItem.id, connection)),
+        ...itemToRow(item.workItem, keptBy(item)),
         // A read that didn't see the item's place keeps the rank it has (core's SyncedItem.rankUnread). A new item has none yet.
         ...(item.rankUnread ? { rank: existing.get(item.workItem.id)?.rank ?? null } : {}),
         raw: item.raw,
@@ -290,10 +318,11 @@ async function replaceRelations(db: Db, items: readonly SyncedItem[], now: Date)
 }
 
 /**
- * One row per person, keyed by email. Jira and Azure DevOps each fill in their own
- * account field, so the same email seen in both tools becomes one person.
+ * One row per person, keyed by email, so the same email seen in two connections is one person.
+ * What the connection that saw them knows them by is a row of its own (`person_accounts`,
+ * PLAN.md M40): `seenIn` is that connection and its tool.
  */
-export async function upsertPeople(db: Db, sightings: readonly PersonSighting[]): Promise<void> {
+export async function upsertPeople(db: Db, sightings: readonly PersonSighting[], seenIn: { source: Source; connection: string }): Promise<void> {
   const merged = new Map<string, PersonSighting>();
   for (const person of sightings) {
     const seen = merged.get(person.id);
@@ -302,24 +331,14 @@ export async function upsertPeople(db: Db, sightings: readonly PersonSighting[])
   for (const batch of chunks([...merged.values()])) {
     await db
       .insert(people)
-      .values(
-        batch.map((person) => ({
-          id: person.id,
-          name: person.name,
-          jiraAccountId: person.jiraAccountId ?? null,
-          adoUniqueName: person.adoUniqueName ?? null,
-          githubLogin: person.githubLogin ?? null,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: people.id,
-        set: {
-          name: excluded(people.name),
-          jiraAccountId: sql`coalesce(${excluded(people.jiraAccountId)}, ${people.jiraAccountId})`,
-          adoUniqueName: sql`coalesce(${excluded(people.adoUniqueName)}, ${people.adoUniqueName})`,
-          githubLogin: sql`coalesce(${excluded(people.githubLogin)}, ${people.githubLogin})`,
-        },
-      });
+      .values(batch.map((person) => ({ id: person.id, name: person.name })))
+      .onConflictDoUpdate({ target: people.id, set: { name: excluded(people.name) } });
+    const accounts = batch.flatMap((person) => (person.account ? [{ personId: person.id, connection: seenIn.connection, source: seenIn.source, account: person.account }] : []));
+    if (accounts.length === 0) continue;
+    await db
+      .insert(personAccounts)
+      .values(accounts)
+      .onConflictDoUpdate({ target: [personAccounts.personId, personAccounts.connection], set: { account: excluded(personAccounts.account), source: excluded(personAccounts.source) } });
   }
 }
 
@@ -628,12 +647,12 @@ export async function readToolFieldLabels(db: Db): Promise<Map<string, ToolField
   return new Map(rows.map((row) => [toolFieldKey(row.source, row.connection, row.id), { name: row.name, longText: row.fieldType === "longText" }]));
 }
 
-/** A project's own fields as the catalog read them last, by type and then as the tool lists them. */
-export async function readToolFields(db: Db, source: Source, project: string): Promise<ProjectToolFields["fields"]> {
+/** A project's own fields as the catalog read them last, by type and then as the tool lists them. The project is its connection's: another connection's of the same key has its own. */
+export async function readToolFields(db: Db, connection: string, project: string): Promise<ProjectToolFields["fields"]> {
   const rows = await db
     .select()
     .from(toolFields)
-    .where(and(eq(toolFields.source, source), eq(toolFields.project, project)))
+    .where(and(eq(toolFields.connection, connection), eq(toolFields.project, project)))
     .orderBy(toolFields.type, toolFields.name);
   return rows.map(({ fieldId, connection: _connection, ...row }) => ({ ...row, id: fieldId }));
 }

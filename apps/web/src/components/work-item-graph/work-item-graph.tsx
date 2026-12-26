@@ -35,7 +35,7 @@
  * POST /api/tree/links (relation-lines.ts, relation-edge.tsx), as drafts would leave them when the
  * view shows drafts. The toolbar turns them off and on, remembered in this browser.
  */
-import { checkMove, displayId, isGroupId, toolHasFeatures, TREE_LINKS_MAX, type HierarchyOptions, type Meta, type WorkItem } from "@planner/core";
+import { checkMove, displayId, isGroupId, toolHasFeatures, TREE_LINKS_MAX, type HierarchyOptions, type Meta, type WorkItem, projectIn } from "@planner/core";
 import {
   Background,
   BackgroundVariant,
@@ -135,7 +135,7 @@ function hierarchyFor(meta: Meta | undefined, items: Iterable<WorkItem>): Hierar
   const withFeatures = new Set([...items].filter((item) => item.kind === "feature").map((item) => `${item.source.system}:${item.source.project}`));
   return {
     hasFeatures: (system, project) => {
-      const known = meta?.projects.find((p) => p.source === system && p.key === project);
+      const known = projectIn(meta?.projects ?? [], { system, project });
       if (known && known.types.length > 0) return known.types.some((type) => type.kind === "feature");
       return toolHasFeatures(system) || withFeatures.has(`${system}:${project}`);
     },
@@ -350,7 +350,7 @@ function Canvas({ spec, onChange }: WorkItemGraphProps) {
         { kind: "update", itemId: id, fields: { parentId: newParentId } },
         {
           baseRevision: item.source.revision,
-          offerApply: canWrite(meta, item.source.system),
+          offerApply: canWrite(meta, item),
           // Applied, it takes its place among the parent's children: the canvas goes there, as it did for the draft.
           onApplied: (applied) => {
             if (applied.status === "applied") void revealRef.current({ id, keepZoom: true });

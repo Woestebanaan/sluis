@@ -25,7 +25,7 @@ function facts(files: string[] | undefined, items: WorkItem[] = sampleItems): Dr
   return {
     items: new Map(items.map((item) => [item.id, item])),
     relations: sampleRelations,
-    projects: [{ source: "azure-devops", key: "Phoenix", types: [{ name: "User Story", states: [] }] }],
+    projects: [{ source: "azure-devops", connection: "azureDevOps", key: "Phoenix", types: [{ name: "User Story", states: [] }] }],
     boards: [],
     placements: [],
     people: new Map(),

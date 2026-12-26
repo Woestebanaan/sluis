@@ -213,6 +213,21 @@ the activity from that sync on, and what I applied from here stays. The embeddin
 while AI is on. To have the versions, keep the copy
 (`data-before-…`) and the version before.
 
+**A connection shows "Not read"** (PLAN.md M40). It's to the same Jira site or Azure DevOps
+organization as another connection, and one site is read once: the first of the two is read,
+the one under its tool's own name before one of my own, then by name. Give it another site, add
+its projects to the other connection, or take it out of settings.jsonc. Its lines are kept
+meanwhile.
+
+**"… each have a Jira project "SHOP". Say which connection the new item goes to".** Two
+connections of one tool each read a project of that key, and a draft for a new item didn't say
+which. Made in the New item dialog it says so by itself: pick the project with the connection's
+name beside it. A draft of the agent's needs `connection` in its target.
+
+**"This app can't change the Jira items of the connection work".** That connection has no write
+token, though another connection of its tool has one: an item is changed with the token of the
+connection it was read from. Add a write token under that connection in Settings.
+
 **"Couldn't keep a copy … so nothing in it was changed".** The copy needs as much room as the data
 folder takes, beside it. Make room, or check that sluis may write in the folder that holds the
 data folder, and start sluis again. Nothing was migrated, so the version before still opens it.

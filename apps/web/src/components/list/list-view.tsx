@@ -74,7 +74,7 @@ import { useChanges } from "@/lib/changes";
 import { dayDate, errorMessage, shortDate } from "@/lib/format";
 import { GOAL_PAGES, pageToReach } from "@/lib/go-to";
 import { TagPickContext, useLabelsHeading, withTagFilter } from "@/lib/tags";
-import { useSprintHeading, useTellsToolsApart } from "@/lib/tools-in-use";
+import { useSprintHeading, useTellsToolsApart, useWhoseItem } from "@/lib/tools-in-use";
 import { SOURCE_DOT } from "@/components/tool-style";
 import { showsDrafts, type ListSpec } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
@@ -104,11 +104,11 @@ function ToolDot({ system }: { system: Source }) {
   return <span aria-hidden title={SOURCE_LABELS[system]} className={cn("size-1.5 shrink-0 rounded-full", SOURCE_DOT[system])} />;
 }
 
-/** An item's kind with its type's icon; its type is in the tip, and its tool while there's more than one. */
+/** An item's kind with its type's icon; its type is in the tip, with its tool while there's more than one, and its connection while its tool has more than one. */
 function KindCell({ item }: { item: WorkItem }) {
-  const tool = useTellsToolsApart() ? ` in ${SOURCE_LABELS[item.source.system]}` : "";
+  const whose = useWhoseItem()(item);
   return (
-    <span className="flex min-w-0 items-center gap-1.5" title={`${item.source.type}${tool}`}>
+    <span className="flex min-w-0 items-center gap-1.5" title={`${item.source.type}${whose ? ` in ${whose}` : ""}`}>
       <ItemTypeIcon item={item} />
       <span className="truncate">{KIND_LABELS[item.kind]}</span>
     </span>

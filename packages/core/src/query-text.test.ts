@@ -326,3 +326,20 @@ describe("conditions for the agent's tools", () => {
     expect(screenNote({ page: "list", query: { kinds: ["bug"] } })).toBe('[On screen: the list, filters {"kinds":["bug"]}]');
   });
 });
+
+describe("an item's id with several connections of its tool", () => {
+  const both: QueryNames = { ...names, connections: [{ name: "jira", tool: "jira" }, { name: "work", tool: "jira" }, { name: "azureDevOps", tool: "azure-devops" }] };
+
+  it("is asked for in each of them: what I typed is found whichever site it's on", () => {
+    expect(parseQueryText("id = SHOP-14", both)).toEqual({ where: { field: "id", in: ["jira:jira/SHOP-14", "jira:work/SHOP-14"] } });
+    expect(parseQueryText("parent = jira:SHOP-1 or id = #1207", both)).toEqual({
+      where: { or: [{ field: "parent", in: ["jira:jira/SHOP-1", "jira:work/SHOP-1"] }, { field: "id", in: ["ado:azureDevOps/1207"] }] },
+    });
+    // One that says its connection is that one alone.
+    expect(parseQueryText("id = jira:work/SHOP-14", both)).toEqual({ where: { field: "id", in: ["jira:work/SHOP-14"] } });
+  });
+
+  it("is printed once, as it was typed", () => {
+    expect(printQueryText({ where: { field: "id", in: ["jira:jira/SHOP-14", "jira:work/SHOP-14"] } }, both)).toBe(printQueryText({ where: { field: "id", in: ["jira:jira/SHOP-14"] } }, both));
+  });
+});

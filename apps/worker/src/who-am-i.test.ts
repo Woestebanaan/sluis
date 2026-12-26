@@ -41,7 +41,7 @@ function reader(system: Source, answer: { person?: PersonSighting; fails?: boole
   return fake;
 }
 
-const sanne: PersonSighting = { id: "sanne@example.com", name: "Sanne de Vries", adoUniqueName: "sanne@example.com" };
+const sanne: PersonSighting = { id: "sanne@example.com", name: "Sanne de Vries", account: "sanne@example.com" };
 
 /** Who I am as the rest of sluis reads it: the settings in use, once they were told what was found. */
 async function me(settings: ReturnType<typeof testSettings>): Promise<string[]> {
@@ -75,7 +75,7 @@ describe("finding out who I am", () => {
     expect(await detectMe({ db: db(), readers: [jira] }, { onlyNeverAsked: true })).toBe(false);
     expect(jira.asked).toBe(1);
 
-    answer.person = { id: "sanne@example.com", name: "Sanne de Vries", jiraAccountId: "abc" };
+    answer.person = { id: "sanne@example.com", name: "Sanne de Vries", account: "abc" };
     expect(await detectMe({ db: db(), readers: [jira] })).toBe(true);
     expect(await me(settings)).toEqual(["sanne@example.com"]);
   });
@@ -93,10 +93,10 @@ describe("finding out who I am", () => {
 
   it("is me in each tool by itself, and one person once when both tools name the same", async () => {
     const settings = testSettings({}, db());
-    const tom: PersonSighting = { id: "tom@example.com", name: "Tom Jansen", jiraAccountId: "def" };
+    const tom: PersonSighting = { id: "tom@example.com", name: "Tom Jansen", account: "def" };
     await detectMe({ db: db(), readers: [reader("jira", { person: tom }), reader("azure-devops", { person: sanne })] });
     expect(await me(settings)).toEqual(["tom@example.com", "sanne@example.com"]);
-    await detectMe({ db: db(), readers: [reader("jira", { person: { ...sanne, jiraAccountId: "abc" } })] });
+    await detectMe({ db: db(), readers: [reader("jira", { person: { ...sanne, account: "abc" } })] });
     expect(await me(settings)).toEqual(["sanne@example.com"]);
   });
 });

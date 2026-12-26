@@ -163,7 +163,7 @@ export function useItemDrafts(detail: ItemDetail): ItemDrafts {
     (change: Partial<DraftTarget>) =>
       editCreate((op) => {
         const target = targetWith(meta, op.target, change);
-        if (target.system === op.target.system && target.project === op.target.project && target.type === op.target.type) return null;
+        if (target.system === op.target.system && target.connection === op.target.connection && target.project === op.target.project && target.type === op.target.type) return null;
         const parentKind = op.fields.parentId ? detail.linked.find((other) => other.id === op.fields.parentId)?.kind : undefined;
         const fields = fieldsForTarget(meta, op.fields, op.target, target, parentKind);
         const gone = (Object.keys(op.fields) as FieldName[]).filter((key) => !(key in fields)).map((key) => FIELD_WORDS[key] ?? key);

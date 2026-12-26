@@ -167,7 +167,7 @@ describe("reading all work items", () => {
   it("uses the lowercased email as the person's id", () => {
     const { workItem, people } = item("1207");
     expect(workItem.assignee).toEqual({ id: "sanne@example.com", name: "Sanne de Vries", email: "sanne@example.com" });
-    expect(people).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries", adoUniqueName: "SANNE@example.com" }]);
+    expect(people).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries", account: "SANNE@example.com" }]);
   });
 
   it("says who made the last change, by the same id, without adding them to the people", () => {

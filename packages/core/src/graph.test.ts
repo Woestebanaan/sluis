@@ -21,6 +21,13 @@ describe("connectionsOf", () => {
     expect(blocks.items.map((link) => link.crossTool)).toEqual([false, false, true]);
   });
 
+  it("says so too when they're in two connections of one tool, which are two sites (PLAN.md M40)", () => {
+    const from = item("jira:jira/SHOP-14");
+    const other = { ...item("jira:jira/SHOP-15"), id: "jira:work/SHOP-15" };
+    const relation: Relation = { ...relations[0]!, from: from.id, to: other.id, type: "relates", source: { system: "app", rawType: "relates" } };
+    expect(connectionsOf(from, [other], [relation])[0]!.items.map((link) => link.crossTool)).toEqual([true]);
+  });
+
   it("leaves out web links, a link to an item it wasn't given or that's removed, and a link it has already", () => {
     const from = item("jira:jira/SHOP-14");
     const link = (to: string, type: Relation["type"]): Relation => ({ ...relations[0]!, from: from.id, to, type });

@@ -18,7 +18,7 @@
  */
 import { KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "./board";
 import { isDay } from "./dates";
-import { idNow, typedItemId, type IdConnection } from "./ids";
+import { idsNow, typedItemIds, type IdConnection } from "./ids";
 import { itemRef } from "./notifications";
 import { UNASSIGNED } from "./query";
 import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, systemOfItemId, type Condition, type DayComparison, type Query, type Source, type Where } from "./schemas";
@@ -170,11 +170,17 @@ function idsNamed(what: "person" | "sprint", known: readonly { id: string; name:
  * form from before gets its connection.
  */
 function itemIdOf(token: Token, names: QueryNames): string {
+  return itemIdsOf(token, names)[0]!;
+}
+
+/**
+ * The same in every connection of its tool (PLAN.md M40): two sites each have a SHOP-14, so a
+ * condition on what I typed finds it on whichever it is. The first connection's first.
+ */
+function itemIdsOf(token: Token, names: QueryNames): [string, ...string[]] {
   const value = token.text.trim();
-  if (systemOfItemId(value) !== undefined) return idNow(value, names.connections);
-  if (/^(new|group):./.test(value)) return value;
-  const typed = typedItemId(value, names.connections);
-  if (typed !== undefined) return typed;
+  const [first, ...others] = systemOfItemId(value) !== undefined ? idsNow(value, names.connections) : /^(new|group):./.test(value) ? [value] : typedItemIds(value, names.connections);
+  if (first !== undefined) return [first, ...others];
   throw new QueryTextError(`"${token.text}" isn't an item's id. An id looks like SHOP-14 or #1207.`, token.at);
 }
 
@@ -235,7 +241,7 @@ function valuesOf(field: Field, token: Token, names: QueryNames): string[] {
       return [token.text];
     case "id":
     case "parent":
-      return [itemIdOf(token, names)];
+      return itemIdsOf(token, names);
     default:
       throw new QueryTextError(`${field} doesn't take a list of values.`, token.at);
   }
@@ -589,7 +595,8 @@ function writeList(field: Field, values: readonly string[], names: QueryNames): 
       return namesFor(values, names.sprints, undefined);
     case "id":
     case "parent":
-      return values.map((value) => writeValue(itemRef(value)));
+      // One item's id in each connection of its tool is written once, as it was typed.
+      return [...new Set(values.map((value) => writeValue(itemRef(value))))];
     default:
       return values.map(writeValue);
   }

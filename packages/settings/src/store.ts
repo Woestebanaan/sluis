@@ -40,7 +40,10 @@
  * - Which settings there are follows from the file: a connection is there by its lines, under
  *   a name of my own or its tool's, and has its tool's settings (core's connection-settings.ts;
  *   M40). The state has the connections and the list of settings that goes with what was read
- *   (`connections`, `list`). `change` refuses a second connection of a tool, a connection
+ *   (`connections`, `list`). A tool has as many connections as the file names (M40, "Several
+ *   connections of one tool"; a second one to the same site is refused where the window's
+ *   changes come in, the api's settings-routes.ts, and said of a file written by hand).
+ *   `change` refuses a connection
  *   changing tool, and a connection left without the line that says its tool; `confirm` of a
  *   connection's `tool` line that says another tool than I said yes to before drops my yes to
  *   its other lines, so a token I allowed for one tool's site never goes to another's.
@@ -61,8 +64,6 @@ import {
   connectionRefsIn,
   connectionSettingId,
   EARLIER_SETTING_IDS,
-  connectionsThatCount,
-  foundForConnections,
   RENAMED_COPY_FILE,
   RESET_SETTINGS_COPY_FILE,
   checkSetting,
@@ -330,8 +331,8 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     lineNumbers: {},
     revision: 0,
   };
-  /** What counts for each setting of a list without the file: its default, or what sluis found, which it keeps by tool. */
-  const without = (list: SettingList, connections: readonly ConnectionRef[]): SettingsValues => resolveSettings(list, { found: foundForConnections(found, connections) }).values as SettingsValues;
+  /** What counts for each setting of a list without the file: its default, or what sluis found, which it keeps by connection. */
+  const without = (list: SettingList): SettingsValues => resolveSettings(list, { found }).values as SettingsValues;
 
   await mkdir(options.folder, { recursive: true });
   let opened = false;
@@ -347,11 +348,11 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
         return line === undefined ? problem : { ...problem, line };
       }),
     ];
-    const { list, connections, inUse } = resolved;
+    const { list, connections } = resolved;
     // A connection that came or went takes its settings along: each counts as changed when its value in use did.
     const before: SettingList = { ...list, ...current.list };
     const ids = (Object.keys({ ...current.list, ...list }) as SettingId[]).filter((id) => !sameValue(current.values[id], resolved.values[id]));
-    const withoutFile = without(list, inUse);
+    const withoutFile = without(list);
     const lineNumbers: Record<string, number> = {};
     for (const id of Object.keys(lines)) {
       const line = isIn(list, id) ? lineOf(id) : undefined;
@@ -471,12 +472,10 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       const was = now.written.find((ref) => ref.name === one.name);
       // A connection's tool never changes: another tool's is another connection.
       if (was && was.tool !== one.tool) refused.push(`${one.name} is a connection of ${SOURCE_LABELS[was.tool]}, and stays one. Add another connection for ${SOURCE_LABELS[one.tool]}, under another name.`);
-      const other = after.written.find((ref) => ref.tool === one.tool && ref.name !== one.name);
-      if (!was && other) refused.push(`${one.name} would be a second connection of ${SOURCE_LABELS[one.tool]}, which has one, ${other.name}, and sluis reads one connection of a tool for now. Change ${other.name}, or remove it first.`);
     }
     if (refused.length > 0) throw new SettingsFileError([...refused, "Nothing was saved."]);
     const list = settingsFor(after.refs);
-    const lower = without(list, connectionsThatCount(after.refs, current.held));
+    const lower = without(list);
     const toSet: Record<string, unknown> = {};
     const yesTo: Record<string, unknown> = {};
     const toRemove = new Set<string>();

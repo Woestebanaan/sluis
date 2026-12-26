@@ -14,14 +14,14 @@ describe("Jira", () => {
   it("asks who the token's account is, and names them as the sync names an assignee", async () => {
     const server = createTestServer(BASE);
     server.on("GET", "/rest/api/3/myself", { status: 200, body: { accountId: "5b10a2844c20165700ede21g", emailAddress: "Sanne@Example.com", displayName: "Sanne de Vries", active: true } });
-    expect(await reader(server).whoAmI()).toEqual({ id: "sanne@example.com", name: "Sanne de Vries", jiraAccountId: "5b10a2844c20165700ede21g" });
+    expect(await reader(server).whoAmI()).toEqual({ id: "sanne@example.com", name: "Sanne de Vries", account: "5b10a2844c20165700ede21g" });
     expect(server.requests.map((request) => `${request.method} ${request.path}`)).toEqual(["GET /rest/api/3/myself"]);
   });
 
   it("goes by the account's id when Jira hides its email", async () => {
     const server = createTestServer(BASE);
     server.on("GET", "/rest/api/3/myself", { status: 200, body: { accountId: "abc123", displayName: "Sanne de Vries" } });
-    expect(await reader(server).whoAmI()).toEqual({ id: "jira-account:abc123", name: "Sanne de Vries", jiraAccountId: "abc123" });
+    expect(await reader(server).whoAmI()).toEqual({ id: "jira-account:abc123", name: "Sanne de Vries", account: "abc123" });
   });
 
   it("says nothing, rather than fail, when Jira refuses or answers something else", async () => {
@@ -54,7 +54,7 @@ describe("Azure DevOps", () => {
     queries(server, { "System.AssignedTo": [42] });
     server.on("POST", /\/_apis\/wit\/workitemsbatch\?/, { status: 200, body: { value: [{ id: 42, fields: { "System.AssignedTo": sanne, "System.CreatedBy": tom, "System.ChangedBy": tom } }] } });
 
-    expect(await reader(server).whoAmI()).toEqual({ id: "sanne@example.com", name: "Sanne de Vries", adoUniqueName: "Sanne@Example.com" });
+    expect(await reader(server).whoAmI()).toEqual({ id: "sanne@example.com", name: "Sanne de Vries", account: "Sanne@Example.com" });
     const [query, batch] = server.requests;
     expect(query?.path).toMatch(/^\/Phoenix\/_apis\/wit\/wiql\?\$top=1&/);
     expect((query?.body as { query: string }).query).toBe("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @Me ORDER BY [System.ChangedDate] DESC");

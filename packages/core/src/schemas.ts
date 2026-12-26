@@ -109,6 +109,12 @@ export const workItemSchema = z.object({
   updatedAt: timestamp,
   source: z.object({
     system: sourceSchema,
+    /**
+     * The connection that holds the item, by its name (PLAN.md M40): what's stored says it, and a
+     * drafted new item where its target does. Absent on what a reader hands over: the store
+     * knows whose read it was.
+     */
+    connection: z.string().optional(),
     project: z.string(),
     /** "SHOP-14" | "1207". */
     externalId: z.string(),
@@ -250,6 +256,13 @@ export type NewItemFields = z.infer<typeof newItemFieldsSchema>;
 
 export const draftTargetSchema = z.strictObject({
   system: sourceSchema,
+  /**
+   * The connection the project is of, by its name (PLAN.md M40): two connections of a tool can
+   * each have a project of one key. Filled in when the draft is stored, where the project is one
+   * connection's; a draft from before says none, and is of the first of its tool's connections
+   * that has the project (ids.ts, projectIn).
+   */
+  connection: z.string().min(1).optional(),
   project: z.string().min(1),
   type: z.string().min(1),
 });

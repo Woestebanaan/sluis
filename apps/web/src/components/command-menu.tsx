@@ -35,7 +35,7 @@
  * can't turn off cmdk's own filtering: the items come from the api's search, which also
  * matches descriptions, so the menu filters only its own commands.
  */
-import { displayIdOf, isAiOnlyPart, isAiOnlySetting, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, settingSection, SOURCE_LABELS, type SettingId, type ViewItem } from "@planner/core";
+import { displayIdOf, isAiOnlyPart, isAiOnlySetting, searchSettings, settingPlaceWords, SHORTCUT_PAGES, shortcutAria, shortcutWords, settingSection, type SettingId, type ViewItem } from "@planner/core";
 import { useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Bot, Bug, CircleFadingArrowUp, FileJson, Filter, History, House, Loader2, NotebookPen, Plus, RefreshCw, RotateCw, Search, Settings, SlidersHorizontal, Sparkles, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -63,7 +63,7 @@ import { canLook, useUpdates } from "@/lib/updates";
 import { cleanQuery, rememberedTools, VIEW_TYPES, VIEWS } from "@/lib/view-spec";
 import { isMac } from "@/lib/keys";
 import { isListSection, partSearch, partsOf, settingsSearch } from "@/lib/settings-sections";
-import { useTellsToolsApart } from "@/lib/tools-in-use";
+import { useWhoseItem } from "@/lib/tools-in-use";
 
 /** The commands' groups, in the order they show. Only the first two show with nothing typed (lib/command-search.ts). */
 const GROUPS = ["Go to", "Create", "Run", "History", "Settings", "Memories", "Updates", "Help"] as const;
@@ -462,14 +462,14 @@ function Quoted({ before, text }: { before: string; text: string }): ReactNode {
 }
 
 function ItemResult({ item, onSelect }: { item: ViewItem; onSelect: () => void }) {
-  // Whose the item is, while items of more than one tool are found together (PLAN.md M40, part 2).
-  const tellsApart = useTellsToolsApart();
+  // Whose the item is, while items of more than one tool or of two connections of one are found together (PLAN.md M40).
+  const whose = useWhoseItem()(item);
   return (
     <CommandItem value={`item-${item.id}`} onSelect={onSelect}>
       <ItemTypeIcon item={item} />
       <span className="shrink-0 font-mono text-xs text-muted-foreground">{shownId(item)}</span>
       <span className="min-w-0 flex-1 truncate">{item.title}</span>
-      {tellsApart && <CommandShortcut className="tracking-normal">{SOURCE_LABELS[item.source.system]}</CommandShortcut>}
+      {whose && <CommandShortcut className="tracking-normal">{whose}</CommandShortcut>}
     </CommandItem>
   );
 }

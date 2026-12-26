@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_SETTINGS, myIdsOf, NO_AI, type AdoFound, type JiraFound, type SettingId, type SettingsValues, type ToolAccess, type Source } from "@planner/core";
+import { DEFAULT_SETTINGS, myIdsOf, NO_AI, type SettingId, type SettingsValues, type ToolAccess, type Source, type FoundOf } from "@planner/core";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Connection } from "./client";
@@ -57,12 +57,14 @@ const workerKeys: SettingsKeys = { settings: keys.settings! };
 /** The settings in use for a settings.jsonc with these lines. */
 const valuesOf = (lines: Partial<Record<SettingId, unknown>> = {}): SettingsValues => testSettings(lines).values();
 /** Where a tool's connection is and its token, of those an access has: without the connection's name and what it's called. Undefined when the tool has none. */
+/** Where a tool's connection is and its token, without its name, its mapping and what was found in it. */
 function of(access: ToolAccess, tool: Source) {
   const one = access.connections.find((connection) => connection.tool === tool);
   if (!one) return undefined;
-  const { name: _name, title: _title, tool: _tool, ...place } = one;
+  const { name: _name, title: _title, tool: _tool, mapping: _mapping, found: _found, ...place } = one;
   return place;
 }
+const mappingIn = (access: ToolAccess, tool: Source) => access.connections.find((connection) => connection.tool === tool)?.mapping;
 const JIRA = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] } as const;
 const ADO = { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } as const;
 /** Saves a secret for reading, or for changing. The values are made up: no test holds a token. */
@@ -70,7 +72,8 @@ const secret = (name: string, use: "read" | "write", value: string, expiresAt?: 
 const settingKeys = async () => (await db().select({ key: appSettings.key }).from(appSettings)).map((row) => row.key).sort();
 
 const AT = "2030-01-01T00:00:00.000Z";
-const jiraFound: JiraFound = {
+const jiraFound: FoundOf<"jira"> = {
+  tool: "jira",
   at: AT,
   problems: [],
   storyPoints: [{ id: "customfield_10028", name: "Story Points" }],
@@ -79,7 +82,7 @@ const jiraFound: JiraFound = {
   startDate: [],
   boards: [{ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" }],
 };
-const adoFound: AdoFound = { at: AT, problems: [], storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints"], boards: [] };
+const adoFound: FoundOf<"azure-devops"> = { tool: "azure-devops", at: AT, problems: [], storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints"], boards: [] };
 
 describe("sealing", () => {
   it("opens with the key and the name it was sealed with, and with nothing else", () => {
@@ -170,10 +173,10 @@ describe("secrets by name", () => {
 
 describe("the tools with their tokens", () => {
   it("are none until a tool is connected in the settings", async () => {
-    expect(await readToolAccess(db(), keys, DEFAULT_SETTINGS, "read")).toEqual({ connections: [], mapping: { jiraBoards: [] }, mappingFound: {}, problems: [] });
+    expect(await readToolAccess(db(), keys, DEFAULT_SETTINGS, "read")).toEqual({ connections: [], problems: [] });
     // A saved token alone connects nothing, and isn't opened.
     await secret("jira.read", "read", "read-1");
-    expect(await readToolAccess(db(), keys, DEFAULT_SETTINGS, "read")).toEqual({ connections: [], mapping: { jiraBoards: [] }, mappingFound: {}, problems: [] });
+    expect(await readToolAccess(db(), keys, DEFAULT_SETTINGS, "read")).toEqual({ connections: [], problems: [] });
   });
 
   it("take each token from the secret its setting names, sealed, and hand it only to the side that needs it", async () => {
@@ -184,9 +187,7 @@ describe("the tools with their tokens", () => {
     expect(JSON.stringify(rows)).not.toMatch(/read-1|write-1/);
 
     expect(await readToolAccess(db(), keys, valuesOf(JIRA), "read")).toEqual({
-      connections: [{ name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], token: "read-1" }],
-      mapping: { jiraBoards: [] },
-      mappingFound: {},
+      connections: [{ name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], token: "read-1", mapping: { jiraBoards: [] } }],
       problems: [],
     });
     const write = await readToolAccess(db(), keys, valuesOf(JIRA), "write");
@@ -229,7 +230,7 @@ describe("the tools with their tokens", () => {
     await secret("github.read", "read", "read-1");
     const read = await readToolAccess(db(), keys, valuesOf(github), "read");
     expect(of(read, "github")).toEqual({ projects: ["acme/1"], token: "read-1" });
-    expect(read.mapping?.github).toEqual({ kinds: {}, statuses: {} });
+    expect(mappingIn(read, "github")?.github).toEqual({ kinds: {}, statuses: {} });
     expect(read.problems).toEqual([]);
 
     // The side that changes the tools never gets the read token, and says what's missing until a write token is saved.
@@ -270,7 +271,7 @@ describe("the tools with their tokens", () => {
   it("take a connection under a name of my own with its own secrets, and say it by what it's called (M40)", async () => {
     const work = { "connections.work.tool": "jira", "connections.work.title": "Work", "connections.work.address": "https://example.atlassian.net", "connections.work.email": "me@example.com", "connections.work.projects": ["SHOP"] };
     const without = await readToolAccess(db(), keys, valuesOf(work), "read");
-    expect(without.connections).toEqual([{ name: "work", title: "Work", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] }]);
+    expect(without.connections).toEqual([{ name: "work", title: "Work", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], mapping: { jiraBoards: [] } }]);
     expect(without.problems).toEqual(["Work has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as work.read."]);
     // Jira's own secret isn't this connection's: it reads with the one under its own name.
     await secret("jira.read", "read", "the-tool's-own");
@@ -306,18 +307,48 @@ describe("the tools with their tokens", () => {
     ]);
   });
 
-  it("come with the mapping the settings make, and with what was found in the tools", async () => {
+  it("come each with the mapping its own lines make, and with what was found in it", async () => {
     await saveMappingFound(db(), { jira: jiraFound }, NOW);
-    const settings = testSettings({ ...JIRA, "mapping.azureDevOps.storyPointsField": "Microsoft.VSTS.Scheduling.Effort", "mapping.jira.boards": [43, 57] }, db());
+    await secret("jira.read", "read", "read-1");
+    const settings = testSettings({ ...JIRA, ...ADO, "mapping.azureDevOps.storyPointsField": "Microsoft.VSTS.Scheduling.Effort", "mapping.jira.boards": [43, 57] }, db());
     const before = await readToolAccess(db(), workerKeys, settings.values(), "read");
-    expect(before.mapping).toEqual({ azureDevOps: expect.objectContaining({ storyPointsField: ["Microsoft.VSTS.Scheduling.Effort"], timeZone: "Europe/Amsterdam" }), jiraBoards: [43, 57] });
-    expect(before.mappingFound).toEqual({ jira: jiraFound });
+    expect(mappingIn(before, "azure-devops")).toEqual({ azureDevOps: expect.objectContaining({ storyPointsField: ["Microsoft.VSTS.Scheduling.Effort"], timeZone: "Europe/Amsterdam" }), jiraBoards: [] });
+    expect(mappingIn(before, "jira")).toEqual({ jiraBoards: [43, 57] });
+    expect(before.connections.map((one) => [one.name, one.found])).toEqual([
+      ["jira", jiraFound],
+      ["azureDevOps", undefined],
+    ]);
 
     // Once what was found is the layer under the file, Jira has a part too, for reading and for changing alike.
     await settings.refound();
     const jiraPart = { storyPointsField: "customfield_10028", sprintField: "customfield_10020", rankField: "customfield_10019", kinds: { Bug: "bug" }, priorities: {} };
-    expect((await readToolAccess(db(), workerKeys, settings.values(), "read")).mapping?.jira).toEqual(jiraPart);
-    expect((await readToolAccess(db(), keys, settings.values(), "write")).mapping?.jira).toEqual(jiraPart);
+    expect(mappingIn(await readToolAccess(db(), workerKeys, settings.values(), "read"), "jira")?.jira).toEqual(jiraPart);
+    expect(mappingIn(await readToolAccess(db(), keys, settings.values(), "write"), "jira")?.jira).toEqual(jiraPart);
+  });
+
+  it("are every connection of a tool, each with its own token, mapping and what was found (M40)", async () => {
+    const WORK = { "connections.work.tool": "jira", "connections.work.title": "Work", "connections.work.address": "https://work.atlassian.net", "connections.work.email": "me@work.example", "connections.work.projects": ["OPS"] } as const;
+    await secret("jira.read", "read", "read-here");
+    await secret("work.read", "read", "read-at-work");
+    await secret("work.write", "write", "write-at-work");
+    await saveMappingFound(db(), { jira: jiraFound, work: { ...jiraFound, sprint: [{ id: "customfield_10301", name: "Sprint" }] } }, NOW);
+    const settings = testSettings({ ...JIRA, ...WORK }, db());
+    await settings.refound();
+
+    const read = await readToolAccess(db(), workerKeys, settings.values(), "read");
+    expect(read.connections.map((one) => [one.name, one.title, one.token, one.mapping.jira?.sprintField, one.found?.tool])).toEqual([
+      ["jira", "Jira", "read-here", "customfield_10020", "jira"],
+      ["work", "Work", "read-at-work", "customfield_10301", "jira"],
+    ]);
+    expect(read.problems).toEqual([]);
+    // The side that changes the tools gets each connection's own write token, and says which has none.
+    const write = await readToolAccess(db(), keys, settings.values(), "write");
+    expect(write.connections.map((one) => [one.name, one.token])).toEqual([
+      ["jira", undefined],
+      ["work", "write-at-work"],
+    ]);
+    expect(JSON.stringify(write)).not.toMatch(/read-here|read-at-work/);
+    expect(write.problems).toEqual([expect.stringMatching(/^Jira has no write token/)]);
   });
 });
 
@@ -446,7 +477,7 @@ describe("what sluis found in the tools", () => {
   });
 
   it("keeps whom each read token belongs to, and that a tool didn't say", async () => {
-    await saveDetectedMe(db(), "azure-devops", "sanne@example.com", NOW);
+    await saveDetectedMe(db(), "azureDevOps", "sanne@example.com", NOW);
     await saveDetectedMe(db(), "jira", null, NOW);
     expect((await readFound(db())).me).toEqual({ azureDevOps: "sanne@example.com", jira: null });
     await saveDetectedMe(db(), "jira", "sanne@example.org", NOW);
@@ -463,7 +494,7 @@ describe("what sluis found in the tools", () => {
 
   it("is the layer under settings.jsonc, by setting: a line of mine counts over it", async () => {
     await saveMappingFound(db(), { jira: jiraFound, azureDevOps: adoFound }, NOW);
-    await saveDetectedMe(db(), "azure-devops", "sanne@example.com", NOW);
+    await saveDetectedMe(db(), "azureDevOps", "sanne@example.com", NOW);
     await saveDetectedMe(db(), "jira", null, NOW);
     expect(await readFoundSettings(db())).toEqual({
       "mapping.jira.storyPointsField": "customfield_10028",
@@ -485,10 +516,10 @@ describe("what sluis found in the tools", () => {
   it("is forgotten for a tool whose site changed, with whose its read token is, and kept for the other", async () => {
     await saveMappingFound(db(), { jira: jiraFound, azureDevOps: adoFound }, NOW);
     await saveDetectedMe(db(), "jira", "sanne@example.org", NOW);
-    await saveDetectedMe(db(), "azure-devops", "sanne@example.com", NOW);
+    await saveDetectedMe(db(), "azureDevOps", "sanne@example.com", NOW);
     await forgetFound(db(), "jira", NOW);
     expect(await readFound(db())).toEqual({ mapping: { azureDevOps: adoFound }, me: { azureDevOps: "sanne@example.com" } });
-    await forgetFound(db(), "azure-devops", NOW);
+    await forgetFound(db(), "azureDevOps", NOW);
     expect(await readFound(db())).toEqual({ mapping: {}, me: {} });
     // Forgetting where nothing was found is no trouble.
     await forgetFound(db(), "jira", NOW);
@@ -505,13 +536,13 @@ describe("what sluis found in the tools", () => {
   });
 
   it("knows the people the sync has seen, and how many of a tool's items are stored", async () => {
-    expect(await storedItemsOf(db(), "azure-devops")).toBe(0);
+    expect(await storedItemsOf(db(), "azureDevOps")).toBe(0);
     expect(await isKnownPerson(db(), "sanne@example.com")).toBe(false);
     await seedSampleData(db());
     const sources = (await db().select({ source: workItems.source }).from(workItems)).map((item) => item.source);
     const ofAdo = sources.filter((source) => source === "azure-devops").length;
     expect(ofAdo).toBeGreaterThan(0);
-    expect(await storedItemsOf(db(), "azure-devops")).toBe(ofAdo);
+    expect(await storedItemsOf(db(), "azureDevOps")).toBe(ofAdo);
     expect(await storedItemsOf(db(), "jira")).toBe(sources.length - ofAdo);
     const [someone] = await db().select({ id: people.id }).from(people).limit(1);
     expect(await isKnownPerson(db(), someone!.id)).toBe(true);

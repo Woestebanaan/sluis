@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compatibleKinds, embeddingText, fitEmbedding, fuseRanks, isAncestor, JUDGE_INSTRUCTIONS, judgeAnswerSchema, judgePrompt, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
+import { compatibleKinds, embeddingText, fitEmbedding, fuseRanks, isAncestor, JUDGE_INSTRUCTIONS, judgeAnswerSchema, judgePrompt, pairScope, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
 import { pairKey } from "./duplicates";
 import { sampleItems, sampleRelations } from "./sample";
 import type { WorkItem } from "./schemas";
@@ -18,6 +18,10 @@ describe("compatibleKinds", () => {
     const task = get("jira:jira/SHOP-21");
     expect(compatibleKinds(story, task)).toBe(false);
     expect(compatibleKinds(story, with_("jira:jira/SHOP-21", { project: "PAY" }))).toBe(true);
+    // A project of the same key in another connection of the tool is another project (PLAN.md M40).
+    expect(compatibleKinds(story, { ...task, id: "jira:work/SHOP-21" })).toBe(true);
+    expect(pairScope(story, { ...task, id: "jira:work/SHOP-21" })).toBe("same-tool");
+    expect(pairScope(story, task)).toBe("same-project");
     expect(compatibleKinds(story, get("jira:jira/SHOP-18"))).toBe(true);
     expect(compatibleKinds(get("jira:jira/SHOP-1"), get("ado:azureDevOps/140"))).toBe(true);
     expect(compatibleKinds(get("jira:jira/SHOP-1"), get("jira:jira/SHOP-14"))).toBe(false);

@@ -117,24 +117,45 @@ describe("a sync spots", () => {
 });
 
 describe("sync trouble", () => {
-  const result = (error?: string) => ({ projects: [{ source: "azure-devops" as const, project: "P", read: 0, changed: 0, removed: 0, forgotten: 0, ignored: 0, skipped: [], notifications: [], ...(error ? { error } : {}) }] });
+  const result = (error?: string, connection = "azureDevOps") => ({
+    projects: [{ source: "azure-devops" as const, connection, project: "P", read: 0, changed: 0, removed: 0, forgotten: 0, ignored: 0, skipped: [], notifications: [], ...(error ? { error } : {}) }],
+  });
 
   it("asks from the third failed read in a row, and starts again after one that works", () => {
     const trouble = new SyncTrouble();
     expect(trouble.after(result("503"))).toEqual([]);
     expect(trouble.after(result("503"))).toEqual([]);
-    expect(trouble.after(result("503"))).toEqual([{ key: "sync:azure-devops/P", job: { kind: "sync", reason: "failing", tool: "azure-devops", project: "P", polls: 3 } }]);
+    expect(trouble.after(result("503"))).toEqual([{ key: "sync:azureDevOps/P", job: { kind: "sync", reason: "failing", tool: "azure-devops", connection: "azureDevOps", project: "P", polls: 3 } }]);
     expect(trouble.after(result("503"))).toHaveLength(1);
     expect(trouble.after(result())).toEqual([]);
     expect(trouble.after(result("503"))).toEqual([]);
   });
 
-  it("checks the tokens of the tools it reads, once a day", () => {
+  it("counts each connection's project by itself: two of one tool can have a project of one key (M40)", () => {
+    const trouble = new SyncTrouble();
+    for (let read = 0; read < 2; read++) expect(trouble.after(result("503"))).toEqual([]);
+    // The other organization's P fails for the first time, and the first one's for the third.
+    expect(trouble.after(result("503", "other"))).toEqual([]);
+    expect(trouble.after(result("503")).map((one) => one.key)).toEqual(["sync:azureDevOps/P"]);
+    // One that works starts only its own count again.
+    expect(trouble.after(result(undefined, "other"))).toEqual([]);
+    expect(trouble.after(result("503")).map((one) => one.key)).toEqual(["sync:azureDevOps/P"]);
+  });
+
+  it("checks the tokens of the connections it reads, once a day, each connection's its own", () => {
     const tokens = [
-      { tool: "azure-devops" as const, token: "read" as const, date: "2026-11-18" },
-      { tool: "jira" as const, token: "read" as const, date: "2026-11-14" },
+      { tool: "azure-devops" as const, connection: "azureDevOps", title: "Azure DevOps", token: "read" as const, date: "2026-11-18" },
+      { tool: "azure-devops" as const, connection: "other", title: "The other organization", token: "read" as const, date: "2026-11-17" },
+      { tool: "jira" as const, connection: "jira", title: "Jira", token: "read" as const, date: "2026-11-14" },
     ];
-    expect(dailyCheck({ tokens, tools: ["azure-devops"], now })).toEqual([{ key: "token:azure-devops/read", job: { kind: "sync", reason: "token", tool: "azure-devops", token: "read", date: "2026-11-18", daysLeft: 5 } }]);
+    expect(dailyCheck({ tokens, connections: ["azureDevOps"], now })).toEqual([
+      { key: "token:azureDevOps/read", job: { kind: "sync", reason: "token", tool: "azure-devops", connection: "azureDevOps", title: "Azure DevOps", token: "read", date: "2026-11-18", daysLeft: 5 } },
+    ]);
+    // Two of one tool are two warnings, each under its own key and by what it's called.
+    expect(dailyCheck({ tokens, connections: ["azureDevOps", "other"], now }).map((one) => [one.key, one.job.kind === "sync" && one.job.reason === "token" ? one.job.title : ""])).toEqual([
+      ["token:azureDevOps/read", "Azure DevOps"],
+      ["token:other/read", "The other organization"],
+    ]);
   });
 
   it("goes by the day the secret has that each token's setting names, as the worker hands them in", async () => {
@@ -147,12 +168,13 @@ describe("sync trouble", () => {
     // A write token's day counts too; one without a day is nothing to warn about.
     await saveNamedSecret(db, keys, { name: "azure-devops.write", use: "write", value: "not-a-write-token", expiresAt: "2026-11-15" }, NOW);
     const tokens = tokenDatesOf(settings.values(), await listSecrets(db));
-    expect(dailyCheck({ tokens, tools: ["azure-devops"], now })).toEqual([
-      { key: "token:azure-devops/read", job: { kind: "sync", reason: "token", tool: "azure-devops", token: "read", date: "2026-11-18", daysLeft: 5 } },
-      { key: "token:azure-devops/write", job: { kind: "sync", reason: "token", tool: "azure-devops", token: "write", date: "2026-11-15", daysLeft: 2 } },
+    const ado = { tool: "azure-devops", connection: "azureDevOps", title: "Azure DevOps" };
+    expect(dailyCheck({ tokens, connections: ["azureDevOps"], now })).toEqual([
+      { key: "token:azureDevOps/read", job: { kind: "sync", reason: "token", ...ado, token: "read", date: "2026-11-18", daysLeft: 5 } },
+      { key: "token:azureDevOps/write", job: { kind: "sync", reason: "token", ...ado, token: "write", date: "2026-11-15", daysLeft: 2 } },
     ]);
     settings.set({ "connections.azureDevOps.readToken": undefined });
-    expect(dailyCheck({ tokens: tokenDatesOf(settings.values(), await listSecrets(db)), tools: ["azure-devops"], now }).map((one) => one.key)).toContain("token:azure-devops/read");
+    expect(dailyCheck({ tokens: tokenDatesOf(settings.values(), await listSecrets(db)), connections: ["azureDevOps"], now }).map((one) => one.key)).toContain("token:azureDevOps/read");
     expect(tokenDatesOf(settings.values(), await listSecrets(db)).find((token) => token.token === "read")?.date).toBe("2026-11-14");
   });
 });

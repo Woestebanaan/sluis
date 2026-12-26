@@ -5,24 +5,47 @@
  * an item, and calls things by that tool's own words.
  */
 import { SOURCE_LABELS, SOURCE_ORDER } from "./board";
-import { SOURCE_SLOT, sourceSchema, type Relation, type Source } from "./schemas";
-import type { Connections } from "./settings-values";
+import { connectionOfItem } from "./ids";
+import { sourceSchema, type Relation, type Source } from "./schemas";
 import { TOOLS, type ToolDescription } from "./tools";
 import { listWords } from "./words";
 
 /**
- * The tools in use, in the app's order: those connected (settings-values.ts, connectedTools)
+ * The tools in use, in the app's order: those `connected` (settings-values.ts, connectedTools)
  * and those `withItems`, the tools that projects in the database are of. So the sample data's
  * tools are in use with nothing connected, and a tool I disconnected is while its items are
  * still here.
  */
-export function toolsInUse(connections: Connections, withItems: Iterable<Source>): Source[] {
-  const here = new Set(withItems);
-  return sourceSchema.options.filter((tool) => connections[SOURCE_SLOT[tool]] !== null || here.has(tool)).sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]);
+export function toolsInUse(connected: Iterable<Source>, withItems: Iterable<Source>): Source[] {
+  const here = new Set([...connected, ...withItems]);
+  return sourceSchema.options.filter((tool) => here.has(tool)).sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]);
 }
 
 /** Whether a tool is worth naming beside an item: only while items of more than one can be side by side. */
 export const tellsToolsApart = (inUse: readonly Source[]): boolean => inUse.length > 1;
+
+/**
+ * What tells an item's connection from another of its tool, while the tool has more than one
+ * (PLAN.md M40): the connection's title, since two sites each have a SHOP-14. Undefined while
+ * the tool has one connection, and for an item of a connection that isn't read any more.
+ */
+export function connectionTitleOf(
+  connections: readonly { name: string; tool: Source; title: string }[],
+  item: { id: string; source: { system: Source; connection?: string | undefined } },
+): string | undefined {
+  const ofTool = connections.filter((one) => one.tool === item.source.system);
+  if (ofTool.length < 2) return undefined;
+  const name = connectionOfItem(item);
+  return ofTool.find((one) => one.name === name)?.title;
+}
+
+/** Whose an item is, as far as it's worth saying: its tool while more than one is in use, and its connection while its tool has more than one. "" when neither. */
+export function whoseItem(inUse: readonly Source[], connections: readonly { name: string; tool: Source; title: string }[], item: { id: string; source: { system: Source; connection?: string | undefined } }): string {
+  const title = connectionTitleOf(connections, item);
+  const tool = tellsToolsApart(inUse) ? SOURCE_LABELS[item.source.system] : undefined;
+  // A connection called as its tool says it once.
+  return [...new Set([tool, title].filter((word) => word !== undefined))].join(" · ");
+}
 
 /** The tools a sentence is about: those in use, or every tool sluis knows while none is, so what's said holds whichever comes. */
 export function toolsToSpeakOf(inUse: readonly Source[]): readonly Source[] {

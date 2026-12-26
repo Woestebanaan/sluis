@@ -16,7 +16,7 @@ import { createTestDb } from "./test-support";
 const NOW = new Date("2026-12-08T10:00:00Z");
 const keys = { settings: randomBytes(32), write: randomBytes(32) };
 const CHAT = "http://localhost:8080/v1";
-const found: MappingFound = { jira: { at: NOW.toISOString(), problems: [], storyPoints: [{ id: "customfield_10016", name: "Story Points" }], sprint: [{ id: "customfield_10020", name: "Sprint" }], rank: [], startDate: [], boards: [] } };
+const found: MappingFound = { jira: { tool: "jira", at: NOW.toISOString(), problems: [], storyPoints: [{ id: "customfield_10016", name: "Story Points" }], sprint: [{ id: "customfield_10020", name: "Sprint" }], rank: [], startDate: [], boards: [] } };
 const op: DraftOp = { kind: "update", itemId: "jira:jira/SHOP-1", fields: { title: "Clearer" } };
 
 let db: Db;

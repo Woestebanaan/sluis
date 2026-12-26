@@ -2,6 +2,7 @@
  * The seeded data: items and links survive being stored and read back (milestone 1's "Done
  * when").
  */
+import { connectionOfId } from "@planner/core";
 import { sampleRelations, sampleItems } from "@planner/core/sample";
 import { count } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -27,7 +28,9 @@ describe("the seeded data", () => {
 
   it("stores every item and reads it back unchanged", async () => {
     const { items } = await loaded();
-    expect(items).toEqual(sampleItems);
+    // Read back, each says the connection it's kept under: the one its id names.
+    expect(items).toEqual(sampleItems.map((item) => ({ ...item, source: { ...item.source, connection: connectionOfId(item.id) } })));
+    expect(new Set(items.map((item) => item.source.connection))).toEqual(new Set(["jira", "azureDevOps"]));
   });
 
   it("stores every link and reads it back unchanged", async () => {

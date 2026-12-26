@@ -15,8 +15,8 @@ import { z } from "zod";
 import { displayIdOf, SOURCE_LABELS } from "./board";
 import { DAY_MS } from "./dates";
 import type { ItemStatus, Source } from "./schemas";
-import { SOURCE_SLOT, sourceSchema } from "./schemas";
-import { expiringTokens, type Meta } from "./sync";
+import { sourceSchema } from "./schemas";
+import { expiringTokens } from "./sync";
 
 // ---------------------------------------------------------------------------
 // Kinds
@@ -92,11 +92,15 @@ export const notifyJobSchema = z.discriminatedUnion("kind", [
   }),
   // Both sync reasons in a union of their own: one union can't hold two options with the same kind.
   z.discriminatedUnion("reason", [
-    z.object({ kind: z.literal("sync"), reason: z.literal("failing"), tool: sourceSchema, project: z.string(), polls: z.number().int().positive() }),
+    // `connection`: the one whose project it is, by its name (PLAN.md M40). A job from before it says none: its tool's own.
+    z.object({ kind: z.literal("sync"), reason: z.literal("failing"), tool: sourceSchema, connection: z.string().optional(), project: z.string(), polls: z.number().int().positive() }),
     z.object({
       kind: z.literal("sync"),
       reason: z.literal("token"),
       tool: sourceSchema,
+      /** The connection the token is of, by its name, and what it's called (PLAN.md M40). A job from before them says neither: its tool's own. */
+      connection: z.string().optional(),
+      title: z.string().optional(),
       token: z.enum(["read", "write"]),
       date: z.string(),
       daysLeft: z.number().int(),
@@ -207,12 +211,12 @@ export function notificationOf(job: NotifyJob, { commentPreview }: { commentPrev
     }
     case "sync":
       if (job.reason === "failing") {
-        return make("Syncing keeps failing", `${SOURCE_LABELS[job.tool]} ${job.project}: the last ${job.polls} reads failed. Open sluis to see why.`, `sync:${job.tool}/${job.project}`, { to: "app" });
+        return make("Syncing keeps failing", `${SOURCE_LABELS[job.tool]} ${job.project}: the last ${job.polls} reads failed. Open sluis to see why.`, `sync:${job.connection ?? job.tool}/${job.project}`, { to: "app" });
       }
       return make(
-        `The ${SOURCE_LABELS[job.tool]} ${job.token} token ${inDays(job.daysLeft)}`,
+        `The ${job.title ?? SOURCE_LABELS[job.tool]} ${job.token} token ${inDays(job.daysLeft)}`,
         job.daysLeft <= 0 ? `It ran out on ${job.date}. Make a new one and save it in Settings.` : `It's good through ${job.date}. Make a new one before then and save it in Settings.`,
-        `token:${job.tool}/${job.token}`,
+        `token:${job.connection ?? job.tool}/${job.token}`,
         { to: "app" },
       );
     case "terminal": {
@@ -323,22 +327,22 @@ export function spotNotifications(observations: readonly SyncObservation[], opti
   return jobs;
 }
 
-/** A token's expiry, as the worker has it from the settings page: which tool, read or write, and the date. */
+/** A token's expiry, as the worker has it from the settings page: which connection's, read or write, and the date. */
 export interface TokenExpiry {
+  /** The connection the token is of, by its name, and what it's called. */
+  connection: string;
+  title: string;
   tool: Source;
   token: "read" | "write";
   date: string;
 }
 
-const NO_TOKEN_DATES: Meta["tokenExpiry"] = { jira: null, azureDevOps: null, github: null };
-
 /** The sync kind's token warnings: each token within a week of running out, or already out. */
 export function tokenWarnings(tokens: readonly TokenExpiry[], now: Date): NotifyJob[] {
   const jobs: NotifyJob[] = [];
   for (const token of tokens) {
-    const dates = { ...NO_TOKEN_DATES, [SOURCE_SLOT[token.tool]]: token.date };
-    for (const found of expiringTokens(dates, now, TOKEN_WARNING_DAYS)) {
-      jobs.push({ kind: "sync", reason: "token", tool: token.tool, token: token.token, date: found.date, daysLeft: found.daysLeft });
+    for (const found of expiringTokens([{ name: token.connection, title: token.title, tool: token.tool, tokenExpiry: token.date }], now, TOKEN_WARNING_DAYS)) {
+      jobs.push({ kind: "sync", reason: "token", tool: token.tool, connection: token.connection, title: token.title, token: token.token, date: found.date, daysLeft: found.daysLeft });
     }
   }
   return jobs;

@@ -6,7 +6,7 @@
  * Reports are public, so the details name no project, person or item, and the page goes in
  * without its filters.
  */
-import { lastSyncAt, SOURCE_LABELS, SOURCE_SLOT, type Meta, type Source } from "@planner/core";
+import { lastSyncAt, SOURCE_LABELS, type Meta, type Source } from "@planner/core";
 import type { RecentError } from "./recent-errors";
 import type { TitleBar } from "./title-bar";
 
@@ -108,7 +108,7 @@ const onOff = (on: boolean) => (on ? "on" : "off");
 /** One tool's line: how many projects it reads and whether changes can be applied, never their names. */
 function toolLine(meta: Meta, tool: Source): string {
   const projects = meta.projects.filter((project) => project.source === tool).length;
-  const writes = meta.writable[SOURCE_SLOT[tool]];
+  const writes = meta.connections.some((connection) => connection.tool === tool && connection.writable);
   if (projects === 0 && !writes) return `${SOURCE_LABELS[tool]}: nothing read yet`;
   return `${SOURCE_LABELS[tool]}: ${projects} ${projects === 1 ? "project" : "projects"}, ${writes ? "with" : "no"} write token`;
 }

@@ -4,12 +4,12 @@
  * states, a link, a version. And the one write the re-sync after an apply needs here: an item's
  * placements (CLAUDE.md, hard rule 4).
  */
-import { relationKey, workItemSchema, type BoardSnapshot, type Kind, type Placement, type Relation, type Source, type WorkflowState, type WorkItem } from "@planner/core";
+import { byConnectionOrder, relationKey, workItemSchema, type BoardSnapshot, type Kind, type Placement, type Relation, type Source, type WorkflowState, type WorkItem } from "@planner/core";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { rowToItem } from "./mapping";
 import { loadRelations, selectItems } from "./query";
-import { boards, people, placements, workItemTypes, workItems, workItemVersions } from "./schema";
+import { boards, people, personAccounts, placements, syncState, workItemTypes, workItems, workItemVersions } from "./schema";
 
 export async function readItem(db: Db, id: string): Promise<WorkItem | null> {
   const [row] = await selectItems(db).where(eq(workItems.id, id));
@@ -52,32 +52,63 @@ export async function readAllBoards(db: Db): Promise<BoardSnapshot[]> {
 
 export interface PersonAccounts {
   name: string;
-  jiraAccountId: string | null;
-  adoUniqueName: string | null;
-  githubLogin: string | null;
+  /** What each connection that saw them knows them by, by the connection's name. */
+  accounts: Readonly<Record<string, string>>;
+  /** The tool each of those connections is of. */
+  tools: Readonly<Record<string, Source>>;
 }
 
-/** Where a person's account in each tool is kept: what the tool knows them by. */
-const ACCOUNT: Record<Source, (person: Omit<PersonAccounts, "name">) => string | null> = {
-  jira: (person) => person.jiraAccountId,
-  "azure-devops": (person) => person.adoUniqueName,
-  github: (person) => person.githubLogin,
-};
-
-/** A person's account in a tool; null when they haven't been seen there. */
-export const accountIn = (person: Omit<PersonAccounts, "name">, system: Source): string | null => ACCOUNT[system](person);
+/**
+ * A person's account in a connection of a tool: what that connection knows them by, else what
+ * the first other connection of its tool does. A tool's account is as a rule the person's
+ * whichever site saw them (an Atlassian account id, an Azure DevOps sign-in name, a GitHub
+ * login), so a connection that hasn't read them yet, or one that writes what another read,
+ * still names them; a site that doesn't know them by it refuses in its own words. Null when
+ * the tool hasn't seen them.
+ */
+export function accountIn(person: Pick<PersonAccounts, "accounts" | "tools">, connection: string, tool: Source): string | null {
+  if (Object.hasOwn(person.accounts, connection)) return person.accounts[connection] ?? null;
+  const other = Object.keys(person.accounts)
+    .filter((name) => person.tools[name] === tool)
+    .sort((a, b) => byConnectionOrder(tool, a, b))[0];
+  return other === undefined ? null : (person.accounts[other] ?? null);
+}
 
 export async function readPeopleAccounts(db: Db, ids: readonly string[]): Promise<Map<string, PersonAccounts>> {
   if (ids.length === 0) return new Map();
-  const rows = await db.select().from(people).where(inArray(people.id, [...ids]));
-  return new Map(rows.map((row) => [row.id, { name: row.name, jiraAccountId: row.jiraAccountId, adoUniqueName: row.adoUniqueName, githubLogin: row.githubLogin }]));
+  const [rows, accounts] = await Promise.all([
+    db.select().from(people).where(inArray(people.id, [...ids])),
+    db.select().from(personAccounts).where(inArray(personAccounts.personId, [...ids])),
+  ]);
+  return new Map(
+    rows.map((row) => {
+      const own = accounts.filter((account) => account.personId === row.id);
+      return [row.id, { name: row.name, accounts: Object.fromEntries(own.map((account) => [account.connection, account.account])), tools: Object.fromEntries(own.map((account) => [account.connection, account.source])) }];
+    }),
+  );
 }
 
-export async function readTypeInfo(db: Db, source: Source, project: string, type: string): Promise<{ kind: Kind; states: WorkflowState[] } | null> {
+/** The connection an item was read from, by its name: what says whose writer changes it, for an id that doesn't (GitHub's). Undefined for one that isn't stored. */
+export async function readItemConnection(db: Db, itemId: string): Promise<string | undefined> {
+  const [row] = await db.select({ connection: workItems.connection }).from(workItems).where(eq(workItems.id, itemId));
+  return row?.connection;
+}
+
+/**
+ * The connection a new item's project is of, where its target says none (a draft from before):
+ * the first of its tool's connections that reads a project of that key.
+ */
+export async function readProjectConnection(db: Db, system: Source, project: string): Promise<string | undefined> {
+  const rows = await db.select({ connection: syncState.connection }).from(syncState).where(and(eq(syncState.source, system), eq(syncState.project, project)));
+  return rows.map((row) => row.connection).sort((a, b) => byConnectionOrder(system, a, b))[0];
+}
+
+/** A type of a connection's project, as the sync read it. */
+export async function readTypeInfo(db: Db, connection: string, project: string, type: string): Promise<{ kind: Kind; states: WorkflowState[] } | null> {
   const [row] = await db
     .select()
     .from(workItemTypes)
-    .where(and(eq(workItemTypes.source, source), eq(workItemTypes.project, project), eq(workItemTypes.name, type)));
+    .where(and(eq(workItemTypes.connection, connection), eq(workItemTypes.project, project), eq(workItemTypes.name, type)));
   return row ? { kind: row.kind, states: row.states } : null;
 }
 

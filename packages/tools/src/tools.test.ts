@@ -407,6 +407,11 @@ describe("toDraftOp", () => {
       kind: "local-link",
       relation: { from: "jira:jira/SHOP-14", to: "ado:azureDevOps/1231", type: "duplicates", comment: "Same work.", source: { system: "app", rawType: "duplicates" } },
     });
+    // Two connections of one tool are two sites, which can't hold a link to each other's items either (PLAN.md M40).
+    expect(toDraftOp({ kind: "add-link", from: "jira:jira/SHOP-14", to: "jira:work/SHOP-14", type: "relates" })).toEqual({
+      kind: "local-link",
+      relation: { from: "jira:jira/SHOP-14", to: "jira:work/SHOP-14", type: "relates", source: { system: "app", rawType: "relates" } },
+    });
     expect(toDraftOp({ kind: "add-link", from: "ado:azureDevOps/1207", to: "https://example.com/spec", type: "link" })).toMatchObject({
       kind: "add-link",
       relation: { source: { system: "azure-devops", rawType: "Hyperlink" } },

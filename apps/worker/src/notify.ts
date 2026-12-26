@@ -6,7 +6,7 @@
  * shell shows them as the system's own notifications. A notification
  * only reads and points into the app: no buttons, no token (CLAUDE.md, hard rule 1).
  */
-import { DAY_MS, notificationOf, notificationSettingsOf, notificationWanted, notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type SettingsValues, type ShellNotification, type Source, type TokenExpiry } from "@planner/core";
+import { DAY_MS, notificationOf, notificationSettingsOf, notificationWanted, notifyJobSchema, SYNC_FAILURES_TO_NOTIFY, tokenWarnings, type NotifyJob, type SettingsValues, type ShellNotification, type TokenExpiry } from "@planner/core";
 import { z } from "zod";
 import type { SyncSummary } from "./jobs";
 
@@ -50,22 +50,23 @@ export class SyncTrouble {
     const ask: { key: string; job: NotifyJob }[] = [];
     for (const project of summary.projects) {
       if (project.busy) continue;
-      const key = `sync:${project.source}/${project.project}`;
+      // By connection: two of one tool can each have a project of this key (PLAN.md M40).
+      const key = `sync:${project.connection}/${project.project}`;
       if (!project.error) {
         this.failures.delete(key);
         continue;
       }
       const polls = (this.failures.get(key) ?? 0) + 1;
       this.failures.set(key, polls);
-      if (polls >= SYNC_FAILURES_TO_NOTIFY) ask.push({ key, job: { kind: "sync", reason: "failing", tool: project.source, project: project.project, polls } });
+      if (polls >= SYNC_FAILURES_TO_NOTIFY) ask.push({ key, job: { kind: "sync", reason: "failing", tool: project.source, connection: project.connection, project: project.project, polls } });
     }
     return ask;
   }
 }
 
-/** notify.daily: tokens of the tools this worker reads that run out within a week. */
-export function dailyCheck(deps: { tokens: readonly TokenExpiry[]; tools: readonly Source[]; now?: () => Date }): { key: string; job: NotifyJob }[] {
+/** notify.daily: tokens of the connections this worker reads that run out within a week, each connection's its own (PLAN.md M40). */
+export function dailyCheck(deps: { tokens: readonly TokenExpiry[]; connections: readonly string[]; now?: () => Date }): { key: string; job: NotifyJob }[] {
   const now = (deps.now ?? (() => new Date()))();
-  const tokens = deps.tokens.filter((token) => deps.tools.includes(token.tool));
-  return tokenWarnings(tokens, now).map((job) => ({ key: job.kind === "sync" && job.reason === "token" ? `token:${job.tool}/${job.token}` : job.kind, job }));
+  const tokens = deps.tokens.filter((token) => deps.connections.includes(token.connection));
+  return tokenWarnings(tokens, now).map((job) => ({ key: job.kind === "sync" && job.reason === "token" ? `token:${job.connection ?? job.tool}/${job.token}` : job.kind, job }));
 }

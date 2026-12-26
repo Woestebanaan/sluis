@@ -1,15 +1,15 @@
 /**
  * Add connection, beside Connections' title (PLAN.md M40): a connection under a name of my own,
- * of a tool that has none yet. It asks which tool, the name, which is fixed from then on since
+ * of any tool, also one that has a connection already: several of a tool are read side by side.
+ * It asks which tool, the name, which is fixed from then on since
  * it's in settings.jsonc and goes into its items' ids, and what it's shown as, which can change.
  * Adding one writes its `tool` line, and its title when I gave one, as any change on this page
  * is written; its other rows are filled in its box, which the page then shows. Nothing is read
  * from it before that, and adding it changes nothing in Jira, Azure DevOps or GitHub.
- *
- * sluis reads one connection of a tool until an item says which it's from (M40, the database
- * step), so only a tool without a connection is offered, and the form says why another isn't.
+ * A second connection to a site another one is of is refused when its site is filled in (M40,
+ * choice 4): one site is read once.
  */
-import { listWords, newConnectionNameProblem, SOURCE_LABELS, type Source } from "@planner/core";
+import { newConnectionNameProblem, SOURCE_LABELS, type Source } from "@planner/core";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Plus } from "lucide-react";
@@ -22,14 +22,14 @@ import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { errorMessage } from "@/lib/format";
 import { useChangeSettings, useSettings } from "@/lib/queries";
-import { toolsToAdd } from "@/lib/setting-rows";
 import { partSearch } from "@/lib/settings-sections";
 import { TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 
 /** The longest a connection's shown name is: its `title` line's own check says so too. */
 const TITLE_MAX = 40;
 
-function NewConnection({ tools, names, onAdded }: { tools: readonly Source[]; names: readonly { name: string }[]; onAdded: (name: string) => void }) {
+function NewConnection({ names, onAdded }: { names: readonly { name: string }[]; onAdded: (name: string) => void }) {
+  const tools = TOOLS_IN_SETTINGS;
   const [tool, setTool] = useState<Source | undefined>(tools.length === 1 ? tools[0] : undefined);
   const [name, setName] = useState("");
   const [title, setTitle] = useState("");
@@ -50,7 +50,6 @@ function NewConnection({ tools, names, onAdded }: { tools: readonly Source[]; na
     add.reset();
     set(next);
   };
-  const others = TOOLS_IN_SETTINGS.filter((one) => !tools.includes(one)).map((one) => SOURCE_LABELS[one]);
 
   return (
     <form
@@ -82,10 +81,7 @@ function NewConnection({ tools, names, onAdded }: { tools: readonly Source[]; na
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <p className="text-xs text-muted-foreground">
-          Which tool it's a connection of. That never changes.
-          {others.length > 0 && ` ${listWords(others, "and")} ${others.length === 1 ? "has" : "have"} a connection already, and sluis reads one connection of a tool for now.`}
-        </p>
+        <p className="text-xs text-muted-foreground">Which tool it's a connection of. That never changes. A tool can have several, each to another site, organization or account.</p>
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={nameId}>Name</Label>
@@ -138,7 +134,6 @@ export function AddConnectionButton() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const tools = view ? toolsToAdd(view) : [];
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -159,15 +154,8 @@ export function AddConnectionButton() {
           <DialogTitle>A new connection</DialogTitle>
           <DialogDescription>One site, organization or account of a tool, under a name of your own. Nothing is read from it until its rows are filled in.</DialogDescription>
         </DialogHeader>
-        {view && tools.length === 0 && (
-          <p className="text-sm">
-            {listWords(TOOLS_IN_SETTINGS.map((tool) => SOURCE_LABELS[tool]), "and")} each have a connection, and sluis reads one connection of a tool for now. To give a tool's connection a name of your own,
-            remove the one it has first.
-          </p>
-        )}
-        {view && tools.length > 0 && (
+        {view && (
           <NewConnection
-            tools={tools}
             names={view.connections}
             onAdded={(name) => {
               setOpen(false);

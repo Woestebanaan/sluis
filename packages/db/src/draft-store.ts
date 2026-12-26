@@ -6,7 +6,7 @@
  * Nothing here reaches a tool. Applying a draft is the apply path's job (apps/api/src/apply).
  */
 import {
-  opWithIdsNow,
+  withIds,
   baseRevisionFor,
   checkDrafts,
   displayId,
@@ -46,6 +46,7 @@ import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { readLookups } from "./activity";
 import { storedAttachmentFileIds } from "./attachments";
 import type { Db } from "./client";
+import { idsNowIn } from "./ids";
 import { readAllBoards } from "./apply-reads";
 import { createBatch, insertDrafts, readDrafts } from "./drafts";
 import { rowToDraft, rowToItem } from "./mapping";
@@ -209,9 +210,18 @@ export async function saveDrafts(
 ): Promise<SaveDraftsResult> {
   // Each new item goes by its own draft's id, so two batches' new items never share one.
   const ids = input.drafts.map(() => clock.newId("dft"));
-  // An id written the short way, as before ids said their connection, means the item it meant then.
-  const ops = input.drafts.map((draft, index) => withNewItemId(opWithIdsNow(draft.op), ids[index]!));
-  const facts = await loadDraftFacts(db, ops);
+  // An id written the short way, as before ids said their connection, means its item in whichever connection holds it.
+  const named: string[] = [];
+  for (const draft of input.drafts) withIds(draft.op, (id) => (named.push(id), id));
+  const now = await idsNowIn(db, named);
+  const written = input.drafts.map((draft, index) => withNewItemId(withIds(draft.op, now), ids[index]!));
+  const facts = await loadDraftFacts(db, written);
+  // A new item's project is one connection's: said with it from here on, where it's the only one of its tool with that key.
+  const ops = written.map((op) => {
+    if (op.kind !== "create" || op.target.connection !== undefined) return op;
+    const keyed = facts.projects.filter((project) => project.source === op.target.system && project.key === op.target.project);
+    return keyed.length === 1 && keyed[0] ? { ...op, target: { ...op.target, connection: keyed[0].connection } } : op;
+  });
   const problems = checkDrafts(ops, facts);
   if (problems.length > 0) return { ok: false, problems };
 

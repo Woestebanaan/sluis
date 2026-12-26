@@ -181,15 +181,15 @@ describe("token warnings", () => {
   it("warn within a week of running out, for each token", () => {
     const jobs = tokenWarnings(
       [
-        { tool: "azure-devops", token: "read", date: "2026-11-20" },
-        { tool: "azure-devops", token: "write", date: "2027-02-10" },
-        { tool: "jira", token: "read", date: "2026-11-12" },
+        { connection: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", token: "read", date: "2026-11-20" },
+        { connection: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", token: "write", date: "2027-02-10" },
+        { connection: "work", title: "Work", tool: "jira", token: "read", date: "2026-11-12" },
       ],
       NOW,
     );
     expect(jobs).toEqual([
-      { kind: "sync", reason: "token", tool: "azure-devops", token: "read", date: "2026-11-20", daysLeft: 7 },
-      { kind: "sync", reason: "token", tool: "jira", token: "read", date: "2026-11-12", daysLeft: -1 },
+      { kind: "sync", reason: "token", tool: "azure-devops", connection: "azureDevOps", title: "Azure DevOps", token: "read", date: "2026-11-20", daysLeft: 7 },
+      { kind: "sync", reason: "token", tool: "jira", connection: "work", title: "Work", token: "read", date: "2026-11-12", daysLeft: -1 },
     ]);
     for (const job of jobs) expect(notifyJobSchema.parse(job)).toEqual(job);
   });

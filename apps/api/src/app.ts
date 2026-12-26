@@ -13,7 +13,7 @@
  * While AI is off, the routes that are for a model (AI_ROUTES) answer that it's off, whoever's
  * they are (CLAUDE.md, hard rule 10).
  */
-import { AI_IS_OFF, idNow, connectedTools, toolsInUse, aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, tokenExpiryOf, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
+import { AI_IS_OFF, connectedTools, connectionsOfMeta, toolsInUse, aiSettingsOf, DEFAULT_SETTINGS, myIdsOf, tokenDatesOf, ACTIVITY_PAGE, boardPagesRequestSchema, boardRequestSchema, boardRevealRequestSchema, criticalPathRequestSchema, isTempId, listPagesRequestSchema, listRequestSchema, listRevealRequestSchema, querySchema, treeLevelsRequestSchema, treeLinksRequestSchema, treeRevealRequestSchema, viewSpecSchema, peopleWhoAreMe, SETTINGS_AI, aiOn, type Meta, type SettingEffect, type SettingsValues, type TagsInUse } from "@planner/core";
 import {
   countView,
   decodeActivityCursor,
@@ -36,6 +36,7 @@ import {
   resolveView,
   revealInTree,
   type Db,
+  itemIdNow,
 } from "@planner/db";
 import { traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono } from "hono";
@@ -160,8 +161,7 @@ export function createPublicApp(deps: AppDeps): Hono {
     const meta: Meta = {
       ...stored,
       tools: toolsInUse(connectedTools(settings), stored.projects.map((project) => project.source)),
-      tokenExpiry: tokenExpiryOf(tokenDatesOf(settings, secrets)),
-      writable: deps.applier.writable(),
+      connections: connectionsOfMeta(settings, tokenDatesOf(settings, secrets), deps.applier.writable()),
       duplicates: settings["ai.duplicates.enabled"],
       ai: aiOn(aiSettingsOf(settings)),
       me: peopleWhoAreMe(stored.people, myIdsOf(settings)),
@@ -219,7 +219,7 @@ export function createPublicApp(deps: AppDeps): Hono {
 
   // A draft item's tempId (new:1) gets the item its batch's drafts make, or once applied, the item it became.
   app.get("/api/items/:id", async (c) => {
-    const id = idNow(c.req.param("id"));
+    const id = await itemIdNow(deps.db, c.req.param("id"));
     if (isTempId(id)) {
       const detail = await readDraftItemDetail(deps.db, id);
       if (!detail) return c.json({ error: `No draft waits to create ${id}. It was discarded or rewound, or the id is wrong. The drafts' history says what became of it.` }, 404);
@@ -246,7 +246,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   // A scan of one item I suspect has a duplicate: the worker compares it with every open item and
   // the judge looks at the closest. It changes only this app's suggestions, never a tool.
   app.post("/api/items/:id/duplicates/scan", async (c) => {
-    const id = idNow(c.req.param("id"));
+    const id = await itemIdNow(deps.db, c.req.param("id"));
     if (!(await duplicatesOn())) return c.json({ error: DUPLICATES_OFF }, 409);
     if (isTempId(id)) return c.json({ error: "A draft item isn't in the tool yet, so there's nothing to compare it with. Save it first." }, 400);
     return c.json({ status: await deps.scans.requestScan(id) }, 202);
@@ -255,7 +255,7 @@ export function createPublicApp(deps: AppDeps): Hono {
   // Its last scan, whichever it was: its own, or the scan of every open item's (latestScan).
   app.get("/api/items/:id/duplicates/scan", async (c) => {
     if (!(await duplicatesOn())) return c.json({ state: "none" });
-    const id = idNow(c.req.param("id"));
+    const id = await itemIdNow(deps.db, c.req.param("id"));
     const recorded = await readItemScan(deps.db, id);
     return c.json(latestScan(await deps.scans.scanStatus(id), recorded));
   });

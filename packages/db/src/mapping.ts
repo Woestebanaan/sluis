@@ -80,7 +80,7 @@ export function itemToRow(item: WorkItem, connection: string): WorkItemInsert {
 
 /** A work_items row with its assignee and sprint names joined on. */
 export interface ItemRow
-  extends Omit<InferSelectModel<typeof workItems>, "connection" | "raw" | "fields" | "search" | "syncedAt" | "removedAt" | "rankKey" | "treeParent" | "path" | "topId" | "boardId" | "boardColumn"> {
+  extends Omit<InferSelectModel<typeof workItems>, "raw" | "fields" | "search" | "syncedAt" | "removedAt" | "rankKey" | "treeParent" | "path" | "topId" | "boardId" | "boardColumn"> {
   assigneeName: string | null;
   sprintName: string | null;
   /** The sprint's first and last day ("2026-11-02"), when a reader joins them on (itemColumns does). */
@@ -118,6 +118,7 @@ export function rowToItem(row: ItemRow): WorkItem {
     updatedAt: row.updatedAt.toISOString(),
     source: {
       system: row.source,
+      connection: row.connection,
       project: row.project,
       externalId: row.externalId,
       url: row.url,

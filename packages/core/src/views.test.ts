@@ -34,25 +34,35 @@ describe("sprint states", () => {
 
 describe("expiringTokens", () => {
   const now = new Date("2026-11-06T15:30:00.000Z");
+  const jira = (tokenExpiry: string | null) => ({ name: "jira", title: "Jira", tool: "jira" as const, tokenExpiry });
+  const ado = (tokenExpiry: string | null) => ({ name: "azureDevOps", title: "Azure DevOps", tool: "azure-devops" as const, tokenExpiry });
 
   it("warns from 14 days out, not 15", () => {
-    expect(expiringTokens({ jira: "2026-11-20", azureDevOps: "2026-11-21" }, now)).toEqual([{ tool: "jira", date: "2026-11-20", daysLeft: 14 }]);
+    expect(expiringTokens([jira("2026-11-20"), ado("2026-11-21")], now)).toEqual([{ connection: "jira", title: "Jira", tool: "jira", date: "2026-11-20", daysLeft: 14 }]);
   });
 
   it("includes tokens that have already expired, soonest first", () => {
-    expect(expiringTokens({ jira: "2026-11-10", azureDevOps: "2026-11-01" }, now)).toEqual([
-      { tool: "azure-devops", date: "2026-11-01", daysLeft: -5 },
-      { tool: "jira", date: "2026-11-10", daysLeft: 4 },
+    expect(expiringTokens([jira("2026-11-10"), ado("2026-11-01")], now)).toEqual([
+      { connection: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", date: "2026-11-01", daysLeft: -5 },
+      { connection: "jira", title: "Jira", tool: "jira", date: "2026-11-10", daysLeft: 4 },
+    ]);
+  });
+
+  it("warns for each connection of a tool, by what it's called", () => {
+    const work = { name: "work", title: "Work", tool: "jira" as const, tokenExpiry: "2026-11-08" };
+    expect(expiringTokens([jira("2026-11-10"), work], now).map((token) => [token.connection, token.title, token.daysLeft])).toEqual([
+      ["work", "Work", 2],
+      ["jira", "Jira", 4],
     ]);
   });
 
   it("counts by the calendar, so the hour doesn't change the answer", () => {
-    expect(expiringTokens({ jira: "2026-11-07", azureDevOps: null }, new Date("2026-11-06T23:59:00.000Z"))[0]?.daysLeft).toBe(1);
-    expect(expiringTokens({ jira: "2026-11-07", azureDevOps: null }, new Date("2026-11-06T00:01:00.000Z"))[0]?.daysLeft).toBe(1);
+    expect(expiringTokens([jira("2026-11-07"), ado(null)], new Date("2026-11-06T23:59:00.000Z"))[0]?.daysLeft).toBe(1);
+    expect(expiringTokens([jira("2026-11-07"), ado(null)], new Date("2026-11-06T00:01:00.000Z"))[0]?.daysLeft).toBe(1);
   });
 
   it("ignores tokens without a date, and dates it can't read", () => {
-    expect(expiringTokens({ jira: null, azureDevOps: "soon" }, now)).toEqual([]);
+    expect(expiringTokens([jira(null), ado("soon")], now)).toEqual([]);
   });
 });
 

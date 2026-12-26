@@ -315,11 +315,26 @@ export const people = pgTable("people", {
   /** Lowercased email when known. */
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  jiraAccountId: text("jira_account_id"),
-  adoUniqueName: text("ado_unique_name"),
-  /** The login GitHub knows the person by (PLAN.md M34). */
-  githubLogin: text("github_login"),
 });
+
+/**
+ * What each connection knows a person by (PLAN.md M40): Jira's account id, Azure DevOps's unique
+ * name, GitHub's login. A row for each connection the sync saw them in; only there can they be
+ * assigned.
+ */
+export const personAccounts = pgTable(
+  "person_accounts",
+  {
+    personId: text("person_id")
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    /** The connection that knows them by this account, by its name. */
+    connection: text("connection").notNull(),
+    source: text("source").$type<Source>().notNull(),
+    account: text("account").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.connection] })],
+);
 
 export const sprints = pgTable("sprints", {
   id: text("id").primaryKey(),

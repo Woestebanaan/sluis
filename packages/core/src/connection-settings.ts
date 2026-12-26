@@ -347,7 +347,7 @@ export type MappingLines<Tool extends Source> = ValuesOf<ReturnType<(typeof MAPP
 
 /** The id of a connection's line, and of a line of its mapping. */
 export const connectionSettingId = (name: string, line: string): `connections.${string}` => `connections.${name}.${line}`;
-const mappingSettingId = (name: string, line: string): `mapping.${string}` => `mapping.${name}.${line}`;
+export const mappingSettingId = (name: string, line: string): `mapping.${string}` => `mapping.${name}.${line}`;
 
 /**
  * The ids a connection's lines had before the settings were in sections (M36): `jira.address`.
@@ -531,56 +531,17 @@ export function connectionRefsIn(lines: Readonly<Record<string, unknown>>): Conn
 }
 
 /**
- * The connection in use for each tool: sluis reads one site of a tool until an item's id says
- * which it's from (PLAN.md M40, "The connection in the database and the ids"). The one under
- * the tool's own name, else the first by name.
- */
-export function connectionOfEachTool<Ref extends Pick<ConnectionRef, "name" | "tool">>(refs: readonly Ref[]): Partial<Record<Source, Ref>> {
-  const inUse: Partial<Record<Source, Ref>> = {};
-  for (const ref of [...refs].sort((a, b) => Number(hasToolsName(b)) - Number(hasToolsName(a)) || a.name.localeCompare(b.name))) inUse[ref.tool] ??= ref;
-  return inUse;
-}
-
-/**
  * Of the connections a file has, those whose lines count: not one whose `tool` line waits for
  * my yes, which is no connection in use until then, and takes nothing from one that is.
  */
 export const connectionsThatCount = (refs: readonly ConnectionRef[], held: Readonly<Record<string, unknown>>): ConnectionRef[] =>
   refs.filter((ref) => !Object.hasOwn(held, connectionSettingId(ref.name, "tool")));
 
-/** The connections that aren't read because their tool has another that is, each with what to do: sluis reads one of a tool for now. */
-export function unusedAmong(refs: readonly ConnectionRef[]): { name: string; message: string }[] {
-  const inUse = connectionOfEachTool(refs);
-  return refs
-    .filter((ref) => inUse[ref.tool]?.name !== ref.name)
-    .map((ref) => {
-      const read = inUse[ref.tool]?.name ?? "";
-      return { name: ref.name, message: `${SOURCE_LABELS[ref.tool]} has two connections, ${read} and ${ref.name}, and sluis reads one of a tool for now: ${read}. ${ref.name}'s lines are kept and not used. Take one of the two out of settings.jsonc.` };
-    });
-}
-
 /**
  * Among ids, the lines that say which site or organization a connection of a tool is of: by
  * the line's name, which only that tool's connections have.
  */
 export const siteSettingsAmong = (ids: readonly string[], tool: Source): string[] => ids.filter((id) => id.startsWith("connections.") && SITE_LINE[tool] !== undefined && connectionLineOf(id) === SITE_LINE[tool]);
-
-/**
- * What sluis found in the tools, which it keeps by tool and so under each tool's own name, as
- * the lines of the connection in use for that tool. Until what's found is kept by connection
- * (PLAN.md M40, the database step).
- */
-export function foundForConnections(found: Readonly<Record<string, unknown>>, refs: readonly ConnectionRef[]): Record<string, unknown> {
-  const inUse = connectionOfEachTool(refs);
-  return Object.fromEntries(
-    Object.entries(found).map(([id, value]) => {
-      const name = connectionNameOf(id);
-      const tool = name === undefined ? undefined : toolNamed(name);
-      const now = tool === undefined ? undefined : inUse[tool]?.name;
-      return [name !== undefined && now !== undefined && now !== name ? id.replace(`.${name}.`, `.${now}.`) : id, value];
-    }),
-  );
-}
 
 /** Every setting there is on a new sluis: with each tool's connection under its own name. */
 export const SETTINGS_TO_START: SettingList = settingsFor(OWN_CONNECTIONS);

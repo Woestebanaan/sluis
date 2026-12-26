@@ -15,17 +15,17 @@
  *
  * A box is one connection, under its name: each tool has one under the tool's own name until
  * the file has one of my own, which says its tool beside its title where the title doesn't.
- * One written outside the app waits for my yes, and sluis reads one connection of a tool for
- * now, so a second one in settings.jsonc shows here as not read.
+ * One written outside the app waits for my yes. Several of a tool are read side by side
+ * (PLAN.md M40); one of a site another connection is of already shows here as not read.
  */
 import {
-  connectedTools,
   connectionNeeds,
-  connectionOfTool,
+  connectionsIn,
+  placeOfConnection,
+  sameSiteTwice,
   hasTokenSetting,
   listWords,
   SOURCE_LABELS,
-  SOURCE_SLOT,
   tokenSecretOf,
   TOOLS,
   unfinishedConnections,
@@ -47,19 +47,17 @@ import { useChangeSettings, useSecrets, useSettings } from "@/lib/queries";
 import { connectionSettings, everyLineOf, listOf, valuesOf } from "@/lib/setting-rows";
 import { nothingConnected } from "@/lib/tools-in-settings";
 
-/** A tool as its settings' ids start. */
-const PREFIX = SOURCE_SLOT;
-
 /** "Connected", "Read-only", or what's still missing, also when only a token was given. The secrets are left out of it until they're read. */
-function stateWords({ tool, title: name }: ConnectionRef, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
-  const connection = connectedTools(values)[PREFIX[tool]];
+function stateWords(ref: ConnectionRef, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
+  const { tool, title: name } = ref;
+  const connection = placeOfConnection(values, ref);
   if (!connection) {
     // Begun and not finished: what it still needs, in the words the rest of sluis says it with.
     const unfinished = unfinishedConnections(values).find((sentence) => sentence.startsWith(`${name} isn't connected yet`));
     if (unfinished) return { label: "Not connected", detail: unfinished, connected: false };
     // Not begun, yet a token is saved for it (given first, or left by a connection that was removed): a token alone connects nothing, so say what does.
-    const tokenSaved = secrets?.some((secret) => secret.saved && (["read", "write"] as const).some((token) => tokenSecretOf(values, tool, token)?.name === secret.name)) ?? false;
-    const needs = connectionNeeds(values)[PREFIX[tool]];
+    const tokenSaved = secrets?.some((secret) => secret.saved && (["read", "write"] as const).some((token) => tokenSecretOf(values, ref, token)?.name === secret.name)) ?? false;
+    const needs = connectionNeeds(values, ref);
     return {
       label: "Not connected",
       detail: tokenSaved ? `Nothing is read from it. A token is saved, but it still needs ${listWords(needs)}: fill ${needs.length === 1 ? "it" : "them"} in here.` : "Nothing is read from it.",
@@ -71,7 +69,7 @@ function stateWords({ tool, title: name }: ConnectionRef, values: SettingsValues
   const changedBy = TOOLS[tool].delete.offered ? "save, drag, create, delete or apply" : "save, drag, create or apply";
   if (!secrets) return { label: "Connected", detail: `${projects}.`, connected: true };
   const saved = (token: "read" | "write") => {
-    const named = tokenSecretOf(values, tool, token);
+    const named = tokenSecretOf(values, ref, token);
     return secrets.some((secret) => secret.saved && secret.name === named?.name && secret.use === token);
   };
   if (!saved("read")) return { label: "No read token", detail: `${projects}. Nothing can be read until the secret its read token names is saved.`, connected: false };
@@ -82,18 +80,25 @@ function stateWords({ tool, title: name }: ConnectionRef, values: SettingsValues
     : { label: "Read-only", detail: `${projects}. Read by the sync. Without a write token the app can't change its items.`, connected: true };
 }
 
-/** A connection that isn't the one read for its tool: one that waits for my yes, or a second one of a tool, which sluis doesn't read yet. */
-function notRead(connection: ConnectionRef, values: SettingsValues): { label: string; detail: string; connected: boolean } {
-  const other = connectionOfTool(values, connection.tool);
-  if (!other) return { label: "Waits for your yes", detail: "It was added in settings.jsonc, outside sluis. Nothing is read from it until you've said yes to it, at the top of Settings.", connected: false };
-  return { label: "Not read", detail: `sluis reads one connection of ${SOURCE_LABELS[connection.tool]} for now, and that's ${other.title}. Remove one of the two.`, connected: false };
+/**
+ * A connection that isn't read whatever its lines say: one that waits for my yes, or one of a
+ * site another connection is of already (PLAN.md M40, choice 4). Undefined for one that's read
+ * as its lines have it.
+ */
+function notRead(connection: ConnectionRef, values: SettingsValues): { label: string; detail: string; connected: boolean } | undefined {
+  const counting = connectionsIn(values);
+  if (!counting.some((one) => one.name === connection.name)) {
+    return { label: "Waits for your yes", detail: "It was added in settings.jsonc, outside sluis. Nothing is read from it until you've said yes to it, at the top of Settings.", connected: false };
+  }
+  const twice = sameSiteTwice(values, counting).find((one) => one.name === connection.name);
+  return twice ? { label: "Not read", detail: twice.refusal, connected: false } : undefined;
 }
 
 function Connection({ connection, values, list, changed }: { connection: ConnectionRef; values: SettingsValues; list: SettingList; changed: (id: string) => boolean }) {
   const { tool, name, title } = connection;
   const ids = connectionSettings(name, list);
   const secrets = useSecrets().data?.secrets;
-  const state = connectionOfTool(values, tool)?.name === name ? stateWords(connection, values, secrets) : notRead(connection, values);
+  const state = notRead(connection, values) ?? stateWords(connection, values, secrets);
   const [confirming, setConfirming] = useState(false);
   const remove = useChangeSettings();
   // What goes with the connection: its own settings, and its part of the mapping.

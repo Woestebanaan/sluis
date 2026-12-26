@@ -2,7 +2,7 @@ import { externalIdOf, type Relation, type SyncedItem, type ToolField } from "@p
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { linkRowId } from "./mapping";
-import { boards, people, placements, relations, sprints, syncState, tags, workItemTypes, workItems, workItemVersions } from "./schema";
+import { boards, people, personAccounts, placements, relations, sprints, syncState, tags, workItemTypes, workItems, workItemVersions } from "./schema";
 import {
   countActiveItems,
   countItemsByType,
@@ -22,7 +22,7 @@ import {
   upsertSyncedItems,
 } from "./sync";
 import { readItemAttachments } from "./attachments";
-import { readStoredItem } from "./apply-reads";
+import { accountIn, readPeopleAccounts, readStoredItem } from "./apply-reads";
 import { readItemComments } from "./items";
 import { rebuildTags } from "./tags";
 import { createTestDb } from "./test-support";
@@ -319,20 +319,85 @@ describe("links", () => {
 });
 
 describe("people", () => {
-  it("merges the same email seen in both tools", async () => {
-    await upsertSyncedItems(db, [synced("jira:jira/A-1", { people: [{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc" }] })], NOW, "poll");
-    await upsertSyncedItems(db, [synced("jira:jira/A-2", { people: [{ id: "s@example.com", name: "Sanne V", adoUniqueName: "s@example.com" }] })], NOW, "poll");
-    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne V", jiraAccountId: "acc", adoUniqueName: "s@example.com", githubLogin: null }]);
+  const accounts = async () => (await db.select().from(personAccounts)).map((row) => `${row.personId} ${row.connection} (${row.source}): ${row.account}`).sort();
+
+  it("merges the same email seen in two tools, with the account each connection knows them by", async () => {
+    await upsertSyncedItems(db, [synced("jira:jira/A-1", { people: [{ id: "s@example.com", name: "Sanne", account: "acc" }] })], NOW, "poll");
+    const inAdo = { ...synced("ado:azureDevOps/7").workItem.source, system: "azure-devops" as const, project: "Phoenix" };
+    await upsertSyncedItems(db, [synced("ado:azureDevOps/7", { source: inAdo, people: [{ id: "s@example.com", name: "Sanne V", account: "s@example.com" }] })], NOW, "poll");
+    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne V" }]);
+    expect(await accounts()).toEqual(["s@example.com azureDevOps (azure-devops): s@example.com", "s@example.com jira (jira): acc"]);
   });
 
   it("merges sightings of one person within a page", async () => {
     await upsertSyncedItems(
       db,
-      [synced("jira:jira/A-1", { people: [{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc" }] }), synced("jira:jira/A-2", { people: [{ id: "s@example.com", name: "Sanne", adoUniqueName: "x" }] })],
+      [synced("jira:jira/A-1", { people: [{ id: "s@example.com", name: "Sanne", account: "acc" }] }), synced("jira:jira/A-2", { people: [{ id: "s@example.com", name: "Sanne" }] })],
       NOW,
       "poll",
     );
-    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne", jiraAccountId: "acc", adoUniqueName: "x", githubLogin: null }]);
+    expect(await db.select().from(people)).toEqual([{ id: "s@example.com", name: "Sanne" }]);
+    // A sighting without an account doesn't take away the one that's known.
+    expect(await accounts()).toEqual(["s@example.com jira (jira): acc"]);
+  });
+
+  it("keeps a person's account in each connection of one tool: two sites know them by another id (M40)", async () => {
+    await upsertSyncedItems(db, [synced("jira:jira/A-1", { people: [{ id: "s@example.com", name: "Sanne", account: "acc-here" }] })], NOW, "poll", "jira");
+    await upsertSyncedItems(db, [synced("jira:work/A-1", { people: [{ id: "s@example.com", name: "Sanne", account: "acc-at-work" }] })], NOW, "poll", "work");
+    expect(await accounts()).toEqual(["s@example.com jira (jira): acc-here", "s@example.com work (jira): acc-at-work"]);
+    const sanne = (await readPeopleAccounts(db, ["s@example.com"])).get("s@example.com")!;
+    expect([accountIn(sanne, "work", "jira"), accountIn(sanne, "jira", "jira")]).toEqual(["acc-at-work", "acc-here"]);
+    // A connection of the tool that hasn't seen them names them as the tool's first that has; another tool knows nothing of them.
+    expect([accountIn(sanne, "elsewhere", "jira"), accountIn(sanne, "constructor", "jira")]).toEqual(["acc-here", "acc-here"]);
+    expect(accountIn(sanne, "azureDevOps", "azure-devops")).toBeNull();
+    // Seen again with another account there, the newer one counts.
+    await upsertSyncedItems(db, [synced("jira:work/A-1", { revision: "r2", updatedAt: "2026-11-02T00:00:00.000Z", people: [{ id: "s@example.com", name: "Sanne", account: "acc-renewed" }] })], NOW, "poll", "work");
+    expect(await accounts()).toEqual(["s@example.com jira (jira): acc-here", "s@example.com work (jira): acc-renewed"]);
+  });
+});
+
+describe("an item two connections read (M40, choice 5)", () => {
+  const issue = (title: string, updatedAt = "2026-11-01T00:00:00.000Z") =>
+    synced("gh:acme/shop#12", { title, updatedAt, source: { ...synced("gh:acme/shop#12").workItem.source, system: "github", project: "acme/shop", revision: updatedAt } });
+  const stored = async () => (await db.select({ connection: workItems.connection, title: workItems.title }).from(workItems).where(eq(workItems.id, "gh:acme/shop#12")))[0];
+
+  it("is one item, of the first connection in order that holds it", async () => {
+    await upsertSyncedItems(db, [issue("As theirs reads it")], NOW, "poll", "theirs");
+    expect(await stored()).toEqual({ connection: "theirs", title: "As theirs reads it" });
+    // One that comes before it takes it over.
+    await upsertSyncedItems(db, [issue("As mine reads it")], NOW, "poll", "mine");
+    expect(await stored()).toEqual({ connection: "mine", title: "As mine reads it" });
+    // And keeps it: the later one's read changes nothing, however new.
+    const again = await upsertSyncedItems(db, [issue("As theirs reads it later", "2026-12-01T00:00:00.000Z")], NOW, "poll", "theirs");
+    expect(again.changedIds).toEqual([]);
+    expect(await stored()).toEqual({ connection: "mine", title: "As mine reads it" });
+    expect(await db.select().from(workItems)).toHaveLength(1);
+    // The connection under the tool's own name comes before any of my own naming.
+    await upsertSyncedItems(db, [issue("As github reads it", "2026-12-02T00:00:00.000Z")], NOW, "poll", "github");
+    expect((await stored())?.connection).toBe("github");
+  });
+
+  it("goes to the next connection that reads it once the first's copy is removed", async () => {
+    await upsertSyncedItems(db, [issue("As mine reads it")], NOW, "poll", "mine");
+    await db.update(workItems).set({ removedAt: NOW, status: "removed" }).where(eq(workItems.id, "gh:acme/shop#12"));
+    await upsertSyncedItems(db, [issue("As theirs reads it", "2026-12-01T00:00:00.000Z")], NOW, "poll", "theirs");
+    expect(await stored()).toEqual({ connection: "theirs", title: "As theirs reads it" });
+  });
+
+  it("stays with its connection at the read after an apply, which names none", async () => {
+    await upsertSyncedItems(db, [issue("As theirs reads it")], NOW, "poll", "theirs");
+    await upsertSyncedItems(db, [issue("Changed from here", "2026-12-01T00:00:00.000Z")], NOW, "apply");
+    expect(await stored()).toEqual({ connection: "theirs", title: "Changed from here" });
+  });
+
+  it("is two items where the tool's ids are one site's: each connection's SHOP-14 is its own", async () => {
+    await upsertSyncedItems(db, [synced("jira:jira/SHOP-14", { title: "Here" })], NOW, "poll", "jira");
+    await upsertSyncedItems(db, [synced("jira:work/SHOP-14", { title: "At work" })], NOW, "poll", "work");
+    const rows = await db.select({ id: workItems.id, connection: workItems.connection }).from(workItems).orderBy(workItems.id);
+    expect(rows).toEqual([
+      { id: "jira:jira/SHOP-14", connection: "jira" },
+      { id: "jira:work/SHOP-14", connection: "work" },
+    ]);
   });
 });
 

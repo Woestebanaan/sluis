@@ -1,7 +1,7 @@
 /** An id says its connection, and the short form of before is still read (PLAN.md M40, "In the ids"). */
 import { describe, expect, it } from "vitest";
 import { opWithIdsNow } from "./drafts/apply";
-import { connectionOfId, exampleItemId, externalIdOf, idConnectionsOf, idNow, idParts, ITEM_ID_EXAMPLES, toolId, typedItemId } from "./ids";
+import { acrossConnections, connectionOfId, exampleItemId, externalIdOf, idConnectionsOf, idNow, idParts, ITEM_ID_EXAMPLES, toolId, typedItemId, byConnectionOrder, idsNow, typedItemIds, projectIn, projectOfItem, connectionOfItem } from "./ids";
 import { compileQuery, queryWithIdsNow } from "./query";
 import type { Query } from "./schemas";
 
@@ -108,5 +108,58 @@ describe("the short form, read for good", () => {
     ).toMatchObject({ from: "jira:jira/SHOP-14", to: "https://example.com/jira:SHOP-1" });
     expect(opWithIdsNow({ kind: "duplicate-decision", pairId: "ado:1207~jira:SHOP-14", decision: "same" })).toMatchObject({ pairId: "ado:azureDevOps/1207~jira:jira/SHOP-14" });
     expect(opWithIdsNow({ kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "New", parentId: "new:dft_1" } }).fields.parentId).toBe("new:dft_1");
+  });
+});
+
+describe("several connections of one tool", () => {
+  const BOTH = [
+    { name: "work", tool: "jira" as const },
+    { name: "jira", tool: "jira" as const },
+    { name: "azureDevOps", tool: "azure-devops" as const },
+  ];
+
+  it("puts a tool's connections in order: the one under the tool's own name first, then by name", () => {
+    expect(["work", "home", "jira"].sort((a, b) => byConnectionOrder("jira", a, b))).toEqual(["jira", "home", "work"]);
+    expect(["work", "home"].sort((a, b) => byConnectionOrder("azure-devops", a, b))).toEqual(["home", "work"]);
+  });
+
+  it("means a short id in each of its tool's connections, the first first: two sites each have a SHOP-14", () => {
+    expect(idsNow("jira:SHOP-14", BOTH)).toEqual(["jira:jira/SHOP-14", "jira:work/SHOP-14"]);
+    expect(idNow("jira:SHOP-14", BOTH)).toBe("jira:jira/SHOP-14");
+    expect(typedItemIds("shop-14", BOTH)).toEqual(["jira:jira/SHOP-14", "jira:work/SHOP-14"]);
+    expect(typedItemIds("#1207", BOTH)).toEqual(["ado:azureDevOps/1207"]);
+    // An id that says its connection, or needs none, is the one.
+    expect(idsNow("jira:work/SHOP-14", BOTH)).toEqual(["jira:work/SHOP-14"]);
+    expect(idsNow("gh:acme/shop#12", BOTH)).toEqual(["gh:acme/shop#12"]);
+    // With no connection known it's the one under the tool's own name, as it was when it was written.
+    expect(idsNow("jira:SHOP-14")).toEqual(["jira:jira/SHOP-14"]);
+    expect(typedItemIds("not an id", BOTH)).toEqual([]);
+  });
+
+  it("finds an item's project in its own connection, where two have one of the same key", () => {
+    const projects = [
+      { source: "jira" as const, connection: "work", key: "SHOP", types: ["Story"] },
+      { source: "jira" as const, connection: "jira", key: "SHOP", types: ["Epic"] },
+      { source: "github" as const, connection: "mine", key: "acme/shop", types: [] },
+    ];
+    expect(projectIn(projects, { system: "jira", project: "SHOP", connection: "work" })?.types).toEqual(["Story"]);
+    // Without a connection said, the first of the tool's that has it.
+    expect(projectIn(projects, { system: "jira", project: "SHOP" })?.connection).toBe("jira");
+    // A connection that has no such project has none: another's isn't taken for it.
+    expect(projectIn(projects, { system: "jira", project: "SHOP", connection: "elsewhere" })).toBeUndefined();
+    expect(projectIn(projects, { system: "azure-devops", project: "SHOP" })).toBeUndefined();
+    // An item's connection is the one it's stored under, else its id's; GitHub's id says none.
+    expect(connectionOfItem({ id: "jira:work/SHOP-14", source: {} })).toBe("work");
+    expect(connectionOfItem({ id: "gh:acme/shop#12", source: { connection: "mine" } })).toBe("mine");
+    expect(connectionOfItem({ id: "gh:acme/shop#12", source: {} })).toBeUndefined();
+    // Two connections of one tool are two sites; two tools aren't that, and GitHub's ids say no connection.
+    expect(acrossConnections("jira:jira/SHOP-14", "jira:work/SHOP-14")).toBe(true);
+    expect(acrossConnections("jira:work/SHOP-14", "jira:work/OPS-2")).toBe(false);
+    expect(acrossConnections("jira:jira/SHOP-14", "ado:azureDevOps/1207")).toBe(false);
+    expect(acrossConnections("gh:acme/shop#12", "gh:other/web#3")).toBe(false);
+    expect(acrossConnections("jira:jira/SHOP-14", "new:1")).toBe(false);
+    expect(projectOfItem(projects, { id: "jira:work/SHOP-14", source: { system: "jira", project: "SHOP" } })?.types).toEqual(["Story"]);
+    expect(projectOfItem(projects, { id: "new:dft_1", source: { system: "jira", project: "SHOP", connection: "work" } })?.connection).toBe("work");
+    expect(projectOfItem(projects, { id: "gh:acme/shop#12", source: { system: "github", project: "acme/shop" } })?.connection).toBe("mine");
   });
 });

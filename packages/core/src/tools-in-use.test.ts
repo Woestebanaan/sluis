@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { labelsHeading } from "./labels";
 import { parseQueryText, QueryTextError } from "./query-text";
 import { connectedTools, DEFAULT_SETTINGS } from "./settings-values";
-import { linkTypesInWords, sprintHeading, tellsToolsApart, toolsInUse, toolsInWords } from "./tools-in-use";
+import { linkTypesInWords, sprintHeading, tellsToolsApart, toolsInUse, toolsInWords, connectionTitleOf, whoseItem } from "./tools-in-use";
 import { withArticle } from "./words";
 
 const NOTHING = connectedTools(DEFAULT_SETTINGS);
@@ -84,5 +84,31 @@ describe("a tool's name in the query line", () => {
 
   it("still reads a tool that isn't in use, so a line written before it went still reads", () => {
     expect(parseQueryText("tool = ado", { tools: ["jira"] }).sources).toEqual(["azure-devops"]);
+  });
+});
+
+describe("whose an item is", () => {
+  const item = (id: string, system: "jira" | "azure-devops" | "github", connection?: string) => ({ id, source: { system, ...(connection ? { connection } : {}) } });
+  const one = [{ name: "jira", tool: "jira" as const, title: "Jira" }];
+  const two = [...one, { name: "work", tool: "jira" as const, title: "Work" }, { name: "azureDevOps", tool: "azure-devops" as const, title: "Azure DevOps" }];
+
+  it("names an item's connection only while its tool has more than one: two sites each have a SHOP-14", () => {
+    expect(connectionTitleOf(one, item("jira:jira/SHOP-14", "jira"))).toBeUndefined();
+    expect(connectionTitleOf(two, item("jira:work/SHOP-14", "jira"))).toBe("Work");
+    expect(connectionTitleOf(two, item("jira:jira/SHOP-14", "jira"))).toBe("Jira");
+    expect(connectionTitleOf(two, item("ado:azureDevOps/1207", "azure-devops"))).toBeUndefined();
+    // An item of a connection that isn't read any more has no title to show.
+    expect(connectionTitleOf(two, item("jira:gone/SHOP-14", "jira"))).toBeUndefined();
+    // An id that says no connection goes by the one it's stored under.
+    const github = [{ name: "mine", tool: "github" as const, title: "Mine" }, { name: "theirs", tool: "github" as const, title: "Theirs" }];
+    expect(connectionTitleOf(github, item("gh:acme/shop#12", "github", "theirs"))).toBe("Theirs");
+  });
+
+  it("says the tool while more than one is in use, the connection while its tool has more than one, each once", () => {
+    expect(whoseItem(["jira"], one, item("jira:jira/SHOP-14", "jira"))).toBe("");
+    expect(whoseItem(["jira"], two, item("jira:work/SHOP-14", "jira"))).toBe("Work");
+    expect(whoseItem(["jira", "azure-devops"], two, item("jira:work/SHOP-14", "jira"))).toBe("Jira · Work");
+    expect(whoseItem(["jira", "azure-devops"], two, item("jira:jira/SHOP-14", "jira"))).toBe("Jira");
+    expect(whoseItem(["jira", "azure-devops"], two, item("ado:azureDevOps/1207", "azure-devops"))).toBe("Azure DevOps");
   });
 });

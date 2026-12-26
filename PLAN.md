@@ -404,7 +404,8 @@ Drizzle schema, on PGlite: PostgreSQL in the app's own process, on files in the 
 | `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:azureDevOps/1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
 | `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:azureDevOps/1207/<guid>`, `jira:jira/SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
 | `attachment_files` | files I added, until their draft sends them to the tool (not synced data; deleted once the tool has them, or a day after no waiting draft names them) | `id` (`att_…`), `name`, `content_type`, `size`, `content bytea`, `created_at` |
-| `people` | identities across tools | `id` (email), `name`, `jira_account_id`, `ado_unique_name`, `github_login` (M34; migration 0044) |
+| `people` | identities across tools | `id` (email), `name` |
+| `person_accounts` | what each connection knows a person by (M40; migration 0048, which moved the columns `people` had for each tool here) | `person_id`, `connection`, `source`, `account`; one row for a person and a connection |
 | `sprints` | iterations and sprints | `id`, `source`, `connection`, `name`, `start`, `end`, `state` |
 | `boards` | board configuration | `id`, `source`, `connection`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
 | `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `connection`, `project`, `name` (pk: connection, project, name), `kind`, `states jsonb` |
@@ -605,7 +606,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /api/list`, `/api/list/pages` | The list, a page at a time |
 | `POST /api/items/:id/draft` | An edit in the details, put into the drafts that wait for the item (section 15, "Editing directly"). Changes drafts only |
 | `POST`, `GET /api/items/:id/duplicates/scan` | Queue a scan of one item for duplicates, and how it's going (section 13) |
-| `GET /api/meta` | Projects, issue types, workflow states per type, boards, sprints, people, token expiry dates, which tools are writable, which people are me (`me`: whom the settings page names under each connection, M24), and the push public key (`push`, null when notifications aren't set up) |
+| `GET /api/meta` | Projects, issue types, workflow states per type, boards, sprints, people with the connections that know them, the connections (`connections`, M40: each one's name, tool and title, whether the app can change it, and the day its tokens run out), which people are me (`me`: whom the settings page names under each connection, M24), and the push public key (`push`, null when notifications aren't set up) |
 | `GET /api/tags` | The tags in use (M17): each project's tags with how many items have them (open ones apart) and the color most boards give them, most used first |
 | `GET /api/drafts` | Drafts by state (the ones that wait, unless `state` says otherwise), with their words, a diff and the items they name. The filters by batch and author and `GET /api/drafts/:id` for one draft were removed on 2026-12-23: nothing asked for them |
 | `POST /api/drafts` | Drafts I make by hand ("Save as draft"), checked like the agent's, stored as one batch |
@@ -8268,17 +8269,98 @@ a second rewrite.
   *Not tried on a copy of my own data folder: that's mine to do before I open my folder
   with it. sluis copies the folder itself before it migrates, as it does for every
   migration.*
-- [ ] **Several connections of one tool** (choices 4 and 5): what's still by tool. A
+- [x] **Several connections of one tool** (choices 4 and 5): what was still by tool. A
   person's accounts as rows of their own (person, connection, account) in place of a column
   for each tool. What sluis found in a tool (its mapping, who I am) kept by connection. The
   applier's writers and the readers' mapping by connection: the applier takes the writer of
-  the item's connection, where the first connection of a tool is written to now. What's
-  looked up by tool and project (a project's types and fields for a form, the sprints a
-  project offers) by connection and project. Then Add connection offers every tool, two
-  connections to the same site are refused (choice 4), a GitHub issue two connections read
-  is one item (choice 5), a short id finds its item in whichever connection holds it, a
-  connection's title shows beside an id when its tool has more than one, and the guard on
-  changing an Azure DevOps organization goes.
+  the item's connection. What's looked up by tool and project (a project's types and fields
+  for a form, the sprints a project offers) by connection and project. Add connection offers
+  every tool, two connections to the same site are refused (choice 4), a GitHub issue two
+  connections read is one item (choice 5), a short id finds its item in whichever connection
+  holds it, and a connection's title shows where its tool has more than one.
+  *Built 2026-12-26.* **Every connection that's connected is read**, and a tool has as many
+  as settings.jsonc names (`connectedOf`, `packages/core/src/settings-values.ts`). Their
+  order, wherever one is needed, is tool by tool, and within a tool the connection under the
+  tool's own name first, then by name (`byConnectionOrder`, `packages/core/src/ids.ts`). The
+  settings store no longer refuses a second connection of a tool, and Add connection offers
+  every tool.
+  **Each connection has its own mapping, token and what was found in it.** `mappingOf(values,
+  connection)` gives the mapping its own lines make; what sluis found is kept under the
+  connection's name with its tool beside it (`MappingFound`, `foundIn`), and who I am the
+  same (`saveDetectedMe`); the layer under the file is made by name (`foundSettings`). What's
+  handed past the settings is each connection with its token, mapping and what was found
+  (`ConnectionAccess`). An entry stored before this, under `jira`, `azureDevOps` or `github`
+  without its tool, is read as that tool's.
+  **A person's accounts are rows** (`person_accounts`: person, connection, tool, account;
+  migration `0048_person_accounts`, which moves each column's accounts to the connection named
+  after its tool and drops the columns; `packages/db/src/person-accounts-migration.test.ts`).
+  A sync writes each connection's own, and an Apply sends the account the connection it goes
+  to knows the person by, else the one another connection of its tool does (`accountIn`): a
+  tool's account is as a rule the person's whichever site saw them, and it's what names
+  someone for a GitHub issue one connection read and another changes. `GET /api/meta` says
+  which connections know each person, by name and never the account, so where a tool has
+  several a form offers the people of the item's own connection, and the sprints of it.
+  **A work item says its connection** (`source.connection`, filled from its row and, for a
+  drafted new item, from its target), so the page needn't work it out: GitHub's ids say none.
+  The page asks by it whether an item can be changed (`canWrite`), for its project's types
+  and states, and for what its connection is called.
+  **The applier takes the writer of the item's connection** (`writerFor`,
+  `apps/api/src/apply/applier.ts`): the one its id says; for an id that says none, the one
+  that read it, else the tool's first that can write, since a GitHub issue is the same
+  whoever's token changes it. An item of a connection without a write token is refused in
+  words though another connection of its tool has one. A new item goes to the connection its
+  target names (`target.connection`), which is written into the draft when it's saved where
+  one connection of its tool has that project. Where two have a project of that key, a draft
+  that doesn't say which is refused: "jira and work each have a Jira project "SHOP". Say
+  which connection the new item goes to, in its target." A draft from before, whose target
+  says none, goes to the connection that reads its project.
+  **Two connections to one site are refused** (choice 4): a change in the window that would
+  make it so, to either of the two, under the setting that says the site (409,
+  `sitesTwice` in `apps/api/src/settings-routes.ts`); in a file written by hand it's said
+  among the file's problems and the first of the two in their order is read
+  (`sameSiteTwice`). Jira's site and Azure DevOps' organization are compared without case
+  and without a slash at the end. GitHub has no line that says a site, so two GitHub
+  connections are both read.
+  **A GitHub issue two connections read is one item** (choice 5): it stays with the first
+  connection in their order that holds it, and a later one's read changes nothing of it
+  (`keptBy` in `upsertSyncedItems`, `packages/db/src/sync.ts`). Once the first no longer has
+  it, the next that reads it takes it.
+  **A short id finds its item** in whichever connection holds it
+  (`packages/db/src/ids.ts`: `idsNowIn`, `itemIdNow`; the routes that take an id, and a draft
+  as it's saved): the first in order where two hold one of that key, one that isn't removed
+  before one that is. The query line's `id` and `parent` take every connection's
+  (`typedItemIds`).
+  **A connection's title shows where its tool has more than one**: on a new item's project
+  ("SHOP · Work"), as a Connection field in an item's details, in the tip on a list row's
+  kind, and in the command menu (`connectionTitleOf`, `whoseItem`).
+  **`GET /api/meta` lists the connections** (`connections`: name, tool, title, whether the
+  app can change it, the day its tokens run out) where it had `tokenExpiry` and `writable`
+  by tool. On sample data the pretend tools are listed though nothing connects them, so the
+  sample's items can be changed as before. The token banner, the daily token check and the
+  "syncing keeps failing" notification are each connection's own.
+  **A parent, a tool's own link and an order stay within one connection**
+  (`acrossConnections`, `packages/core/src/ids.ts`): two connections of a tool are two
+  sites, so a drop, a draft and a field's agent refuse a parent from the other one in words,
+  and a link between the two is kept in this app, as one between two tools is: the page
+  says so under the item picked, and the agent's link becomes one kept here by itself.
+  GitHub's issues are the same whichever connection reads them, so nothing of this holds
+  them. Where an item can't be changed, the page and a refused Apply name its connection
+  while its tool has another: "This app can't change the Jira items of the connection work:
+  it has no write token for that one."
+  **The agent is told each project's connection** where a tool has more than one
+  (`/internal/meta`, the prompt's list of projects), and its new item's target takes it.
+  *Decided along the way, and different from what this box said before:* **the guard on
+  changing an Azure DevOps organization stays, by connection.** A connection's organization
+  can't change while items read from it are here, since its ids would then mean other items;
+  the refusal now also says how to read the other organization as well: add a connection for
+  it. A second organization is a second connection, which is what the guard stood in the way
+  of.
+  *Known limits, in `docs/refactor-backlog.md`:* whether a project has a Feature level is
+  looked up by tool and project key; a board's and a sprint's connection isn't shown; and
+  duplicate detection counts a pair in two connections of one tool as a pair within that
+  tool.
+  *Tried in tests with stand-ins for the tools, never against two real sites of one tool:
+  that's the next box.*
 - [ ] **Tried by me**: the migration on a copy of my own data folder, two connections of one
   tool side by side, and the app with one tool alone.
 

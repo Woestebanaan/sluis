@@ -385,6 +385,7 @@ export async function agentMeta(db: Db, mine: readonly string[] = []): Promise<O
   return {
     projects: meta.projects.map((project) => ({
       source: project.source,
+      connection: project.connection,
       key: project.key,
       types: project.types.map((type) => ({ name: type.name, kind: type.kind, states: type.states.filter((s) => s.category !== "removed").map((s) => s.name) })),
     })),

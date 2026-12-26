@@ -27,16 +27,16 @@ async function main(): Promise<boolean> {
     await close();
   }
   for (const problem of config.problems) console.error(problem);
-  const { connections, mapping } = config;
+  const { connections } = config;
   const realFetch: FetchLike = (url, init) => fetch(url, init);
   const dir = fixturePath("recorded/");
   /** Records a connection's tool, where there's a recorder for it: none for GitHub yet. */
   const recorderOf = (connection: ReadyConnection): (() => Promise<boolean>) | undefined => {
     switch (connection.tool) {
       case "jira":
-        return () => recordJira(connection, mapping, realFetch, dir);
+        return () => recordJira(connection, connection.mapping, realFetch, dir);
       case "azure-devops":
-        return () => recordAdo(connection, mapping, realFetch, dir);
+        return () => recordAdo(connection, connection.mapping, realFetch, dir);
       case "github":
         return undefined;
     }

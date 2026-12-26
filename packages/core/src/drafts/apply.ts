@@ -5,9 +5,9 @@
  */
 import { z } from "zod";
 import { dayText, END_DATE_LABELS, START_DATE_LABEL } from "../dates";
-import { PRIORITY_LABELS, SOURCE_LABELS } from "../board";
+import { displayIdOf, PRIORITY_LABELS, SOURCE_LABELS } from "../board";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
-import { idNow, type IdConnection } from "../ids";
+import { acrossConnections, connectionOfId, idNow, type IdConnection } from "../ids";
 import {
   draftOpInputSchema,
   draftSchema,
@@ -234,8 +234,8 @@ export function mentionsTempId(op: DraftOp, tempId: string): boolean {
 }
 
 /** An op with every id in it passed through `swap`: its item, a parent, a sprint, a board, the items a rank or a link names, and both of a pair. */
-function withIds<T extends DraftOp | DraftOpInput>(op: T, swap: (id: string) => string): T;
-function withIds(op: DraftOp | DraftOpInput, swap: (id: string) => string): DraftOp | DraftOpInput {
+export function withIds<T extends DraftOp | DraftOpInput>(op: T, swap: (id: string) => string): T;
+export function withIds(op: DraftOp | DraftOpInput, swap: (id: string) => string): DraftOp | DraftOpInput {
   const fieldsOf = <F extends { parentId?: string | null | undefined; sprintId?: string | null | undefined }>(fields: F): F => ({
     ...fields,
     ...(fields.parentId ? { parentId: swap(fields.parentId) } : {}),
@@ -305,10 +305,19 @@ export function opProblem(op: DraftOp): string | null {
   if (system && parentId && systemOfItemId(parentId) !== system) {
     return `A parent has to be in the same tool. Link the items instead: ${SOURCE_LABELS[system]} can't hold a parent from another tool.`;
   }
+  // Two connections of a tool are two sites: for a new item, the one its target names.
+  const ownConnection = op.kind === "create" ? op.target.connection : own ? connectionOfId(own) : undefined;
+  const parentConnection = parentId ? connectionOfId(parentId) : undefined;
+  if (system && ownConnection !== undefined && parentConnection !== undefined && ownConnection !== parentConnection) {
+    return `A parent has to be in the item's own connection of ${SOURCE_LABELS[system]}, and ${displayIdOf(parentId ?? "")} is in another one. Link the two in this app instead.`;
+  }
   if (op.kind === "rank") {
     for (const other of [op.beforeId, op.afterId]) {
       if (other && systemOfItemId(other) !== systemOfItemId(op.itemId)) {
         return "Cards can only be ordered against cards from the same tool. Each tool keeps its own order.";
+      }
+      if (other && acrossConnections(other, op.itemId)) {
+        return `Cards can only be ordered against cards of the same connection. Each connection of ${SOURCE_LABELS[systemOfItemId(op.itemId)!]} keeps its own order.`;
       }
     }
   }
@@ -317,6 +326,9 @@ export function opProblem(op: DraftOp): string | null {
     const to = systemOfItemId(op.relation.to);
     if (from && to && from !== to) {
       return `${SOURCE_LABELS[from]} and ${SOURCE_LABELS[to]} can't link to each other's items. Link them in this app, or add a web link to the other item.`;
+    }
+    if (from && acrossConnections(op.relation.from, op.relation.to)) {
+      return `Two connections of ${SOURCE_LABELS[from]} can't link to each other's items. Link them in this app, or add a web link to the other item.`;
     }
   }
   return null;

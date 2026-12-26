@@ -25,7 +25,7 @@
  * field at all: it shows the secret it names, as a window on Secrets (secret-slot.tsx). A
  * setting that needs more gets its own control handed in (setting.tsx), built from the pieces here.
  */
-import { sameValue, variablesNamedIn, type SettingId, type SettingsView } from "@planner/core";
+import { sameValue, variablesNamedIn, type SettingId, type SettingsView, connectionNameOf } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -229,7 +229,7 @@ export function SettingRow({ id, control, whole = false, compact = false, help }
               >
                 {more ? "Hide the steps" : "How to get it"}
               </button>
-              {more && <help.Steps />}
+              {more && <help.Steps connection={connectionNameOf(id) ?? ""} />}
             </div>
           ) : whole || !rest ? (
             <p id={describedBy} className={cn("text-muted-foreground", whole ? "text-sm" : "text-xs")}>

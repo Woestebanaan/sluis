@@ -100,8 +100,8 @@ describe("reading a Project whole", () => {
     expect(item.rankUnread).toBeUndefined();
     // Both assignees are people the sync knows; the first is the item's.
     expect(item.people).toEqual([
-      { id: "github-user:sam", name: "Sam Lee", githubLogin: "sam" },
-      { id: "github-user:robin", name: "robin", githubLogin: "robin" },
+      { id: "github-user:sam", name: "Sam Lee", account: "sam" },
+      { id: "github-user:robin", name: "robin", account: "robin" },
     ]);
   });
 
@@ -374,7 +374,7 @@ describe("counting, the token's owner, and what Mapping can offer", () => {
   });
 
   it("says whose token it is, by their email in lower case", async () => {
-    await expect(setup().reader.whoAmI()).resolves.toEqual({ id: "alex@example.com", name: "Alex Kim", githubLogin: "alex" });
+    await expect(setup().reader.whoAmI()).resolves.toEqual({ id: "alex@example.com", name: "Alex Kim", account: "alex" });
   });
 
   it("doesn't fail when GitHub won't say who the token is", async () => {

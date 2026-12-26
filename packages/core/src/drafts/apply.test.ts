@@ -79,6 +79,24 @@ describe("opProblem", () => {
     expect(opProblem({ kind: "add-link", relation: { ...link("jira:jira/SHOP-2", "https://dev.azure.com/x/_workitems/edit/3"), type: "link" } })).toBeNull();
     expect(opProblem({ kind: "update", itemId: "jira:jira/SHOP-2", fields: { parentId: "jira:jira/SHOP-1", title: "ok" } })).toBeNull();
   });
+
+  it("keeps them within one connection of a tool too: two connections are two sites (PLAN.md M40)", () => {
+    expect(opProblem({ kind: "update", itemId: "jira:jira/SHOP-2", fields: { parentId: "jira:work/SHOP-1" } })).toBe(
+      "A parent has to be in the item's own connection of Jira, and SHOP-1 is in another one. Link the two in this app instead.",
+    );
+    // A new item's connection is the one its target names; one that names none is the validator's to say.
+    const create = (connection?: string) => ({ kind: "create" as const, tempId: "new:1", target: { system: "jira" as const, ...(connection ? { connection } : {}), project: "SHOP", type: "Story" }, fields: { title: "child", parentId: "jira:work/SHOP-1" } });
+    expect(opProblem(create("jira"))).toMatch(/item's own connection of Jira/);
+    expect(opProblem(create("work"))).toBeNull();
+    expect(opProblem(create())).toBeNull();
+    expect(opProblem({ kind: "rank", itemId: "ado:azureDevOps/2", afterId: "ado:other/3" })).toBe("Cards can only be ordered against cards of the same connection. Each connection of Azure DevOps keeps its own order.");
+    expect(opProblem({ kind: "add-link", relation: link("jira:jira/SHOP-2", "jira:work/SHOP-2") })).toBe(
+      "Two connections of Jira can't link to each other's items. Link them in this app, or add a web link to the other item.",
+    );
+    // Kept in this app, it's fine; and GitHub's issues are the same whichever connection reads them.
+    expect(opProblem({ kind: "local-link", relation: link("jira:jira/SHOP-2", "jira:work/SHOP-2", "relates", "app") })).toBeNull();
+    expect(opProblem({ kind: "update", itemId: "gh:acme/shop#2", fields: { parentId: "gh:acme/web#1" } })).toBeNull();
+  });
 });
 
 describe("closeStates", () => {

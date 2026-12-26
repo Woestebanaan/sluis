@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_JOB_SCHEDULES, jobSchedulesSchema } from "./jobs";
-import { mappingSchema, NO_MAPPING, USUAL_KINDS, type MappingFound } from "./mapping";
+import { foundIn, mappingFoundSchema, mappingSchema, NO_MAPPING, USUAL_KINDS, type MappingFound } from "./mapping";
 import { aiOn, aiSettingsSchema, NO_AI } from "./settings";
 import { SETTINGS_TO_START as SETTINGS } from "./connection-settings";
 import type { Setting, SettingId, SettingsValues } from "./settings-list";
@@ -25,8 +25,13 @@ import {
   hasTokenSetting,
   unfinishedConnections,
   connectedOf,
+  connectionsOfMeta,
+  placeOfConnection,
   readSettings,
 } from "./settings-values";
+
+/** Each tool's connection under the tool's own name. */
+const OWN = { jira: { name: "jira", tool: "jira" }, ado: { name: "azureDevOps", tool: "azure-devops" }, github: { name: "github", tool: "github" } } as const;
 
 /** The values in use for a file with these lines, over what sluis found. */
 function valuesOf(file: Partial<Record<SettingId, unknown>>, found: Partial<Record<SettingId, unknown>> = {}): SettingsValues {
@@ -47,9 +52,11 @@ describe("the settings of a new installation", () => {
   });
 
   it("connect nothing, map nothing, ask no model, and run the jobs as they come", () => {
-    expect(connectedTools(DEFAULT_SETTINGS)).toEqual({ jira: null, azureDevOps: null, github: null });
+    expect(connectedTools(DEFAULT_SETTINGS)).toEqual([]);
+    expect(connectedOf(DEFAULT_SETTINGS)).toEqual([]);
     expect(unfinishedConnections(DEFAULT_SETTINGS)).toEqual([]);
-    expect(mappingOf(DEFAULT_SETTINGS)).toEqual(NO_MAPPING);
+    expect(mappingOf(DEFAULT_SETTINGS, OWN.jira)).toEqual(NO_MAPPING);
+    expect(mappingOf(DEFAULT_SETTINGS, OWN.ado)).toEqual(NO_MAPPING);
     expect(aiSettingsOf(DEFAULT_SETTINGS)).toEqual(NO_AI);
     expect(jobSchedulesOf(DEFAULT_SETTINGS)).toEqual(DEFAULT_JOB_SCHEDULES);
     expect(notificationSettingsOf(DEFAULT_SETTINGS)).toEqual({ kinds: { assigned: true, comment: true, agent: true, sync: true, terminal: true }, commentPreview: false });
@@ -64,39 +71,43 @@ describe("the settings of a new installation", () => {
 
 describe("the connected tools", () => {
   it("has Jira once its address, the account's email and a project are set", () => {
-    expect(connectedTools(valuesOf(JIRA))).toEqual({ jira: { baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] }, azureDevOps: null, github: null });
-    for (const missing of Object.keys(JIRA) as (keyof typeof JIRA)[]) expect(connectedTools(valuesOf({ ...JIRA, [missing]: undefined })).jira, missing).toBeNull();
+    expect(placeOfConnection(valuesOf(JIRA), OWN.jira)).toEqual({ baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] });
+    expect(connectedTools(valuesOf(JIRA))).toEqual(["jira"]);
+    for (const missing of Object.keys(JIRA) as (keyof typeof JIRA)[]) expect(placeOfConnection(valuesOf({ ...JIRA, [missing]: undefined }), OWN.jira), missing).toBeNull();
   });
 
   it("has Azure DevOps once its organization and a project are set", () => {
-    expect(connectedTools(valuesOf(ADO))).toEqual({ jira: null, azureDevOps: { org: "example", projects: ["Phoenix"] }, github: null });
-    expect(connectedTools(valuesOf({ "connections.azureDevOps.organization": "example" })).azureDevOps).toBeNull();
-    expect(connectedTools(valuesOf({ ...JIRA, ...ADO }))).toMatchObject({ jira: { projects: ["SHOP"] }, azureDevOps: { org: "example" } });
+    expect(placeOfConnection(valuesOf(ADO), OWN.ado)).toEqual({ org: "example", projects: ["Phoenix"] });
+    expect(connectedTools(valuesOf(ADO))).toEqual(["azure-devops"]);
+    expect(placeOfConnection(valuesOf({ "connections.azureDevOps.organization": "example" }), OWN.ado)).toBeNull();
+    expect(connectedTools(valuesOf({ ...JIRA, ...ADO }))).toEqual(["jira", "azure-devops"]);
   });
 
   it("has GitHub once a Project is set: it's github.com, so there's no address", () => {
-    expect(connectedTools(valuesOf(GITHUB))).toEqual({ jira: null, azureDevOps: null, github: { projects: ["acme/1"] } });
+    expect(placeOfConnection(valuesOf(GITHUB), OWN.github)).toEqual({ projects: ["acme/1"] });
     // A Project given by its address is kept as its owner and number.
-    expect(connectedTools(valuesOf({ "connections.github.projects": ["https://github.com/orgs/acme/projects/1"] })).github).toEqual({ projects: ["acme/1"] });
-    expect(connectedTools(valuesOf({ "connections.github.me": "alex@example.com" })).github).toBeNull();
+    expect(placeOfConnection(valuesOf({ "connections.github.projects": ["https://github.com/orgs/acme/projects/1"] }), OWN.github)).toEqual({ projects: ["acme/1"] });
+    expect(placeOfConnection(valuesOf({ "connections.github.me": "alex@example.com" }), OWN.github)).toBeNull();
   });
 
   it("holds no token: a connection is where to ask, and a token is a secret's", () => {
-    expect(JSON.stringify(connectedTools(valuesOf({ ...JIRA, ...ADO, "connections.jira.readToken": "${secret:mine}" })))).not.toMatch(/secret|token/i);
+    expect(JSON.stringify(connectedOf(valuesOf({ ...JIRA, ...ADO, "connections.jira.readToken": "${secret:mine}" })))).not.toMatch(/secret|token/i);
   });
 });
 
 describe("what a connection still needs", () => {
   it("is all of it for a tool that isn't begun, which a saved token doesn't change, and nothing once it's connected", () => {
-    expect(connectionNeeds(DEFAULT_SETTINGS)).toEqual({ jira: ["its address", "the account's email", "a project"], azureDevOps: ["its organization", "a project"], github: ["a Project"] });
-    expect(connectionNeeds(valuesOf({ "connections.azureDevOps.organization": "example" }))).toMatchObject({ azureDevOps: ["a project"] });
-    expect(connectionNeeds(valuesOf({ ...JIRA }))).toMatchObject({ jira: [] });
-    expect(connectionNeeds(valuesOf(GITHUB))).toMatchObject({ github: [] });
+    expect(connectionNeeds(DEFAULT_SETTINGS, OWN.jira)).toEqual(["its address", "the account's email", "a project"]);
+    expect(connectionNeeds(DEFAULT_SETTINGS, OWN.ado)).toEqual(["its organization", "a project"]);
+    expect(connectionNeeds(DEFAULT_SETTINGS, OWN.github)).toEqual(["a Project"]);
+    expect(connectionNeeds(valuesOf({ "connections.azureDevOps.organization": "example" }), OWN.ado)).toEqual(["a project"]);
+    expect(connectionNeeds(valuesOf({ ...JIRA }), OWN.jira)).toEqual([]);
+    expect(connectionNeeds(valuesOf(GITHUB), OWN.github)).toEqual([]);
   });
 });
 
 describe("the connections in use", () => {
-  it("are one for each connected tool, with its name, what it's called, its tool and where it is (M40)", () => {
+  it("are every connected one, with its name, what it's called, its tool and where it is (M40)", () => {
     expect(connectedOf(DEFAULT_SETTINGS)).toEqual([]);
     expect(connectedOf(valuesOf({ ...JIRA, ...ADO, ...GITHUB, "connections.azureDevOps.title": "Ops" }))).toEqual([
       { name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] },
@@ -141,12 +152,12 @@ describe("a connection that's begun and not finished", () => {
 
 describe("the secret a setting names", () => {
   it("is the usual one for each token and key to start with, a write token's for changing", () => {
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "jira", "read")).toEqual({ id: "connections.jira.readToken", name: "jira.read", use: "read" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "jira", "write")).toEqual({ id: "connections.jira.writeToken", name: "jira.write", use: "write" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "read")).toEqual({ id: "connections.azureDevOps.readToken", name: "azure-devops.read", use: "read" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "azure-devops", "write")).toEqual({ id: "connections.azureDevOps.writeToken", name: "azure-devops.write", use: "write" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "github", "read")).toEqual({ id: "connections.github.readToken", name: "github.read", use: "read" });
-    expect(tokenSecretOf(DEFAULT_SETTINGS, "github", "write")).toEqual({ id: "connections.github.writeToken", name: "github.write", use: "write" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, OWN.jira, "read")).toEqual({ id: "connections.jira.readToken", name: "jira.read", use: "read" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, OWN.jira, "write")).toEqual({ id: "connections.jira.writeToken", name: "jira.write", use: "write" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, OWN.ado, "read")).toEqual({ id: "connections.azureDevOps.readToken", name: "azure-devops.read", use: "read" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, OWN.ado, "write")).toEqual({ id: "connections.azureDevOps.writeToken", name: "azure-devops.write", use: "write" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, OWN.github, "read")).toEqual({ id: "connections.github.readToken", name: "github.read", use: "read" });
+    expect(tokenSecretOf(DEFAULT_SETTINGS, OWN.github, "write")).toEqual({ id: "connections.github.writeToken", name: "github.write", use: "write" });
     expect([hasTokenSetting("github", "read"), hasTokenSetting("github", "write"), hasTokenSetting("jira", "write")]).toEqual([true, true, true]);
     expect(modelKeySecretOf(DEFAULT_SETTINGS, "chat")).toEqual({ id: "ai.chat.key", name: "chat.key", use: "read" });
     expect(modelKeySecretOf(DEFAULT_SETTINGS, "embeddings")).toEqual({ id: "ai.duplicates.embeddingsKey", name: "embeddings.key", use: "read" });
@@ -154,11 +165,11 @@ describe("the secret a setting names", () => {
 
   it("is one of my own naming when the file names it, for the use the setting has and not the name's", () => {
     const values = valuesOf({ "connections.jira.writeToken": "${secret:work-laptop}", "connections.azureDevOps.readToken": "${secret:jira.write}", "ai.chat.key": "${secret:openrouter}" });
-    expect(tokenSecretOf(values, "jira", "write")).toEqual({ id: "connections.jira.writeToken", name: "work-laptop", use: "write" });
-    expect(tokenSecretOf(values, "azure-devops", "read")).toEqual({ id: "connections.azureDevOps.readToken", name: "jira.write", use: "read" });
+    expect(tokenSecretOf(values, OWN.jira, "write")).toEqual({ id: "connections.jira.writeToken", name: "work-laptop", use: "write" });
+    expect(tokenSecretOf(values, OWN.ado, "read")).toEqual({ id: "connections.azureDevOps.readToken", name: "jira.write", use: "read" });
     expect(modelKeySecretOf(values, "chat")?.name).toBe("openrouter");
     // The others stay as they were.
-    expect(tokenSecretOf(values, "jira", "read")?.name).toBe("jira.read");
+    expect(tokenSecretOf(values, OWN.jira, "read")?.name).toBe("jira.read");
   });
 });
 
@@ -173,9 +184,9 @@ describe("when tokens run out", () => {
 
   it("is the day of the secret each token of a connected tool is taken from", () => {
     expect(tokenDatesOf(valuesOf({ ...JIRA, ...ADO }), secrets)).toEqual([
-      { tool: "jira", token: "read", date: "2027-03-01" },
-      { tool: "jira", token: "write", date: "2027-01-15" },
-      { tool: "azure-devops", token: "write", date: "2026-12-24" },
+      { connection: "jira", title: "Jira", tool: "jira", token: "read", date: "2027-03-01" },
+      { connection: "jira", title: "Jira", tool: "jira", token: "write", date: "2027-01-15" },
+      { connection: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", token: "write", date: "2026-12-24" },
     ]);
   });
 
@@ -187,14 +198,31 @@ describe("when tokens run out", () => {
 
   it("follows the setting to a secret of my own naming", () => {
     expect(tokenDatesOf(valuesOf({ ...JIRA, "connections.jira.readToken": "${secret:spare}" }), secrets)).toEqual([
-      { tool: "jira", token: "read", date: "2026-12-12" },
-      { tool: "jira", token: "write", date: "2027-01-15" },
+      { connection: "jira", title: "Jira", tool: "jira", token: "read", date: "2026-12-12" },
+      { connection: "jira", title: "Jira", tool: "jira", token: "write", date: "2027-01-15" },
     ]);
   });
 
-  it("gives the banner the earlier of a tool's two days", () => {
-    expect(tokenExpiryOf(tokenDatesOf(valuesOf({ ...JIRA, ...ADO }), secrets))).toEqual({ jira: "2027-01-15", azureDevOps: "2026-12-24", github: null });
-    expect(tokenExpiryOf([])).toEqual({ jira: null, azureDevOps: null, github: null });
+  it("gives the banner the earlier of a connection's two days", () => {
+    const dates = tokenDatesOf(valuesOf({ ...JIRA, ...ADO }), secrets);
+    expect([tokenExpiryOf(dates, "jira"), tokenExpiryOf(dates, "azureDevOps"), tokenExpiryOf(dates, "github")]).toEqual(["2027-01-15", "2026-12-24", null]);
+    expect(tokenExpiryOf([], "jira")).toBeNull();
+  });
+
+  it("is each connection's own, for two of a tool, as the app's meta tells them", () => {
+    const work = { "connections.work.tool": "jira", "connections.work.title": "Work", "connections.work.address": "https://work.atlassian.net", "connections.work.email": "me@example.com", "connections.work.projects": ["OPS"] } as const;
+    const values = valuesOf({ ...JIRA, ...work });
+    const dates = tokenDatesOf(values, [...secrets, { name: "work.read", expiresAt: "2026-12-30" }]);
+    expect(dates.map((token) => `${token.connection} ${token.token} ${token.date}`)).toEqual(["jira read 2027-03-01", "jira write 2027-01-15", "work read 2026-12-30"]);
+    expect(connectionsOfMeta(values, dates, [{ name: "work", tool: "jira" }])).toEqual([
+      { name: "jira", tool: "jira", title: "Jira", writable: false, tokenExpiry: "2027-01-15" },
+      { name: "work", tool: "jira", title: "Work", writable: true, tokenExpiry: "2026-12-30" },
+    ]);
+    // On sample data nothing is connected, and the pretend tools the api can change are told all the same.
+    expect(connectionsOfMeta(valuesOf({}), [], [{ name: "jira", tool: "jira" }, { name: "azureDevOps", tool: "azure-devops" }])).toEqual([
+      { name: "jira", tool: "jira", title: "Jira", writable: true, tokenExpiry: null },
+      { name: "azureDevOps", tool: "azure-devops", title: "Azure DevOps", writable: true, tokenExpiry: null },
+    ]);
   });
 });
 
@@ -212,12 +240,12 @@ describe("the mapping the readers and writers take", () => {
   const jiraFields = { "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.sprintField": "customfield_10020" } as const;
 
   it("has Jira's part once its story points and sprint fields are known", () => {
-    expect(mappingOf(valuesOf(jiraFields))).toEqual({
+    expect(mappingOf(valuesOf(jiraFields), OWN.jira)).toEqual({
       jira: { storyPointsField: "customfield_10016", sprintField: "customfield_10020", rankField: "customfield_10019", kinds: {}, priorities: {} },
       jiraBoards: [],
     });
-    expect(mappingOf(valuesOf({ "mapping.jira.storyPointsField": "customfield_10016" })).jira).toBeUndefined();
-    expect(mappingOf(valuesOf({ "mapping.jira.sprintField": "customfield_10020" })).jira).toBeUndefined();
+    expect(mappingOf(valuesOf({ "mapping.jira.storyPointsField": "customfield_10016" }), OWN.jira).jira).toBeUndefined();
+    expect(mappingOf(valuesOf({ "mapping.jira.sprintField": "customfield_10020" }), OWN.jira).jira).toBeUndefined();
   });
 
   it("takes the rest of Jira's lines along, a start date field only when there is one", () => {
@@ -230,6 +258,7 @@ describe("the mapping the readers and writers take", () => {
         "mapping.jira.priorities": { Highest: 1 },
         "mapping.jira.boards": [43, 12],
       }),
+      OWN.jira,
     );
     expect(mapping.jira).toEqual({
       storyPointsField: "customfield_10016",
@@ -240,11 +269,11 @@ describe("the mapping the readers and writers take", () => {
       priorities: { Highest: 1 },
     });
     expect(mapping.jiraBoards).toEqual([43, 12]);
-    expect(mappingOf(valuesOf(jiraFields)).jira).not.toHaveProperty("startDateField");
+    expect(mappingOf(valuesOf(jiraFields), OWN.jira).jira).not.toHaveProperty("startDateField");
   });
 
   it("has Azure DevOps's part once its story points field is known, with the usual dates until I say otherwise", () => {
-    expect(mappingOf(valuesOf({ "mapping.azureDevOps.storyPointsField": "Microsoft.VSTS.Scheduling.Effort" })).azureDevOps).toEqual({
+    expect(mappingOf(valuesOf({ "mapping.azureDevOps.storyPointsField": "Microsoft.VSTS.Scheduling.Effort" }), OWN.ado).azureDevOps).toEqual({
       storyPointsField: ["Microsoft.VSTS.Scheduling.Effort"],
       kinds: {},
       resolvedStatus: "in_progress",
@@ -260,32 +289,40 @@ describe("the mapping the readers and writers take", () => {
         "mapping.azureDevOps.timeZone": "Europe/London",
         "mapping.azureDevOps.boards": [{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }],
       }),
+      OWN.ado,
     );
     expect(mine.azureDevOps).toMatchObject({ resolvedStatus: "done", timeZone: "Europe/London", boards: [{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }] });
     expect(mine.jira).toBeUndefined();
   });
 
   it("has GitHub's part as soon as a Project is set: every line has an answer when it's left out", () => {
-    expect(mappingOf(valuesOf(GITHUB)).github).toEqual({ kinds: {}, statuses: {} });
+    expect(mappingOf(valuesOf(GITHUB), OWN.github).github).toEqual({ kinds: {}, statuses: {} });
     const mine = { "mapping.github.kinds": { Incident: "bug" }, "mapping.github.statuses": { Triage: "todo" } } as const;
-    expect(mappingOf(valuesOf({ ...GITHUB, ...mine })).github).toEqual({ kinds: { Incident: "bug" }, statuses: { Triage: "todo" } });
-    // A tool that isn't connected has no part, whatever its lines say.
-    expect(mappingOf(valuesOf(mine)).github).toBeUndefined();
+    expect(mappingOf(valuesOf({ ...GITHUB, ...mine }), OWN.github).github).toEqual({ kinds: { Incident: "bug" }, statuses: { Triage: "todo" } });
   });
 
   it("reads boards of Jira even before its fields are known: which are read is mine to say", () => {
-    expect(mappingOf(valuesOf({ "mapping.jira.boards": [43] }))).toEqual({ jiraBoards: [43] });
+    expect(mappingOf(valuesOf({ "mapping.jira.boards": [43] }), OWN.jira)).toEqual({ jiraBoards: [43] });
   });
 
-  it("is a mapping as its own check reads it", () => {
-    const mapping = mappingOf(valuesOf({ ...jiraFields, "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.Effort"], "mapping.jira.boards": [43] }));
-    expect(mappingSchema.parse(mapping)).toEqual(mapping);
+  it("is a mapping as its own check reads it, with the part of the connection's tool and no other", () => {
+    const values = valuesOf({ ...jiraFields, "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.Effort"], "mapping.jira.boards": [43] });
+    for (const ref of [OWN.jira, OWN.ado]) expect(mappingSchema.parse(mappingOf(values, ref))).toEqual(mappingOf(values, ref));
+    expect(Object.keys(mappingOf(values, OWN.jira)).sort()).toEqual(["jira", "jiraBoards"]);
+    expect(Object.keys(mappingOf(values, OWN.ado)).sort()).toEqual(["azureDevOps", "jiraBoards"]);
+  });
+
+  it("is each connection's own: two of a tool map their own fields (M40)", () => {
+    const values = valuesOf({ ...jiraFields, "connections.work.tool": "jira", "mapping.work.storyPointsField": "customfield_10300", "mapping.work.sprintField": "customfield_10301", "mapping.work.boards": [7] });
+    expect(mappingOf(values, OWN.jira)).toMatchObject({ jira: { storyPointsField: "customfield_10016" }, jiraBoards: [] });
+    expect(mappingOf(values, { name: "work", tool: "jira" })).toMatchObject({ jira: { storyPointsField: "customfield_10300", sprintField: "customfield_10301" }, jiraBoards: [7] });
   });
 });
 
 describe("what sluis found in the tools, as the layer under the file", () => {
   const mapping: MappingFound = {
     jira: {
+      tool: "jira",
       at: AT,
       problems: [],
       storyPoints: [
@@ -297,8 +334,22 @@ describe("what sluis found in the tools, as the layer under the file", () => {
       startDate: [{ id: "customfield_10015", name: "Start date" }],
       boards: [{ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" }],
     },
-    azureDevOps: { at: AT, problems: [], storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort"], boards: [{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }] },
+    azureDevOps: { tool: "azure-devops", at: AT, problems: [], storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort"], boards: [{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }] },
   };
+
+  const jiraFound = foundIn(mapping, "jira", "jira")!;
+  const adoFound = foundIn(mapping, "azureDevOps", "azure-devops")!;
+
+  it("is kept by connection: what's found in one of my own naming is that connection's lines (M40)", () => {
+    expect(foundSettings({ mapping: { work: jiraFound, jira: { ...jiraFound, sprint: [{ id: "customfield_10777", name: "Sprint" }] } }, me: { work: "me@work.example" } })).toMatchObject({
+      "mapping.work.sprintField": "customfield_10020",
+      "mapping.jira.sprintField": "customfield_10777",
+      "connections.work.me": "me@work.example",
+    });
+    // What was stored before a part said its tool reads as the connection named after that tool.
+    const { tool: _tool, ...untagged } = jiraFound;
+    expect(mappingFoundSchema.parse({ jira: untagged })).toEqual({ jira: jiraFound });
+  });
 
   it("is the first field of each kind in Jira, every estimate field of Azure DevOps, Bug as a bug, and the read token's owner as me", () => {
     expect(foundSettings({ mapping, me: { jira: "me@example.com", azureDevOps: "me@example.org" } })).toEqual({
@@ -315,7 +366,7 @@ describe("what sluis found in the tools, as the layer under the file", () => {
   });
 
   it("is the read token's owner as me in GitHub, and nothing of its mapping: that has its answers without a look", () => {
-    const github = { at: AT, problems: [], statuses: ["Todo", "In Progress", "Done"], types: ["Task", "Bug", "Feature"] };
+    const github = { tool: "github" as const, at: AT, problems: [], statuses: ["Todo", "In Progress", "Done"], types: ["Task", "Bug", "Feature"] };
     expect(foundSettings({ mapping: { github }, me: { github: "alex@example.com" } })).toEqual({ "connections.github.me": "alex@example.com" });
     expect(foundSettings({ mapping: { github }, me: {} })).toEqual({});
   });
@@ -325,7 +376,7 @@ describe("what sluis found in the tools, as the layer under the file", () => {
   });
 
   it("leaves out what a tool didn't offer, and a tool nobody looked in", () => {
-    const little = foundSettings({ mapping: { jira: { ...mapping.jira!, storyPoints: [], rank: [], startDate: [] }, azureDevOps: { ...mapping.azureDevOps!, storyPoints: [] } }, me: { jira: null } });
+    const little = foundSettings({ mapping: { jira: { ...jiraFound, storyPoints: [], rank: [], startDate: [] }, azureDevOps: { ...adoFound, storyPoints: [] } }, me: { jira: null } });
     expect(little).toEqual({ "mapping.jira.sprintField": "customfield_10020", "mapping.jira.kinds": USUAL_KINDS, "mapping.azureDevOps.kinds": USUAL_KINDS });
     expect(foundSettings({ mapping: {}, me: {} })).toEqual({});
   });
@@ -342,15 +393,18 @@ describe("what sluis found in the tools, as the layer under the file", () => {
     const found = foundSettings({ mapping, me: { jira: "bot@example.com" } });
     const byItself = readSettings({ found });
     expect(byItself.from["mapping.jira.sprintField"]).toBe("found");
-    expect(mappingOf(byItself.values)).toEqual({
+    expect(mappingOf(byItself.values, OWN.jira)).toEqual({
       jira: { storyPointsField: "customfield_10016", sprintField: "customfield_10020", rankField: "customfield_10019", startDateField: "customfield_10015", kinds: { Bug: "bug" }, priorities: {} },
+      jiraBoards: [],
+    });
+    expect(mappingOf(byItself.values, OWN.ado)).toEqual({
       azureDevOps: expect.objectContaining({ storyPointsField: ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort"], kinds: { Bug: "bug" } }),
       jiraBoards: [],
     });
     expect(myIdsOf(byItself.values)).toEqual(["bot@example.com"]);
 
     const mine = readSettings({ found, file: { "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.kinds": {}, "connections.jira.me": "me@example.com" } }).values;
-    expect(mappingOf(mine).jira).toMatchObject({ storyPointsField: "customfield_10028", sprintField: "customfield_10020", kinds: {} });
+    expect(mappingOf(mine, OWN.jira).jira).toMatchObject({ storyPointsField: "customfield_10028", sprintField: "customfield_10020", kinds: {} });
     expect(myIdsOf(mine)).toEqual(["me@example.com"]);
   });
 });

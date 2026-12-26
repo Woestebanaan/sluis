@@ -3,8 +3,9 @@
  * removing one each make a draft of their own, which Apply in the header sends to the tool with
  * the item's other drafts. A link a draft adds has the dashed outline drafts have, one a draft
  * removes is struck through, and Keep beside either discards that draft, so the tool keeps what
- * it has. A link to an item in another tool is kept in this app (neither tool can link to the
- * other's items), and is drafted the same way. A link this app keeps between two items of one
+ * it has. A link to an item in another tool, or in another connection of its own tool (PLAN.md
+ * M40: two sites), is kept in this app (neither can link to the other's items), and is drafted
+ * the same way. A link this app keeps between two items of one
  * tool, as "Same work" made them before it drafted the tool's own link, says so, and a button
  * beside it drafts it into the tool; once applied, the copy here goes.
  *
@@ -14,6 +15,7 @@
  * without the item itself and the items it already has that link with.
  */
 import {
+  acrossConnections,
   ANY_TOOL,
   connectionsOf,
   overlayDrafts,
@@ -188,7 +190,7 @@ export function Links({ links, drafts }: { links: LinksShown; drafts: ItemDrafts
                     <ItemLink
                       item={other}
                       struck={relation.draft?.change === "removed"}
-                      detail={[crossTool ? "Cross-tool, kept in this app" : (kept?.detail ?? ""), relation.comment ?? ""].filter(Boolean).join(" · ") || null}
+                      detail={[crossTool ? (acrossConnections(relation.from, relation.to) ? "Between two connections, kept in this app" : "Cross-tool, kept in this app") : (kept?.detail ?? ""), relation.comment ?? ""].filter(Boolean).join(" · ") || null}
                       badge={<StateBadge item={other} className="shrink-0" />}
                       action={kept ? kept.action : action(relation, label)}
                     />
@@ -289,7 +291,9 @@ function LinkForm({ drafts, links, onDone }: { drafts: ItemDrafts; links: LinksS
   const linked = linkedWith(links, item.id, chosen);
   // The other item, unless it already has this link (after the kind changed).
   const target = other && !linked.has(other.id) ? other : null;
-  const crossTool = target !== null && target.source.system !== system;
+  // Another tool's item, or one of another connection of this tool: two sites either way.
+  const otherSite = target !== null && target.source.system === system && acrossConnections(item.id, target.id);
+  const crossTool = target !== null && (target.source.system !== system || otherSite);
 
   /** The link as a draft, or null after saying what's wrong with it. */
   const linkOp = (): DraftOpInput | null => {
@@ -372,7 +376,9 @@ function LinkForm({ drafts, links, onDone }: { drafts: ItemDrafts; links: LinksS
           />
           {crossTool && (
             <p className="text-xs text-muted-foreground">
-              {shownId(target)} is in {SOURCE_LABELS[target.source.system]}, so the link is kept in this app: {SOURCE_LABELS[system]} and {SOURCE_LABELS[target.source.system]} can't link to each other's items.
+              {otherSite
+                ? `${shownId(target)} is in another connection of ${SOURCE_LABELS[system]}, so the link is kept in this app: two connections can't link to each other's items.`
+                : `${shownId(target)} is in ${SOURCE_LABELS[target.source.system]}, so the link is kept in this app: ${SOURCE_LABELS[system]} and ${SOURCE_LABELS[target.source.system]} can't link to each other's items.`}
             </p>
           )}
         </div>

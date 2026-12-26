@@ -132,14 +132,15 @@ async function prepareSettings(database: Db): Promise<void> {
   await saveNamedSecret(database, settingsKeys, { name: "jira.write", use: "write", value: "not-a-token" }, now);
   await saveNamedSecret(database, settingsKeys, { name: "azure-devops.read", use: "read", value: "not-a-token" }, now);
   await forgetModelEfforts(database, now);
-  await saveDetectedMe(database, "jira", "sanne@example.com", now);
-  await saveDetectedMe(database, "azure-devops", null, now);
+  await saveDetectedMe(database, SOURCE_SLOT.jira, "sanne@example.com", now);
+  await saveDetectedMe(database, SOURCE_SLOT["azure-devops"], null, now);
   // The mapping, as the worker leaves it after its first look in each tool: what the tools offer
   // to pick from, the first field of each kind in use, and no board switched on.
   await saveMappingFound(
     database,
     {
       jira: {
+        tool: "jira",
         at: now.toISOString(),
         problems: [],
         storyPoints: [
@@ -155,6 +156,7 @@ async function prepareSettings(database: Db): Promise<void> {
         ],
       },
       azureDevOps: {
+        tool: "azure-devops",
         at: now.toISOString(),
         problems: [],
         storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints"],
@@ -414,14 +416,14 @@ app.post("/__test/reset", async (c) => {
 });
 app.post("/__test/change-outside", async (c) => {
   const { itemId, title, state } = (await c.req.json()) as { itemId: string; title?: string; state?: string };
-  const tool = itemId.startsWith("jira:") ? writers.jira : writers["azure-devops"];
+  const tool = itemId.startsWith("jira:") ? writers.jira : writers.azureDevOps;
   const item = await tool.changeOutside(itemId, { ...(title !== undefined ? { title } : {}), ...(state !== undefined ? { state } : {}) });
   return item ? c.json({ revision: item.workItem.source.revision }) : c.json({ error: "No such item" }, 404);
 });
 app.post("/__test/synced-change", async (c) => {
   // A change someone made in the tool, stored as the sync that read it would: a new version, with the job and who.
   const body = (await c.req.json()) as { itemId: string; title?: string; state?: string; by?: string; job?: string; at?: string };
-  const tool = body.itemId.startsWith("jira:") ? writers.jira : writers["azure-devops"];
+  const tool = body.itemId.startsWith("jira:") ? writers.jira : writers.azureDevOps;
   const item = await tool.changeOutside(body.itemId, { ...(body.title !== undefined ? { title: body.title } : {}), ...(body.state !== undefined ? { state: body.state } : {}) });
   if (!item) return c.json({ error: "No such item" }, 404);
   const at = body.at ?? new Date().toISOString();

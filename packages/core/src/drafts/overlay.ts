@@ -3,6 +3,7 @@
  * (PLAN.md section 11). Nothing here changes the snapshot: it returns new
  * objects with each draft's effect on them, marked so views can draw ghosts.
  */
+import { connectionOfItem } from "../ids";
 import type { Placement } from "../board";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
 import type {
@@ -106,7 +107,8 @@ function kindFromTypeName(type: string): Kind {
 const BLANK_MARK: DraftMark = { draftIds: [], changed: [], isNew: false, pendingDelete: false };
 
 function targetOf(item: WorkItem): DraftTarget {
-  return { system: item.source.system, project: item.source.project, type: item.source.type };
+  const connection = connectionOfItem(item);
+  return { system: item.source.system, ...(connection !== undefined ? { connection } : {}), project: item.source.project, type: item.source.type };
 }
 
 function applyFields(item: OverlaidItem, fields: EditableFields, context: OverlayContext): OverlaidItem {
@@ -159,6 +161,7 @@ function draftItem(draft: Draft, context: OverlayContext): OverlaidItem {
     updatedAt: draft.createdAt,
     source: {
       system: target.system,
+      ...(target.connection !== undefined ? { connection: target.connection } : {}),
       project: target.project,
       externalId: tempId,
       url: "",

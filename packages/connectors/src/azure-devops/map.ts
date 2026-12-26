@@ -138,7 +138,7 @@ function personOf(identity: z.output<typeof identitySchema>): PersonSighting | u
   if (!uniqueName) return undefined;
   const name = identity.displayName ?? uniqueName;
   const email = EMAIL.test(uniqueName) ? uniqueName.toLowerCase() : undefined;
-  return { id: email ?? `ado-user:${uniqueName}`, name, adoUniqueName: uniqueName };
+  return { id: email ?? `ado-user:${uniqueName}`, name, account: uniqueName };
 }
 
 /**

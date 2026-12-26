@@ -75,8 +75,8 @@ describe("checkDrafts with a type change", () => {
     items: new Map([adoStory, jiraStory, inReview].map((item) => [item.id, item])),
     relations: [],
     projects: [
-      { source: "azure-devops", key: adoStory.source.project, types: adoTypes },
-      { source: "jira", key: jiraStory.source.project, types: jiraTypes },
+      { source: "azure-devops", connection: "azureDevOps", key: adoStory.source.project, types: adoTypes },
+      { source: "jira", connection: "jira", key: jiraStory.source.project, types: jiraTypes },
     ],
     boards: [],
     placements: [],

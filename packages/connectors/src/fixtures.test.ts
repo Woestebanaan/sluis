@@ -1,3 +1,4 @@
+import { mappingFor } from "./test-access";
 import { existsSync } from "node:fs";
 import type { ItemPage, ToolAccess } from "@planner/core";
 import { describe, expect, it } from "vitest";
@@ -90,19 +91,21 @@ describe("CONNECTORS_MODE=fixtures", () => {
   it("builds one reader in live mode for each connection, on that connection's own projects (M40)", () => {
     const access: ToolAccess = {
       connections: [
-        { name: "ops", title: "Ops", tool: "azure-devops", org: "example", projects: ["Phoenix"], token: "not-a-token" },
-        { name: "side", title: "Side projects", tool: "github", projects: ["acme/1"], token: "not-a-token" },
+        { name: "ops", title: "Ops", tool: "azure-devops", org: "example", projects: ["Phoenix"], token: "not-a-token", mapping: mappingFor("azure-devops", FIXTURE_MAPPING) },
+        // A second one of the same tool is read beside it, with a mapping of its own.
+        { name: "ops-two", title: "Ops two", tool: "azure-devops", org: "elsewhere", projects: ["Atlas"], token: "not-a-token", mapping: mappingFor("azure-devops", FIXTURE_MAPPING) },
+        { name: "side", title: "Side projects", tool: "github", projects: ["acme/1"], token: "not-a-token", mapping: mappingFor("github", FIXTURE_MAPPING) },
         // One without a token is read by nothing, and the others are.
-        { name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"] },
+        { name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], mapping: mappingFor("jira", FIXTURE_MAPPING) },
       ],
-      mapping: FIXTURE_MAPPING,
       problems: ["Jira has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as jira.read."],
     };
     const { readers, mode, problems } = createReaders(access, {});
     expect(mode).toBe("live");
-    expect(readers.map((reader) => [reader.system, reader.projects])).toEqual([
-      ["azure-devops", ["Phoenix"]],
-      ["github", ["acme/1"]],
+    expect(readers.map((reader) => [reader.connection, reader.system, reader.projects])).toEqual([
+      ["ops", "azure-devops", ["Phoenix"]],
+      ["ops-two", "azure-devops", ["Atlas"]],
+      ["side", "github", ["acme/1"]],
     ]);
     expect(problems).toEqual(access.problems);
   });

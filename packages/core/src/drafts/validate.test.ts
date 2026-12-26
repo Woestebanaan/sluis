@@ -44,13 +44,14 @@ const facts: DraftFacts = {
   projects: [
     {
       source: "jira",
+      connection: "jira",
       key: "SHOP",
       types: [
         { name: "Story", states: ["To Do", "In Progress", "In Review", "Done"].map((name) => ({ name, category: name === "Done" ? "done" : name === "To Do" ? "todo" : "in_progress" })) },
         { name: "Bug", states: [] },
       ],
     },
-    { source: "azure-devops", key: "Phoenix", types: [{ name: "User Story", states: [{ name: "New", category: "todo" }, { name: "Active", category: "in_progress" }, { name: "Closed", category: "done" }] }] },
+    { source: "azure-devops", connection: "azureDevOps", key: "Phoenix", types: [{ name: "User Story", states: [{ name: "New", category: "todo" }, { name: "Active", category: "in_progress" }, { name: "Closed", category: "done" }] }] },
   ],
   boards,
   placements: samplePlacements,
@@ -214,6 +215,18 @@ describe("checkDrafts", () => {
     expect(messages(checkDrafts([{ kind: "update", itemId: "new:1", fields: { title: "x" } }], facts))).toEqual([expect.stringMatching(/^new:1 is a draft item/)]);
     const child = { ...create, tempId: "new:2", fields: { title: "Card token", parentId: "new:1" } };
     expect(messages(checkDrafts([create, child], facts))).toEqual([expect.stringMatching(/^new:1 is a draft item, and a draft item can't be a parent/)]);
+  });
+
+  it("asks which connection a new item goes to, where two of its tool have a project of that key (M40)", () => {
+    const [shop] = facts.projects;
+    const two: DraftFacts = { ...facts, projects: [...facts.projects, { ...shop!, connection: "work", types: [{ name: "Incident", states: [] }] }] };
+    const create = (target: { connection?: string; type: string }) => checkDrafts([{ kind: "create", tempId: "new:1", target: { system: "jira", project: "SHOP", ...target }, fields: { title: "x" } }], two);
+    expect(messages(create({ type: "Story" }))).toEqual(['jira and work each have a Jira project "SHOP". Say which connection the new item goes to, in its target.']);
+    // With its connection said, it's checked against that connection's project.
+    expect(messages(create({ connection: "work", type: "Incident" }))).toEqual([]);
+    expect(messages(create({ connection: "jira", type: "Story" }))).toEqual([]);
+    expect(messages(create({ connection: "work", type: "Story" }))).toEqual(['"Story" isn\'t a type in SHOP. Use one of: Incident.']);
+    expect(messages(create({ connection: "gone", type: "Story" }))[0]).toMatch(/^This app doesn't read a Jira project "SHOP"/);
   });
 
   it("checks a new item's project and type", () => {

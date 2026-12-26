@@ -15,7 +15,7 @@
  * (drafts/validate.ts) comes after this one, where the database is
  * (packages/db/src/field-presses.ts).
  */
-import { ITEM_ID_EXAMPLES, ITEM_ID_EXAMPLES_OR } from "./ids";
+import { ITEM_ID_EXAMPLES, ITEM_ID_EXAMPLES_OR, acrossConnections } from "./ids";
 import { z } from "zod";
 import { compactItemSchema, type CompactItem } from "./agent";
 import { ALL_TOOLS, displayId, KIND_LABELS, PRIORITY_LABELS, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD } from "./board";
@@ -352,6 +352,7 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
       const parent = facts.parent;
       if (!parent || parent.status === "removed") return refused(`There's no item ${text}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.`);
       if (parent.source.system !== item.source.system) return refused(`A parent has to be in the same tool: ${displayId(parent)} is in ${SOURCE_LABELS[parent.source.system]}, and this item in ${tool}.`);
+      if (acrossConnections(item.id, parent.id)) return refused(`A parent has to be in the item's own connection of ${tool}: ${displayId(parent)} is in another one.`);
       if (!allowed.includes(parent.kind)) return refused(`${displayId(parent)} is ${KIND_LABELS[parent.kind]}. ${rule}.`);
       return { ok: true, fields: { parentId: parent.id }, shown: `${displayId(parent)} ${parent.title}`, same: item.parentId === parent.id };
     }

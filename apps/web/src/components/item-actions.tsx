@@ -70,8 +70,8 @@ export function ItemActions({
   const [confirming, setConfirming] = useState(false);
   const system = item.source.system;
   const tool = SOURCE_LABELS[system];
-  const writable = canWrite(meta, system);
-  const closeTo = item.status === "done" ? undefined : closeStates(statesOf(meta, system, item.source.project, type)).find((s) => s.name !== item.source.state)?.name;
+  const writable = canWrite(meta, item);
+  const closeTo = item.status === "done" ? undefined : closeStates(statesOf(meta, item.source, type)).find((s) => s.name !== item.source.state)?.name;
 
   const terminals = useTerminalsOn().value;
   // What a delete does in the item's tool, and what its button says: the tool's own description. None where sluis offers no delete (a GitHub issue; PLAN.md M34, choice 5).

@@ -15,7 +15,6 @@
  * Reads only. Nothing is stored here and no draft is made: a suggestion becomes one at my click.
  */
 import {
-  idNow,
   FIELD_AGENTS,
   displayId,
   editedOp,
@@ -35,10 +34,12 @@ import {
   type SuggestedField,
   type SuggestionFacts,
   type WorkItem,
+  projectIn,
 } from "@planner/core";
 import { eq } from "drizzle-orm";
 import { compactItemOf } from "./agent-reads";
 import type { Db } from "./client";
+import { itemIdNow } from "./ids";
 import { fieldEditProblem, newItemProblem } from "./draft-store";
 import { draftItemDetailOf, readDraftItemDetail, readItemDetail } from "./items";
 import { rowToItem } from "./mapping";
@@ -71,7 +72,7 @@ async function pressed(db: Db, field: SuggestedField, subject: FieldPressSubject
   // One the New item dialog still holds: as the draft it would be saved as.
   if ("newItem" in subject) {
     const { target, fields } = subject.newItem;
-    const project = meta.projects.find((one) => one.source === target.system && one.key === target.project);
+    const project = projectIn(meta.projects, target);
     if (!project?.types.some((type) => type.name === target.type)) {
       return { ok: false, status: 409, error: `There's no ${target.type} in ${target.project} to make this item as, so ${label}'s agent has nothing to go by. Sync, or choose another type.` };
     }
@@ -159,7 +160,7 @@ async function draftProblem(db: Db, field: SuggestedField, press: Pressed, field
 export async function checkFieldValue(db: Db, field: SuggestedField, subject: FieldPressSubject, value: unknown): Promise<{ ok: true; value: FieldCheck } | Refused> {
   const press = await pressed(db, field, subject);
   if (!press.ok) return press;
-  const parent = field === "parentId" && typeof value === "string" && !isTempId(value.trim()) ? await itemById(db, idNow(value.trim())) : null;
+  const parent = field === "parentId" && typeof value === "string" && !isTempId(value.trim()) ? await itemById(db, await itemIdNow(db, value.trim())) : null;
   const suggestion = suggestionOf(field, value, { ...press.facts, parent });
   if (!suggestion.ok || suggestion.same) return { ok: true, value: suggestion };
   const problem = await draftProblem(db, field, press, suggestion.fields);

@@ -239,6 +239,8 @@ export const agentMetaSchema = z.object({
   projects: z.array(
     z.object({
       source: sourceSchema,
+      /** The connection the project is read from (PLAN.md M40): said in the prompt where a tool has more than one, for a new item's target. */
+      connection: z.string().optional(),
       key: z.string(),
       types: z.array(z.object({ name: z.string(), kind: kindSchema, states: z.array(z.string()) })),
     }),

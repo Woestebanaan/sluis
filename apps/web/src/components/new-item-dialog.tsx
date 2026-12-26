@@ -244,7 +244,7 @@ export function NewItemDialog({
       }
       const outcome = await saveDraft({
         kind: "create",
-        target: { system: target.system, project: target.project, type: target.type },
+        target: { system: target.system, ...(target.connection !== undefined ? { connection: target.connection } : {}), project: target.project, type: target.type },
         fields: { title, description: value.description.trimEnd(), ...(parentField && parent ? { parentId: parent.id } : {}) },
         ...(files.length > 0 ? { attachments: [...files] } : {}),
       });
@@ -283,15 +283,15 @@ export function NewItemDialog({
 
   // Parent's agent (field-suggestion.tsx): pressed at the item as it stands here, which isn't saved yet.
   const parentPlace = useMemo<PressPlace | undefined>(() => {
-    const { system, project, type } = target;
+    const { system, connection, project, type } = target;
     if (!open || !parentField || !system || !project || !type) return undefined;
     return {
-      key: `${system}:${project}:${type}`,
+      key: `${system}:${connection ?? ""}:${project}:${type}`,
       subject: () => {
         const title = form.state.values.title.trim();
         const description = form.state.values.description.trim();
         if (!title && !description) return { problem: "Write the title or the description first: Parent's agent goes by them." };
-        return { newItem: { target: { system, project, type }, fields: { ...(title ? { title } : {}), ...(description ? { description } : {}), ...(parent ? { parentId: parent.id } : {}) } } };
+        return { newItem: { target: { system, ...(connection !== undefined ? { connection } : {}), project, type }, fields: { ...(title ? { title } : {}), ...(description ? { description } : {}), ...(parent ? { parentId: parent.id } : {}) } } };
       },
       use: async ({ fields: suggested }) => {
         if (suggested.parentId === undefined) return false;

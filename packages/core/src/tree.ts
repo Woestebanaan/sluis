@@ -12,6 +12,7 @@
  */
 import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { isTempId } from "./drafts/apply";
+import { acrossConnections } from "./ids";
 import { kindSchema, sourceSchema, type Kind, type Source, type WorkItem } from "./schemas";
 import { byTool, type ParentRule } from "./tools";
 import { listWords, withArticle } from "./words";
@@ -311,6 +312,9 @@ export function checkMove(tree: WorkTree, id: string, target: string | null, opt
   }
   const rule = PARENT_RULES[item.source.system];
   const tool = SOURCE_LABELS[item.source.system];
+  if (acrossConnections(item.id, parent.id)) {
+    return { ok: false, reason: `A parent has to be in the item's own connection of ${tool}. ${name} and ${displayId(parent)} are in two.` };
+  }
   if (rule.sameProject && parent.source.project !== item.source.project) {
     return { ok: false, reason: `${name} can only go under an item in its own project, ${item.source.project}.` };
   }

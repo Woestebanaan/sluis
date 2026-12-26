@@ -9,4 +9,4 @@ import { connectedTools, OFFERED_SOURCES, OWN_CONNECTIONS, type SettingsValues, 
 export const TOOLS_IN_SETTINGS: readonly Source[] = OWN_CONNECTIONS.map((connection) => connection.tool).filter((tool) => OFFERED_SOURCES.includes(tool));
 
 /** A new installation: no tool is connected, so there's nothing to read. */
-export const nothingConnected = (values: SettingsValues): boolean => Object.values(connectedTools(values)).every((connection) => connection === null);
+export const nothingConnected = (values: SettingsValues): boolean => connectedTools(values).length === 0;
