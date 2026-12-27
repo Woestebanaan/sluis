@@ -31,8 +31,8 @@ read only so far: M34):
   app's own process, section 7).
 - **Four views.** A graph of how items relate, a Kanban board, a list (table), and Planning, a
   Gantt chart (M20). Every view is a URL.
-- **Duplicates.** Items that describe the same work are found when I scan an item, between the tools, within one
-  tool and within one project (word matching, embeddings, then an AI judge), and shown as suggestions
+- **Duplicates.** Items that describe the same work are found when I scan an item, between the tools, between two
+  connections of one tool, within one tool and within one project (word matching, embeddings, then an AI judge), and shown as suggestions
   I confirm or reject.
 - **An AI agent in a chat panel.** It answers questions, opens views, and drafts changes and new
   work items. I review the drafts, change them where their item shows, and apply or discard them
@@ -804,8 +804,8 @@ agent's `analyze_item` say it's off. Each model is used once it's set (`modelSet
 a chat model nobody judges.
 
 1. **The closest, two ways.** By meaning: the item's vector against every open item's, exactly, with
-   no index, so nothing is missed (about 240 ms at 20,000 on PGlite), the 15 nearest from each tool so one tool
-   can't crowd out the other, down to a similarity of 0.5. By words: the full-text index asked for
+   no index, so nothing is missed (about 240 ms at 20,000 on PGlite), the 15 nearest from each connection of each tool so one tool,
+   or one of a tool's two sites (M40), can't crowd out the other, down to a similarity of 0.5. By words: the full-text index asked for
    any of the item's own words (its title's first, then what its description repeats, 40 at most),
    and the title's letters (`pg_trgm`), 30 each. The three lists are merged by rank (reciprocal rank
    fusion). Pairs the tool links as duplicates are confirmed, and not judged.
@@ -8355,10 +8355,17 @@ a second rewrite.
   the refusal now also says how to read the other organization as well: add a connection for
   it. A second organization is a second connection, which is what the guard stood in the way
   of.
+  **Duplicates are found across connections** (asked 2026-12-27: "Duplicate detection should
+  detect duplicates over different connections"). The search by words always looked at every
+  open item; the search by meaning now takes its nearest from each connection of each tool
+  (`nearestByMeaning`), where it took them from each tool, so one site's items can't crowd
+  out the other's. A pair in two connections of one tool has a scope of its own, "Between two
+  connections" (`pairScope`, `PAIR_SCOPES`), and the kinds that match between tools match
+  there too (an epic and a feature, a story and a task). Called the same work, the pair is
+  linked in this app, as a pair between tools is. Two GitHub issues are never "between
+  connections": an issue is the same whichever connection reads it.
   *Known limits, in `docs/refactor-backlog.md`:* whether a project has a Feature level is
-  looked up by tool and project key; a board's and a sprint's connection isn't shown; and
-  duplicate detection counts a pair in two connections of one tool as a pair within that
-  tool.
+  looked up by tool and project key; and a board's and a sprint's connection isn't shown.
   *Tried in tests with stand-ins for the tools, never against two real sites of one tool:
   that's the next box.*
 - [ ] **Tried by me**: the migration on a copy of my own data folder, two connections of one

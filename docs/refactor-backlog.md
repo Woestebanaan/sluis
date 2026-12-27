@@ -68,7 +68,7 @@ entry when it's done.
 
 ## Simpler
 
-- **Three spots still go by the tool where a tool has several connections** (M40, left
+- **Two spots still go by the tool where a tool has several connections** (M40, left
   2026-12-26). (1) Whether a project has a Feature level is asked by tool and project key
   (`HierarchyOptions.hasFeatures(system, project)` in `packages/core/src/tree.ts`, answered by
   `hierarchyOptions` in `apps/web/src/lib/editing.ts`, the graph and
@@ -76,10 +76,7 @@ entry when it's done.
   connections with a project of one key, one with Features and one without, get the answer
   of the first. It needs the item's connection in the question. (2) A board and a sprint
   don't show which connection they're of, so two boards of one name in two sites look the
-  same in the board's picker. (3) Duplicate detection's "within a tool" and "between tools"
-  count a pair in two connections of one tool as within that tool (`pairScope` in
-  `packages/core/src/candidates.ts`; two projects of one key in two connections do count as
-  two projects), though its link is kept in this app as a pair between tools is.
+  same in the board's picker.
 
 - **Leave alone**: `sendWrite` is nearly the same in both writers, but sharing it would put write
   code in a third file, against hard rule 2.

@@ -5,9 +5,9 @@
  * what they're asked and send nothing.
  */
 import { WriteRefusedError, type ToolWriter } from "@planner/connectors";
-import type { ApplyResult, DraftOp, Source, WorkItem } from "@planner/core";
+import { pairKey, type ApplyResult, type DraftOp, type Source, type WorkItem } from "@planner/core";
 import { sampleItems } from "@planner/core/sample";
-import { saveSyncState, saveTypes, seedSampleData, upsertPeople, upsertSyncedItems, type Db } from "@planner/db";
+import { localLinks, relations, saveSyncState, saveTypes, seedSampleData, upsertPeople, upsertSyncedItems, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApplier } from "./applier";
@@ -138,6 +138,20 @@ describe("the person a change names, in the connection it goes to", () => {
     await applier.edit({ op: assigned("work") });
     await applier.edit({ op: assigned("jira") });
     expect(asked).toEqual(['work: assign {"name":"Lotte","account":"acc-here"}', 'work: assign {"name":"Lotte","account":"acc-at-work"}', 'jira: assign {"name":"Lotte","account":"acc-here"}']);
+  });
+});
+
+describe("a pair in two connections of one tool that I call the same work", () => {
+  it("is linked in this app, as a pair between two tools is: neither site can hold a link to the other's item", async () => {
+    const applier = applierWith(noting("jira", "jira"), noting("jira", "work"));
+    const { results, drafted } = await applier.decide(pairKey("jira:jira/SHOP-14", "jira:work/SHOP-14"), "same");
+    expect(results.map((result) => result.status)).toEqual(["applied", "applied"]);
+    // No link of the tool's own is drafted, and no writer is asked anything.
+    expect(drafted).toBeUndefined();
+    expect(asked).toEqual([]);
+    // The link is this app's own, and none is the tool's.
+    expect((await db.select().from(localLinks)).map((row) => [row.fromId, row.type, row.toId])).toContainEqual(["jira:jira/SHOP-14", "duplicates", "jira:work/SHOP-14"]);
+    expect((await db.select().from(relations)).filter((row) => row.toId === "jira:work/SHOP-14" || row.fromId === "jira:work/SHOP-14")).toEqual([]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compatibleKinds, embeddingText, fitEmbedding, fuseRanks, isAncestor, JUDGE_INSTRUCTIONS, judgeAnswerSchema, judgePrompt, pairScope, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
+import { compatibleKinds, embeddingText, fitEmbedding, fuseRanks, isAncestor, JUDGE_INSTRUCTIONS, judgeAnswerSchema, judgePrompt, pairScope, SCOPE_LABELS, selectCandidates, verdictsOf, type FoundPair } from "./candidates";
 import { pairKey } from "./duplicates";
 import { sampleItems, sampleRelations } from "./sample";
 import type { WorkItem } from "./schemas";
@@ -18,13 +18,28 @@ describe("compatibleKinds", () => {
     const task = get("jira:jira/SHOP-21");
     expect(compatibleKinds(story, task)).toBe(false);
     expect(compatibleKinds(story, with_("jira:jira/SHOP-21", { project: "PAY" }))).toBe(true);
-    // A project of the same key in another connection of the tool is another project (PLAN.md M40).
+    // Another connection of the tool is another site (PLAN.md M40): a project of the same key there is another project.
     expect(compatibleKinds(story, { ...task, id: "jira:work/SHOP-21" })).toBe(true);
-    expect(pairScope(story, { ...task, id: "jira:work/SHOP-21" })).toBe("same-tool");
-    expect(pairScope(story, task)).toBe("same-project");
     expect(compatibleKinds(story, get("jira:jira/SHOP-18"))).toBe(true);
     expect(compatibleKinds(get("jira:jira/SHOP-1"), get("ado:azureDevOps/140"))).toBe(true);
     expect(compatibleKinds(get("jira:jira/SHOP-1"), get("jira:jira/SHOP-14"))).toBe(false);
+  });
+});
+
+describe("pairScope", () => {
+  it("is the widest that holds: two tools, two connections of one, two projects, one project", () => {
+    const story = get("jira:jira/SHOP-14");
+    expect(pairScope(story, get("ado:azureDevOps/1231"))).toBe("between-tools");
+    expect(pairScope(story, { ...story, id: "jira:work/SHOP-14" })).toBe("between-connections");
+    expect(pairScope(story, with_("jira:jira/SHOP-21", { project: "PAY" }))).toBe("same-tool");
+    expect(pairScope(story, get("jira:jira/SHOP-21"))).toBe("same-project");
+    expect(SCOPE_LABELS[pairScope(story, { ...story, id: "jira:work/SHOP-14" })]).toBe("Between two connections");
+  });
+
+  it("is never between connections for GitHub's issues, which are the same whichever connection reads them", () => {
+    const issue = (id: string, connection: string, project: string): WorkItem => ({ ...get("jira:jira/SHOP-14"), id, source: { ...get("jira:jira/SHOP-14").source, system: "github", connection, project } });
+    expect(pairScope(issue("gh:acme/shop#1", "github", "acme/1"), issue("gh:acme/shop#2", "mine", "acme/1"))).toBe("same-project");
+    expect(pairScope(issue("gh:acme/shop#1", "github", "acme/1"), issue("gh:acme/web#2", "mine", "acme/2"))).toBe("same-tool");
   });
 });
 

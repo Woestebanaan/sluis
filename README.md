@@ -1,7 +1,7 @@
 # Work Planner
 
 A personal tool that shows Jira, Azure DevOps and GitHub work items together as a graph, a list, a
-board and a planning chart, finds duplicates between the tools and within one, and lets an AI agent draft changes that
+board and a planning chart, finds duplicates between the tools, between two connections of one, and within one, and lets an AI agent draft changes that
 you review and apply. GitHub's items can be changed since 2026-12-25, with calls that haven't been tried on GitHub yet (step 21). `PLAN.md` has the full plan, and `CLAUDE.md` has the rules it's built under.
 
 ## Where it stands

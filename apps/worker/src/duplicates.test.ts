@@ -233,6 +233,26 @@ describe("duplicates.scan-item", () => {
     }
   });
 
+  it("finds the same work in another connection of its tool, by words alone and by meaning (PLAN.md M40)", async () => {
+    // A second Jira site, "work", tracks what SHOP-14 is about under a key of its own.
+    const [row] = await db.select().from(workItems).where(eq(workItems.id, "jira:jira/SHOP-14"));
+    await db.insert(workItems).values({ ...row!, id: "jira:work/WEB-7", connection: "work", project: "WEB", externalId: "WEB-7", parentId: null });
+    const pairId = pairKey("jira:jira/SHOP-14", "jira:work/WEB-7");
+    const found = async () => (await pairsOf("jira:jira/SHOP-14")).find((pair) => pair.pairId === pairId);
+
+    await scanItem({ db, itemId: "jira:jira/SHOP-14" });
+    expect(await found()).toMatchObject({ status: "candidate", scope: "between-connections", similarity: null });
+
+    await updateEmbeddings({ db, embed: fakeEmbed, model: MODEL });
+    const { judge } = fakeJudge([row!.title]);
+    await scanItem({ db, itemId: "jira:jira/SHOP-14", embed: fakeEmbed, embeddingModel: MODEL, judge, judgeModel: "qwen" });
+    expect(await found()).toMatchObject({ scope: "between-connections", verdict: "duplicate" });
+    expect((await found())?.similarity).toBeGreaterThan(0.8);
+    // Scanned from the other site, it's the same pair.
+    await scanItem({ db, itemId: "jira:work/WEB-7", embed: fakeEmbed, embeddingModel: MODEL });
+    expect((await pairsOf("jira:work/WEB-7")).map((pair) => pair.pairId)).toContain(pairId);
+  });
+
   it("replaces the item's undecided pairs with what it finds now, and keeps my decisions", async () => {
     const stale = pairKey("jira:jira/SHOP-14", "jira:jira/SHOP-1");
     const decided = pairKey("jira:jira/SHOP-14", "jira:jira/SHOP-23");

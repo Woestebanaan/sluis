@@ -70,7 +70,7 @@ const pairHash = (model: string, item: JudgeSide, other: JudgeSide) => sha256(`$
 
 /**
  * Scans one open item for duplicates: embeds it if it changed; takes the open items most alike
- * by meaning (exactly, from each tool) and by words (full text and the title's letters); merges
+ * by meaning (exactly, from each connection of each tool) and by words (full text and the title's letters); merges
  * the lists by rank; and keeps what the rules allow. The closest SCAN.judged are stored at once
  * (`onFound` tells the page), then judged in one call. When every one of them has a verdict on
  * the same texts already, the judge isn't asked again.
@@ -96,7 +96,7 @@ export async function scanItem(deps: {
   let meaning: { id: string; similarity: number }[] = [];
   if (deps.embed && deps.embeddingModel) {
     embedded = (await updateEmbeddings({ db: deps.db, embed: deps.embed, model: deps.embeddingModel, ids: [item.id], now })).embedded > 0;
-    meaning = await nearestByMeaning(deps.db, deps.embeddingModel, item.id, { perTool: SCAN.perTool, minSimilarity: SCAN.minSimilarity });
+    meaning = await nearestByMeaning(deps.db, deps.embeddingModel, item.id, { perConnection: SCAN.perConnection, minSimilarity: SCAN.minSimilarity });
   }
   const words = await wordMatches(deps.db, item.id, SCAN.words);
   // Pairs the tool links as duplicates are confirmed, however far apart their texts are.

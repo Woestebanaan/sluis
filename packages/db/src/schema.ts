@@ -9,7 +9,7 @@
  * There are few foreign keys on snapshot tables on purpose: a sync can see a child
  * before its parent, or an assignee before the people table is refreshed.
  */
-import type { BoardConfig, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SettingsProposalLine, SettingsProposalStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, ToolFieldValue, VersionJob, WorkflowState } from "@planner/core";
+import type { BoardConfig, PairScope, ChangedBy, ChatMessage, McpCallBy, CopiedFolder, DraftOp, JobOutcome, Kind, MemoryChangeStatus, MemoryName, MemoryOp, Source, SprintState, ItemStatus, SettingsProposalLine, SettingsProposalStatus, SkillChangeStatus, SkillOp, TerminalItem, TerminalProposalStatus, TerminalMcp, TerminalProfile, TerminalSecret, TerminalStage, TerminalState, ToolFieldOption, ToolFieldType, ToolFieldValue, VersionJob, WorkflowState } from "@planner/core";
 import { sql } from "drizzle-orm";
 import { toolOrder } from "./tool-order";
 import {
@@ -508,8 +508,8 @@ export const duplicateCandidates = pgTable(
     score: doublePrecision("score").notNull(),
     /** How alike by meaning: 1 minus the cosine distance of their vectors, when both have one. */
     similarity: doublePrecision("similarity"),
-    /** "between-tools", "same-tool" or "same-project". Null on a pair stored by a decision without a scan. */
-    scope: text("scope").$type<"between-tools" | "same-tool" | "same-project">(),
+    /** "between-tools", "between-connections", "same-tool" or "same-project" (core's PairScope). Null on a pair stored by a decision without a scan. */
+    scope: text("scope").$type<PairScope>(),
     /** "confirmed" when the tool links the pair as duplicates. */
     status: text("status").$type<"candidate" | "confirmed">().notNull().default("candidate"),
     /** Null until the AI judge has looked at the pair. */

@@ -35,18 +35,28 @@ describe("the nearest items by meaning", () => {
     await db.insert(workItems).values({ ...row!, id: "gh:acme/shop#7", source: "github", externalId: "acme/shop#7", project: "acme/shop" });
     await saveEmbeddings(db, [at("jira:jira/SHOP-14", 1), at("jira:jira/SHOP-15", 0.99), at("jira:jira/SHOP-23", 0.98), at("ado:azureDevOps/1231", 0.9), at("gh:acme/shop#7", 0.8), at("jira:jira/SHOP-18", 0.2)], NOW);
 
-    const found = await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perTool: 1, minSimilarity: 0.5 });
+    const found = await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perConnection: 1, minSimilarity: 0.5 });
     // Jira's second nearest is nearer than the other tools' first, and still doesn't take their place.
     expect(found.map((match) => match.id)).toEqual(["jira:jira/SHOP-15", "ado:azureDevOps/1231", "gh:acme/shop#7"]);
     expect(found[0]!.similarity).toBeCloseTo(0.99, 5);
-    expect((await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perTool: 5, minSimilarity: 0.95 })).map((match) => match.id)).toEqual(["jira:jira/SHOP-15", "jira:jira/SHOP-23"]);
+    expect((await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perConnection: 5, minSimilarity: 0.95 })).map((match) => match.id)).toEqual(["jira:jira/SHOP-15", "jira:jira/SHOP-23"]);
+  });
+
+  it("looks in every connection of a tool, each with a list of its own: one site's items don't crowd out the other's (PLAN.md M40)", async () => {
+    const [row] = await db.select().from(workItems).where(eq(workItems.id, "jira:jira/SHOP-15"));
+    await db.insert(workItems).values({ ...row!, id: "jira:work/SHOP-15", connection: "work" });
+    await saveEmbeddings(db, [at("jira:jira/SHOP-14", 1), at("jira:jira/SHOP-15", 0.99), at("jira:jira/SHOP-23", 0.98), at("jira:work/SHOP-15", 0.9)], NOW);
+    // The nearest in the other Jira site is further than two of this one's, and is still found.
+    expect((await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perConnection: 1, minSimilarity: 0.5 })).map((match) => match.id)).toEqual(["jira:jira/SHOP-15", "jira:work/SHOP-15"]);
+    // Asked from the other site, this one's are its neighbours.
+    expect((await nearestByMeaning(db, MODEL, "jira:work/SHOP-15", { perConnection: 2, minSimilarity: 0.5 })).map((match) => match.id)).toEqual(["jira:jira/SHOP-23", "jira:jira/SHOP-15"]);
   });
 
   it("finds nothing for an item without a vector, and leaves out items that are done", async () => {
     await saveEmbeddings(db, [at("jira:jira/SHOP-15", 0.99), at("jira:jira/SHOP-9", 0.99)], NOW);
-    expect(await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perTool: 5, minSimilarity: 0 })).toEqual([]);
+    expect(await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perConnection: 5, minSimilarity: 0 })).toEqual([]);
     await saveEmbeddings(db, [at("jira:jira/SHOP-14", 1)], NOW);
-    expect((await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perTool: 5, minSimilarity: 0 })).map((match) => match.id)).toEqual(["jira:jira/SHOP-15"]);
+    expect((await nearestByMeaning(db, MODEL, "jira:jira/SHOP-14", { perConnection: 5, minSimilarity: 0 })).map((match) => match.id)).toEqual(["jira:jira/SHOP-15"]);
   });
 });
 

@@ -3,9 +3,9 @@
  * what the AI judge reads about them and what it answers, and how well its verdicts
  * have held up against my decisions. Everything here is pure; the worker does the I/O.
  *
- * Duplicates are looked for between the tools, within one tool across projects, and
- * within one project. Two connections of a tool each with a project of one key are two
- * projects (PLAN.md M40).
+ * Duplicates are looked for between the tools, between two connections of one tool (PLAN.md
+ * M40: two sites, where one piece of work is as easily tracked twice as in two tools), within
+ * one tool across projects, and within one project.
  */
 import { z } from "zod";
 import { ANY_TOOL, SOURCE_LABELS, SOURCE_ORDER } from "./board";
@@ -13,13 +13,19 @@ import { pairKey } from "./duplicates";
 import { acrossConnections } from "./ids";
 import type { Kind, Relation, WorkItem } from "./schemas";
 
-export type PairScope = "between-tools" | "same-tool" | "same-project";
+export const PAIR_SCOPES = ["between-tools", "between-connections", "same-tool", "same-project"] as const;
+export type PairScope = (typeof PAIR_SCOPES)[number];
 
-export const pairScope = (a: WorkItem, b: WorkItem): PairScope =>
-  a.source.system !== b.source.system ? "between-tools" : a.source.project !== b.source.project || acrossConnections(a.id, b.id) ? "same-tool" : "same-project";
+/** Where a pair's two items are to each other: the widest that holds. A GitHub issue is no connection's, so two of them are never "between connections". */
+export function pairScope(a: WorkItem, b: WorkItem): PairScope {
+  if (a.source.system !== b.source.system) return "between-tools";
+  if (acrossConnections(a.id, b.id)) return "between-connections";
+  return a.source.project !== b.source.project ? "same-tool" : "same-project";
+}
 
 export const SCOPE_LABELS: Record<PairScope, string> = {
   "between-tools": "Between the tools",
+  "between-connections": "Between two connections",
   "same-tool": "Within one tool",
   "same-project": "Within one project",
 };
@@ -172,8 +178,8 @@ export function fitEmbedding(vector: readonly number[], width: number): number[]
  * the same work, and the judge looks at the best few in one call.
  */
 export const SCAN = {
-  /** Nearest items by meaning, from each tool. */
-  perTool: 15,
+  /** Nearest items by meaning, from each connection of each tool. */
+  perConnection: 15,
   /** Best word matches, from each of the two word searches. */
   words: 30,
   /** How many the judge looks at, in one call. */

@@ -7,6 +7,7 @@
  * There is no request here that applies a change, makes a decision or starts a sync, and
  * none may be added (CLAUDE.md, hard rule 3).
  */
+import { PAIR_SCOPES } from "./candidates";
 import { z } from "zod";
 import { idNow } from "./ids";
 import { queryWithIdsNow } from "./query";
@@ -180,8 +181,8 @@ export const compactCandidateSchema = z.object({
   pairId: z.string(),
   a: z.object({ id: z.string(), title: z.string() }),
   b: z.object({ id: z.string(), title: z.string() }),
-  /** "between tools", "same tool", "same project". */
-  scope: z.enum(["between-tools", "same-tool", "same-project"]),
+  /** "between tools", "between connections" (two of one tool), "same tool", "same project". */
+  scope: z.enum(PAIR_SCOPES),
   /** The AI judge's verdict, once it has looked at the pair. */
   verdict: z.enum(["duplicate", "overlap", "related", "different"]).optional(),
   confidence: z.number().optional(),
