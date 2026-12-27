@@ -45,4 +45,13 @@ describe("sprintOptions", () => {
     ]);
     expect(options.map((o) => o.label).sort()).toEqual(["Only one", "Sprint 2 (Jira)", "Sprint 2 (sluis)", "Sprint 2 (sluis-agile)"]);
   });
+
+  it("says which connection a sprint is of when two of a tool each have one of that name (PLAN.md M40)", () => {
+    const connections = [
+      { name: "jira", tool: "jira" as const, title: "Jira", writable: true, tokenExpiry: null },
+      { name: "work", tool: "jira" as const, title: "Work", writable: true, tokenExpiry: null },
+    ];
+    const sprints = [sprint({ id: "jira:jira/7", name: "Sprint 2" }), sprint({ id: "jira:work/7", name: "Sprint 2" }), sprint({ id: "jira:work/8", name: "Only one" })];
+    expect(sprintOptions(sprints, connections).map((o) => o.label).sort()).toEqual(["Only one", "Sprint 2 (Jira)", "Sprint 2 (Work)"]);
+  });
 });

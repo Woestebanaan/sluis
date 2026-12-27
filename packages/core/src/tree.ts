@@ -170,10 +170,23 @@ export function ancestorsOf(tree: WorkTree, id: string): string[] {
 export interface HierarchyOptions {
   /**
    * Whether a project has a Feature level between Epic and Story. Azure DevOps' Agile,
-   * Scrum and CMMI processes do and its Basic process doesn't; Jira usually doesn't.
+   * Scrum and CMMI processes do and its Basic process doesn't; Jira usually doesn't. Asked
+   * with the item's connection where that's known: two connections of a tool can each have a
+   * project of one key, one with Features and one without (PLAN.md M40).
    */
-  hasFeatures?: (system: Source, project: string) => boolean;
+  hasFeatures?: (of: ProjectPlace) => boolean;
 }
+
+/** A project and where it is: its tool, its key, and its connection where that's known. */
+export interface ProjectPlace {
+  system: Source;
+  project: string;
+  connection?: string | undefined;
+}
+
+const placeOf = (source: WorkItem["source"]): ProjectPlace => ({ system: source.system, project: source.project, connection: source.connection });
+/** Whether an item's project has a Feature level: what the options say, else what its tool's projects usually have. */
+const featuresIn = (source: WorkItem["source"], options: HierarchyOptions): boolean => (options.hasFeatures ? options.hasFeatures(placeOf(source)) : toolHasFeatures(source.system));
 
 /** What each tool holds a parent to: its description's (tools/tool.ts, ParentRule). */
 export const PARENT_RULES: Record<Source, ParentRule> = byTool((tool) => tool.parents);
@@ -200,7 +213,7 @@ export function allowedParentKinds(item: Pick<WorkItem, "kind" | "source">, opti
     case "any":
       return [...KINDS_BY_LEVEL];
     case "levels": {
-      const hasFeatures = (options.hasFeatures ?? toolHasFeatures)(item.source.system, item.source.project);
+      const hasFeatures = featuresIn(item.source, options);
       const requirementParent: Kind = hasFeatures ? "feature" : "epic";
       switch (item.kind) {
         case "epic":
@@ -226,7 +239,7 @@ export function allowedChildKinds(item: Pick<WorkItem, "kind" | "source">, optio
       return [...KINDS_BY_LEVEL];
     case "levels": {
       // A project without a Feature level has no Features to put under an Epic.
-      const hasFeatures = (options.hasFeatures ?? toolHasFeatures)(item.source.system, item.source.project);
+      const hasFeatures = featuresIn(item.source, options);
       return kindSchema.options.filter((kind) => (kind !== "feature" || hasFeatures) && allowedParentKinds({ kind, source: item.source }, options).includes(item.kind));
     }
   }

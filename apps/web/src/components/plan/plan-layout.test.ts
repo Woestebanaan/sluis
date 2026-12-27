@@ -1,4 +1,4 @@
-import { dayNumber } from "@planner/core";
+import { dayNumber, sprintGroupKeyOf } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { arrowPath, barOf, bracketOf, draggedDates, ROW_HEIGHT, sprintStrips } from "./plan-layout";
 import { dayAtX, dayWords, headerTicks, isoWeek, timeScale, xOfDay } from "./time-scale";
@@ -108,7 +108,7 @@ describe("sprint strips", () => {
   ];
 
   it("are one per project in view: sprints with both dates, leaves only, in order", () => {
-    const strips = sprintStrips(sprints, new Set(["jira", "azure-devops:Phoenix"]), TODAY);
+    const strips = sprintStrips(sprints, new Set(["jira:jira", "azure-devops:azureDevOps:Phoenix"]), TODAY);
     expect(strips.map((strip) => [strip.label, strip.bands.map((band) => band.name)])).toEqual([
       ["Jira", ["37"]],
       ["Phoenix", ["Sprint 1", "Sprint 2"]],
@@ -118,8 +118,24 @@ describe("sprint strips", () => {
   });
 
   it("leave out a project nothing in view is from", () => {
-    expect(sprintStrips(sprints, new Set(["azure-devops:Atlas"]), TODAY).map((strip) => strip.label)).toEqual(["Atlas"]);
+    expect(sprintStrips(sprints, new Set(["azure-devops:azureDevOps:Atlas"]), TODAY).map((strip) => strip.label)).toEqual(["Atlas"]);
     expect(sprintStrips(sprints, new Set(), TODAY)).toEqual([]);
+  });
+
+  it("are one per connection of a tool, each called what its connection is (PLAN.md M40)", () => {
+    const two = [...sprints, sprint("jira:work/5", "jira", "2026-02-09T08:00:00.000Z", "2026-02-20T16:00:00.000Z")];
+    const connections = [
+      { name: "jira", tool: "jira" as const, title: "Jira", writable: true, tokenExpiry: null },
+      { name: "work", tool: "jira" as const, title: "Work", writable: true, tokenExpiry: null },
+    ];
+    // Items of both sites in view: a strip each, though their sprints overlap in time.
+    const strips = sprintStrips(two, new Set([sprintGroupKeyOf({ system: "jira", project: "SHOP", connection: "jira" }), sprintGroupKeyOf({ system: "jira", project: "SHOP", connection: "work" })]), TODAY, connections);
+    expect(strips.map((strip) => [strip.label, strip.bands.map((band) => band.name)])).toEqual([
+      ["Jira", ["37"]],
+      ["Work", ["5"]],
+    ]);
+    // Only the second site's items in view: only its sprints.
+    expect(sprintStrips(two, new Set(["jira:work"]), TODAY, connections).map((strip) => strip.label)).toEqual(["Work"]);
   });
 });
 

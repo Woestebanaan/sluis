@@ -5,7 +5,7 @@
  */
 import type { Meta } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { assignablePeople, canWrite, NOT_WRITABLE, sprintsFor, statesOf, typesOf } from "./editing";
+import { assignablePeople, canWrite, hierarchyOptions, NOT_WRITABLE, sprintsFor, statesOf, typesOf } from "./editing";
 
 const type = (name: string, ...states: string[]) => ({ name, kind: "story" as const, states: states.map((state) => ({ name: state, category: "todo" as const })) });
 const project = (source: "jira" | "github", connection: string, key: string, ...types: ReturnType<typeof type>[]) => ({ source, connection, key, types, lastPollAt: null, lastFullAt: null, lastError: null });
@@ -97,3 +97,16 @@ describe("whom and which sprint an item can get", () => {
     expect(sprintsFor(meta, { system: "jira", project: "OPS" }).map((sprint) => sprint.name)).toEqual(["Sprint 5"]);
   });
 });
+
+describe("whether a project has a Feature level", () => {
+  it("is asked of the item's own connection, for a key two connections have", () => {
+    const feature = { name: "Feature", kind: "feature" as const, states: [] };
+    const story = { name: "Story", kind: "story" as const, states: [] };
+    const withBoth = { ...meta, projects: [project("jira", "jira", "SHOP", story as never), project("jira", "work", "SHOP", story as never, feature as never)] } as unknown as Meta;
+    const { hasFeatures } = hierarchyOptions(withBoth);
+    expect(hasFeatures?.({ system: "jira", project: "SHOP", connection: "work" })).toBe(true);
+    expect(hasFeatures?.({ system: "jira", project: "SHOP", connection: "jira" })).toBe(false);
+    expect(hasFeatures?.({ system: "jira", project: "NOPE" })).toBe(false);
+  });
+});
+

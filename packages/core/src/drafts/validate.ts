@@ -123,6 +123,9 @@ class Checker {
       else if (sprint.source !== target.system) problems.push(`The sprint ${sprint.name} is in ${SOURCE_LABELS[sprint.source]}, not ${tool}.`);
       else if (!sprintIsFor({ id: fields.sprintId, source: sprint.source }, target.system, target.project)) {
         problems.push(`The ${SPRINT_WORD[target.system]} ${sprint.name} belongs to another project than ${target.project}.`);
+      } else if (target.connection !== undefined && (connectionOfId(fields.sprintId) ?? target.connection) !== target.connection) {
+        // Two connections of a tool are two sites, each with sprints of its own (PLAN.md M40).
+        problems.push(`The ${SPRINT_WORD[target.system]} ${sprint.name} is of another connection of ${tool} than the item, which can't be in it.`);
       }
     }
     if (fields.labels !== undefined) problems.push(...labelsProblems(target.system, fields.labels));

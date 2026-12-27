@@ -8364,8 +8364,21 @@ a second rewrite.
   there too (an epic and a feature, a story and a task). Called the same work, the pair is
   linked in this app, as a pair between tools is. Two GitHub issues are never "between
   connections": an issue is the same whichever connection reads it.
-  *Known limits, in `docs/refactor-backlog.md`:* whether a project has a Feature level is
-  looked up by tool and project key; and a board's and a sprint's connection isn't shown.
+  **The Feature level is asked with the item's connection** (asked 2026-12-27, "Yes fix
+  them"): `HierarchyOptions.hasFeatures` takes the project's tool, key and connection
+  (`ProjectPlace`, `packages/core/src/tree.ts`), so of two connections with a project of one
+  key, one with Features and one without, each gets its own answer: in a drop on the graph,
+  the forms, and a field's agent.
+  **A sprint and a board say which connection they're of, where their tool has more than
+  one.** A sprint's group is its connection's (`sprintGroup`, `sprintGroupKeyOf` in
+  `packages/core/src/board.ts`): the planning chart draws a strip for each connection, called
+  what the connection is, where two Jira sites' sprints lay over each other in one strip
+  called Jira; the filter's sprints of one name say whose each is ("Sprint 2 (Work)"); the
+  board's name has its connection's beside it ("Team board · Work"). A field's agent offers
+  the sprints of the item's own connection, and a draft that puts an item into another
+  connection's sprint is refused in words.
+  *Left, in `docs/refactor-backlog.md`:* the filter has no choice for a connection, and its
+  Project is a key, which takes the project of that key in every connection.
   *Tried in tests with stand-ins for the tools, never against two real sites of one tool:
   that's the next box.*
 - [ ] **Tried by me**: the migration on a copy of my own data folder, two connections of one

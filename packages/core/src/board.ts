@@ -10,7 +10,7 @@
 
 import { z } from "zod";
 import { externalIdOf, idParts } from "./ids";
-import { sourceSchema, statusCategorySchema, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
+import { SOURCE_SLOT, sourceSchema, statusCategorySchema, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
 import { byTool, TOOLS } from "./tools";
 import { listWords } from "./words";
 
@@ -135,32 +135,46 @@ export function displayIdOf(itemId: string): string {
   return parts ? TOOLS[parts.tool].id.shown(parts.own) : itemId;
 }
 
+/** The connection in a sprint group's key: the one said, else the one under the tool's own name, and none where the tool's ids are no connection's. */
+const groupConnection = (system: Source, connection: string | undefined): string | undefined => (TOOLS[system].id.ofConnection ? (connection ?? SOURCE_SLOT[system]) : undefined);
+/** A sprint group's key: its tool, its connection where the tool's sprints are one's, and its project where they're one project's. */
+const groupKey = (...parts: (string | undefined)[]): string => parts.filter((part) => part !== undefined).join(":");
+
 /**
- * Whose a sprint is, as a key and a name: all of Jira's projects share its sprints, and an Azure
- * DevOps iteration is one project's, which its id starts with. sprintGroupKeyOf gives an item's.
- * A GitHub iteration is one Project's too; none is read yet (PLAN.md M34, after the first
- * version), and its id will start with its Project as Azure DevOps' does.
+ * Whose a sprint is, as a key and a name: all of a Jira site's projects share its sprints, and
+ * an Azure DevOps iteration is one project's, which its id starts with. sprintGroupKeyOf gives
+ * an item's. A GitHub iteration is one Project's too; none is read yet (PLAN.md M34, after the
+ * first version), and its id will start with its Project as Azure DevOps' does.
+ *
+ * Two connections of a tool are two sites with sprints of their own (PLAN.md M40), so the key
+ * says the connection. With `connections`, the ones there are, the name says what the sprint's
+ * connection is called while its tool has more than one.
  */
-export function sprintGroup(sprint: { id: string; source: Source }): { key: string; label: string } {
+export function sprintGroup(sprint: { id: string; source: Source }, connections: readonly { name: string; tool: Source; title: string }[] = []): { key: string; label: string } {
+  const connection = groupConnection(sprint.source, idParts(sprint.id)?.connection);
+  const ofTool = connections.filter((one) => one.tool === sprint.source);
+  const title = ofTool.length > 1 ? ofTool.find((one) => one.name === connection)?.title : undefined;
   switch (sprint.source) {
     case "jira":
-      return { key: "jira", label: SOURCE_LABELS.jira };
+      return { key: groupKey("jira", connection), label: title ?? SOURCE_LABELS.jira };
     case "azure-devops":
     case "github": {
       const project = externalIdOf(sprint.id).split("\\")[0] ?? "";
-      return { key: `${sprint.source}:${project}`, label: project || SOURCE_LABELS[sprint.source] };
+      const name = project || SOURCE_LABELS[sprint.source];
+      return { key: groupKey(sprint.source, connection, project), label: title === undefined ? name : `${name} · ${title}` };
     }
   }
 }
 
 /** The sprints' group an item's project is in: sprintGroup's key. */
-export function sprintGroupKeyOf(source: Pick<WorkItem["source"], "system" | "project">): string {
+export function sprintGroupKeyOf(source: Pick<WorkItem["source"], "system" | "project" | "connection">): string {
+  const connection = groupConnection(source.system, source.connection);
   switch (source.system) {
     case "jira":
-      return "jira";
+      return groupKey("jira", connection);
     case "azure-devops":
     case "github":
-      return `${source.system}:${source.project}`;
+      return groupKey(source.system, connection, source.project);
   }
 }
 

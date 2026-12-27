@@ -59,7 +59,7 @@ export function typesOf(meta: Meta | undefined, of: ProjectOf) {
 
 /** Which projects have a Feature level, from the types the sync found, for where an item can sit. */
 export function hierarchyOptions(meta: Meta | undefined): HierarchyOptions {
-  return { hasFeatures: (system, project) => typesOf(meta, { system, project }).some((type) => type.kind === "feature") };
+  return { hasFeatures: (of) => typesOf(meta, of).some((type) => type.kind === "feature") };
 }
 
 /** The connection a project's items are of, where the tool's ids are one site's: said, or the one that reads a project of that key. */

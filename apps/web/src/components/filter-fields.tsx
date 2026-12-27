@@ -190,7 +190,7 @@ export function useFilterFields(query: Query): Field[] {
         (status) => ({ status }),
       ),
       assignee,
-      listField({ id: "sprint", label: sprint, find: withArticle(sprint.toLowerCase()), icon: IterationCw }, sprintOptions(meta?.sprints ?? []), query.sprintIds, (sprintIds) => ({ sprintIds })),
+      listField({ id: "sprint", label: sprint, find: withArticle(sprint.toLowerCase()), icon: IterationCw }, sprintOptions(meta?.sprints ?? [], meta?.connections), query.sprintIds, (sprintIds) => ({ sprintIds })),
       tagField,
     ];
   }, [query, meta, tagData, heading, sprint, inUse, me]);

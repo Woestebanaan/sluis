@@ -78,14 +78,34 @@ describe("three tools (PLAN.md M34)", () => {
     // Never another tool's.
     expect([sprintIsFor(jira, "github", "SHOP"), sprintIsFor(github, "azure-devops", "acme/1"), sprintIsFor(ado, "jira", "Phoenix")]).toEqual([false, false, false]);
 
-    expect([jira, ado, github].map(sprintGroup)).toEqual([
-      { key: "jira", label: "Jira" },
-      { key: "azure-devops:Phoenix", label: "Phoenix" },
+    expect([jira, ado, github].map((sprint) => sprintGroup(sprint))).toEqual([
+      { key: "jira:jira", label: "Jira" },
+      { key: "azure-devops:azureDevOps:Phoenix", label: "Phoenix" },
       { key: "github:acme/1", label: "acme/1" },
     ]);
-    // An item's key is its sprints' group's.
-    expect(sprintGroupKeyOf({ system: "github", project: "acme/1" })).toBe(sprintGroup(github).key);
-    expect(sprintGroupKeyOf({ system: "azure-devops", project: "Phoenix" })).toBe(sprintGroup(ado).key);
+    // An item's key is its sprints' group's: by the connection it says, or its tool's own where it says none.
+    expect(sprintGroupKeyOf({ system: "github", project: "acme/1", connection: "mine" })).toBe(sprintGroup(github).key);
+    expect(sprintGroupKeyOf({ system: "azure-devops", project: "Phoenix", connection: "azureDevOps" })).toBe(sprintGroup(ado).key);
     expect(sprintGroupKeyOf({ system: "jira", project: "SHOP" })).toBe(sprintGroup(jira).key);
+  });
+
+  it("keeps the sprints of two connections of one tool apart, and says whose each is while the tool has two (PLAN.md M40)", () => {
+    const here = { id: "jira:jira/sprint:5", source: "jira" as const };
+    const atWork = { id: "jira:work/sprint:5", source: "jira" as const };
+    const iteration = { id: "ado:client/Phoenix\\Sprint 1", source: "azure-devops" as const };
+    const connections = [
+      { name: "jira", tool: "jira" as const, title: "Jira" },
+      { name: "work", tool: "jira" as const, title: "Work" },
+      { name: "client", tool: "azure-devops" as const, title: "Client" },
+    ];
+    expect(sprintGroup(here, connections)).toEqual({ key: "jira:jira", label: "Jira" });
+    expect(sprintGroup(atWork, connections)).toEqual({ key: "jira:work", label: "Work" });
+    // A tool with one connection is called by its project, or its tool, as before.
+    expect(sprintGroup(iteration, connections)).toEqual({ key: "azure-devops:client:Phoenix", label: "Phoenix" });
+    expect(sprintGroup(iteration, [...connections, { name: "azureDevOps", tool: "azure-devops", title: "Azure DevOps" }]).label).toBe("Phoenix · Client");
+    expect(sprintGroup(atWork).label).toBe("Jira");
+    // An item is in the group of its own connection's sprints.
+    expect(sprintGroupKeyOf({ system: "jira", project: "SHOP", connection: "work" })).toBe("jira:work");
+    expect(sprintGroupKeyOf({ system: "azure-devops", project: "Phoenix", connection: "client" })).toBe("azure-devops:client:Phoenix");
   });
 });

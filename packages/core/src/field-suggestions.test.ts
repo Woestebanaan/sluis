@@ -136,6 +136,23 @@ describe("what a field takes for an item", () => {
     expect(values("sprintId", { ...story, sprint: { id: "jira:jira/36", name: "Sprint 36" } })).toEqual(["jira:jira/36", "jira:jira/37", "jira:jira/38"]);
   });
 
+  it("are the sprints of the item's own connection, and its project's Feature level, where its tool has two (PLAN.md M40)", () => {
+    const atWork = { id: "jira:work/5", source: "jira" as const, name: "Sprint 5", start: null, end: null, state: "active" as const };
+    const withFeature = { ...meta.projects[0]!, connection: "work", types: [...meta.projects[0]!.types, { name: "Feature", kind: "feature" as const, states: JIRA_STATES }] };
+    const two = { ...meta, sprints: [...meta.sprints, atWork], projects: [...meta.projects, withFeature] };
+    const there: WorkItem = { ...story, id: "jira:work/SHOP-14", source: { ...story.source, connection: "work" } };
+    const choices = (of: WorkItem) => {
+      const takes = fieldTakes("sprintId", facts(of, { meta: two }));
+      return takes.kind === "choice" ? takes.options.map((option) => option.value) : [];
+    };
+    expect(choices(there)).toEqual(["jira:work/5"]);
+    expect(choices(story)).not.toContain("jira:work/5");
+    // A story goes under a feature where its own project has that level, and under an epic where it hasn't.
+    const epic = { ...story, id: "jira:work/SHOP-1", kind: "epic" as const, source: { ...there.source, type: "Epic" } };
+    expect(suggestionOf("parentId", epic.id, facts(there, { meta: two, parent: epic }))).toMatchObject({ ok: false });
+    expect(suggestionOf("parentId", "jira:jira/SHOP-1", facts(story, { meta: two, parent: { ...epic, id: "jira:jira/SHOP-1", source: { ...story.source, type: "Epic" } } }))).toMatchObject({ ok: true });
+  });
+
   it("is the tags in use where it is, its own project's first", () => {
     expect(fieldTakes("labels", facts())).toEqual({ kind: "tags", inUse: ["ux", "Tech-Debt", "cart", "urgent"] });
   });

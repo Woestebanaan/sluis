@@ -793,7 +793,12 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
   `apps/web/src/lib/editing.ts`, a new item's project in `lib/new-item.ts`
   (`projectChoices`, `targetWith`), and what a connection is called where its tool has more
   than one (`connectionTitleOf`, `whoseItem`). The notifications by connection:
-  `apps/worker/src/notify.ts`.
+  `apps/worker/src/notify.ts`. A project's Feature level by its connection: `ProjectPlace`
+  and `HierarchyOptions` in `packages/core/src/tree.ts`. A sprint's group by its connection,
+  for the planning chart's strips and the filter: `sprintGroup` and `sprintGroupKeyOf` in
+  `packages/core/src/board.ts`. Duplicates across connections: `pairScope` in
+  `packages/core/src/candidates.ts`, `nearestByMeaning` in
+  `packages/db/src/duplicate-store.ts`.
 - **Where each is shown**, read from its id: `SETTING_SECTIONS`, `SETTING_PARTS` (each part's
   title), `settingSection`, `settingPart` and `settingPlaceWords` there, which the page
   (`apps/web/src/lib/settings-sections.ts`, `partsOf`; `components/settings-part.tsx`), the command

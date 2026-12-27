@@ -35,7 +35,7 @@
  * POST /api/tree/links (relation-lines.ts, relation-edge.tsx), as drafts would leave them when the
  * view shows drafts. The toolbar turns them off and on, remembered in this browser.
  */
-import { checkMove, displayId, isGroupId, toolHasFeatures, TREE_LINKS_MAX, type HierarchyOptions, type Meta, type WorkItem, projectIn } from "@planner/core";
+import { checkMove, displayId, isGroupId, toolHasFeatures, TREE_LINKS_MAX, type HierarchyOptions, type ProjectPlace, type Meta, type WorkItem, projectIn, connectionOfItem } from "@planner/core";
 import {
   Background,
   BackgroundVariant,
@@ -132,12 +132,14 @@ export function WorkItemGraph(props: WorkItemGraphProps) {
 
 /** Whether a project has a Feature level, from the types the sync found. Azure DevOps' Basic process has none. */
 function hierarchyFor(meta: Meta | undefined, items: Iterable<WorkItem>): HierarchyOptions {
-  const withFeatures = new Set([...items].filter((item) => item.kind === "feature").map((item) => `${item.source.system}:${item.source.project}`));
+  // By its connection too (PLAN.md M40): two of a tool can each have a project of one key.
+  const place = (of: ProjectPlace) => `${of.system}:${of.connection ?? ""}:${of.project}`;
+  const withFeatures = new Set([...items].filter((item) => item.kind === "feature").map((item) => place({ system: item.source.system, project: item.source.project, connection: connectionOfItem(item) })));
   return {
-    hasFeatures: (system, project) => {
-      const known = projectIn(meta?.projects ?? [], { system, project });
+    hasFeatures: (of) => {
+      const known = projectIn(meta?.projects ?? [], of);
       if (known && known.types.length > 0) return known.types.some((type) => type.kind === "feature");
-      return toolHasFeatures(system) || withFeatures.has(`${system}:${project}`);
+      return toolHasFeatures(of.system) || withFeatures.has(place(of));
     },
   };
 }

@@ -442,7 +442,7 @@ export function PlanView({ spec, onChange }: PlanViewProps) {
     for (const item of tree.items.values()) keys.add(sprintGroupKeyOf(item.source));
     return keys;
   }, [tree]);
-  const strips = useMemo(() => (spec.hideSprints || !meta ? [] : sprintStrips(meta.sprints, projectsInView, today)), [spec.hideSprints, meta, projectsInView, today]);
+  const strips = useMemo(() => (spec.hideSprints || !meta ? [] : sprintStrips(meta.sprints, projectsInView, today, meta.connections)), [spec.hideSprints, meta, projectsInView, today]);
   const headerHeight = HEADER_ROW * (2 + strips.length);
 
   const virtualizer = useVirtualizer({

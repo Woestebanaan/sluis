@@ -217,6 +217,26 @@ describe("checkDrafts", () => {
     expect(messages(checkDrafts([create, child], facts))).toEqual([expect.stringMatching(/^new:1 is a draft item, and a draft item can't be a parent/)]);
   });
 
+  it("keeps an item to the sprints of its own connection: two of a tool are two sites (M40)", () => {
+    const [shop] = facts.projects;
+    const two: DraftFacts = {
+      ...facts,
+      projects: [...facts.projects, { ...shop!, connection: "work" }],
+      sprints: new Map([...facts.sprints, ["jira:work/5", { source: "jira" as const, name: "Sprint 5" }]]),
+    };
+    const into = (itemOrTarget: string, sprintId: string) =>
+      messages(
+        checkDrafts(
+          [itemOrTarget === "new" ? { kind: "create", tempId: "new:1", target: { system: "jira", connection: "work", project: "SHOP", type: "Story" }, fields: { title: "x", sprintId } } : { kind: "update", itemId: itemOrTarget, fields: { sprintId } }],
+          two,
+        ),
+      );
+    expect(into("jira:jira/SHOP-14", "jira:work/5")).toEqual(["The sprint Sprint 5 is of another connection of Jira than the item, which can't be in it."]);
+    expect(into("jira:jira/SHOP-14", "jira:jira/37")).toEqual([]);
+    expect(into("new", "jira:jira/37")).toEqual(["The sprint Sprint 37 is of another connection of Jira than the item, which can't be in it."]);
+    expect(into("new", "jira:work/5")).toEqual([]);
+  });
+
   it("asks which connection a new item goes to, where two of its tool have a project of that key (M40)", () => {
     const [shop] = facts.projects;
     const two: DraftFacts = { ...facts, projects: [...facts.projects, { ...shop!, connection: "work", types: [{ name: "Incident", states: [] }] }] };

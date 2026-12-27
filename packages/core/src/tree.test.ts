@@ -106,6 +106,22 @@ describe("moving an item under another parent", () => {
     expect(of("ado:azureDevOps/101", { hasFeatures: () => false })).toEqual(["story", "bug"]);
   });
 
+  it("asks for the Feature level with the item's connection: two of a tool can each have a project of one key (PLAN.md M40)", () => {
+    // Phoenix in the organization "client" runs the Basic process, without Features; the other one's has them.
+    const options: HierarchyOptions = { hasFeatures: (of) => of.connection !== "client" };
+    const story = item("ado:azureDevOps/1230");
+    const epic = item("ado:azureDevOps/101");
+    const inClient = <T extends WorkItem>(one: T): T => ({ ...one, source: { ...one.source, connection: "client" } });
+    expect(allowedParentKinds({ ...story, source: { ...story.source, connection: "azureDevOps" } }, options)).toEqual(["feature"]);
+    expect(allowedParentKinds(inClient(story), options)).toEqual(["epic"]);
+    expect(allowedChildKinds(inClient(epic), options)).toEqual(["story", "bug"]);
+    expect(allowedChildKinds(epic, options)).toEqual(["feature"]);
+    // The question names the project and its tool as well.
+    const asked: unknown[] = [];
+    allowedParentKinds(inClient(story), { hasFeatures: (of) => (asked.push(of), true) });
+    expect(asked).toEqual([{ system: "azure-devops", project: story.source.project, connection: "client" }]);
+  });
+
   it("says in plain words where an item can go", () => {
     expect(describeAllowedParents(item("ado:azureDevOps/1230"))).toBe("A User Story can only go under a Feature");
     expect(describeAllowedParents(item("ado:azureDevOps/101"))).toBe("An Epic stays at the top level");

@@ -68,15 +68,12 @@ entry when it's done.
 
 ## Simpler
 
-- **Two spots still go by the tool where a tool has several connections** (M40, left
-  2026-12-26). (1) Whether a project has a Feature level is asked by tool and project key
-  (`HierarchyOptions.hasFeatures(system, project)` in `packages/core/src/tree.ts`, answered by
-  `hierarchyOptions` in `apps/web/src/lib/editing.ts`, the graph and
-  `packages/core/src/field-suggestions.ts`): two
-  connections with a project of one key, one with Features and one without, get the answer
-  of the first. It needs the item's connection in the question. (2) A board and a sprint
-  don't show which connection they're of, so two boards of one name in two sites look the
-  same in the board's picker.
+- **The filter has no choice for a connection** (M40, seen 2026-12-27). With two connections
+  of one tool, Tool picks both and Project is a key, which takes the project of that key in
+  every connection and every tool (`plan.projects` in `packages/db/src/query.ts`,
+  `projectOptions` in `apps/web/src/components/filter-fields.tsx`). To see one site's items
+  alone needs a Connection in the query (`Query` in `packages/core/src/query.ts`, the typed
+  query line's words, and a choice in the filter while a tool has more than one).
 
 - **Leave alone**: `sendWrite` is nearly the same in both writers, but sharing it would put write
   code in a third file, against hard rule 2.

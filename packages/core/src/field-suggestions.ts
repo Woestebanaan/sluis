@@ -15,7 +15,7 @@
  * (drafts/validate.ts) comes after this one, where the database is
  * (packages/db/src/field-presses.ts).
  */
-import { ITEM_ID_EXAMPLES, ITEM_ID_EXAMPLES_OR, acrossConnections } from "./ids";
+import { ITEM_ID_EXAMPLES, ITEM_ID_EXAMPLES_OR, acrossConnections, connectionOfItem, connectionOfId, projectOfItem, projectIn } from "./ids";
 import { z } from "zod";
 import { compactItemSchema, type CompactItem } from "./agent";
 import { ALL_TOOLS, displayId, KIND_LABELS, PRIORITY_LABELS, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD } from "./board";
@@ -26,7 +26,7 @@ import { FIELD_AGENTS, fieldAgentPressSchema, fieldMemoryPrompt, fieldNameSchema
 import { labelsProblems, LABELS_WORD, tagMeaning, type TagInUse } from "./labels";
 import { draftTargetSchema, editableFieldsSchema, kindSchema, type EditableFields, type Priority, type WorkItem } from "./schemas";
 import type { Meta } from "./sync";
-import { allowedParentKinds, describeAllowedParents } from "./tree";
+import { allowedParentKinds, describeAllowedParents, type HierarchyOptions } from "./tree";
 
 /** The fields whose agent suggests a value: every one but the two it writes. */
 export type SuggestedField = Exclude<FieldName, "title" | "description">;
@@ -77,17 +77,19 @@ const statesOf = (facts: SuggestionFacts, type: string) => (typesOf(facts).find(
 
 const peopleOf = ({ item, meta }: SuggestionFacts) => meta.people.filter((person) => person.tools.includes(item.source.system));
 
-/** Sprints of the item's tool, and for Azure DevOps of its project: the ones that run or are still to come, and its own. */
-const sprintsOf = ({ item, meta }: SuggestionFacts) =>
-  meta.sprints.filter(
+/** Sprints of the item's tool and its connection of it (PLAN.md M40), and for Azure DevOps of its project: the ones that run or are still to come, and its own. */
+const sprintsOf = ({ item, meta }: SuggestionFacts) => {
+  const connection = connectionOfItem(item) ?? projectOfItem(meta.projects, item)?.connection;
+  return meta.sprints.filter(
     (sprint) =>
       sprintIsFor(sprint, item.source.system, item.source.project) &&
+      (connection === undefined || (connectionOfId(sprint.id) ?? connection) === connection) &&
       (sprint.state !== "closed" || sprint.id === item.sprint?.id),
   );
+};
 
-const hierarchyOf = ({ meta }: SuggestionFacts) => ({
-  hasFeatures: (system: WorkItem["source"]["system"], project: string) =>
-    (meta.projects.find((one) => one.source === system && one.key === project)?.types ?? []).some((type) => type.kind === "feature"),
+const hierarchyOf = ({ meta }: SuggestionFacts): HierarchyOptions => ({
+  hasFeatures: (of) => (projectIn(meta.projects, of)?.types ?? []).some((type) => type.kind === "feature"),
 });
 
 /** The tags in use where the item is, by name: its own project's first. */
