@@ -14,7 +14,7 @@
  * (ItemFacts), also for the check in memory.
  */
 import { dayCompares, isPlanned, planSpan } from "./dates";
-import { idNow, type IdConnection } from "./ids";
+import { connectionOfItem, idNow, type IdConnection } from "./ids";
 import { conditionsOf, edgeTypeSchema, querySchema, type Condition, type EdgeType, type Kind, type Query, type Source, type ItemStatus, type Where, type WorkItem } from "./schemas";
 import { treeParentOf } from "./tree";
 
@@ -28,6 +28,8 @@ const DEFAULT_STATUS: ItemStatus[] = ["todo", "in_progress", "done"];
 
 export interface CompiledQuery {
   sources?: Source[];
+  /** Connections by name: only the items read through one of these (PLAN.md M40). */
+  connections?: string[];
   projects?: string[];
   kinds?: Kind[];
   status: ItemStatus[];
@@ -68,6 +70,12 @@ function labelsMatch(labels: readonly string[], plan: Pick<CompiledQuery, "label
   if (plan.unlabeled && labels.length === 0) return true;
   if (!plan.labels) return false;
   return plan.labelsMatch === "all" ? plan.labels.every((label) => labels.includes(label)) : plan.labels.some((label) => labels.includes(label));
+}
+
+/** Whether an item was read through one of these connections. A draft's new item is of the connection its target says. */
+function inConnections(item: Pick<WorkItem, "id" | "source">, connections: readonly string[]): boolean {
+  const connection = connectionOfItem(item);
+  return connection !== undefined && connections.includes(connection);
 }
 
 /** An empty list means nothing was picked, so it doesn't filter. Duplicates are dropped. */
@@ -120,6 +128,7 @@ export function compileQuery(input: Query): CompiledQuery {
   const also = { ids: list(query.also?.ids) ?? [], childrenOf: list(query.also?.childrenOf) ?? [] };
   return {
     sources: list(query.sources),
+    connections: list(query.connections),
     projects: list(query.projects),
     kinds: list(query.kinds),
     status: list(query.status) ?? DEFAULT_STATUS,
@@ -252,6 +261,8 @@ function conditionMatches(item: Checked, condition: Condition, facts?: ItemFacts
   switch (condition.field) {
     case "tool":
       return values.includes(item.source.system);
+    case "connection":
+      return inConnections(item, values);
     case "project":
       return values.includes(item.source.project);
     case "kind":
@@ -294,6 +305,7 @@ export function passesFilters(item: Checked, plan: CompiledQuery, aroundIds?: Re
   if (plan.planned && !isPlanned(item)) return false;
   if (plan.duplicates !== undefined && (facts?.duplicates.has(item.id) ?? false) !== plan.duplicates) return false;
   if (plan.sources && !plan.sources.includes(item.source.system)) return false;
+  if (plan.connections && !inConnections(item, plan.connections)) return false;
   if (plan.projects && !plan.projects.includes(item.source.project)) return false;
   if (plan.kinds && !plan.kinds.includes(item.kind)) return false;
   if (!plan.status.includes(item.status)) return false;

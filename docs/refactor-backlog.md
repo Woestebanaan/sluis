@@ -68,13 +68,6 @@ entry when it's done.
 
 ## Simpler
 
-- **The filter has no choice for a connection** (M40, seen 2026-12-27). With two connections
-  of one tool, Tool picks both and Project is a key, which takes the project of that key in
-  every connection and every tool (`plan.projects` in `packages/db/src/query.ts`,
-  `projectOptions` in `apps/web/src/components/filter-fields.tsx`). To see one site's items
-  alone needs a Connection in the query (`Query` in `packages/core/src/query.ts`, the typed
-  query line's words, and a choice in the filter while a tool has more than one).
-
 - **Leave alone**: `sendWrite` is nearly the same in both writers, but sharing it would put write
   code in a third file, against hard rule 2.
 

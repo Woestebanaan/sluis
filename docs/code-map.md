@@ -796,7 +796,10 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
   `apps/worker/src/notify.ts`. A project's Feature level by its connection: `ProjectPlace`
   and `HierarchyOptions` in `packages/core/src/tree.ts`. A sprint's group by its connection,
   for the planning chart's strips and the filter: `sprintGroup` and `sprintGroupKeyOf` in
-  `packages/core/src/board.ts`. Duplicates across connections: `pairScope` in
+  `packages/core/src/board.ts`. The filter's Connection: `connections` in the query (`packages/core/src/schemas.ts`,
+  `query.ts`), the field `connection` of the query line (`query-text.ts`), the column in
+  `packages/db/src/query.ts`, the choice in `apps/web/src/components/filter-fields.tsx`.
+  Duplicates across connections: `pairScope` in
   `packages/core/src/candidates.ts`, `nearestByMeaning` in
   `packages/db/src/duplicate-store.ts`.
 - **Where each is shown**, read from its id: `SETTING_SECTIONS`, `SETTING_PARTS` (each part's

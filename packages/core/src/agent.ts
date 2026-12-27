@@ -11,7 +11,7 @@ import { PAIR_SCOPES } from "./candidates";
 import { z } from "zod";
 import { idNow } from "./ids";
 import { queryWithIdsNow } from "./query";
-import { conditionsFromText, printQueryText, type QueryNames } from "./query-text";
+import { conditionsFromText, connectionsSaid, printQueryText, type QueryNames } from "./query-text";
 import { cleanQuery } from "./view-url";
 import { boardGroupBySchema, draftAuthorSchema, draftOpInputSchema, draftStateSchema, edgeTypeSchema, itemStatusSchema, kindSchema, flatQuerySchema, sourceSchema, viewSpecSchema, type Query, type ViewSpec } from "./schemas";
 
@@ -256,7 +256,7 @@ export type AgentMeta = z.infer<typeof agentMetaSchema>;
 
 /** The fields `where` knows, for the tools' descriptions. */
 const WHERE_HELP =
-  'Conditions the other fields can\'t say, as text: or between fields, not, brackets, and what an item\'s links say. Examples: (assignee = me or tag = urgent) · kind != bug and sprint is empty · not (status = done or tag in (wontfix, "tech debt")) · parent in (SHOP-1, #140) · id in (SHOP-14, #1207) · tag is not empty · blocked = yes · end < 2026-11-01. Fields: tool, project, kind, status, assignee, sprint, tag, text, updated, start, end, id, parent, drafted, planned, blocked, blocking, duplicates. A field takes =, !=, in (a, b), not in (a, b), is empty or is not empty; text takes ~ "words"; updated takes >= and < a day (2026-11-01); start and end take <, <=, =, >= and > a day, and is empty; drafted, planned, blocked, blocking and duplicates take = yes or = no. start and end: the first and the last day an item is planned for (its own dates, or its sprint\'s when it has none), so end < today\'s date finds what is past its end. blocked = yes: an item that isn\'t done blocks it. blocking = yes: it isn\'t done and blocks an item that isn\'t done. duplicates = yes: a duplicate scan found possible duplicates for it that nobody has decided on yet. Join with and, or, not. People and sprints by id or name; a value with spaces in quotes. It counts together with the other fields.';
+  'Conditions the other fields can\'t say, as text: or between fields, not, brackets, and what an item\'s links say. Examples: (assignee = me or tag = urgent) · kind != bug and sprint is empty · not (status = done or tag in (wontfix, "tech debt")) · parent in (SHOP-1, #140) · id in (SHOP-14, #1207) · tag is not empty · blocked = yes · end < 2026-11-01. Fields: tool, connection, project, kind, status, assignee, sprint, tag, text, updated, start, end, id, parent, drafted, planned, blocked, blocking, duplicates. A field takes =, !=, in (a, b), not in (a, b), is empty or is not empty; text takes ~ "words"; updated takes >= and < a day (2026-11-01); start and end take <, <=, =, >= and > a day, and is empty; drafted, planned, blocked, blocking and duplicates take = yes or = no. start and end: the first and the last day an item is planned for (its own dates, or its sprint\'s when it has none), so end < today\'s date finds what is past its end. blocked = yes: an item that isn\'t done blocks it. blocking = yes: it isn\'t done and blocks an item that isn\'t done. duplicates = yes: a duplicate scan found possible duplicates for it that nobody has decided on yet. Join with and, or, not. People and sprints by id or name, a connection by its name; a value with spaces in quotes. It counts together with the other fields.';
 
 /**
  * A query the way the agent's tools take it (PLAN.md M22, part 4): the flat fields, exceptions
@@ -341,13 +341,16 @@ export function modelQuery(input: ModelQuery): AgentQuery {
 }
 
 /**
- * The agent's query as a Query: its `where` read as conditions. Throws a QueryTextError when the
- * text isn't conditions, with what's wrong in words the model can act on.
+ * The agent's query as a Query: its `where` read as conditions, and its `connections` as the
+ * names they are. Throws a QueryTextError when the text isn't conditions or a connection isn't
+ * one, with what's wrong in words the model can act on (queryProblem).
  */
 export function queryOfAgent(input: AgentQuery, names: QueryNames = {}): Query {
-  const { where: text, ...flat } = input;
+  const { where: text, connections, ...flat } = input;
   const where = text?.trim() ? conditionsFromText(text, names) : undefined;
-  return { ...flat, ...(where ? { where } : {}) };
+  // A model fills a list in with "" as readily as it leaves it out.
+  const said = (connections ?? []).filter((value) => !meansNothing(value));
+  return { ...flat, ...(said.length > 0 ? { connections: connectionsSaid(said, names) } : {}), ...(where ? { where } : {}) };
 }
 
 /** A Query as the agent's tools would take it: `where` as text, ids as they are. What the note on what's on screen shows. */

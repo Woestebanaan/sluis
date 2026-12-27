@@ -28,7 +28,7 @@
  */
 import { chat, chatParamsFromRequest, maxIterations, toServerSentEventsResponse, type AnyTextAdapter } from "@tanstack/ai";
 import { agentTools, mcpServerTools, serverTools, showViewDef, skillsGiven, suggestFieldTool, type InternalApi } from "@planner/tools";
-import { errorText, agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, sluisToolsOn, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills, type FieldAsked } from "@planner/core";
+import { errorText, agentQueryOf, chatIdSchema, CONTEXT_WHEN_UNSAID, earlierResultChars, MCP_TERMINAL_HEADER, MCP_TOOLS_HEADER, mcpDraftsSummary, mcpToolsAllowed, sluisToolsOn, descriptionImprovementRequestSchema, FIELD_AGENTS, FIELD_AGENTS_OFF, fieldAgentOff, fieldMemoryPrompt, FIELD_QUESTION_PROMPT, fieldPressRequestSchema, isSuggestedField, newDescriptionRequestSchema, pressedMemory, QueryTextError, resultMaxChars, showViewInputSchema, skillsPrompt, titleSuggestionRequestSchema, viewOpened, viewPath, viewSpecFromInput, type AgentMeta, type AgentSkills, type FieldAsked, queryProblem, idConnectionsOf } from "@planner/core";
 import { log, traceRequests } from "@planner/telemetry";
 import { Hono } from "hono";
 import type { z } from "zod";
@@ -62,6 +62,12 @@ export const MAX_ITERATIONS = 20;
 
 /** The catalog for the system prompt changes only when a sync does. */
 const META_TTL_MS = 5 * 60_000;
+
+/** The connections the catalog's projects are read through, for a view's `connections` and the ids in its `where`. Undefined from an api that says none. */
+function connectionsOfCatalog(projects: AgentMeta["projects"]) {
+  const read = projects.flatMap((project) => (project.connection === undefined ? [] : [{ source: project.source, connection: project.connection }]));
+  return read.length > 0 ? idConnectionsOf(read) : undefined;
+}
 
 export interface AgentDeps {
   env: Pick<AgentEnv, "api" | "appUrl">;
@@ -305,10 +311,10 @@ export function createAgentApp(deps: AgentDeps): Hono {
       const parsed = showViewInputSchema.parse(input);
       let spec;
       try {
-        spec = viewSpecFromInput(parsed, { projects: catalog.projects.map((project) => project.key), people: catalog.people, sprints: catalog.sprints, me: catalog.me });
+        spec = viewSpecFromInput(parsed, { projects: catalog.projects.map((project) => project.key), people: catalog.people, sprints: catalog.sprints, me: catalog.me, connections: connectionsOfCatalog(catalog.projects) });
       } catch (error) {
         if (!(error instanceof QueryTextError)) throw error;
-        return { error: `That where isn't right: ${error.message}` };
+        return { error: queryProblem(error) };
       }
       const path = viewPath(spec);
       // How many items the link's view shows, as the browser tells the model in the chat. Left out when the api can't say.

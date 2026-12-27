@@ -22,6 +22,15 @@ const names: QueryNames = {
   ],
   me: ["sanne@example.com"],
 };
+/** Two Jira sites and an Azure DevOps organization, each with what it's called. */
+const withConnections: QueryNames = {
+  ...names,
+  connections: [
+    { name: "jira", tool: "jira", title: "Jira" },
+    { name: "work", tool: "jira", title: "Work site" },
+    { name: "azureDevOps", tool: "azure-devops", title: "Azure DevOps" },
+  ],
+};
 const parse = (text: string) => parseQueryText(text, names);
 const print = (query: Query) => printQueryText(query, names);
 const problem = (text: string): QueryTextError => {
@@ -144,8 +153,23 @@ describe("parseQueryText", () => {
     expect(parseQueryText("assignee = x@example.com and sprint = s1 and project = ANY")).toEqual({ assigneeIds: ["x@example.com"], sprintIds: ["s1"], projects: ["ANY"] });
   });
 
+  it("reads a connection by its name or by what it's called, and writes its name (PLAN.md M40)", () => {
+    const read = (text: string) => parseQueryText(text, withConnections);
+    expect(read("connection = work and project = SHOP")).toEqual({ connections: ["work"], projects: ["SHOP"] });
+    expect(read('connection in (JIRA, "work site")')).toEqual({ connections: ["jira", "work"] });
+    expect(read("connections = azuredevops")).toEqual({ connections: ["azureDevOps"] });
+    // The second condition on it, and "not", stay conditions.
+    expect(read("connection = work and connection != jira")).toEqual({ connections: ["work"], where: { not: { field: "connection", in: ["jira"] } } });
+    expect(printQueryText({ sources: ["jira"], connections: ["work", "jira"], projects: ["SHOP"] }, withConnections)).toBe("tool = jira and connection in (work, jira) and project = SHOP");
+    // One that isn't there is answered with the ones that are; without any to check against, a name is taken as written.
+    expect(() => read("connection = home")).toThrow(`There's no connection "home". The connections are: jira, work, azureDevOps.`);
+    expect(parse("connection = other")).toEqual({ connections: ["other"] });
+    // Every item is of a connection.
+    expect(problem("connection is empty").message).toMatch(/^connection always has a value, so "is empty" doesn't fit it\./);
+  });
+
   it("says what's wrong, where, and what to do", () => {
-    expect(problem("priority = 1")).toMatchObject({ at: 0, message: expect.stringMatching(/^Unknown field "priority" at 1\. Fields: tool, project, kind/) });
+    expect(problem("priority = 1")).toMatchObject({ at: 0, message: expect.stringMatching(/^Unknown field "priority" at 1\. Fields: tool, connection, project, kind/) });
     expect(problem("kind = bug and").message).toMatch(/A condition is missing at the end/);
     expect(problem("kind = saga").message).toBe(`"saga" isn't a kind. It's one of: epic, feature, story, task, bug.`);
     // A value with a space needs quotes, and the list of values shows them.
@@ -226,6 +250,8 @@ describe("the text and the query, back and forth", () => {
   const queries: Query[] = [
     {},
     { sources: ["jira", "azure-devops"], projects: ["SHOP"], kinds: ["story", "bug"], status: ["todo", "in_progress", "done", "removed"] },
+    { sources: ["jira"], connections: ["work", "jira"], projects: ["SHOP"] },
+    { connections: ["work"], where: { not: { field: "connection", in: ["azureDevOps"] } } },
     { assigneeIds: ["sanne@example.com", "daan@example.com", "ado-daan", UNASSIGNED], sprintIds: ["jira:jira/sprint:31", "jira:jira/sprint:30"] },
     { assigneeIds: [UNASSIGNED], labels: ["tech debt"], unlabeled: true },
     { labels: ["a", "b", "c"], labelsMatch: "all" },

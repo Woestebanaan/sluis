@@ -119,6 +119,7 @@ import {
   toolsInUse,
   type AgentMeta,
   ITEM_ID_EXAMPLES_OR,
+  queryProblem,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -521,15 +522,16 @@ export function createInternalApp(deps: InternalDeps): Hono {
 
   /**
    * The agent's query as a Query: its `where`, written as text, read with every person and
-   * sprint the sync has (PLAN.md M22, part 4). A text that isn't conditions comes back as the
-   * problem in words, for the model to fix.
+   * sprint the sync has (PLAN.md M22, part 4), and its `connections` with the ones that are read
+   * (PLAN.md M40). A text that isn't conditions, or a connection that isn't one, comes back as
+   * the problem in words, for the model to fix.
    */
   const queryOf = async (c: Context, input: AgentQuery): Promise<{ query: Query } | { response: Response }> => {
     try {
-      return { query: queryOfAgent(input, input.where?.trim() ? await agentNames(db, myIdsOf(values())) : {}) };
+      return { query: queryOfAgent(input, input.where?.trim() || (input.connections ?? []).length > 0 ? await agentNames(db, myIdsOf(values())) : {}) };
     } catch (error) {
       if (!(error instanceof QueryTextError)) throw error;
-      return { response: c.json({ error: `That where isn't right: ${error.message}` }, 400) };
+      return { response: c.json({ error: queryProblem(error) }, 400) };
     }
   };
 

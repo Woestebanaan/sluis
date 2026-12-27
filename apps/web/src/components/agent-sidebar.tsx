@@ -42,7 +42,7 @@
  * box. Stored conversations are in lib/agent-conversations.ts, a message in agent-messages.tsx,
  * the queue in agent-queue.tsx, and the steps a tool call shows as in agent-steps.tsx.
  */
-import { errorText, isSettingId, KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, settingPlace, showSettingInputSchema, showSettingOutputSchema, type FieldQuestion, type SettingId, type ShowSettingInput, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec, type SettingsView } from "@planner/core";
+import { errorText, isSettingId, KNOWLEDGE, knowledgeTalkOf, memoryTalkOf, QueryTextError, screenContextSchema, settingPlace, showSettingInputSchema, showSettingOutputSchema, type FieldQuestion, type SettingId, type ShowSettingInput, showViewInputSchema, showViewOutputSchema, viewOpened, viewSpecFromInput, type MemoryName, type MemoryTalk, type NamedSkill, type ScreenContext, type ShowViewInput, type ViewSpec, type SettingsView, queryProblem } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { clientTools, fetchServerSentEvents, useChat, type UIMessage } from "@tanstack/ai-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -503,7 +503,7 @@ function ChatConversation({
           } catch (error) {
             // A where that isn't conditions goes back to the model in words, to fix and try again.
             if (!(error instanceof QueryTextError)) throw error;
-            return { error: `That where isn't right: ${error.message}` };
+            return { error: queryProblem(error) };
           }
           onShowView(spec);
           // How many items it shows, so the model can tell a view that came out wrong before it says

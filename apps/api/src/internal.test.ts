@@ -879,8 +879,21 @@ describe("the reads", () => {
     // A where that isn't conditions comes back in words the model can act on.
     const wrong = await call("POST", "/internal/query", { where: "priority > 2" });
     expect(wrong.status).toBe(400);
-    expect(await wrong.json()).toEqual({ error: expect.stringMatching(/^That where isn't right: Unknown field "priority" at 1\. Fields: tool, project, kind/) });
+    expect(await wrong.json()).toEqual({ error: expect.stringMatching(/^That where isn't right: Unknown field "priority" at 1\. Fields: tool, connection, project, kind/) });
     expect(await (await call("POST", "/internal/query", { where: "kind = bug also SHOP-14" })).json()).toEqual({ error: expect.stringMatching(/"also" doesn't go in where/) });
+  });
+
+  it("query takes connections by name, in whatever case, and says which there are for one that isn't (PLAN.md M40)", async () => {
+    const ids = async (body: unknown) => agentQueryResponseSchema.parse(await (await call("POST", "/internal/query", body)).json()).rows.map((row) => row.id).sort();
+    const epics = await ids({ kinds: ["epic"] });
+    expect(await ids({ kinds: ["epic"], connections: ["jira"] })).toEqual(epics.filter((id) => id.startsWith("jira:")));
+    expect(await ids({ kinds: ["epic"], connections: ["AzureDevOps"] })).toEqual(epics.filter((id) => id.startsWith("ado:")));
+    expect(await ids({ kinds: ["epic"], where: "connection != jira" })).toEqual(epics.filter((id) => id.startsWith("ado:")));
+    // Filled in with nothing, as a model does: no filter.
+    expect(await ids({ kinds: ["epic"], connections: [""] })).toEqual(epics);
+    const wrong = await call("POST", "/internal/query", { connections: ["home"] });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toEqual({ error: `That connections isn't right: There's no connection "home". The connections are: azureDevOps, jira.` });
   });
 
   it("query and count know which items are blocked, and which hold others up", async () => {

@@ -8377,8 +8377,19 @@ a second rewrite.
   board's name has its connection's beside it ("Team board · Work"). A field's agent offers
   the sprints of the item's own connection, and a draft that puts an item into another
   connection's sprint is refused in words.
-  *Left, in `docs/refactor-backlog.md`:* the filter has no choice for a connection, and its
-  Project is a key, which takes the project of that key in every connection.
+  **The filter has a Connection** (asked 2026-12-27, "Add a Connection choice to the
+  filter"), while a tool has more than one connection, or the query names one, so it can be
+  cleared: every connection by what it's called, under its tool. Project stays a key, which
+  takes the project of that key in every connection; with Connection, one site's alone. In
+  the query it's `connections`, a list of names beside `sources` and `projects`, and in
+  `where` and the query line the field `connection` (`connection = work`, `connection in
+  (jira, work)`, `connection != work`), read by a connection's name or by what it's called
+  and written as its name; one that isn't there is answered with the ones that are. The
+  database filters on the column an item is stored under, and the check in memory on the
+  same, so a GitHub issue, whose id says no connection, is found by its own. The agent's
+  tools take `connections` too, read the same way: a name in another case or a title is
+  the connection it means, and one that isn't a connection goes back to the model in words
+  ("That connections isn't right: …") where it found nothing before saying why.
   *Tried in tests with stand-ins for the tools, never against two real sites of one tool:
   that's the next box.*
 - [ ] **Tried by me**: the migration on a copy of my own data folder, two connections of one

@@ -1,6 +1,7 @@
 /**
- * The filter bar's fields (PLAN.md section 15, "The filter bar"): Tool, Project, Kind, Status,
- * Assignee, Sprint and Tags, each a list of choices to tick and to find by typing. One list serves
+ * The filter bar's fields (PLAN.md section 15, "The filter bar"): Tool, Connection (while a
+ * tool has more than one, PLAN.md M40), Project, Kind, Status, Assignee, Sprint and Tags, each a
+ * list of choices to tick and to find by typing. One list serves
  * the bar's "Filter" menu, which also finds a choice of any field by its name, and the chip of a
  * field that's filtering. Tags (PLAN.md M17): most used first with how many items have them,
  * "No tags" for items without any, and with two or more picked, whether an item needs any of them
@@ -9,7 +10,7 @@
  * three buttons the same (`DuplicatesMode`).
  */
 import { KIND_LABELS, kindSchema, SOURCE_LABELS, STATUS_LABELS, itemStatusSchema, tagFinds, tellsToolsApart, UNASSIGNED, withArticle, type Query, type TagColor } from "@planner/core";
-import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, Eye, EyeOff, Focus, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, Eye, EyeOff, Focus, FolderKanban, IterationCw, ListFilter, Minus, Network, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -24,7 +25,7 @@ import { tagOptions, useLabelsHeading } from "@/lib/tags";
 import { useSprintHeading, useToolsInUse } from "@/lib/tools-in-use";
 import { cn } from "@/lib/utils";
 
-export type FieldId = "tool" | "project" | "kind" | "status" | "assignee" | "sprint" | "tags";
+export type FieldId = "tool" | "connection" | "project" | "kind" | "status" | "assignee" | "sprint" | "tags";
 
 /** What a tick changes in the query. */
 type Patch = Partial<Query>;
@@ -94,6 +95,8 @@ function listField<T extends string>(field: Pick<Field, "id" | "label" | "find" 
 /**
  * The fields for this query, in the bar's order: seven, or six without Tool while one tool is
  * in use (PLAN.md M40, part 2). A query that names a tool keeps the field, so it can be cleared.
+ * Connection is an eighth while a tool has more than one connection, or the query names one:
+ * two sites of a tool can each have a project of one key, which Project alone takes together.
  */
 export function useFilterFields(query: Query): Field[] {
   const { data: meta } = useMeta();
@@ -174,8 +177,19 @@ export function useFilterFields(query: Query): Field[] {
       (sources) => ({ sources }),
     );
 
+    // Each by what it's called, under its tool where more than one is in use.
+    const connections = meta?.connections ?? [];
+    const severalOfOne = connections.some((one) => connections.some((other) => other.tool === one.tool && other.name !== one.name));
+    const connection = listField(
+      { id: "connection", label: "Connection", find: "a connection", icon: Network },
+      connections.map((one) => ({ value: one.name, label: one.title, ...(tellsToolsApart(inUse) ? { group: SOURCE_LABELS[one.tool] } : {}) })),
+      query.connections,
+      (values) => ({ connections: values }),
+    );
+
     return [
       ...(tellsToolsApart(inUse) || (query.sources ?? []).length > 0 ? [tool] : []),
+      ...(severalOfOne || (query.connections ?? []).length > 0 ? [connection] : []),
       listField({ id: "project", label: "Project", find: "a project", icon: FolderKanban }, projectOptions, query.projects, (values) => ({ projects: values })),
       listField(
         { id: "kind", label: "Kind", find: "a kind", icon: Shapes },

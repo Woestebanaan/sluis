@@ -418,8 +418,8 @@ const conditionSchema = z.union([
   z.strictObject({ field: z.literal("tool"), in: whereValues(sourceSchema) }),
   z.strictObject({ field: z.literal("kind"), in: whereValues(kindSchema) }),
   z.strictObject({ field: z.literal("status"), in: whereValues(itemStatusSchema) }),
-  /** People and sprints by id, tags as written, items by id; `parent` is the item's parent in its tool. */
-  z.strictObject({ field: z.enum(["project", "assignee", "sprint", "tag", "id", "parent"]), in: whereValues(z.string().min(1)) }),
+  /** A connection by its name, people and sprints by id, tags as written, items by id; `parent` is the item's parent in its tool. */
+  z.strictObject({ field: z.enum(["connection", "project", "assignee", "sprint", "tag", "id", "parent"]), in: whereValues(z.string().min(1)) }),
   /** Without one: no assignee, no sprint, no tags, no parent, no first or last day. */
   z.strictObject({ field: z.enum(["assignee", "sprint", "tag", "parent", "start", "end"]), empty: z.literal(true) }),
   /**
@@ -477,6 +477,11 @@ function whereDepth(where: Where): number {
  */
 export const flatQuerySchema = z.strictObject({
   sources: z.array(sourceSchema).optional(),
+  /**
+   * Connections by name (PLAN.md M40): one site, organization or account of a tool. Two of a tool
+   * can each have a project of one key, which `projects` alone takes together.
+   */
+  connections: z.array(z.string()).optional().describe("Connections by name, as the projects' list says them: only the items read through one of these."),
   projects: z.array(z.string()).optional(),
   kinds: z.array(kindSchema).optional(),
   status: z.array(itemStatusSchema).optional(),

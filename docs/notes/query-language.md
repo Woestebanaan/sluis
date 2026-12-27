@@ -62,11 +62,13 @@ The shape both share, in lower case, over this app's fields for both tools:
 | Quotes | `"…"` or `'…'`, needed for a value with spaces | the same | the same |
 | Case | words and fields in any case | the same | the same |
 
-Fields: `tool`, `project`, `kind`, `status`, `assignee`, `sprint`, `tag`, `text`, `updated`,
+Fields: `tool`, `connection`, `project`, `kind`, `status`, `assignee`, `sprint`, `tag`, `text`, `updated`,
 `start`, `end`, `id`, `parent`, `drafted`, `planned`, `blocked`, `blocking`. It also reads `label`,
 `labels` and `tags` for `tag`, `key`, `issue` and `issuekey` for `id`, `source` for `tool`, and
 `startDate`, `endDate`, `due` and `dueDate` for `start` and `end`, since people (and the agent's
-model) write them from habit.
+model) write them from habit. `connection` is this app's own (PLAN.md M40): one site,
+organization or account of a tool, by its name or by what it's called; neither JQL nor WIQL
+has it, since each speaks of one site.
 
 ## Where it differs, on purpose
 

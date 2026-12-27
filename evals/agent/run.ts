@@ -48,7 +48,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { errorText, effortSchema, SOURCE_SLOT, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, readSettings, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
+import { errorText, effortSchema, SOURCE_SLOT, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, readSettings, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion, queryProblem } from "@planner/core";
 import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSyncState, settingsProposals, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { openSkillsStore } from "@planner/skills";
@@ -251,7 +251,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
       query = queryOfAgent(modelQuery(spec.query ?? {}), names);
     } catch (error) {
       if (!(error instanceof QueryTextError)) throw error;
-      return { error: `That where isn't right: ${error.message}` };
+      return { error: queryProblem(error) };
     }
     const found = (await runQuery(db, { ...query, limit: 10_000 }, { omitDescription: true })).items.map((item) => item.id).sort();
     views.push({ ...spec, found });

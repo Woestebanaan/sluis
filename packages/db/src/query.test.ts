@@ -67,6 +67,25 @@ describe("runQuery", () => {
       expect(result.items.every((item) => item.source.system === "azure-devops")).toBe(true);
     });
 
+    it("filters by connection: of two sites with a project of one key, only the one asked for (PLAN.md M40)", async () => {
+      const moved = "jira:jira/SHOP-18";
+      const allJira = ids(await query({ sources: ["jira"] }));
+      await withItemChange(moved, { connection: "work" }, async () => {
+        expect(ids(await query({ connections: ["work"] }))).toEqual([moved]);
+        expect(ids(await query({ connections: ["jira"] }))).toEqual(allJira.filter((id) => id !== moved));
+        expect(ids(await query({ connections: ["work", "jira"] }))).toEqual(allJira);
+        // The project's key alone takes both sites'; with the connection, one.
+        expect(ids(await query({ projects: ["SHOP"] }))).toContain(moved);
+        expect(ids(await query({ projects: ["SHOP"], connections: ["jira"] }))).not.toContain(moved);
+        // As a condition, and turned around.
+        expect(ids(await query({ where: { field: "connection", in: ["work"] } }))).toEqual([moved]);
+        expect(ids(await query({ sources: ["jira"], where: { not: { field: "connection", in: ["work"] } } }))).toEqual(allJira.filter((id) => id !== moved));
+        expect(ids(await query({ connections: ["nope"] }))).toEqual([]);
+      });
+      // Nothing picked doesn't filter.
+      expect(await query({ connections: [] })).toEqual(await query({}));
+    });
+
     it("filters by project", async () => {
       const result = await query({ projects: ["SHOP"] });
       expect(result.items.length).toBeGreaterThan(0);

@@ -198,7 +198,7 @@ function isFiltered(plan: CompiledQuery): boolean {
     plan.unlabeled ||
     plan.planned ||
     plan.duplicates !== undefined ||
-    [plan.sources, plan.projects, plan.kinds, plan.assigneeIds, plan.sprintIds, plan.labels, plan.text, plan.parentId, plan.around, plan.updatedSince, plan.where].some((value) => value !== undefined)
+    [plan.sources, plan.connections, plan.projects, plan.kinds, plan.assigneeIds, plan.sprintIds, plan.labels, plan.text, plan.parentId, plan.around, plan.updatedSince, plan.where].some((value) => value !== undefined)
   );
 }
 
@@ -308,6 +308,8 @@ function conditionFilter(condition: Condition, ids: FilterIds): SQL {
   switch (condition.field) {
     case "tool":
       return inArray(workItems.source, condition.in);
+    case "connection":
+      return inArray(workItems.connection, condition.in);
     case "project":
       return inArray(workItems.project, condition.in);
     case "kind":
@@ -349,6 +351,7 @@ export function ownFiltersOf(plan: CompiledQuery, ids: FilterIds = {}): SQL | un
   const filters: (SQL | undefined)[] = [
     inArray(workItems.status, plan.status),
     plan.sources && inArray(workItems.source, plan.sources),
+    plan.connections && inArray(workItems.connection, plan.connections),
     plan.projects && inArray(workItems.project, plan.projects),
     plan.kinds && inArray(workItems.kind, plan.kinds),
     plan.assigneeIds && assigneeFilter(plan.assigneeIds),

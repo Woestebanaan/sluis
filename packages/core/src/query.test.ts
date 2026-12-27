@@ -78,6 +78,28 @@ describe("matchesQuery", () => {
     expect(matches({ parentId: "jira:jira/SHOP-1" }, item("jira:jira/SHOP-14"))).toBe(true);
   });
 
+  it("keeps the items of the connections asked for, by where they were stored or what their id says (PLAN.md M40)", () => {
+    expect(matches({ connections: ["jira"] })).toBe(true);
+    expect(matches({ connections: ["work"] })).toBe(false);
+    expect(matches({ connections: ["work", "jira"] })).toBe(true);
+    // An empty list picks nothing, so it doesn't filter.
+    expect(matches({ connections: [] })).toBe(true);
+    // The same key in the other site: the project alone takes both, the connection one.
+    const atWork = { ...coupon, id: "jira:work/SHOP-18", source: { ...coupon.source, connection: "work" } };
+    expect([matches({ projects: ["SHOP"] }), matches({ projects: ["SHOP"] }, atWork)]).toEqual([true, true]);
+    expect([matches({ projects: ["SHOP"], connections: ["work"] }), matches({ projects: ["SHOP"], connections: ["work"] }, atWork)]).toEqual([false, true]);
+    // A condition says the same, and can say "not".
+    expect(matches({ where: { field: "connection", in: ["work"] } }, atWork)).toBe(true);
+    expect(matches({ where: { not: { field: "connection", in: ["work"] } } }, atWork)).toBe(false);
+    // A GitHub issue's id says no connection: it's of the one it was stored under.
+    const issue = { ...coupon, id: "gh:acme/shop#12", source: { ...coupon.source, system: "github" as const, connection: "mine", project: "acme/1" } };
+    expect([matches({ connections: ["mine"] }, issue), matches({ connections: ["github"] }, issue)]).toEqual([true, false]);
+    // A draft's new item is of the connection its target says, and of none where it says none.
+    const fresh = { ...coupon, id: "new:1", source: { ...coupon.source, connection: "work" } };
+    const { connection: _none, ...sourceWithout } = fresh.source;
+    expect([matches({ connections: ["work"] }, fresh), matches({ connections: ["work"] }, { ...fresh, source: sourceWithout })]).toEqual([true, false]);
+  });
+
   it("excludes an unassigned item when filtering by assignee", () => {
     expect(matches({ assigneeIds: ["priya@example.com"] }, item("jira:jira/SHOP-23"))).toBe(false);
   });
