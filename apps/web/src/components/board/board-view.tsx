@@ -412,7 +412,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
         if (card.placement.boardId === NO_BOARD) {
           const column = config.columns.find((c) => c.id === target.column);
           if (!column || column.category === card.placement.column) return;
-          const { system, project, type } = card.item.source;
+          const { project, type } = card.item.source;
           const next = statesOf(meta, card.item.source, type).find((s) => s.category === column.category);
           if (!next) return notice(`${name} is a ${type}, which has no state for ${column.title} in ${project}.`);
           if (!canWrite(meta, card.item)) return notice(NOT_WRITABLE(meta, card.item));

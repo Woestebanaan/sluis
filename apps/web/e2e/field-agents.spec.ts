@@ -396,8 +396,8 @@ test("Parent's agent in the New item dialog suggests for an item that isn't save
   await dialog.getByRole("textbox", { name: "Title" }).fill("Gift cards at checkout");
   const pressed = page.waitForRequest((sent) => sent.url().endsWith("/agent/field"));
   await ask.click();
-  // The item goes as it stands in the dialog: where it would be made, and what's typed.
-  expect((await pressed).postDataJSON()).toEqual({ field: "parentId", newItem: { target: { system: "azure-devops", project: "Phoenix", type: "User Story" }, fields: { title: "Gift cards at checkout" } } });
+  // The item goes as it stands in the dialog: where it would be made, its connection too (M40), and what's typed.
+  expect((await pressed).postDataJSON()).toEqual({ field: "parentId", newItem: { target: { system: "azure-devops", connection: "azureDevOps", project: "Phoenix", type: "User Story" }, fields: { title: "Gift cards at checkout" } } });
   await expect(suggestion).toContainText("#140 Checkout revamp");
   await expect(suggestion).toContainText("The first feature there is.");
   await expect(dialog.getByRole("combobox", { name: "Parent" })).toHaveText("No parent");
@@ -525,7 +525,7 @@ test("a draft item's fields have their agents: Use changes the draft that makes 
   // The first type of its project that it isn't. No state comes with it: a new item has none that has to follow.
   await expect(answer(page, "type")).toHaveText(/^BugIt reads like one, from its title\./);
   await answer(page, "type").getByRole("button", { name: "Use", exact: true }).click();
-  await expect.poll(async () => (await stored(request))[0]?.op.target).toEqual({ system: "jira", project: "SHOP", type: "Bug" });
+  await expect.poll(async () => (await stored(request))[0]?.op.target).toEqual({ system: "jira", connection: "jira", project: "SHOP", type: "Bug" });
   await expect(details(page).getByRole("combobox", { name: "Type" })).toHaveText("Bug");
   // What it had stays with it there.
   expect((await stored(request))[0]?.op.fields).toEqual({ title: "Gift cards at checkout", description: "Customers can pay with a gift card.", priority: 1 });

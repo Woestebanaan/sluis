@@ -872,11 +872,13 @@ test.describe("settings.jsonc and the page", () => {
   test("a second connection of a tool written in the file is read beside the first, and one to the first's site isn't, in words (M40)", async ({ page, request }) => {
     const before = await fileLines(request);
     await openListening(page, "/settings");
-    await writeFile(request, { ...before, "connections.home.tool": "jira", "connections.home.address": "https://home.atlassian.net", "connections.home.projects": ["HOME"] });
+    const homeLines = { "connections.home.tool": "jira", "connections.home.email": "sanne@example.com", "connections.home.projects": ["HOME"] };
+    await writeFile(request, { ...before, ...homeLines, "connections.home.address": "https://home.atlassian.net" });
     const home = connections(page).getByRole("region", { name: "home", exact: true });
     // Without a title of its own it's called by its name. Its lines wait for my yes, as any the file brings do.
     await expect(connections(page).getByRole("region", { name: "Jira", exact: true })).toContainText("Project SHOP.");
-    for (const line of await waiting(page).getByRole("button", { name: "Use it" }).all()) await line.click();
+    await waitingFor(page, "home: tool").getByRole("button", { name: "Use it" }).click();
+    await waitingFor(page, "home's address").getByRole("button", { name: "Use it" }).click();
     await expect(waiting(page)).toHaveCount(0);
     // It's a connection of its own beside Jira's: nothing is wrong with it, and it has its own mapping.
     await expect(wrong(page)).toHaveCount(0);
@@ -886,8 +888,8 @@ test.describe("settings.jsonc and the page", () => {
     expect((await inUse(request))["connections.jira.projects"]).toEqual(["SHOP"]);
 
     // The same site as Jira's own, written by hand: said among the file's problems, and the first of the two is read.
-    await writeFile(request, { ...before, "connections.home.tool": "jira", "connections.home.address": "https://example.atlassian.net", "connections.home.projects": ["HOME"] });
-    for (const line of await waiting(page).getByRole("button", { name: "Use it" }).all()) await line.click();
+    await writeFile(request, { ...before, ...homeLines, "connections.home.address": "https://example.atlassian.net" });
+    await waitingFor(page, "home's address").getByRole("button", { name: "Use it" }).click();
     await expect(wrong(page)).toContainText("home (home) is of the same site as Jira (jira): https://example.atlassian.net. One site is read once, so home isn't read. Give it another site, or take it out in Settings, under Connections.");
     await expect(home).toContainText("Not read");
     await expect(home).toContainText("Jira is a connection to this site already, and one site is read once. Add the project to Jira instead.");

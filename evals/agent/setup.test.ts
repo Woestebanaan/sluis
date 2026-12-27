@@ -50,7 +50,7 @@ describe("what the evals start from", () => {
     try {
       const api = apiOn(db);
       const meta = await api.meta();
-      expect(meta.projects.find((project) => project.source === "github")).toEqual({ source: "github", key: "acme/1", types: expect.arrayContaining([{ name: "Bug", kind: "bug", states: ["Todo", "In Progress", "Done", "No Status"] }]) });
+      expect(meta.projects.find((project) => project.source === "github")).toEqual({ source: "github", connection: "github", key: "acme/1", types: expect.arrayContaining([{ name: "Bug", kind: "bug", states: ["Todo", "In Progress", "Done", "No Status"] }]) });
       expect(meta.boards.find((board) => board.source === "github")).toEqual({ id: "gh:acme/1", source: "github", name: "Storefront", columns: ["Todo", "In Progress", "Done"] });
       // No iteration of a Project is read yet, and Sanne is known in GitHub by the issue that's hers.
       expect(meta.sprints.filter((sprint) => sprint.source === "github")).toEqual([]);
