@@ -1,4 +1,8 @@
 export * from "./schemas";
+export * from "./ids";
+export * from "./tools";
+export * from "./tools-in-use";
+export * from "./settings-file-shape";
 export * from "./dates";
 export * from "./words";
 export * from "./turns";
@@ -63,6 +67,7 @@ export * from "./kind-addresses";
 export * from "./terminal-reads";
 export * from "./shortcuts";
 export * from "./settings-list";
+export * from "./connection-settings";
 export * from "./settings-new-file";
 export * from "./settings-layers";
 export * from "./settings-schema";

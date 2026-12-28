@@ -29,7 +29,7 @@ import {
   type McpServer,
 } from "./mcp-servers";
 import { resolveSettings, secretsUsed } from "./settings-layers";
-import { SETTINGS } from "./settings-list";
+import { OWN_SETTINGS } from "./settings-list";
 import { isThisMachine } from "./variables";
 
 /** What the check says of one server's line, or nothing when it's taken. */
@@ -118,8 +118,8 @@ describe("the secrets a server names", () => {
   });
 
   it("are listed as used by the servers' setting, for reading, so Secrets shows what uses each", () => {
-    const { values } = resolveSettings(SETTINGS, { file: { "ai.mcp.servers": { brave: { command: "npx", env: { BRAVE_API_KEY: "${secret:brave}" } } } } });
-    expect(secretsUsed(SETTINGS, values).filter((usage) => usage.id === "ai.mcp.servers")).toEqual([{ name: "brave", id: "ai.mcp.servers", title: "MCP servers", use: "read" }]);
+    const { values } = resolveSettings(OWN_SETTINGS, { file: { "ai.mcp.servers": { brave: { command: "npx", env: { BRAVE_API_KEY: "${secret:brave}" } } } } });
+    expect(secretsUsed(OWN_SETTINGS, values).filter((usage) => usage.id === "ai.mcp.servers")).toEqual([{ name: "brave", id: "ai.mcp.servers", title: "MCP servers", use: "read" }]);
   });
 });
 

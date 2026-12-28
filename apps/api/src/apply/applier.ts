@@ -10,8 +10,9 @@
  *    returned without writing, unless I said to apply anyway. Tags are added and removed
  *    on what the item has now (mergedLabels), so a draft that only changes tags never
  *    conflicts once the item as it was when drafted is known.
- * 4. Write through the tool's writer. A create also swaps its temporary id in the rest
- *    of its batch.
+ * 4. Write through the writer of the item's own connection (writerFor; PLAN.md M40): a tool
+ *    can have several, and another connection's write token changes nothing of it. A create
+ *    also swaps its temporary id in the rest of its batch.
  * 5. On success: the audit trail, the draft marked applied, the item re-synced. A link the
  *    tool has now no longer needs this app's own copy of it, which goes.
  * 6. On failure: the draft marked failed with the reason in plain words.
@@ -36,6 +37,8 @@ import {
   draftLine,
   duplicateOf,
   externalIdOf,
+  byConnectionOrder,
+  connectionOfId,
   inverseOf,
   isLocalOp,
   mentionsTempId,
@@ -63,7 +66,6 @@ import {
   type DuplicateDecisionResponse,
   type EditableFields,
   type EditRequest,
-  type Meta,
   type Relation,
   type RevertResponse,
   type Source,
@@ -90,6 +92,8 @@ import {
   readBatchDrafts,
   readDrafts,
   accountIn,
+  readItemConnection,
+  readProjectConnection,
   readPeopleAccounts,
   readItem,
   readItemPlacements,
@@ -107,7 +111,8 @@ import { inSpan, log as defaultLog, trace, type Tracer } from "@planner/telemetr
 import { tellPages } from "../events";
 import { newId as defaultNewId } from "../ids";
 
-export type Writers = Partial<Record<Source, ToolWriter>>;
+/** The writers there are, each by its connection's name (PLAN.md M40): a change goes to the writer of the item's connection. */
+export type Writers = Record<string, ToolWriter>;
 
 export interface ApplierDeps {
   db: Db;
@@ -138,7 +143,8 @@ export interface Applier {
    * the decision. Nothing reaches a tool here.
    */
   decide(pairId: string, decision: "same" | "different"): Promise<DuplicateDecisionResponse>;
-  writable(): Meta["writable"];
+  /** The connections the api holds a writer for, each by its name and its tool. */
+  writable(): { name: string; tool: Source }[];
 }
 
 /** A tool's own words where it gave any, otherwise what went wrong here. Never a query's parameters. */
@@ -149,11 +155,17 @@ function failureText(error: unknown): string {
   return safeErrorText(error);
 }
 
-/** A tool with no setting for a write token can't be given one: changing its items isn't built yet (GitHub, PLAN.md M34). */
-const NO_WRITER = (system: Source) =>
-  hasTokenSetting(system, "write")
+/**
+ * A tool with no setting for a write token can't be given one: changing its items isn't built yet
+ * (none now; GitHub until its writer, PLAN.md M34). `connection`: the one the change goes to,
+ * said where another connection of its tool can be changed, so it's plain which lacks a token.
+ */
+const NO_WRITER = (system: Source, connection?: string) => {
+  if (!hasTokenSetting(system, "write")) return `This app can't change items in ${SOURCE_LABELS[system]} yet: they're read here, and changing them from the app isn't built. Nothing was changed.`;
+  return connection === undefined
     ? `This app can't change items in ${SOURCE_LABELS[system]}: it has no write token for it. Add one in ${SETTINGS_CONNECTIONS}. Nothing was changed.`
-    : `This app can't change items in ${SOURCE_LABELS[system]} yet: they're read here, and changing them from the app isn't built. Nothing was changed.`;
+    : `This app can't change the ${SOURCE_LABELS[system]} items of the connection ${connection}: it has no write token for that one. Add one in ${SETTINGS_CONNECTIONS}. Nothing was changed.`;
+};
 
 export function createApplier(deps: ApplierDeps): Applier {
   const { db, writers } = deps;
@@ -172,15 +184,40 @@ export function createApplier(deps: ApplierDeps): Applier {
 
   const announce = () => tellPages(() => notifyEvent(db, { type: "drafts.changed" }), "Couldn't announce a change to open pages", log);
 
-  /** People named in a change, with their account in the tool it goes to. */
-  async function contextFor(op: DraftOp, system: Source): Promise<WriteContext> {
+  /**
+   * The writer a change goes to: the one of the item's connection (PLAN.md M40), which a new
+   * item's target says (else its project does), and an item's id where its tool's ids are one site's. An id that doesn't
+   * (GitHub's) is of the connection that read the item, and of the tool's first with a writer
+   * when that one has none: an issue is the same whoever's token changes it.
+   */
+  async function writerFor(op: DraftOp, system: Source): Promise<ToolWriter | undefined> {
+    const own = (name: string | undefined) => (name !== undefined && Object.hasOwn(writers, name) ? writers[name] : undefined);
+    if (op.kind === "create") {
+      // A target from before says no connection: its project's, as it's read, and the tool's first writer for one that isn't.
+      const named = op.target.connection ?? (await readProjectConnection(db, system, op.target.project));
+      return named === undefined ? writersOf(system)[0] : own(named);
+    }
+    const itemId = targetItemId(op) ?? undefined;
+    const said = itemId === undefined ? undefined : connectionOfId(itemId);
+    if (said !== undefined) return own(said);
+    const readBy = own(itemId === undefined ? undefined : await readItemConnection(db, itemId));
+    return readBy?.system === system ? readBy : writersOf(system)[0];
+  }
+  /** A tool's writers, in its connections' order. */
+  const writersOf = (system: Source): ToolWriter[] =>
+    Object.values(writers)
+      .filter((writer) => writer.system === system)
+      .sort((a, b) => byConnectionOrder(system, a.connection, b.connection));
+
+  /** People named in a change, with their account in the connection it goes to. */
+  async function contextFor(op: DraftOp, connection: string, system: Source): Promise<WriteContext> {
     const ids = op.kind === "update" || op.kind === "create" ? [op.fields.assigneeId].filter((id): id is string => typeof id === "string") : [];
     const accounts = await readPeopleAccounts(db, ids);
     return {
       person(id) {
         const found = accounts.get(id);
         if (!found) return undefined;
-        const account = accountIn(found, system);
+        const account = accountIn(found, connection, system);
         return { name: found.name, ...(account ? { account } : {}) };
       },
     };
@@ -192,13 +229,14 @@ export function createApplier(deps: ApplierDeps): Applier {
     const people = await readPeopleAccounts(db, assignee ? [assignee] : []);
     return {
       personName: (id: string) => people.get(id)?.name,
-      sprintName: (id: string) => id.split(/[\\:]/).at(-1),
+      sprintName: (id: string) => externalIdOf(id).split("\\").at(-1),
     };
   }
 
   /** Stores the item as the tool has it now, and where it sits on the boards. Part of the apply, so hard rule 4 allows it. */
   async function resync(tx: Db, item: SyncedItem | null, removedId?: string): Promise<void> {
     if (item) {
+      // Under the connection it was read from: its id's, or the one its row has (an id that says none keeps it, db's sync.ts).
       await upsertSyncedItems(tx, [item], now(), "apply");
       const boards = await readAllBoards(tx);
       await replaceItemPlacements(tx, item.workItem.id, placementsForItem(boards, item));
@@ -270,7 +308,10 @@ export function createApplier(deps: ApplierDeps): Applier {
    */
   async function toolDuplicateLink(aId: string, bId: string): Promise<Relation | null> {
     const system = systemOfItemId(aId);
-    if (!system || system !== systemOfItemId(bId) || !writers[system]) return null;
+    if (!system || system !== systemOfItemId(bId) || connectionOfId(aId) !== connectionOfId(bId)) return null;
+    // A tool's own link stays in one connection, and needs its writer.
+    const stub: DraftOp = { kind: "delete", itemId: aId };
+    if (!(await writerFor(stub, system))) return null;
     const [a, b] = await Promise.all([readItem(db, aId), readItem(db, bId)]);
     if (!a || !b) return null;
     const { duplicate, original } = duplicateOf(a, b);
@@ -322,7 +363,7 @@ export function createApplier(deps: ApplierDeps): Applier {
   /** The other end of a link within one tool also changed in the tool. Best effort: the next sync catches up anyway. */
   async function resyncOtherEnd(writer: ToolWriter, relation: Relation, ownId: string): Promise<void> {
     const other = relation.from === ownId ? relation.to : relation.from;
-    if (systemOfItemId(other) !== writer.system) return;
+    if (systemOfItemId(other) !== writer.system || (connectionOfId(other) ?? writer.connection) !== writer.connection) return;
     try {
       const item = await writer.readItem(externalIdOf(other));
       if (item) await db.transaction((tx) => resync(tx, item));
@@ -449,11 +490,15 @@ export function createApplier(deps: ApplierDeps): Applier {
 
     const system = systemOfOp(op);
     if (system === "app") return applyLocal(draft);
-    const writer = writers[system];
-    if (!writer) return fail(draft, new WriteRefusedError(NO_WRITER(system)));
+    const writer = await writerFor(op, system);
+    if (!writer) {
+      // Another connection of the tool can be changed: say which one this change is for.
+      const of = op.kind === "create" ? (op.target.connection ?? (await readProjectConnection(db, system, op.target.project))) : connectionOfId(targetItemId(op) ?? "");
+      return fail(draft, new WriteRefusedError(NO_WRITER(system, writersOf(system).length > 0 ? of : undefined)));
+    }
 
     try {
-      const context = await contextFor(op, system);
+      const context = await contextFor(op, writer.connection, system);
       if (op.kind === "create") {
         let outcome: WriteOutcome & { item: SyncedItem };
         let note: string | undefined;
@@ -724,6 +769,6 @@ export function createApplier(deps: ApplierDeps): Applier {
         return { results, ...(drafted ? { drafted } : {}) };
       }),
 
-    writable: () => ({ jira: Boolean(writers.jira), azureDevOps: Boolean(writers["azure-devops"]), github: Boolean(writers.github) }),
+    writable: () => Object.values(writers).map((writer) => ({ name: writer.connection, tool: writer.system })),
   };
 }

@@ -6,9 +6,11 @@
  * Messages say what's wrong and what to use instead, in words the agent can act on.
  * Nothing here reaches a tool: the facts are what the last sync stored.
  */
-import { listUpTo } from "../words";
+import { connectionOfId, ITEM_ID_EXAMPLES_OR, projectIn, projectOfItem } from "../ids";
+import { TOOLS } from "../tools";
+import { listUpTo, listWords } from "../words";
 import { dayText, END_DATE_LABELS } from "../dates";
-import { SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD, type Placement } from "../board";
+import { displayIdOf, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD, type Placement } from "../board";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
 import { systemOfItemId, type AttachmentFile, type DraftOp, type EditableFields, type Relation, type Source, type WorkItem } from "../schemas";
 import type { BoardSnapshot, WorkflowState } from "../sync";
@@ -24,13 +26,19 @@ export interface DraftFacts {
   /** Links touching those items, from the tools and this app's own. */
   relations: readonly Relation[];
   /** Synced projects, with their types and each type's workflow states. */
-  projects: readonly { source: Source; key: string; types: readonly { name: string; states: readonly WorkflowState[] }[] }[];
+  /** The projects that are read, each of its connection (PLAN.md M40): two connections of a tool can each have one of a key. */
+  projects: readonly { source: Source; connection: string; key: string; types: readonly { name: string; states: readonly WorkflowState[] }[] }[];
   boards: readonly BoardSnapshot[];
   /** Where the named items sit on the boards. */
   placements: readonly Placement[];
   /** People by id, with the tools they've been seen in. Only those tools can assign them. */
   people: ReadonlyMap<string, { name: string; tools: readonly Source[] }>;
   sprints: ReadonlyMap<string, { source: Source; name: string }>;
+  /**
+   * The parent of each item from the parents the drafts name up to the top, as the drafts that
+   * already wait would leave it (null for none). Without it, a loop of parents isn't looked for.
+   */
+  parents?: ReadonlyMap<string, string | null>;
   /** The ids of the files stored here that the drafts attach. Without it, the files aren't checked. */
   files?: ReadonlySet<string>;
 }
@@ -41,21 +49,34 @@ export interface DraftProblem {
   message: string;
 }
 
-const LINK_TYPES_BY_TOOL: Record<Source, ReadonlySet<Relation["type"]>> = {
-  jira: new Set(["blocks", "duplicates", "relates", "clones", "link"]),
-  "azure-devops": new Set(["blocks", "duplicates", "relates", "tests", "link"]),
-  // An issue blocks, relates to, or is closed as a duplicate of another (docs/notes/github-api.md). No link to an address.
-  github: new Set(["blocks", "duplicates", "relates"]),
-};
-
 class Checker {
-  constructor(private readonly facts: DraftFacts) {}
+  /** What the checked drafts themselves make of an item's parent: they're saved together. */
+  private readonly drafted = new Map<string, string | null>();
+
+  constructor(
+    private readonly facts: DraftFacts,
+    ops: readonly DraftOp[],
+  ) {
+    for (const op of ops) if (op.kind === "update" && op.fields.parentId !== undefined) this.drafted.set(op.itemId, op.fields.parentId);
+  }
+
+  /** Whether `id` is above `from`, so `from` can't be its parent. Bad data can hold a loop already: each item is passed once. */
+  private isAbove(id: string, from: string): boolean {
+    const passed = new Set<string>();
+    let next: string | null | undefined = from;
+    while (next && !passed.has(next)) {
+      passed.add(next);
+      next = this.drafted.has(next) ? this.drafted.get(next) : this.facts.parents?.get(next);
+      if (next === id) return true;
+    }
+    return false;
+  }
 
   /** Null when the id names an item that can be changed. A draft item can't be: it isn't in the tool yet. */
   item(id: string): string | null {
     if (isTempId(id)) return draftItemProblem(id);
     const item = this.facts.items.get(id);
-    if (!item) return `There's no item ${id}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.`;
+    if (!item) return `There's no item ${id}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.`;
     if (item.status === "removed") return `${id} is gone from ${SOURCE_LABELS[item.source.system]}, so it can't be changed.`;
     return null;
   }
@@ -66,13 +87,13 @@ class Checker {
     return [`The file "${file.name}" isn't stored here any more. Add it again.`];
   }
 
-  private states(system: Source, project: string, type: string): readonly WorkflowState[] | undefined {
-    const states = this.facts.projects.find((p) => p.source === system && p.key === project)?.types.find((t) => t.name === type)?.states;
+  private states(target: { system: Source; connection?: string | undefined; project: string; type: string }): readonly WorkflowState[] | undefined {
+    const states = projectIn(this.facts.projects, target)?.types.find((t) => t.name === target.type)?.states;
     return states && states.length > 0 ? states : undefined;
   }
 
   /** Problems with the values a draft sets on an item of this type. */
-  fields(fields: EditableFields, target: { system: Source; project: string; type: string }, ownId?: string, current?: { startDate?: string | undefined; endDate?: string | undefined }): string[] {
+  fields(fields: EditableFields, target: { system: Source; connection?: string | undefined; project: string; type: string }, ownId?: string, current?: { startDate?: string | undefined; endDate?: string | undefined }): string[] {
     const problems: string[] = [];
     // The dates as they'd be once this is applied: what the draft sets, else what the item has.
     if (fields.startDate !== undefined || fields.endDate !== undefined) {
@@ -84,7 +105,7 @@ class Checker {
     }
     const tool = SOURCE_LABELS[target.system];
     if (fields.state !== undefined) {
-      const states = this.states(target.system, target.project, target.type);
+      const states = this.states(target);
       if (states && !states.some((s) => s.name === fields.state)) {
         problems.push(
           `"${fields.state}" isn't a ${STATE_WORD[target.system]} of ${target.type} in ${target.project}. Use one of: ${listUpTo(states.map((s) => s.name))}.`,
@@ -102,6 +123,9 @@ class Checker {
       else if (sprint.source !== target.system) problems.push(`The sprint ${sprint.name} is in ${SOURCE_LABELS[sprint.source]}, not ${tool}.`);
       else if (!sprintIsFor({ id: fields.sprintId, source: sprint.source }, target.system, target.project)) {
         problems.push(`The ${SPRINT_WORD[target.system]} ${sprint.name} belongs to another project than ${target.project}.`);
+      } else if (target.connection !== undefined && (connectionOfId(fields.sprintId) ?? target.connection) !== target.connection) {
+        // Two connections of a tool are two sites, each with sprints of its own (PLAN.md M40).
+        problems.push(`The ${SPRINT_WORD[target.system]} ${sprint.name} is of another connection of ${tool} than the item, which can't be in it.`);
       }
     }
     if (fields.labels !== undefined) problems.push(...labelsProblems(target.system, fields.labels));
@@ -111,6 +135,9 @@ class Checker {
       else {
         const parent = this.item(fields.parentId);
         if (parent) problems.push(`The parent: ${parent}`);
+        else if (ownId && this.isAbove(ownId, fields.parentId)) {
+          problems.push(`${displayIdOf(fields.parentId)} is under this item already, or a draft that waits puts it there, so it can't be its parent.`);
+        }
       }
     }
     return problems;
@@ -144,13 +171,13 @@ class Checker {
         if (!item) break;
         const { system, project } = item.source;
         if (op.fields.type !== undefined) {
-          const types = this.facts.projects.find((p) => p.source === system && p.key === project)?.types ?? [];
+          const types = projectOfItem(this.facts.projects, item)?.types ?? [];
           const problem = typeChangeProblem(item, op.fields.type, op.fields.state, { types });
           // A type that isn't one says so; its states would only add noise.
           if (problem && !types.some((t) => t.name === op.fields.type)) return [...problems, problem];
           if (problem) problems.push(problem);
         }
-        problems.push(...this.fields(op.fields, { system, project, type: op.fields.type ?? item.source.type }, item.id, item));
+        problems.push(...this.fields(op.fields, { system, connection: connectionOfId(item.id), project, type: op.fields.type ?? item.source.type }, item.id, item));
         break;
       }
       case "move": {
@@ -182,9 +209,12 @@ class Checker {
         break;
       case "create": {
         const { target } = op;
-        const project = this.facts.projects.find((p) => p.source === target.system && p.key === target.project);
+        const project = projectIn(this.facts.projects, target);
         const tool = SOURCE_LABELS[target.system];
-        if (!project) {
+        const keyed = this.facts.projects.filter((p) => p.source === target.system && p.key === target.project);
+        if (target.connection === undefined && keyed.length > 1) {
+          problems.push(`${listWords(keyed.map((p) => p.connection))} each have a ${tool} project "${target.project}". Say which connection the new item goes to, in its target.`);
+        } else if (!project) {
           const known = this.facts.projects.filter((p) => p.source === target.system).map((p) => p.key);
           problems.push(`This app doesn't read a ${tool} project "${target.project}".${known.length > 0 ? ` Projects: ${listUpTo(known)}.` : ""}`);
         } else if (project.types.length > 0 && !project.types.some((t) => t.name === target.type)) {
@@ -221,8 +251,8 @@ class Checker {
           if (relation.from === relation.to) problems.push("An item can't link to itself.");
         }
         const system = systemOfItemId(relation.from);
-        if (op.kind === "add-link" && relation.source.system !== "app" && system && !LINK_TYPES_BY_TOOL[system].has(relation.type)) {
-          problems.push(`${SOURCE_LABELS[system]} has no "${relation.type}" link. Use one of: ${[...LINK_TYPES_BY_TOOL[system]].join(", ")}.`);
+        if (op.kind === "add-link" && relation.source.system !== "app" && system && !TOOLS[system].links.types.includes(relation.type)) {
+          problems.push(`${SOURCE_LABELS[system]} has no "${relation.type}" link. Use one of: ${TOOLS[system].links.types.join(", ")}.`);
         }
         const inTool = op.kind === "add-link" && relation.source.system !== "app" ? relation.source.system : undefined;
         if (problems.length === 0 && this.linkExists(relation, inTool)) problems.push(`That link already exists: ${relation.from} ${relation.type} ${relation.to}.`);
@@ -252,7 +282,7 @@ class Checker {
  * item, not even one made in the same batch. Empty when they're fine.
  */
 export function checkDrafts(ops: readonly DraftOp[], facts: DraftFacts): DraftProblem[] {
-  const checker = new Checker(facts);
+  const checker = new Checker(facts, ops);
   return ops.flatMap((op, index) => checker.check(op).map((message) => ({ index, message })));
 }
 

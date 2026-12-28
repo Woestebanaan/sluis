@@ -6,7 +6,7 @@
  * Jira's and Azure DevOps' items; `githubProject` puts a GitHub Project beside it (PLAN.md M34).
  */
 import { resolve } from "node:path";
-import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS, type BoardSnapshot, type Kind, type SettingsValues, type StatusCategory, type SyncedItem } from "@planner/core";
+import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS, SOURCE_SLOT, type BoardSnapshot, type Kind, type SettingsValues, type StatusCategory, type SyncedItem } from "@planner/core";
 import { rebuildTags, replacePlacements, saveBoards, saveSprintsAndTypes, saveTypes, seedSampleData, upsertSyncedItems, type Db } from "@planner/db";
 import { memoriesInMemory } from "@planner/memories";
 import { createTestDb } from "@planner/db/test-support";
@@ -48,13 +48,18 @@ export async function sampleData(github = false) {
   const { db, close } = await createTestDb();
   await seedSampleData(db);
   if (github) await githubProject(db);
-  await saveSprintsAndTypes(db, {
+  await saveSprintsAndTypes(db, SOURCE_SLOT.jira, {
     types: [],
     sprints: [
-      { id: "jira:37", source: "jira", name: "Sprint 37", state: "active" },
-      { id: "jira:38", source: "jira", name: "Sprint 38", state: "future" },
-      { id: "ado:Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", state: "active" },
-      { id: "ado:Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
+      { id: "jira:jira/37", source: "jira", name: "Sprint 37", state: "active" },
+      { id: "jira:jira/38", source: "jira", name: "Sprint 38", state: "future" },
+    ],
+  });
+  await saveSprintsAndTypes(db, SOURCE_SLOT["azure-devops"], {
+    types: [],
+    sprints: [
+      { id: "ado:azureDevOps/Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", state: "active" },
+      { id: "ado:azureDevOps/Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
     ],
   });
   return { db, close };
@@ -73,7 +78,7 @@ const GITHUB_STATES: { name: string; category: StatusCategory }[] = [
 /** One issue of it, as the reader hands an issue to the sync: its Status as its state, its labels, and Sanne by her login when it's hers. */
 function githubIssue(number: number, [type, kind]: readonly [string, Kind], title: string, state: string, extra: { labels?: string[]; mine?: boolean; description?: string } = {}): SyncedItem {
   const changed = new Date(Date.UTC(2026, 0, 31, 12) - number * 60 * 60 * 1000).toISOString();
-  const sanne = { id: "sanne@example.com", name: "Sanne de Vries", githubLogin: "sanne-dv" };
+  const sanne = { id: "sanne@example.com", name: "Sanne de Vries", account: "sanne-dv" };
   return {
     workItem: {
       id: `gh:${GITHUB_REPOSITORY}#${number}`,
@@ -117,8 +122,8 @@ export async function githubProject(db: Db): Promise<void> {
     config: { tool: "github", project: GITHUB_PROJECT, field: { id: "3", name: "Status" }, columns: GITHUB_STATES.map((option, index) => ({ ...option, optionId: `option-${index + 1}` })), url: "https://github.com/orgs/acme/projects/1" },
   };
   const kinds = [["Bug", "bug"], ["Feature", "feature"], ["Task", "task"], ["Issue", "task"]] as const;
-  await saveTypes(db, kinds.map(([name, kind]) => ({ source: "github" as const, project: GITHUB_PROJECT, name, kind, states: [...GITHUB_STATES, { name: "No Status", category: "todo" as const }] })));
-  await saveBoards(db, "github", [board], { complete: true });
+  await saveTypes(db, SOURCE_SLOT.github, kinds.map(([name, kind]) => ({ source: "github" as const, project: GITHUB_PROJECT, name, kind, states: [...GITHUB_STATES, { name: "No Status", category: "todo" as const }] })));
+  await saveBoards(db, SOURCE_SLOT.github, [board], { complete: true });
   await upsertSyncedItems(db, GITHUB_ISSUES, new Date(Date.UTC(2026, 0, 31, 12)), "full");
   await replacePlacements(db, board.id, GITHUB_ISSUES.map(({ workItem }) => ({ itemId: workItem.id, boardId: board.id, column: workItem.source.state })));
   await rebuildTags(db);

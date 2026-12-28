@@ -6,6 +6,7 @@
  * comes in as arguments, so this stays pure.
  */
 import { displayId } from "./board";
+import { acrossConnections } from "./ids";
 import type { EdgeType, Relation, RelationType, WorkItem } from "./schemas";
 
 export const EDGE_META: Record<
@@ -80,7 +81,7 @@ export function connectionsOf<R extends Relation>(item: WorkItem, others: readon
     seen.add(key);
     const label = outgoing ? meta.outgoing : meta.incoming;
     const group = groups.get(label) ?? { label, items: [] };
-    group.items.push({ item: other, relation, crossTool: item.source.system !== other.source.system });
+    group.items.push({ item: other, relation, crossTool: item.source.system !== other.source.system || acrossConnections(item.id, other.id) });
     groups.set(label, group);
   }
 

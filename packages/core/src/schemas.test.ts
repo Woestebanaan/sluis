@@ -10,13 +10,13 @@ describe("workItemSchema", () => {
 
 describe("draftOpSchema", () => {
   it("accepts each kind of op", () => {
-    const relation = { from: "jira:SHOP-1", to: "jira:SHOP-2", type: "blocks", source: { system: "jira", rawType: "Blocks" } };
+    const relation = { from: "jira:jira/SHOP-1", to: "jira:jira/SHOP-2", type: "blocks", source: { system: "jira", rawType: "Blocks" } };
     const ops = [
-      { kind: "update", itemId: "jira:SHOP-1", fields: { title: "New", assigneeId: null, points: 3 } },
-      { kind: "move", itemId: "jira:SHOP-1", boardId: "jira:42", column: "Done" },
-      { kind: "rank", itemId: "jira:SHOP-1", beforeId: "jira:SHOP-2" },
+      { kind: "update", itemId: "jira:jira/SHOP-1", fields: { title: "New", assigneeId: null, points: 3 } },
+      { kind: "move", itemId: "jira:jira/SHOP-1", boardId: "jira:jira/42", column: "Done" },
+      { kind: "rank", itemId: "jira:jira/SHOP-1", beforeId: "jira:jira/SHOP-2" },
       { kind: "create", tempId: "t1", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "New" } },
-      { kind: "delete", itemId: "jira:SHOP-1" },
+      { kind: "delete", itemId: "jira:jira/SHOP-1" },
       { kind: "add-link", relation },
       { kind: "remove-link", relation },
       { kind: "local-link", relation: { ...relation, source: { system: "app", rawType: "blocks" } } },
@@ -61,9 +61,9 @@ describe("querySchema and viewSpecSchema", () => {
 
   it("parses each view", () => {
     for (const spec of [
-      { view: "graph", query: {}, focus: "jira:SHOP-1" },
-      { view: "board", query: { sources: ["jira"] }, focus: "jira:SHOP-1", groupBy: "assignee" },
-      { view: "list", query: {}, focus: "ado:1207", columns: ["title"], sort: [{ field: "title", dir: "asc" }], groupBy: "kind" },
+      { view: "graph", query: {}, focus: "jira:jira/SHOP-1" },
+      { view: "board", query: { sources: ["jira"] }, focus: "jira:jira/SHOP-1", groupBy: "assignee" },
+      { view: "list", query: {}, focus: "ado:azureDevOps/1207", columns: ["title"], sort: [{ field: "title", dir: "asc" }], groupBy: "kind" },
     ]) {
       expect(viewSpecSchema.safeParse(spec).success, spec.view).toBe(true);
     }

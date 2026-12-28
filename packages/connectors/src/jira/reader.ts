@@ -25,9 +25,11 @@ import { basicAuth, createHttpClient, once, ToolRequestError, type FetchLike, ty
 import { checkList, plainMappingError, type Discovery, type FoundInJira, type ToolReader } from "../reader";
 import type { OwnFields } from "../own-fields";
 import { createMetaFieldsSchema, createMetaTypesSchema, jiraToolField } from "./fields";
-import { jiraCommentPageSchema, jiraCommentsIncomplete, jiraFieldList, jiraIssueSchema, jiraPerson, kindOf, mapIssue, mapJiraComments, sprintSighting, statusCategoryOf } from "./map";
+import { jiraCommentPageSchema, jiraCommentsIncomplete, jiraFieldList, jiraId, jiraIssueSchema, jiraPerson, kindOf, mapIssue, mapJiraComments, sprintSighting, statusCategoryOf } from "./map";
 
 export interface JiraReaderOptions {
+  /** The connection's name: its items' ids say it. */
+  connection: string;
   /** Each project's own fields as the catalog last kept them (PLAN.md M35): asked for with each issue, and mapped by kind. */
   ownFields?: OwnFields;
   baseUrl: string;
@@ -136,7 +138,7 @@ function columnCategory(statusIds: readonly string[], categories: ReadonlyMap<st
 }
 
 export function createJiraReader(options: JiraReaderOptions): ToolReader {
-  const { mapping, projects } = options;
+  const { mapping, projects, connection } = options;
   const now = options.now ?? (() => new Date());
   const pageSize = options.pageSize ?? 100;
   const http: HttpClient = createHttpClient({
@@ -291,7 +293,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
       try {
         for (let startAt = 0, done = false; !done; ) {
           const page = await http.get(`/rest/agile/1.0/board/${boardId}/sprint?startAt=${startAt}&maxResults=50`, sprintPageSchema);
-          sprints.push(...page.values.map(sprintSighting));
+          sprints.push(...page.values.map((one) => sprintSighting(one, connection)));
           startAt += page.values.length;
           done = page.isLast === true || page.values.length === 0;
         }
@@ -302,7 +304,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
 
     return {
       board: {
-        id: `jira:${boardId}`,
+        id: jiraId(connection, String(boardId)),
         source: "jira",
         name: board.name,
         config: {
@@ -322,12 +324,13 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
 
   return {
     system: "jira",
+    connection,
     projects,
     ...(options.doneDays === undefined ? {} : { doneDays: options.doneDays }),
 
     async *readItems(project: string, since: Date | null): AsyncIterable<ItemPage> {
       const own = (await options.ownFields?.(project)) ?? [];
-      const context = { siteUrl: await getSiteUrl(), mapping, own };
+      const context = { connection, siteUrl: await getSiteUrl(), mapping, own };
       const body = { jql: changedJql(project, since), fields: withOwn(own), maxResults: pageSize };
       for await (const page of searchPages(body, searchPageSchema)) {
         const items: SyncedItem[] = [];
@@ -340,7 +343,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
           } catch (error) {
             const key = (raw as { key?: unknown } | null)?.key;
             const externalId = typeof key === "string" ? key : "(no key)";
-            skipped.push({ externalId, itemId: `jira:${externalId}`, reason: plainMappingError("Jira's", error) });
+            skipped.push({ externalId, itemId: jiraId(connection, externalId), reason: plainMappingError("Jira's", error) });
           }
         }
         // JQL also matches a project's name, but everything else here goes by its key. Carrying on
@@ -357,7 +360,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
       // The key's project, which is the issue's unless it moved: then it's dropped below anyway.
       const own = (await options.ownFields?.(externalId.replace(/-\d+$/, ""))) ?? [];
       const [context, raw] = await Promise.all([
-        getSiteUrl().then((url) => ({ siteUrl: url, mapping, own })),
+        getSiteUrl().then((url) => ({ connection, siteUrl: url, mapping, own })),
         http.getOrNull(
           `/rest/api/3/issue/${encode(externalId)}?fields=${encode(withOwn(own).join(","))}`,
           jiraIssueSchema,

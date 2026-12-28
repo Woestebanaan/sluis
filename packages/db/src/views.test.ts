@@ -86,7 +86,7 @@ describe("readItemDetail", () => {
   const detail = async (id: string) => itemDetailSchema.parse(JSON.parse(JSON.stringify(await readItemDetail(db(), id))));
 
   it("is null for an item that was never synced", async () => {
-    expect(await readItemDetail(db(), "jira:NOPE-1")).toBeNull();
+    expect(await readItemDetail(db(), "jira:jira/NOPE-1")).toBeNull();
   });
 
   it("includes the description, which views leave out", async () => {
@@ -110,20 +110,20 @@ describe("readItemDetail", () => {
   });
 
   // SHOP-14 "Show the delivery date on the cart page" and #1231 "Show expected delivery date in the cart".
-  const suggestedPair = () => sampleDuplicates.find((c) => c.status === "suggested" && [c.a.id, c.b.id].includes("jira:SHOP-14"))!;
+  const suggestedPair = () => sampleDuplicates.find((c) => c.status === "suggested" && [c.a.id, c.b.id].includes("jira:jira/SHOP-14"))!;
 
   it("finds possible duplicates among the other tool's items, with the other item included", async () => {
     const pair = suggestedPair();
-    const found = await detail("jira:SHOP-14");
+    const found = await detail("jira:jira/SHOP-14");
     expect(found.candidates.map((c) => c.id)).toContain(pair.id);
-    expect(found.linked.map((item) => item.id)).toContain(pair.a.id === "jira:SHOP-14" ? pair.b.id : pair.a.id);
-    expect(found.candidates.every((c) => c.aId === "jira:SHOP-14" || c.bId === "jira:SHOP-14")).toBe(true);
+    expect(found.linked.map((item) => item.id)).toContain(pair.a.id === "jira:jira/SHOP-14" ? pair.b.id : pair.a.id);
+    expect(found.candidates.every((c) => c.aId === "jira:jira/SHOP-14" || c.bId === "jira:jira/SHOP-14")).toBe(true);
   });
 
   it("stops suggesting a pair I decided isn't the same work", async () => {
     const pair = suggestedPair();
     await db().update(duplicateCandidates).set({ decision: "different" }).where(eq(duplicateCandidates.pairId, pair.id));
-    expect((await detail("jira:SHOP-14")).candidates.map((c) => c.id)).not.toContain(pair.id);
+    expect((await detail("jira:jira/SHOP-14")).candidates.map((c) => c.id)).not.toContain(pair.id);
     await db().update(duplicateCandidates).set({ decision: null }).where(eq(duplicateCandidates.pairId, pair.id));
   });
 
@@ -173,22 +173,22 @@ describe("readItemDetail", () => {
     // SHOP-1 has SHOP-14 under it; SHOP-27 isn't, and #1231 is in the other tool.
     await db().insert(draftBatches).values({ id: "b2", author: "me" });
     await db().insert(drafts).values([
-      { id: "c1", batchId: "b2", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-27", fields: { parentId: "jira:SHOP-1" } } },
-      { id: "c2", batchId: "b2", author: "agent", reason: "", op: { kind: "update", itemId: "jira:SHOP-14", fields: { parentId: null, points: 3 } } },
-      { id: "c3", batchId: "b2", author: "me", reason: "", state: "discarded", op: { kind: "update", itemId: "jira:SHOP-25", fields: { parentId: "jira:SHOP-1" } } },
-      { id: "c4", batchId: "b2", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-15", fields: { points: 8 } } },
+      { id: "c1", batchId: "b2", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-27", fields: { parentId: "jira:jira/SHOP-1" } } },
+      { id: "c2", batchId: "b2", author: "agent", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-14", fields: { parentId: null, points: 3 } } },
+      { id: "c3", batchId: "b2", author: "me", reason: "", state: "discarded", op: { kind: "update", itemId: "jira:jira/SHOP-25", fields: { parentId: "jira:jira/SHOP-1" } } },
+      { id: "c4", batchId: "b2", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-15", fields: { points: 8 } } },
       {
         id: "c5",
         batchId: "b2",
         author: "me",
         reason: "",
-        op: { kind: "local-link", relation: { from: "jira:SHOP-1", to: "ado:1231", type: "relates", source: { system: "app", rawType: "relates" } } },
+        op: { kind: "local-link", relation: { from: "jira:jira/SHOP-1", to: "ado:azureDevOps/1231", type: "relates", source: { system: "app", rawType: "relates" } } },
       },
     ]);
-    const found = await detail("jira:SHOP-1");
+    const found = await detail("jira:jira/SHOP-1");
     expect(found.drafts.map((d) => d.id).sort()).toEqual(["c1", "c2", "c5"]);
     expect(found.drafts.find((d) => d.id === "c1")?.summary).toMatch(/^SHOP-27 \S/);
-    expect(found.linked.map((item) => item.id)).toEqual(expect.arrayContaining(["jira:SHOP-27", "ado:1231"]));
+    expect(found.linked.map((item) => item.id)).toEqual(expect.arrayContaining(["jira:jira/SHOP-27", "ado:azureDevOps/1231"]));
     // Only its own drafts make the item as drafted.
     expect(found.drafted).toBeUndefined();
     await db().delete(drafts).where(eq(drafts.batchId, "b2"));
@@ -205,7 +205,7 @@ describe("readDraftItemDetail", () => {
   beforeAll(async () => {
     await db().insert(draftBatches).values([{ id: "nb1", author: "agent" }, { id: "nb2", author: "agent" }]);
     await db().insert(drafts).values([
-      { id: "n1", batchId: "nb1", author: "agent" as const, reason: "Asked for", op: create("new:n1", { title: "Pay with stored cards", parentId: "jira:SHOP-1", assigneeId: "sanne@example.com", state: "In Progress" }) },
+      { id: "n1", batchId: "nb1", author: "agent" as const, reason: "Asked for", op: create("new:n1", { title: "Pay with stored cards", parentId: "jira:jira/SHOP-1", assigneeId: "sanne@example.com", state: "In Progress" }) },
       { id: "n2", batchId: "nb1", author: "agent" as const, reason: "", op: create("new:n2", { title: "Store the card token" }) },
       // Stored before each new item got its own id: another turn's new:1, applied as SHOP-14 long before, and one that waits.
       { id: "n0", batchId: "nb2", author: "agent" as const, reason: "", state: "applied" as const, appliedChangeId: "cn0", createdAt: new Date("2026-01-01T00:00:00Z"), op: create("new:1", { title: "Older" }) },
@@ -218,15 +218,15 @@ describe("readDraftItemDetail", () => {
     expect(found.item).toMatchObject({
       id: "new:n1",
       title: "Pay with stored cards",
-      parentId: "jira:SHOP-1",
+      parentId: "jira:jira/SHOP-1",
       assignee: { name: "Sanne de Vries" },
       status: "in_progress",
       draft: { isNew: true, draftIds: ["n1"] },
     });
-    expect(found.linked.map((item) => item.id)).toEqual(["jira:SHOP-1"]);
+    expect(found.linked.map((item) => item.id)).toEqual(["jira:jira/SHOP-1"]);
     // Its draft waits in its activity, in words, with what it makes, which the details edit in place.
     expect(found.drafts).toEqual([expect.objectContaining({ id: "n1", state: "open", author: "agent", reason: "Asked for", summary: expect.stringContaining("Pay with stored cards") })]);
-    expect(found.drafts[0]?.op).toMatchObject({ kind: "create", tempId: "new:n1", fields: { title: "Pay with stored cards", parentId: "jira:SHOP-1" } });
+    expect(found.drafts[0]?.op).toMatchObject({ kind: "create", tempId: "new:n1", fields: { title: "Pay with stored cards", parentId: "jira:jira/SHOP-1" } });
     expect([found.relations, found.history, found.changes, found.candidates]).toEqual([[], [], [], []]);
   });
 
@@ -235,7 +235,7 @@ describe("readDraftItemDetail", () => {
   });
 
   it("is the item it became once its draft is applied, and nothing once it's discarded", async () => {
-    const shop14 = sampleItems.find((item) => item.id === "jira:SHOP-14")!;
+    const shop14 = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!;
     await db().insert(appliedChanges).values({ id: "cn0", draftId: "n0", at: new Date(), system: "jira", itemId: shop14.id, op: create("new:1", {}), before: {}, after: {} });
     await db().update(drafts).set({ state: "discarded" }).where(eq(drafts.id, "n3"));
     // The newest is discarded, so the older applied one doesn't count: that was another item.
@@ -271,10 +271,10 @@ describe("live updates", () => {
 describe("the migrations", () => {
   it("turns stored sprint states into the shared set", async () => {
     const sprintRows = [
-      { id: "s1", source: "azure-devops" as const, name: "Past", state: "past" },
-      { id: "s2", source: "azure-devops" as const, name: "Current", state: "current" },
-      { id: "s3", source: "jira" as const, name: "Active", state: "ACTIVE" },
-      { id: "s4", source: "jira" as const, name: "Odd", state: "paused" },
+      { id: "s1", source: "azure-devops" as const, connection: "azureDevOps", name: "Past", state: "past" },
+      { id: "s2", source: "azure-devops" as const, connection: "azureDevOps", name: "Current", state: "current" },
+      { id: "s3", source: "jira" as const, connection: "jira", name: "Active", state: "ACTIVE" },
+      { id: "s4", source: "jira" as const, connection: "jira", name: "Odd", state: "paused" },
     ];
     await db().insert(sprints).values(sprintRows as never);
     // Run the statements from the migration file itself.

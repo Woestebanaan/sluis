@@ -6,6 +6,7 @@
  * Nothing here reaches a tool. Applying a draft is the apply path's job (apps/api/src/apply).
  */
 import {
+  withIds,
   baseRevisionFor,
   checkDrafts,
   displayId,
@@ -45,6 +46,7 @@ import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { readLookups } from "./activity";
 import { storedAttachmentFileIds } from "./attachments";
 import type { Db } from "./client";
+import { idsNowIn } from "./ids";
 import { readAllBoards } from "./apply-reads";
 import { createBatch, insertDrafts, readDrafts } from "./drafts";
 import { rowToDraft, rowToItem } from "./mapping";
@@ -131,12 +133,41 @@ export interface Clock {
 
 export type StoreResult<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409; error: string };
 
+/**
+ * The parent of each item from the parents these ops name up to the top, as the drafts that wait
+ * would leave it: what checkDrafts looks for a loop in. A level at a time: a chain is a few long.
+ */
+async function parentsAbove(db: Db, ops: readonly DraftOp[]): Promise<Map<string, string | null>> {
+  const parents = new Map<string, string | null>();
+  let ids = ops.flatMap((op) => (op.kind === "update" && op.fields.parentId ? [op.fields.parentId] : []));
+  if (ids.length === 0) return parents;
+  const waiting = (
+    await db
+      .select()
+      .from(drafts)
+      .where(and(inArray(drafts.state, ["open", "failed"]), sql`${drafts.op} ->> 'kind' = 'update'`, sql`${drafts.op} -> 'fields' ? 'parentId'`))
+      .orderBy(asc(drafts.createdAt), asc(drafts.id))
+  ).map(rowToDraft);
+  // Oldest first, so the newest draft's parent is the one that stays.
+  const drafted = new Map(waiting.flatMap(({ op }) => (op.kind === "update" && op.fields.parentId !== undefined ? [[op.itemId, op.fields.parentId] as const] : [])));
+  while (ids.length > 0) {
+    const rows = await db.select({ id: workItems.id, parentId: workItems.parentId }).from(workItems).where(inArray(workItems.id, ids));
+    for (const { id, parentId } of rows) {
+      const draftedParent = drafted.get(id);
+      // Null is a parent a draft takes away.
+      parents.set(id, draftedParent === undefined ? parentId : draftedParent);
+    }
+    ids = [...new Set(rows.flatMap(({ id }) => parents.get(id) ?? []))].filter((id) => !parents.has(id));
+  }
+  return parents;
+}
+
 /** What the checks in checkDrafts need to know about the items and catalog the ops name. */
 async function loadDraftFacts(db: Db, ops: readonly DraftOp[]): Promise<DraftFacts> {
   // An item a tool holds, whichever tool: not a draft's new item, nor an address.
   const ids = [...new Set(ops.flatMap((op) => namedItemIds(op)))].filter((id) => systemOfItemId(id) !== undefined);
   const fileIds = ops.flatMap((op) => (op.kind === "add-attachment" ? [op.file.id] : op.kind === "create" ? (op.attachments ?? []).map((file) => file.id) : []));
-  const [items, meta, boards, files] = await Promise.all([readItemsById(db, ids), readMeta(db), readAllBoards(db), storedAttachmentFileIds(db, fileIds)]);
+  const [items, meta, boards, files, parents] = await Promise.all([readItemsById(db, ids), readMeta(db), readAllBoards(db), storedAttachmentFileIds(db, fileIds), parentsAbove(db, ops)]);
   const [relations, placementRows] = await Promise.all([
     loadRelations(db, ids),
     ids.length > 0 ? db.select().from(placements).where(inArray(placements.itemId, ids)) : Promise.resolve([]),
@@ -153,6 +184,7 @@ async function loadDraftFacts(db: Db, ops: readonly DraftOp[]): Promise<DraftFac
     })),
     people: new Map(meta.people.map((person) => [person.id, { name: person.name, tools: person.tools }])),
     sprints: new Map(meta.sprints.map((sprint) => [sprint.id, { source: sprint.source, name: sprint.name }])),
+    parents,
     files,
   };
 }
@@ -178,8 +210,18 @@ export async function saveDrafts(
 ): Promise<SaveDraftsResult> {
   // Each new item goes by its own draft's id, so two batches' new items never share one.
   const ids = input.drafts.map(() => clock.newId("dft"));
-  const ops = input.drafts.map((draft, index) => withNewItemId(draft.op, ids[index]!));
-  const facts = await loadDraftFacts(db, ops);
+  // An id written the short way, as before ids said their connection, means its item in whichever connection holds it.
+  const named: string[] = [];
+  for (const draft of input.drafts) withIds(draft.op, (id) => (named.push(id), id));
+  const now = await idsNowIn(db, named);
+  const written = input.drafts.map((draft, index) => withNewItemId(withIds(draft.op, now), ids[index]!));
+  const facts = await loadDraftFacts(db, written);
+  // A new item's project is one connection's: said with it from here on, where it's the only one of its tool with that key.
+  const ops = written.map((op) => {
+    if (op.kind !== "create" || op.target.connection !== undefined) return op;
+    const keyed = facts.projects.filter((project) => project.source === op.target.system && project.key === op.target.project);
+    return keyed.length === 1 && keyed[0] ? { ...op, target: { ...op.target, connection: keyed[0].connection } } : op;
+  });
   const problems = checkDrafts(ops, facts);
   if (problems.length > 0) return { ok: false, problems };
 

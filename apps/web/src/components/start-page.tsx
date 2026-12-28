@@ -7,34 +7,29 @@
  * and the agent. Under them, once connected, a line with the pages and the command menu, each
  * with its keys.
  */
-import { connectedTools, shortcutAria, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, type SettingsValues, type Shortcut, type Source } from "@planner/core";
+import { shortcutAria, SOURCE_LABELS, tokenSecretOf, TOOLS, type SettingsValues, type Shortcut, type Source, mappingLinesOf, connectedOf } from "@planner/core";
 import { useNavigate } from "@tanstack/react-router";
 import { Bot, KeyRound, Plug, Shuffle, type LucideIcon } from "lucide-react";
 import { useState } from "react";
+import { useAddConnection } from "@/components/add-connection";
 import { openCommandMenu } from "@/components/command-menu";
 import { IslandBackground } from "@/components/island-background";
 import { KeyCaps } from "@/components/key-caps";
 import { Logo } from "@/components/logo";
 import { isMac } from "@/lib/keys";
-import { usePageShortcuts } from "@/lib/page-shortcuts";
 import { useAiOn, useMeta, useSecrets, useSettings } from "@/lib/queries";
-import { valuesOf } from "@/lib/setting-rows";
+import { configuredConnections, valuesOf } from "@/lib/setting-rows";
 import { partSearch, settingsSearch } from "@/lib/settings-sections";
+import { useShortcuts } from "@/lib/shortcuts";
 import { TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
 import { rememberedFilters, rememberedTools, VIEW_TYPES, VIEWS, type ViewType } from "@/lib/view-spec";
 
-/** What connecting each tool takes, in a few words. */
-const NEEDS: Record<Source, string> = { "azure-devops": "Organization, project, token", github: "Project, token", jira: "Address, email, project, token" };
-
-/** Whether a board of the tool is read: Jira's and Azure DevOps's are each switched on, a GitHub Project's is read with it. */
-const BOARD_READ: Record<Source, (values: SettingsValues) => boolean> = {
-  jira: (values) => values["mapping.jira.boards"].length > 0,
-  "azure-devops": (values) => values["mapping.azureDevOps.boards"].length > 0,
-  github: (values) => connectedTools(values).github !== null,
+/** Whether a connection reads a board: Jira's and Azure DevOps's are each switched on in its mapping, a GitHub Project's is read with it. */
+const BOARD_READ: Record<Source, (values: SettingsValues, name: string) => boolean> = {
+  jira: (values, name) => (mappingLinesOf(values, { name, tool: "jira" }).boards ?? []).length > 0,
+  "azure-devops": (values, name) => (mappingLinesOf(values, { name, tool: "azure-devops" }).boards ?? []).length > 0,
+  github: () => true,
 };
-
-/** The command menu's own keys, which aren't a setting. */
-const COMMANDS: Shortcut = { modifiers: ["mod"], key: "k" };
 
 /** Something that isn't set up yet, and what it takes in a few words. */
 interface Setup {
@@ -49,7 +44,7 @@ interface Setup {
 interface Hint {
   id: string;
   label: string;
-  shortcut: Shortcut | undefined;
+  shortcuts: readonly Shortcut[];
   run: () => void;
 }
 
@@ -59,33 +54,41 @@ function useNextSteps(): { words: string; setup: Setup[]; hints: Hint[] } | unde
   const { data: settings } = useSettings();
   const { data: meta } = useMeta();
   const secrets = useSecrets().data?.secrets;
-  const shortcuts = usePageShortcuts();
+  const shortcuts = useShortcuts();
   const ai = useAiOn();
+  const { add } = useAddConnection();
   if (!settings || !meta || !secrets) return undefined;
 
   const values = valuesOf(settings);
-  const connections = connectedTools(values);
-  const connected = TOOLS_IN_SETTINGS.filter((tool) => connections[SOURCE_SLOT[tool]]);
-  const toConnection = (tool: Source) => void navigate({ to: "/settings", search: partSearch("connections", SOURCE_SLOT[tool]) });
-  const commands: Hint = { id: "commands", label: "Search or run a command", shortcut: COMMANDS, run: openCommandMenu };
+  // The connections that are read, each of them: several can be of one tool (PLAN.md M40).
+  const connected = connectedOf(values);
+  // A connection is the entry of Connections under its name. A tool that has none gets one, as New connection makes it; when that's refused, the
+  // page it goes to says what's wrong with the file.
+  const toPart = (name: string) => void navigate({ to: "/settings", search: partSearch("connections", name) });
+  const toConnection = (tool: Source) => {
+    const begun = configuredConnections(settings).find((one) => one.tool === tool);
+    if (begun) toPart(begun.name);
+    else add(tool, { onSuccess: toPart, onError: () => void navigate({ to: "/settings" }) });
+  };
+  const commands: Hint = { id: "commands", label: "Search or run a command", shortcuts: shortcuts.search, run: openCommandMenu };
 
   if (!settings.sampleData && connected.length === 0) {
     return {
       words: "Connect a tool to see its work here. Name a project and save a token that can read it: the first read starts by itself.",
-      setup: TOOLS_IN_SETTINGS.map((tool) => ({ id: tool, icon: Plug, label: `Connect ${SOURCE_LABELS[tool]}`, note: NEEDS[tool], run: () => toConnection(tool) })),
+      setup: TOOLS_IN_SETTINGS.map((tool) => ({ id: tool, icon: Plug, label: `Connect ${SOURCE_LABELS[tool]}`, note: TOOLS[tool].words.connectionNeeds, run: () => toConnection(tool) })),
       hints: [commands],
     };
   }
 
-  const withoutToken = settings.sampleData ? [] : connected.filter((tool) => !secrets.some((secret) => secret.saved && secret.use === "read" && secret.name === tokenSecretOf(values, tool, "read")?.name));
-  const tokens = withoutToken.map((tool): Setup => ({ id: `token-${tool}`, icon: KeyRound, label: `Save ${SOURCE_LABELS[tool]}'s read token`, note: "To read its items", run: () => toConnection(tool) }));
+  const withoutToken = settings.sampleData ? [] : connected.filter((one) => !secrets.some((secret) => secret.saved && secret.use === "read" && secret.name === tokenSecretOf(values, one, "read")?.name));
+  const tokens = withoutToken.map((one): Setup => ({ id: `token-${one.name}`, icon: KeyRound, label: `Save ${one.title}'s read token`, note: "To read its items", run: () => toPart(one.name) }));
   if (tokens.length > 0 && tokens.length === connected.length) return { words: "One step left: sluis reads nothing until it has a token.", setup: tokens, hints: [commands] };
 
-  const noBoard = !TOOLS_IN_SETTINGS.some((tool) => BOARD_READ[tool](values));
+  const noBoard = !connected.some((one) => BOARD_READ[one.tool](values, one.name));
   const view = (type: ViewType): Hint => ({
     id: type,
     label: VIEWS[type].label,
-    shortcut: shortcuts[VIEWS[type].page],
+    shortcuts: shortcuts[VIEWS[type].page],
     // As the menu opens it: with my filters, and the view's own tools as I left them.
     run: () => {
       const query = rememberedFilters();
@@ -138,17 +141,18 @@ export function StartPage() {
             </ul>
           )}
           <ul aria-label="Go to" className="flex flex-wrap justify-center gap-x-[22px] gap-y-2">
-            {next.hints.map(({ id, label, shortcut, run }) => (
+            {next.hints.map(({ id, label, shortcuts, run }) => (
               <li key={id}>
                 <button
                   type="button"
                   onClick={run}
-                  aria-keyshortcuts={shortcut && shortcutAria(shortcut, isMac())}
+                  aria-keyshortcuts={shortcutAria(shortcuts, isMac())}
                   className="flex items-center gap-[7px] rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
-                  {shortcut && (
+                  {/* With several, the first: the line has room for one. */}
+                  {shortcuts[0] && (
                     <span aria-hidden className="contents">
-                      <KeyCaps shortcut={shortcut} />
+                      <KeyCaps shortcut={shortcuts[0]} />
                     </span>
                   )}
                   {label}

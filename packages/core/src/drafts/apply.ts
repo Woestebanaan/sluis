@@ -5,15 +5,15 @@
  */
 import { z } from "zod";
 import { dayText, END_DATE_LABELS, START_DATE_LABEL } from "../dates";
-import { PRIORITY_LABELS, SOURCE_LABELS } from "../board";
+import { displayIdOf, PRIORITY_LABELS, SOURCE_LABELS } from "../board";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
+import { acrossConnections, connectionOfId, idNow, type IdConnection } from "../ids";
 import {
   draftOpInputSchema,
   draftSchema,
   type DraftOp,
   type DraftOpInput,
   type EditableFields,
-  type Relation,
   type Source,
   sourceSchema,
   systemOfItemId,
@@ -112,9 +112,6 @@ export type RevertResponse = z.infer<typeof revertResponseSchema>;
 // ---------------------------------------------------------------------------
 // What an op is about
 // ---------------------------------------------------------------------------
-
-/** "SHOP-14" from "jira:SHOP-14", "1207" from "ado:1207". */
-export const externalIdOf = (itemId: string): string => itemId.slice(itemId.indexOf(":") + 1);
 
 /** Ops that only change this app's own tables, never a tool. */
 export function isLocalOp(op: DraftOp): boolean {
@@ -236,21 +233,19 @@ export function mentionsTempId(op: DraftOp, tempId: string): boolean {
   return idsIn(op).includes(tempId);
 }
 
-/**
- * Once a new item exists, every later draft in its batch that named its temporary id
- * names the real one instead (PLAN.md section 10, step 4).
- */
-export function replaceTempId(op: DraftOp, tempId: string, itemId: string): DraftOp {
-  const swap = (id: string) => (id === tempId ? itemId : id);
-  const swapRelation = (relation: Relation): Relation => ({ ...relation, from: swap(relation.from), to: swap(relation.to) });
+/** An op with every id in it passed through `swap`: its item, a parent, a sprint, a board, the items a rank or a link names, and both of a pair. */
+export function withIds<T extends DraftOp | DraftOpInput>(op: T, swap: (id: string) => string): T;
+export function withIds(op: DraftOp | DraftOpInput, swap: (id: string) => string): DraftOp | DraftOpInput {
+  const fieldsOf = <F extends { parentId?: string | null | undefined; sprintId?: string | null | undefined }>(fields: F): F => ({
+    ...fields,
+    ...(fields.parentId ? { parentId: swap(fields.parentId) } : {}),
+    ...(fields.sprintId ? { sprintId: swap(fields.sprintId) } : {}),
+  });
   switch (op.kind) {
     case "update":
-      return {
-        ...op,
-        itemId: swap(op.itemId),
-        fields: op.fields.parentId ? { ...op.fields, parentId: swap(op.fields.parentId) } : op.fields,
-      };
+      return { ...op, itemId: swap(op.itemId), fields: fieldsOf(op.fields) };
     case "move":
+      return { ...op, itemId: swap(op.itemId), boardId: swap(op.boardId) };
     case "delete":
     case "add-comment":
     case "add-attachment":
@@ -263,14 +258,30 @@ export function replaceTempId(op: DraftOp, tempId: string, itemId: string): Draf
         ...(op.afterId ? { afterId: swap(op.afterId) } : {}),
       };
     case "create":
-      return op.fields.parentId ? { ...op, fields: { ...op.fields, parentId: swap(op.fields.parentId) } } : op;
+      return { ...op, fields: fieldsOf(op.fields) };
     case "add-link":
     case "remove-link":
     case "local-link":
-      return { ...op, relation: swapRelation(op.relation) };
+      return { ...op, relation: { ...op.relation, from: swap(op.relation.from), to: swap(op.relation.to) } };
     case "duplicate-decision":
-      return op;
+      return { ...op, pairId: op.pairId.split(DUPLICATE_PAIR_SEPARATOR).map(swap).join(DUPLICATE_PAIR_SEPARATOR) };
   }
+}
+
+/**
+ * Once a new item exists, every later draft in its batch that named its temporary id
+ * names the real one instead (PLAN.md section 10, step 4).
+ */
+export function replaceTempId(op: DraftOp, tempId: string, itemId: string): DraftOp {
+  return withIds(op, (id) => (id === tempId ? itemId : id));
+}
+
+/**
+ * An op with its ids as they're written now (ids.ts's idNow): a draft that names an item the
+ * short way, as an agent that read it in an old conversation may, means the same item.
+ */
+export function opWithIdsNow<T extends DraftOp | DraftOpInput>(op: T, connections: readonly IdConnection[] = []): T {
+  return withIds(op, (id) => idNow(id, connections));
 }
 
 /** An id that hasn't been created yet: neither tool's prefix. */
@@ -294,10 +305,19 @@ export function opProblem(op: DraftOp): string | null {
   if (system && parentId && systemOfItemId(parentId) !== system) {
     return `A parent has to be in the same tool. Link the items instead: ${SOURCE_LABELS[system]} can't hold a parent from another tool.`;
   }
+  // Two connections of a tool are two sites: for a new item, the one its target names.
+  const ownConnection = op.kind === "create" ? op.target.connection : own ? connectionOfId(own) : undefined;
+  const parentConnection = parentId ? connectionOfId(parentId) : undefined;
+  if (system && ownConnection !== undefined && parentConnection !== undefined && ownConnection !== parentConnection) {
+    return `A parent has to be in the item's own connection of ${SOURCE_LABELS[system]}, and ${displayIdOf(parentId ?? "")} is in another one. Link the two in this app instead.`;
+  }
   if (op.kind === "rank") {
     for (const other of [op.beforeId, op.afterId]) {
       if (other && systemOfItemId(other) !== systemOfItemId(op.itemId)) {
         return "Cards can only be ordered against cards from the same tool. Each tool keeps its own order.";
+      }
+      if (other && acrossConnections(other, op.itemId)) {
+        return `Cards can only be ordered against cards of the same connection. Each connection of ${SOURCE_LABELS[systemOfItemId(op.itemId)!]} keeps its own order.`;
       }
     }
   }
@@ -306,6 +326,9 @@ export function opProblem(op: DraftOp): string | null {
     const to = systemOfItemId(op.relation.to);
     if (from && to && from !== to) {
       return `${SOURCE_LABELS[from]} and ${SOURCE_LABELS[to]} can't link to each other's items. Link them in this app, or add a web link to the other item.`;
+    }
+    if (from && acrossConnections(op.relation.from, op.relation.to)) {
+      return `Two connections of ${SOURCE_LABELS[from]} can't link to each other's items. Link them in this app, or add a web link to the other item.`;
     }
   }
   return null;

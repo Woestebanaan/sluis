@@ -102,8 +102,10 @@ const jobStatusSchema = z.object({
   key: jobKeySchema,
   /** Since when it runs, if it does now, and how far it got, for a job that says so as it goes. */
   running: z.object({ since: z.string(), progress: z.string().optional() }).optional(),
-  /** Runs waiting for the worker: at most one for most jobs. */
+  /** Runs waiting for the worker: at most one for most jobs. One that failed and waits to be tried again isn't among them. */
   queued: z.number().int().nonnegative(),
+  /** When a run that failed is tried again by itself. Until then the job can be started as if nothing waits. */
+  retryAt: z.string().optional(),
   /** The last run that finished. */
   last: jobRunSchema.optional(),
   /** When the schedule starts it next. */

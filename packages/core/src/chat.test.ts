@@ -3,16 +3,16 @@ import { chatTitle, saveChatRequestSchema, screenContextSchema, screenNote, spli
 
 describe("screenNote", () => {
   it("names the page, its filters and the selected item on one line", () => {
-    expect(screenNote({ page: "board", query: { projects: ["SHOP"] }, focus: { id: "jira:SHOP-14", title: "Show the delivery\ndate" } })).toBe(
-      '[On screen: the board, filters {"projects":["SHOP"]}; selected in the details: jira:SHOP-14 "Show the delivery date"]',
+    expect(screenNote({ page: "board", query: { projects: ["SHOP"] }, focus: { id: "jira:jira/SHOP-14", title: "Show the delivery\ndate" } })).toBe(
+      '[On screen: the board, filters {"projects":["SHOP"]}; selected in the details: jira:jira/SHOP-14 "Show the delivery date"]',
     );
     expect(screenNote({ page: "graph", query: {} })).toBe("[On screen: the graph]");
-    expect(screenNote({ page: "activity", focus: { id: "ado:1207" } })).toBe("[On screen: the activity page; selected in the details: ado:1207]");
+    expect(screenNote({ page: "activity", focus: { id: "ado:azureDevOps/1207" } })).toBe("[On screen: the activity page; selected in the details: ado:azureDevOps/1207]");
   });
 
   it("comes off the question again, whatever the title holds", () => {
-    const text = withScreenNote("What blocks this?\n\nAnd why?", { page: "list", focus: { id: "jira:SHOP-1", title: "Checkout [v2]\n\nredesign" } });
-    expect(splitQuestionNotes(text)).toEqual({ note: '[On screen: the list; selected in the details: jira:SHOP-1 "Checkout [v2] redesign"]', question: "What blocks this?\n\nAnd why?" });
+    const text = withScreenNote("What blocks this?\n\nAnd why?", { page: "list", focus: { id: "jira:jira/SHOP-1", title: "Checkout [v2]\n\nredesign" } });
+    expect(splitQuestionNotes(text)).toEqual({ note: '[On screen: the list; selected in the details: jira:jira/SHOP-1 "Checkout [v2] redesign"]', question: "What blocks this?\n\nAnd why?" });
     expect(splitQuestionNotes("[On screen: is what I typed")).toEqual({ question: "[On screen: is what I typed" });
   });
 

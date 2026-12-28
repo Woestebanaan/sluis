@@ -119,7 +119,7 @@ export async function startWorker({ db, boss, keys, settings, env, timeZone, tel
   const neverSynced = async (readers: readonly ToolReader[]) => {
     for (const reader of readers) {
       for (const project of reader.projects) {
-        const state = await readSyncState(db, reader.system, project);
+        const state = await readSyncState(db, reader.connection, project);
         if (!state?.lastFullAt) return true;
       }
     }
@@ -241,7 +241,7 @@ export async function startWorker({ db, boss, keys, settings, env, timeZone, tel
 
   await work(QUEUES.notifyDaily, async (_jobs, note) => {
     const { readers } = await currentReaders();
-    const jobs = dailyCheck({ tokens: tokenDatesOf(settings.values(), await listSecrets(db)), tools: readers.map((reader) => reader.system) });
+    const jobs = dailyCheck({ tokens: tokenDatesOf(settings.values(), await listSecrets(db)), connections: readers.map((reader) => reader.connection) });
     await queueNotifications(jobs);
     note.summary = `${jobs.length === 0 ? "No token runs out within a week" : `${jobs.length} ${jobs.length === 1 ? "warning" : "warnings"} about tokens`}.`;
   });

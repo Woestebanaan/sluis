@@ -68,7 +68,7 @@ test("the message box holds the eye and Send inside it", async ({ page }) => {
 });
 
 test("an empty conversation's examples follow what's selected once the eye is on, and a click asks one", async ({ page }) => {
-  await page.goto("/views/list?focus=jira:SHOP-14");
+  await page.goto("/views/list?focus=jira:jira/SHOP-14");
   const panel = page.getByRole("complementary", { name: "Agent" });
   const expand = panel.getByRole("button", { name: "Expand the agent" });
   await expect(expand.or(panel.getByRole("textbox", { name: "Message the agent" }))).toBeVisible();
@@ -109,7 +109,7 @@ test("the agent drafts a change, and its step opens the item, where I apply it",
 
   // Its step links to the item the change is about; the draft waits in its activity.
   await panel.getByRole("list", { name: "What the agent did" }).getByRole("link", { name: "Open" }).click();
-  await expect(page).toHaveURL(/[?&]focus=jira(%3A|:)SHOP-14/);
+  await expect(page).toHaveURL(/[?&]focus=jira(%3A|:)jira(%2F|\/)SHOP-14/);
   await details(page).getByRole("tab", { name: "Activity" }).click();
   const draft = details(page).getByRole("region", { name: "Activity" }).locator("[id^=draft-]");
   await expect(draft).toContainText("SHOP-14 Show the delivery date on the cart page: set status to In Progress.");
@@ -129,7 +129,7 @@ test("the agent changes a draft that waits, such as a new item's parent, in the 
   await details(page).getByRole("tab", { name: "Parent and children" }).click();
   await expect(details(page).getByRole("tabpanel")).toContainText("No parent");
 
-  const panel = await ask(page, `Make jira:SHOP-1 the parent of new:${draftId}`);
+  const panel = await ask(page, `Make jira:jira/SHOP-1 the parent of new:${draftId}`);
   await expect(panel.getByRole("list", { name: "What the agent did" })).toContainText("Changed a draft");
   await expect(panel.locator("[data-role=assistant]").last()).toContainText("I changed the draft.");
   // The details follow: the same draft item, now under SHOP-1, still a draft for me to apply.
@@ -143,8 +143,8 @@ test("the agent runs a field's agent at many items, drafts what it wrote, and it
   const described = await request.post(`${API}/api/drafts`, {
     data: {
       drafts: [
-        { op: { kind: "update", itemId: "jira:SHOP-14", fields: { description: "Customers see when their order arrives before they pay. Show it under the total." } } },
-        { op: { kind: "update", itemId: "jira:SHOP-15", fields: { description: "Keep each customer's addresses for next time. Let them pick one at checkout." } } },
+        { op: { kind: "update", itemId: "jira:jira/SHOP-14", fields: { description: "Customers see when their order arrives before they pay. Show it under the total." } } },
+        { op: { kind: "update", itemId: "jira:jira/SHOP-15", fields: { description: "Keep each customer's addresses for next time. Let them pick one at checkout." } } },
       ],
     },
   });
@@ -158,7 +158,7 @@ test("the agent runs a field's agent at many items, drafts what it wrote, and it
   // The drafts are the agent's, with its agent's reason, and wait in the activity for Apply.
   await steps.getByRole("link", { name: "See the drafts" }).click();
   await expect(page).toHaveURL(/\/activity/);
-  await page.goto(`/views/list?focus=${encodeURIComponent("jira:SHOP-14")}`);
+  await page.goto(`/views/list?focus=${encodeURIComponent("jira:jira/SHOP-14")}`);
   await details(page).getByRole("tab", { name: "Activity" }).click();
   const agents = details(page).getByRole("region", { name: "Activity" }).locator("[id^=draft-]").filter({ hasText: "Drafted by the agent" });
   await expect(agents).toHaveCount(1);
@@ -176,15 +176,15 @@ test("the items the agent names are links: an id opens it beside the page, a lin
   await expect(answer.getByRole("link")).toHaveText(["SHOP-14", "#1220", "the graph at SHOP-1"]);
 
   await answer.getByRole("link", { name: "#1220" }).click();
-  await expect(page).toHaveURL(/\/views\/list\?focus=ado(%3A|:)1220$/);
+  await expect(page).toHaveURL(/\/views\/list\?focus=ado(%3A|:)azureDevOps(%2F|\/)1220$/);
   await expect(details(page)).toContainText("Upgrade the payment SDK");
   await answer.getByRole("link", { name: "SHOP-14" }).click();
-  await expect(page).toHaveURL(/\/views\/list\?focus=jira(%3A|:)SHOP-14$/);
+  await expect(page).toHaveURL(/\/views\/list\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/);
   await expect(details(page)).toContainText("Show the delivery date on the cart page");
 
   // A link it wrote into the app opens in place, with the item in the details.
   await answer.getByRole("link", { name: "the graph at SHOP-1" }).click();
-  await expect(page).toHaveURL(/\/views\/graph\?focus=jira(%3A|:)SHOP-1$/);
+  await expect(page).toHaveURL(/\/views\/graph\?focus=jira(%3A|:)jira(%2F|\/)SHOP-1$/);
   await expect(details(page)).toContainText("Checkout redesign");
   await expect(panel.locator("[data-role=user]")).toHaveCount(1);
 });
@@ -268,7 +268,7 @@ test("two windows show the same conversation, as it goes", async ({ page, browse
 test("show_view opens the view the agent picked", async ({ page }) => {
   await page.goto("/views/list");
   const panel = await ask(page, "Open the graph for SHOP-1");
-  await expect(page).toHaveURL(/\/views\/graph\?focus=jira%3ASHOP-1/);
+  await expect(page).toHaveURL(/\/views\/graph\?focus=jira%3Ajira%2FSHOP-1/);
   await expect(page.getByRole("complementary", { name: "Work item details" })).toContainText("Checkout redesign");
   await expect(panel.locator("[data-role=assistant]").last()).toContainText("I opened it for you.");
 
@@ -348,7 +348,7 @@ test("shows Thinking… while the model reasons, and never the reasoning itself"
 });
 
 test("collapses to a strip on the edge, beside the details, and keeps the conversation", async ({ page }) => {
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   const panel = await ask(page, "Find checkout");
   await expect(panel.locator("[data-role=assistant]").last()).toContainText("I found");
 
@@ -373,7 +373,7 @@ test("collapses to a strip on the edge, beside the details, and keeps the conver
 });
 
 test("is resized from its left edge like the details and remembers it, and Ctrl+B leaves it alone", async ({ page }) => {
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   const panel = page.getByRole("complementary", { name: "Agent" });
   await panel.getByRole("button", { name: "Expand the agent" }).click();
   const edge = panel.getByRole("separator", { name: "Resize the agent" });
@@ -400,7 +400,7 @@ test("the command menu asks the agent, which expands and answers", async ({ page
   await page.goto("/views/list");
   const panel = page.getByRole("complementary", { name: "Agent" });
   await expect(panel).toHaveAttribute("data-state", "collapsed");
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   const menu = page.getByRole("dialog", { name: "Search or run a command" });
   await menu.getByRole("combobox").fill("Find checkout");
   await menu.getByRole("option", { name: "Ask the agent “Find checkout”" }).click();
@@ -481,7 +481,7 @@ test("/clear starts a new conversation, keeps the last one in the history, and a
   await expect(panel.locator("[data-role=user]")).toContainText("Find checkout");
 
   // From the command menu too.
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   const menu = page.getByRole("dialog", { name: "Search or run a command" });
   await menu.getByRole("combobox").fill("/clear");
   await menu.getByRole("option", { name: "Ask the agent “/clear”" }).click();
@@ -649,7 +649,7 @@ test("the command menu's question queues behind an answer that's still coming", 
   await page.goto("/views/list");
   const panel = await ask(page, "Find checkout");
   await expect(panel.getByRole("button", { name: "Stop" })).toBeVisible();
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   const menu = page.getByRole("dialog", { name: "Search or run a command" });
   await menu.getByRole("combobox").fill("List my items");
   await menu.getByRole("option", { name: "Ask the agent “List my items”" }).click();
@@ -660,7 +660,7 @@ test("the command menu's question queues behind an answer that's still coming", 
 });
 
 test("a message I sent can be changed, and the conversation starts again from it", async ({ page, request }) => {
-  await page.goto("/views/board?focus=jira%3ASHOP-14");
+  await page.goto("/views/board?focus=jira%3Ajira%2FSHOP-14");
   await expect(details(page)).toContainText("Show the delivery date on the cart page");
   // The first question carries what's on screen.
   const panel = await ask(page, "Hello");
@@ -700,7 +700,7 @@ test("a message I sent can be changed, and the conversation starts again from it
   await expect(questions.first()).toContainText("Hello");
   await expect(questions.last()).toContainText("What am I looking at?");
   await expect(questions.last()).toContainText("Board · SHOP-14");
-  await expect(panel.locator("[data-role=assistant]").last()).toContainText('[On screen: the board; selected in the details: jira:SHOP-14 "Show the delivery date on the cart page"]');
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText('[On screen: the board; selected in the details: jira:jira/SHOP-14 "Show the delivery date on the cart page"]');
   await expect(panel).not.toContainText("Two of yours");
 
   // The first one changed: its words name the conversation, and that's what's kept.
@@ -717,7 +717,7 @@ test("a message I sent can be changed, and the conversation starts again from it
 });
 
 test("tells the agent what's on screen once the eye is on, and remembers it", async ({ page }) => {
-  await page.goto("/views/board?focus=jira%3ASHOP-14");
+  await page.goto("/views/board?focus=jira%3Ajira%2FSHOP-14");
   await expect(page.getByRole("complementary", { name: "Work item details" })).toContainText("Show the delivery date on the cart page");
   const panel = await ask(page, "What am I looking at?");
   // Off at first: nothing goes with the question.
@@ -738,7 +738,7 @@ test("tells the agent what's on screen once the eye is on, and remembers it", as
   await eye.hover();
   await expect(page.getByRole("tooltip")).toContainText("Sees Board · SHOP-14 Show the delivery date on the cart page");
   await ask(page, "What am I looking at?");
-  await expect(panel.locator("[data-role=assistant]").last()).toContainText('[On screen: the board; selected in the details: jira:SHOP-14 "Show the delivery date on the cart page"]');
+  await expect(panel.locator("[data-role=assistant]").last()).toContainText('[On screen: the board; selected in the details: jira:jira/SHOP-14 "Show the delivery date on the cart page"]');
   await expect(panel.locator("[data-role=user]").last()).toContainText("Board · SHOP-14 Show the delivery date on the cart page");
 
   await page.reload();

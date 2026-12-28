@@ -55,7 +55,7 @@ let server: TestServer;
 let stored: ReturnType<typeof issue>;
 
 function writer() {
-  return createJiraWriter({ baseUrl: BASE, email: "me@example.com", token: "write-token", projects: ["SHOP"], mapping, fetch: server.fetch, sleep: async () => {} });
+  return createJiraWriter({ connection: "jira", baseUrl: BASE, email: "me@example.com", token: "write-token", projects: ["SHOP"], mapping, fetch: server.fetch, sleep: async () => {} });
 }
 
 async function current(): Promise<SyncedItem> {
@@ -96,8 +96,8 @@ describe("the Jira writer", () => {
         priority: 2,
         labels: ["checkout"],
         points: 3,
-        sprintId: "jira:37",
-        parentId: "jira:SHOP-1",
+        sprintId: "jira:jira/37",
+        parentId: "jira:jira/SHOP-1",
       },
       people,
     );
@@ -143,7 +143,7 @@ describe("the Jira writer", () => {
 
   it("says what the mapping needs for a start date when it doesn't name the field, and writes nothing", async () => {
     const { startDateField: _startDateField, ...without } = mapping;
-    const bare = createJiraWriter({ baseUrl: BASE, email: "me@example.com", token: "write-token", projects: ["SHOP"], mapping: without, fetch: server.fetch, sleep: async () => {} });
+    const bare = createJiraWriter({ connection: "jira", baseUrl: BASE, email: "me@example.com", token: "write-token", projects: ["SHOP"], mapping: without, fetch: server.fetch, sleep: async () => {} });
     const item = await current();
     await expect(bare.update(item, { startDate: "2026-11-09" }, people)).rejects.toThrow("Fill in Jira's start date field on Settings, under Mapping.");
     expect(server.writes()).toEqual([]);
@@ -226,7 +226,7 @@ describe("the Jira writer", () => {
   it("moves a card by running the transition to its column's first status", async () => {
     server.on("POST", "/rest/api/3/issue/SHOP-14/transitions", { status: 204 });
     const board = {
-      id: "jira:42",
+      id: "jira:jira/42",
       source: "jira" as const,
       name: "SHOP board",
       config: {
@@ -249,7 +249,7 @@ describe("the Jira writer", () => {
 
   it("ranks against a neighbor, on the rank field from the mapping", async () => {
     server.on("PUT", "/rest/agile/1.0/issue/rank", { status: 204 });
-    await writer().rank(await current(), { beforeId: "jira:SHOP-23", afterId: "jira:SHOP-9" });
+    await writer().rank(await current(), { beforeId: "jira:jira/SHOP-23", afterId: "jira:jira/SHOP-9" });
     expect(server.writes()[0]?.body).toEqual({ issues: ["SHOP-14"], rankBeforeIssue: "SHOP-23", rankCustomFieldId: 10019 });
   });
 
@@ -258,7 +258,7 @@ describe("the Jira writer", () => {
       status: 207,
       body: { entries: [{ issueKey: "SHOP-14", status: 503, errors: ["JIRA Agile cannot execute the rank operation at this time."] }] },
     });
-    await expect(writer().rank(await current(), { afterId: "jira:SHOP-9" })).rejects.toThrow("Jira couldn't reorder SHOP-14: JIRA Agile cannot execute the rank operation at this time.");
+    await expect(writer().rank(await current(), { afterId: "jira:jira/SHOP-9" })).rejects.toThrow("Jira couldn't reorder SHOP-14: JIRA Agile cannot execute the rank operation at this time.");
   });
 
   it("creates an issue, leaves out empty fields, then sets its status", async () => {
@@ -270,13 +270,13 @@ describe("the Jira writer", () => {
       return { status: 204 };
     });
 
-    const outcome = await writer().create({ system: "jira", project: "SHOP", type: "Story" }, { title: "New", assigneeId: null, parentId: "jira:SHOP-1", state: "In Progress" }, people);
+    const outcome = await writer().create({ system: "jira", project: "SHOP", type: "Story" }, { title: "New", assigneeId: null, parentId: "jira:jira/SHOP-1", state: "In Progress" }, people);
 
     expect(server.writes().map((r) => [r.method, r.path, r.body])).toEqual([
       ["POST", "/rest/api/3/issue", { fields: { project: { key: "SHOP" }, issuetype: { name: "Story" }, summary: "New", parent: { key: "SHOP-1" } } }],
       ["POST", "/rest/api/3/issue/SHOP-99/transitions", { transition: { id: "21" } }],
     ]);
-    expect(outcome.item.workItem.id).toBe("jira:SHOP-99");
+    expect(outcome.item.workItem.id).toBe("jira:jira/SHOP-99");
     expect(outcome.item.workItem.source.state).toBe("In Progress");
   });
 
@@ -294,9 +294,9 @@ describe("the Jira writer", () => {
       stored = issue({ links: [{ id: "10500", type: { name: "Blocks" }, ...onShop14 }] });
       return { status: 201 };
     });
-    const outcome = await writer().addLink(await current(), { from: "jira:SHOP-14", to: "jira:SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks" } });
+    const outcome = await writer().addLink(await current(), { from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks" } });
     expect(server.writes()[0]?.body).toEqual({ type: { name: "Blocks" }, inwardIssue: { key: "SHOP-14" }, outwardIssue: { key: "SHOP-23" } });
-    expect(outcome.relation).toEqual({ from: "jira:SHOP-14", to: "jira:SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks", linkId: "10500" } });
+    expect(outcome.relation).toEqual({ from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks", linkId: "10500" } });
   });
 
   it("takes a link back out when Jira stored it the other way round, and says so", async () => {
@@ -306,7 +306,7 @@ describe("the Jira writer", () => {
     });
     server.on("DELETE", "/rest/api/3/issueLink/10501", { status: 204 });
     await expect(
-      writer().addLink(await current(), { from: "jira:SHOP-14", to: "jira:SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks" } }),
+      writer().addLink(await current(), { from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks" } }),
     ).rejects.toThrow(/other way round.*jira-links\.md/);
     expect(server.writes().map((r) => r.method)).toEqual(["POST", "DELETE"]);
   });
@@ -315,15 +315,15 @@ describe("the Jira writer", () => {
     server.on("DELETE", "/rest/api/3/issueLink/10232", { status: 204 });
     server.on("DELETE", "/rest/api/3/issue/SHOP-14/remotelink/7", { status: 204 });
     const sent: string[] = [];
-    await writer().removeLink(await current(), { from: "jira:SHOP-15", to: "jira:SHOP-14", type: "blocks", source: { system: "jira", rawType: "Blocks", linkId: "10232" } });
+    await writer().removeLink(await current(), { from: "jira:jira/SHOP-15", to: "jira:jira/SHOP-14", type: "blocks", source: { system: "jira", rawType: "Blocks", linkId: "10232" } });
     sent.push(...server.writes().map((r) => `${r.method} ${r.path}`));
-    await writer().removeLink(await current(), { from: "jira:SHOP-14", to: "https://dev.azure.com/x/_workitems/edit/1", type: "link", source: { system: "jira", rawType: "Remote link", linkId: "7" } });
+    await writer().removeLink(await current(), { from: "jira:jira/SHOP-14", to: "https://dev.azure.com/x/_workitems/edit/1", type: "link", source: { system: "jira", rawType: "Remote link", linkId: "7" } });
     sent.push(...server.writes().map((r) => `${r.method} ${r.path}`));
     expect(sent).toEqual(["DELETE /rest/api/3/issueLink/10232", "DELETE /rest/api/3/issue/SHOP-14/remotelink/7"]);
   });
 
   it("refuses a link type Jira doesn't have", async () => {
-    await expect(writer().addLink(await current(), { from: "jira:SHOP-14", to: "jira:SHOP-23", type: "tests", source: { system: "jira", rawType: "tests" } })).rejects.toThrow(
+    await expect(writer().addLink(await current(), { from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-23", type: "tests", source: { system: "jira", rawType: "tests" } })).rejects.toThrow(
       'Jira has no "tests" link type',
     );
   });
@@ -366,7 +366,7 @@ describe("a Jira issue's discussion", () => {
   it("comes along with the issue, as Markdown, oldest first", async () => {
     stored = { ...issue(), fields: { ...issue().fields, comment: { comments: [comment("10001", "Show the window?", "2026-11-04T10:02:00.000+0000")], startAt: 0, maxResults: 1, total: 1 } } } as typeof stored;
     const item = await writer().readItem("SHOP-14");
-    expect(item?.comments).toEqual([{ id: "jira:SHOP-14/10001", itemId: "jira:SHOP-14", author: { id: "sanne@example.com", name: "Sanne de Vries" }, body: "Show the window?", createdAt: "2026-11-04T10:02:00.000Z" }]);
+    expect(item?.comments).toEqual([{ id: "jira:jira/SHOP-14/10001", itemId: "jira:jira/SHOP-14", author: { id: "sanne@example.com", name: "Sanne de Vries" }, body: "Show the window?", createdAt: "2026-11-04T10:02:00.000Z" }]);
     expect(server.requests.some((request) => request.path.includes("/comment?"))).toBe(false);
   });
 
@@ -394,7 +394,7 @@ describe("a Jira issue's discussion", () => {
       path: "/rest/api/3/issue/SHOP-14/comment",
       body: { body: { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "Shipped in " }, { type: "text", text: "2.4", marks: [{ type: "strong" }] }, { type: "text", text: "." }] }] } },
     });
-    expect(outcome.comment).toMatchObject({ id: "jira:SHOP-14/10002", body: "Shipped in **2.4**." });
+    expect(outcome.comment).toMatchObject({ id: "jira:jira/SHOP-14/10002", body: "Shipped in **2.4**." });
     expect(outcome.response).toEqual({ comment: "10002" });
   });
 });
@@ -432,8 +432,8 @@ describe("a Jira issue's attachments", () => {
     expect(decodeURIComponent(read?.path ?? "")).toMatch(/fields=[^&]*\battachment\b/);
     expect(item?.attachments?.map((one) => one.name)).toEqual(["carrier-api.pdf", "later.png"]);
     expect(item?.attachments?.[0]).toEqual({
-      id: "jira:SHOP-14/10010",
-      itemId: "jira:SHOP-14",
+      id: "jira:jira/SHOP-14/10010",
+      itemId: "jira:jira/SHOP-14",
       name: "carrier-api.pdf",
       size: 2_457_600,
       mimeType: "application/pdf",
@@ -465,7 +465,7 @@ describe("a Jira issue's attachments", () => {
     expect(sent.name).toBe("flow.png");
     expect(sent.type).toBe("image/png");
     expect([...new Uint8Array(await sent.arrayBuffer())]).toEqual([1, 2, 3]);
-    expect(outcome.attachment).toMatchObject({ id: "jira:SHOP-14/10012", name: "flow.png" });
+    expect(outcome.attachment).toMatchObject({ id: "jira:jira/SHOP-14/10012", name: "flow.png" });
     expect(outcome.response).toEqual({ attachment: "10012" });
   });
 });

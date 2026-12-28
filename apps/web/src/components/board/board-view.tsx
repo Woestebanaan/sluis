@@ -20,7 +20,8 @@
  * down, the cell shows where the card will land; over another cell, that cell is ringed.
  *
  * The toolbar, on the filter bar's line where every view's own tools are (components/view-tools.tsx):
- * the one board's name, a link to it in its tool (or how many boards), Go to the selected item,
+ * the one board's name, a link to it in its tool, with what its connection is called where its
+ * tool has more than one (PLAN.md M40), or how many boards; Go to the selected item,
  * Lanes, To do · In progress · Done (for one board, in place of its own columns), and under
  * "Options" Stack under parents. Go
  * to asks the api where the item's card is
@@ -38,6 +39,7 @@ import {
   displayIdOf,
   GROUP_BY_LABELS,
   NO_BOARD,
+  connectionTitleOf,
   LANE_CELL_PAGE,
   LANE_PAGE,
   LANE_PAGE_LIMIT,
@@ -50,6 +52,7 @@ import {
   type BoardPageRequest,
   type BoardParent,
   type GroupBy,
+  type Meta,
   type NativeBoard,
   type UnifiedBoardConfig,
   type UnifiedColumn,
@@ -412,10 +415,10 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
         if (card.placement.boardId === NO_BOARD) {
           const column = config.columns.find((c) => c.id === target.column);
           if (!column || column.category === card.placement.column) return;
-          const { system, project, type } = card.item.source;
-          const next = statesOf(meta, system, project, type).find((s) => s.category === column.category);
+          const { project, type } = card.item.source;
+          const next = statesOf(meta, card.item.source, type).find((s) => s.category === column.category);
           if (!next) return notice(`${name} is a ${type}, which has no state for ${column.title} in ${project}.`);
-          if (!canWrite(meta, system)) return notice(NOT_WRITABLE(system));
+          if (!canWrite(meta, card.item)) return notice(NOT_WRITABLE(meta, card.item));
           land({ ...card, placement: { ...card.placement, column: column.category }, columnId: target.column, laneKey: target.lane });
           const outcome = await submit({ kind: "update", itemId: card.item.id, fields: { state: next.name } }, { baseRevision: card.item.source.revision });
           if (outcome.status !== "applied") forget(card.item.id);
@@ -425,7 +428,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
         const move = planMove(card, target.column, config);
         if (move.kind === "noop") return;
         if (move.kind === "blocked") return notice(move.reason);
-        if (!canWrite(meta, card.item.source.system)) return notice(NOT_WRITABLE(card.item.source.system));
+        if (!canWrite(meta, card.item)) return notice(NOT_WRITABLE(meta, card.item));
         const { plan } = move;
         land({ ...card, placement: { ...card.placement, column: plan.toColumn }, columnId: target.column, laneKey: target.lane });
         // The toast says how it went; a card that didn't move goes back.
@@ -457,7 +460,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
             : `Cards can only be ordered among cards from the same tool. ${name} has no other ${tool} card in this column.`,
         );
       }
-      if (!canWrite(meta, card.item.source.system)) return notice(NOT_WRITABLE(card.item.source.system));
+      if (!canWrite(meta, card.item)) return notice(NOT_WRITABLE(meta, card.item));
       setPending((current) => {
         const base = current.generation === data.generation ? current : { moves: new Map(), orders: new Map(), generation: data.generation };
         return { ...base, orders: new Map(base.orders).set(state.from, next) };
@@ -489,7 +492,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
       <ViewTools>
         {board && board.boards.length > 0 && (
           <p className="px-1 text-sm text-muted-foreground" title={board.boards.length === 1 ? undefined : "The columns are by status. Filter down to one board's items to see its own columns."}>
-            {board.boards.length === 1 ? <BoardName board={board.boards[0]!} /> : `${board.boards.length} boards, by status`}
+            {board.boards.length === 1 ? <BoardName board={board.boards[0]!} whose={boardConnectionTitle(meta, board.boards[0]!)} /> : `${board.boards.length} boards, by status`}
           </p>
         )}
         {/* Its name is inside it, as a filter chip's is: it takes less of the line. */}
@@ -609,15 +612,29 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
   );
 }
 
-/** The one board in view, by name: a link to it in its tool once the sync knows where that is. */
-function BoardName({ board }: { board: NativeBoard }) {
+/** What a board's connection is called, while its tool has more than one (PLAN.md M40): two sites can each have a board of one name. */
+const boardConnectionTitle = (meta: Meta | undefined, board: Pick<NativeBoard, "id" | "system">): string | undefined =>
+  connectionTitleOf(meta?.connections ?? [], { id: board.id, source: { system: board.system } });
+
+/** The one board in view, by name, and by its connection's where its tool has several: a link to it in its tool once the sync knows where that is. */
+function BoardName({ board, whose }: { board: NativeBoard; whose: string | undefined }) {
   const href = board.url ? safeUrl(board.url) : null;
-  if (!href) return <>{board.name}</>;
+  const of = whose === undefined ? null : <span className="ml-1.5">· {whose}</span>;
+  if (!href)
+    return (
+      <>
+        {board.name}
+        {of}
+      </>
+    );
   return (
-    <a href={href} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline" title={`Open ${board.name} in ${SOURCE_LABELS[board.system]}`}>
-      {board.name}
-      <ExternalLink aria-hidden className="size-3" />
-    </a>
+    <>
+      <a href={href} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline" title={`Open ${board.name} in ${SOURCE_LABELS[board.system]}`}>
+        {board.name}
+        <ExternalLink aria-hidden className="size-3" />
+      </a>
+      {of}
+    </>
   );
 }
 

@@ -39,6 +39,7 @@ import {
   type Where,
   UNASSIGNED,
   personById,
+  byConnectionOrder,
 } from "@planner/core";
 import { and, arrayContains, arrayOverlaps, desc, asc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
@@ -69,6 +70,7 @@ const sprintDay = (column: typeof sprints.start) => sql<string | null>`to_char($
 const itemColumns = {
   id: workItems.id,
   source: workItems.source,
+  connection: workItems.connection,
   project: workItems.project,
   externalId: workItems.externalId,
   url: workItems.url,
@@ -196,7 +198,7 @@ function isFiltered(plan: CompiledQuery): boolean {
     plan.unlabeled ||
     plan.planned ||
     plan.duplicates !== undefined ||
-    [plan.sources, plan.projects, plan.kinds, plan.assigneeIds, plan.sprintIds, plan.labels, plan.text, plan.parentId, plan.around, plan.updatedSince, plan.where].some((value) => value !== undefined)
+    [plan.sources, plan.connections, plan.projects, plan.kinds, plan.assigneeIds, plan.sprintIds, plan.labels, plan.text, plan.parentId, plan.around, plan.updatedSince, plan.where].some((value) => value !== undefined)
   );
 }
 
@@ -306,6 +308,8 @@ function conditionFilter(condition: Condition, ids: FilterIds): SQL {
   switch (condition.field) {
     case "tool":
       return inArray(workItems.source, condition.in);
+    case "connection":
+      return inArray(workItems.connection, condition.in);
     case "project":
       return inArray(workItems.project, condition.in);
     case "kind":
@@ -347,6 +351,7 @@ export function ownFiltersOf(plan: CompiledQuery, ids: FilterIds = {}): SQL | un
   const filters: (SQL | undefined)[] = [
     inArray(workItems.status, plan.status),
     plan.sources && inArray(workItems.source, plan.sources),
+    plan.connections && inArray(workItems.connection, plan.connections),
     plan.projects && inArray(workItems.project, plan.projects),
     plan.kinds && inArray(workItems.kind, plan.kinds),
     plan.assigneeIds && assigneeFilter(plan.assigneeIds),
@@ -503,12 +508,13 @@ export async function viewFiltersOf(db: Db, query: unknown): Promise<ViewFilters
   return { plan, open, ids: { around, drafted: draftedItemIds(open), duplicates: await possibleDuplicateIds(db, plan) }, filtered: isFiltered(plan) };
 }
 
-/** The projects whose states an overlay needs: the drafted items' own, and where new items go. */
+/** The projects whose states an overlay needs: the drafted items' own, and where new items go. Each by its tool and key, in every connection that has one. */
 function overlayProjects(scope: OverlayScope): { system: Source; project: string }[] {
   const keys = new Map<string, { system: Source; project: string }>();
-  for (const item of scope.items) keys.set(`${item.source.system}|${item.source.project}`, { system: item.source.system, project: item.source.project });
+  const add = (system: Source, project: string) => keys.set(`${system}|${project}`, { system, project });
+  for (const item of scope.items) add(item.source.system, item.source.project);
   for (const draft of scope.drafts) {
-    if (draft.op.kind === "create") keys.set(`${draft.op.target.system}|${draft.op.target.project}`, { system: draft.op.target.system, project: draft.op.target.project });
+    if (draft.op.kind === "create") add(draft.op.target.system, draft.op.target.project);
   }
   return [...keys.values()];
 }
@@ -533,20 +539,29 @@ export async function overlayContext(db: Db, scope: OverlayScope) {
     db.select({ id: sprints.id, name: sprints.name }).from(sprints),
     projects.length > 0
       ? db
-          .selectDistinct({ system: workItems.source, project: workItems.project, type: workItems.type, state: workItems.state, status: workItems.status })
+          .selectDistinct({ system: workItems.source, connection: workItems.connection, project: workItems.project, type: workItems.type, state: workItems.state, status: workItems.status })
           .from(workItems)
           .where(or(...projects.map((p) => and(eq(workItems.source, p.system), eq(workItems.project, p.project)))))
       : [],
     projects.length > 0
       ? db
-          .select({ system: workItemTypes.source, project: workItemTypes.project, type: workItemTypes.name, kind: workItemTypes.kind })
+          .select({ system: workItemTypes.source, connection: workItemTypes.connection, project: workItemTypes.project, type: workItemTypes.name, kind: workItemTypes.kind })
           .from(workItemTypes)
           .where(or(...projects.map((p) => and(eq(workItemTypes.source, p.system), eq(workItemTypes.project, p.project)))))
       : [],
   ]);
   // First for the exact type, then for any type in the project unless the types disagree on it.
-  const exactKey = (t: DraftTarget, state: string) => `${t.system}|${t.project}|${t.type}|${state}`;
-  const projectKey = (t: DraftTarget, state: string) => `${t.system}|${t.project}|${state}`;
+  // Two connections of a tool can each have a project of one key, so each row counts for its own. A target
+  // that says no connection (a draft from before) is of the first of its tool's that has the project.
+  const first = new Map<string, string>();
+  for (const row of [...stateRows, ...typeRows]) {
+    const key = `${row.system}|${row.project}`;
+    const seen = first.get(key);
+    if (seen === undefined || byConnectionOrder(row.system, row.connection, seen) < 0) first.set(key, row.connection);
+  }
+  const connectionOf = (t: DraftTarget) => t.connection ?? first.get(`${t.system}|${t.project}`) ?? "";
+  const exactKey = (t: DraftTarget, state: string) => `${connectionOf(t)}|${t.project}|${t.type}|${state}`;
+  const projectKey = (t: DraftTarget, state: string) => `${connectionOf(t)}|${t.project}|${state}`;
   const exact = new Map<string, StatusCategory>();
   const inProject = new Map<string, StatusCategory | "conflict">();
   for (const row of stateRows) {
@@ -560,7 +575,7 @@ export async function overlayContext(db: Db, scope: OverlayScope) {
     const found = inProject.get(projectKey(target, state));
     return found === "conflict" ? undefined : found;
   };
-  const typeKey = (t: DraftTarget) => `${t.system}|${t.project}|${t.type}`;
+  const typeKey = (t: DraftTarget) => `${connectionOf(t)}|${t.project}|${t.type}`;
   const kinds = new Map(typeRows.map((row) => [typeKey(row), row.kind]));
   return {
     people: new Map<string, Person>(peopleRows.map((p) => [p.id, personById(p.id, p.name)])),

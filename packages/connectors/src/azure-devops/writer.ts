@@ -31,6 +31,8 @@ import { PARENT_LINK } from "./map";
 import { createAdoReader } from "./reader";
 
 export interface AdoWriterOptions {
+  /** The connection it writes to, by its name: an item it reads back says it in its id. */
+  connection: string;
   org: string;
   pat: string;
   /** Items outside these projects read as gone, as they do for the sync. */
@@ -95,6 +97,7 @@ export function createAdoWriter(options: AdoWriterOptions): ToolWriter {
   const limit = createLimiter(1);
 
   const reader = createAdoReader({
+    connection: options.connection,
     org,
     pat: options.pat,
     projects: options.projects,
@@ -350,6 +353,7 @@ export function createAdoWriter(options: AdoWriterOptions): ToolWriter {
 
   return {
     system: "azure-devops",
+    connection: options.connection,
 
     readItem: (externalId) => reader.readItem(externalId),
 

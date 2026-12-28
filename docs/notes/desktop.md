@@ -807,7 +807,8 @@ Still not done:
   still mine to look at.
 - ~~The field mapping at a first start.~~ Said the same day ("put the mapping on the settings
   page"): "The mapping at a first start", below.
-- **Notarizing**, which needs the paid program.
+- ~~Notarizing, which needs the paid program.~~ Done on 2026-12-28: "A disk image, signed and
+  notarized", below.
 - ~~Rule 5's two names.~~ Said the same day, after this was written: both are on the list
   ("Tauri's own packages"). The shell is still outside the repository, until I've looked at
   the window and the Rust packages have a license check.
@@ -1673,6 +1674,40 @@ over 8 seconds, from 4 seconds after the page opened.
   policy can be `once`, which would run it once at the next start). On a Mac that sleeps at
   night, 02:00 mostly won't happen. Mine to say whether it should catch up.
 - ~~The verdict.~~ In since 2026-12-04: "The verdict", above.
+
+## A disk image, signed and notarized
+
+2026-12-28, after "I want to create a dmg file for sluis". `pnpm desktop:app cask --dmg`
+(`apps/desktop/shell/disk-image.mjs`; README step 15 has the setup). Apple's two pages on
+notarizing load only as a title without a browser, so the tools' own manuals on the Mac were
+read (`man notarytool`, `man stapler`, `man codesign`), and the account's help pages:
+
+- **No Xcode needed**: `notarytool` and `stapler` are in Apple's command line tools.
+- **The certificate**: "Developer ID Application", made by the Account Holder from a request
+  Keychain Access writes; up to five.
+  <https://developer.apple.com/help/account/certificates/create-developer-id-certificates/>
+  The intermediary to choose is G2 Sub-CA: the previous one expires on 2027-02-01.
+  <https://developer.apple.com/help/account/certificates/replace-developer-id-certificates>
+  Apps signed before a certificate expires keep running; a revoked one stops them. Mine, made
+  this day, runs until 2028-01-27.
+- **What went wrong on the way**: added to the iCloud keychain it fails with -25294, "The
+  specified keychain could not be found"; it goes in login, where its private key is. Then it was
+  there and not valid, since without Xcode the G2 intermediate isn't on the Mac. Apple's
+  `DeveloperIDG2CA.cer`, checked against the Mac's own "Apple Root CA", made it valid.
+- **What Apple takes**: "works only with UDIF disk images, signed "flat" installer packages, and
+  zip files". A ticket goes in an app, a disk image or a package, not in a zip, so the app is sent
+  as a zip and stapled itself, before the update's archive and the disk image are made from it.
+- **`allow-jit` passes**: Node with that entitlement alone, the hardened runtime and a timestamp was
+  accepted at the first try, which was still open above. The app and the image each took minutes.
+- **The certificate's name is a person's**, so the build reads it from the Keychain, and it isn't in
+  the repository. Whoever has the app can read it there.
+- **`hdiutil create` says it's deprecated** on macOS 27, for `diskutil image create`; the older
+  systems a build may run on don't have that one, so it stays for now.
+
+**Tried**: a copy of the image marked as downloaded (`com.apple.quarantine`): `spctl` accepts it and
+the app in it as "Notarized Developer ID", both have their ticket, and the signed Node started the
+backend on an empty folder in 885 ms. **Not tried**: another Mac, and a copy signed ad hoc updating
+itself to a notarized one.
 
 ## Running it again
 

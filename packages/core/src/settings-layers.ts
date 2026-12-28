@@ -30,9 +30,10 @@ export interface SettingsProblem {
    * than a secret's name where one belongs; the file never holds a token itself. "renamed": the
    * setting has another id now. "twice": the id is in the file twice. "held": a restricted
    * setting's line was changed outside the app, and waits for my yes. "variable": it names a
-   * variable that has no value.
+   * variable that has no value. "moved": a connection's line is written as a line of its own,
+   * as it was before the list of connections (settings-file-shape.ts): still read.
    */
-  kind: "syntax" | "invalid" | "unknown" | "secret" | "renamed" | "twice" | "held" | "variable";
+  kind: "syntax" | "invalid" | "unknown" | "secret" | "renamed" | "moved" | "twice" | "held" | "variable";
   /** The id as the file has it. None when it's about the file as a whole. */
   id?: string;
   /** The line in settings.jsonc, counted from 1, when the file's reader knows it. */

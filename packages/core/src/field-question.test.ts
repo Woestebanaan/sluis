@@ -7,7 +7,7 @@ import { descriptionImprovementRequestSchema, descriptionImprovementResponseSche
 
 const asked: FieldQuestion = {
   field: "priority",
-  itemId: "jira:SHOP-14",
+  itemId: "jira:jira/SHOP-14",
   itemLabel: "SHOP-14",
   itemTitle: "Show the delivery date\non the cart page",
   question: 'Is "soon" before the release?',
@@ -23,7 +23,7 @@ describe("a question from a field's agent, in the sidebar", () => {
 
   it("is told to the model in one line: the field, the item, what was asked, the task and what's kept in mind", () => {
     expect(fieldQuestionNote(asked)).toBe(
-      `[About a question from Priority's agent (field priority) at item jira:SHOP-14 "Show the delivery date on the cart page": it asked the person "Is \\"soon\\" before the release?" Its task: "Suggest how urgent it is. Go by what it costs to wait." It keeps in mind: 1. "Outages are Critical." 2. "A typo is Low."]`,
+      `[About a question from Priority's agent (field priority) at item jira:jira/SHOP-14 "Show the delivery date on the cart page": it asked the person "Is \\"soon\\" before the release?" Its task: "Suggest how urgent it is. Go by what it costs to wait." It keeps in mind: 1. "Outages are Critical." 2. "A typo is Low."]`,
     );
     expect(fieldQuestionNote({ ...asked, entries: [] })).not.toContain("It keeps in mind");
     expect(fieldQuestionNote({ ...asked, task: "x".repeat(2_000) }).split("\n")).toHaveLength(1);
@@ -51,10 +51,10 @@ describe("a question from a field's agent, in the sidebar", () => {
 
 describe("what the chat agent hands a field", () => {
   it("is a field, an item and the value as text", () => {
-    expect(suggestFieldInputSchema.safeParse({ field: "priority", itemId: "jira:SHOP-14", value: "High", reason: "Customers can't pay." }).success).toBe(true);
+    expect(suggestFieldInputSchema.safeParse({ field: "priority", itemId: "jira:jira/SHOP-14", value: "High", reason: "Customers can't pay." }).success).toBe(true);
     expect(suggestFieldInputSchema.safeParse({ field: "title", itemId: "new:dft_1", value: "Show the delivery date" }).success).toBe(true);
-    expect(suggestFieldInputSchema.safeParse({ field: "priority", itemId: "jira:SHOP-14", value: "" }).success).toBe(false);
-    expect(suggestFieldInputSchema.safeParse({ field: "priority", itemId: "jira:SHOP-14", value: "High", apply: true }).success).toBe(false);
+    expect(suggestFieldInputSchema.safeParse({ field: "priority", itemId: "jira:jira/SHOP-14", value: "" }).success).toBe(false);
+    expect(suggestFieldInputSchema.safeParse({ field: "priority", itemId: "jira:jira/SHOP-14", value: "High", apply: true }).success).toBe(false);
   });
 
   it("is read from text as the field's check takes it: tags as a list, points as a number, the rest as said", () => {
@@ -69,7 +69,7 @@ describe("what the chat agent hands a field", () => {
   });
 
   it("comes back as a value to use, a text to open, or that the field has it already", () => {
-    const base = { field: "priority", itemId: "jira:SHOP-14", note: "Shown." };
+    const base = { field: "priority", itemId: "jira:jira/SHOP-14", note: "Shown." };
     expect(fieldSuggestionSchema.safeParse({ ...base, kind: "value", fields: { priority: 2 }, shown: "High", reason: "" }).success).toBe(true);
     expect(fieldSuggestionSchema.safeParse({ ...base, kind: "same", shown: "High", reason: "It fits." }).success).toBe(true);
     expect(fieldSuggestionSchema.safeParse({ ...base, field: "title", kind: "text", text: "Show the delivery date" }).success).toBe(true);

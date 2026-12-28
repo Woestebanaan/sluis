@@ -54,6 +54,11 @@ their id's hash, from a script that was not kept:
 | The exact search alone, one `ORDER BY vector <=> $1 LIMIT 15` (`EXPLAIN ANALYZE`) | 166 ms |
 | The whole search phase of `scanItem`, the embedding call a stand-in and no judge (12 runs) | 312–526 ms, median 475 |
 
+Since 2026-12-27 the lists are one for each connection of each tool (PLAN.md M40), so two sites
+of one tool don't crowd each other out. With one connection of each tool, as measured here, it's
+the same query with one read before it (`SELECT DISTINCT source, connection` over the open
+items). With more connections it's one more list each: not measured.
+
 About twice PostgreSQL's times, as PGlite runs PostgreSQL in WebAssembly on one thread; the
 process held 424 MB before and 494 MB after. The plan shows the vectors stored apart from their
 rows (TOAST: 1024 floats are 4 KB, past PostgreSQL's 2 KB): 294,000 buffers read for 20,047 rows.

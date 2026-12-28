@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createReplayFetch, loadFixtureFile } from "../fixtures";
 import type { FetchLike } from "../http";
 import { placementsForItem } from "../placements";
-import { kindOf, parseIssueRef, statusOf } from "./map";
+import { kindOf, parentOfUrl, parseIssueRef, statusOf } from "./map";
 import { createGithubReader, githubBoardId, parseProjectRef } from "./reader";
 
 const BASE = "https://api.github.com";
@@ -25,7 +25,7 @@ function setup(overrides: { mapping?: Partial<GithubMapping>; fetch?: FetchLike 
     sent.push({ url, method: init.method ?? "GET", headers: init.headers as Record<string, string> });
     return (overrides.fetch ?? replay)(url, init);
   };
-  const reader = createGithubReader({ token: "not-a-token", projects: [PROJECT], mapping: mappingWith(overrides.mapping), fetch, now: () => NOW, sleep: async () => {} });
+  const reader = createGithubReader({ connection: "github", token: "not-a-token", projects: [PROJECT], mapping: mappingWith(overrides.mapping), fetch, now: () => NOW, sleep: async () => {} });
   return { reader, sent, replay };
 }
 
@@ -100,8 +100,8 @@ describe("reading a Project whole", () => {
     expect(item.rankUnread).toBeUndefined();
     // Both assignees are people the sync knows; the first is the item's.
     expect(item.people).toEqual([
-      { id: "github-user:sam", name: "Sam Lee", githubLogin: "sam" },
-      { id: "github-user:robin", name: "robin", githubLogin: "robin" },
+      { id: "github-user:sam", name: "Sam Lee", account: "sam" },
+      { id: "github-user:robin", name: "robin", account: "robin" },
     ]);
   });
 
@@ -125,18 +125,14 @@ describe("reading a Project whole", () => {
     expect(stateOf("acme/web#1")).toEqual(["No Status", "todo"]);
   });
 
-  it("takes a kind from the issue's type, else from a label Mapping names, else a task", async () => {
-    // With nothing set, the label bug makes a bug: that's where Mapping's labels start.
+  it("takes a kind from the issue's type, else a task: its labels say nothing", async () => {
     const { reader } = setup();
     const items = byId(await all(reader.readItems(PROJECT, null)));
     const kindAndType = (id: string) => [the(items, id).workItem.kind, the(items, id).workItem.source.type];
     expect(kindAndType("acme/web#2")).toEqual(["bug", "Bug"]);
-    expect(kindAndType("acme/web#3")).toEqual(["bug", "Issue"]);
+    expect(the(items, "acme/web#3").workItem.labels).toContain("bug");
+    expect(kindAndType("acme/web#3")).toEqual(["task", "Issue"]);
     expect(kindAndType("acme/web#4")).toEqual(["task", "Issue"]);
-    // The labels are mine to say: with none under Mapping, a label says nothing, and a type still does.
-    const plain = byId(await all(setup({ mapping: { kindLabels: {} } }).reader.readItems(PROJECT, null)));
-    expect(the(plain, "acme/web#3").workItem.kind).toBe("task");
-    expect(the(plain, "acme/web#2").workItem.kind).toBe("bug");
   });
 
   it("knows a person by their public email when they show one, and writes a description's line ends one way", async () => {
@@ -189,6 +185,63 @@ describe("reading a Project whole", () => {
   });
 });
 
+/**
+ * An issue's parent. No issue of mine is a sub-issue yet, so the recorded answers have none: these
+ * put `parent_issue_url` into them by hand, in the two forms GitHub's API description allows
+ * (docs/notes/github-api.md).
+ */
+describe("an issue's parent", () => {
+  const withParents = (urls: Record<number, string>, more?: (url: string) => Response | undefined): FetchLike => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    return async (url, init) => {
+      const own = more?.(url);
+      if (own) return own;
+      const response = await replay(url, init);
+      if (!url.includes("/orgs/acme/projectsV2/1/items?")) return response;
+      const items = (await response.json()) as { content: { number: number; parent_issue_url?: string; repository?: { full_name: string } } }[];
+      for (const item of items) {
+        const parent = item.content.repository?.full_name === "acme/shop" ? urls[item.content.number] : undefined;
+        if (parent) item.content.parent_issue_url = parent;
+      }
+      return new Response(JSON.stringify(items), { status: 200, headers: response.headers });
+    };
+  };
+
+  it("is read from the issue when it names its parent's own address, with no request more", async () => {
+    const { reader, sent } = setup({ fetch: withParents({ 2: `${BASE}/repos/acme/web/issues/1` }) });
+    const items = byId(await all(reader.readItems(PROJECT, null)));
+    // A parent in another repository of the same owner: GitHub takes that.
+    expect(the(items, "acme/shop#2").workItem.parentId).toBe("gh:acme/web#1");
+    expect(the(items, "acme/shop#1").workItem.parentId).toBeUndefined();
+    expect(sent.filter((request) => request.url.endsWith("/parent"))).toEqual([]);
+  });
+
+  it("is asked for when the issue only says where to ask, once for each sub-issue", async () => {
+    const parent = (url: string) =>
+      url === `${BASE}/repos/acme/shop/issues/2/parent` ? new Response(JSON.stringify({ id: 9001, number: 1, repository_url: `${BASE}/repos/acme/shop` }), { status: 200, headers: { "content-type": "application/json" } }) : undefined;
+    const { reader, sent } = setup({ fetch: withParents({ 2: `${BASE}/repos/acme/shop/issues/2/parent` }, parent) });
+    const items = byId(await all(reader.readItems(PROJECT, null)));
+    expect(the(items, "acme/shop#2").workItem.parentId).toBe("gh:acme/shop#1");
+    expect(sent.filter((request) => request.url.endsWith("/parent")).map((request) => request.url)).toEqual([`${BASE}/repos/acme/shop/issues/2/parent`]);
+  });
+
+  it("stays unread when GitHub has no parent after all, or names it in a way this app doesn't know", async () => {
+    const gone = (url: string) => (url.endsWith("/parent") ? new Response(JSON.stringify({ message: "Not Found" }), { status: 404, headers: { "content-type": "application/json" } }) : undefined);
+    const { reader } = setup({ fetch: withParents({ 2: `${BASE}/repos/acme/shop/issues/2/parent`, 3: "https://example.com/somewhere/else" }, gone) });
+    const items = byId(await all(reader.readItems(PROJECT, null)));
+    expect(the(items, "acme/shop#2").workItem.parentId).toBeUndefined();
+    expect(the(items, "acme/shop#3").workItem.parentId).toBeUndefined();
+  });
+
+  it("reads the address two ways, and nothing from another site", () => {
+    expect(parentOfUrl(`${BASE}/repos/acme/shop/issues/12`)).toEqual({ id: "gh:acme/shop#12" });
+    expect(parentOfUrl(`${BASE}/repos/acme/shop/issues/15/parent`)).toEqual({ ask: true });
+    for (const not of [null, undefined, "", "https://github.com/acme/shop/issues/12", "https://evil.example/repos/acme/shop/issues/12", `${BASE}/repos/acme/shop/issues/12/comments`]) {
+      expect(parentOfUrl(not), String(not)).toBeUndefined();
+    }
+  });
+});
+
 describe("reading what changed", () => {
   it("asks the Project for what changed since the day before, and hands on what changed after the moment", async () => {
     const { reader, sent } = setup();
@@ -220,6 +273,25 @@ describe("one issue", () => {
     expect(found?.comments).toHaveLength(2);
     await expect(reader.readItem("acme/shop#99")).resolves.toBeNull();
     await expect(reader.readItem("SHOP-14")).resolves.toBeNull();
+  });
+
+  it("reads one item of a Project by its id there, as the writer does after a change, and null when the Project doesn't hold it", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const fetch: FetchLike = async (url, init) => {
+      const asked = /\/orgs\/acme\/projectsV2\/1\/items\/(\d+)\?fields%5B%5D=3$/.exec(url);
+      if (!asked) return replay(url, init);
+      const list = (await (await replay(`${BASE}/orgs/acme/projectsV2/1/items?per_page=100&fields%5B%5D=3`, init)).json()) as { id: number }[];
+      const item = list.find((candidate) => candidate.id === Number(asked[1]));
+      return new Response(JSON.stringify(item ?? { message: "Not Found" }), { status: item ? 200 : 404, headers: { "content-type": "application/json" } });
+    };
+    const { reader } = setup({ fetch });
+    const whole = the(byId(await all(reader.readItems(PROJECT, null))), "acme/shop#2");
+    const kept = whole.raw as { id: number };
+    const one = await reader.readProjectItem(PROJECT, kept.id);
+    // The same item as the sync reads it, but for its place in the list, which one item doesn't say.
+    expect(one?.workItem).toEqual({ ...whole.workItem, rank: undefined });
+    expect(one?.comments).toEqual(whole.comments);
+    await expect(reader.readProjectItem(PROJECT, 1)).resolves.toBeNull();
   });
 });
 
@@ -267,6 +339,17 @@ describe("the catalog", () => {
     ]);
   });
 
+  it("names the scope to tick when the token may not list the organization's issue types, and has the rest", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const fetch: FetchLike = async (url, init) => (url.endsWith("/orgs/acme/issue-types") ? new Response(JSON.stringify({ message: "Not Found" }), { status: 404 }) : replay(url, init));
+    const catalog = await setup({ fetch }).reader.readCatalog();
+    expect(catalog.errors).toHaveLength(1);
+    expect(catalog.errors[0]).toMatch(/^The issue types of acme\/1 couldn't be read: .*tick read:org and select Update token/);
+    expect(catalog.types.map((type) => type.name)).toEqual(["Issue"]);
+    expect(catalog.boards).toHaveLength(1);
+    expect(catalog.boardsComplete).toBe(true);
+  });
+
   it("puts each card in its Status option's column, and one without a Status in none", async () => {
     const { reader } = setup();
     const { boards } = await reader.readCatalog();
@@ -277,7 +360,7 @@ describe("the catalog", () => {
   });
 
   it("says a Project that can't be read, and leaves its board alone", async () => {
-    const reader = createGithubReader({ token: "not-a-token", projects: ["acme/2"], mapping: mappingWith(), fetch: createReplayFetch(fixture.exchanges, BASE), sleep: async () => {} });
+    const reader = createGithubReader({ connection: "github", token: "not-a-token", projects: ["acme/2"], mapping: mappingWith(), fetch: createReplayFetch(fixture.exchanges, BASE), sleep: async () => {} });
     const catalog = await reader.readCatalog();
     expect(catalog.boards).toEqual([]);
     expect(catalog.boardsComplete).toBe(false);
@@ -291,7 +374,7 @@ describe("counting, the token's owner, and what Mapping can offer", () => {
   });
 
   it("says whose token it is, by their email in lower case", async () => {
-    await expect(setup().reader.whoAmI()).resolves.toEqual({ id: "alex@example.com", name: "Alex Kim", githubLogin: "alex" });
+    await expect(setup().reader.whoAmI()).resolves.toEqual({ id: "alex@example.com", name: "Alex Kim", account: "alex" });
   });
 
   it("doesn't fail when GitHub won't say who the token is", async () => {
@@ -327,12 +410,10 @@ describe("the parts", () => {
   });
 
   it("names a kind by the type's own name when Mapping doesn't", () => {
-    const mapping = mappingWith({ kinds: { Incident: "bug" }, kindLabels: { epic: "epic" } });
-    expect(["Bug", "Feature", "Epic", "Story", "Task", "Incident", "Question"].map((type) => kindOf(type, [], mapping))).toEqual(["bug", "feature", "epic", "story", "task", "bug", "task"]);
-    // A type wins over a label, and the first label Mapping knows wins among labels.
-    expect(kindOf("Task", ["epic"], mapping)).toBe("task");
-    expect(kindOf(undefined, ["later", "epic"], mapping)).toBe("epic");
-    expect(kindOf(undefined, ["later"], mapping)).toBe("task");
+    const mapping = mappingWith({ kinds: { Incident: "bug" } });
+    expect(["Bug", "Feature", "Epic", "Story", "Task", "Incident", "Question"].map((type) => kindOf(type, mapping))).toEqual(["bug", "feature", "epic", "story", "task", "bug", "task"]);
+    // No type at all.
+    expect(kindOf(undefined, mapping)).toBe("task");
   });
 
   it("reads what a state means", () => {

@@ -33,7 +33,7 @@ describe("a draft item's id", () => {
     const target = { system: "jira", project: "SHOP", type: "Story" } as const;
     expect(withNewItemId({ kind: "create", target, fields: { title: "x" } }, "dft_42")).toEqual({ kind: "create", tempId: "new:dft_42", target, fields: { title: "x" } });
     expect(withNewItemId({ kind: "create", tempId: "new:1", target, fields: { title: "x" } }, "dft_43")).toMatchObject({ tempId: "new:dft_43" });
-    const update: DraftOp = { kind: "update", itemId: "jira:SHOP-14", fields: { title: "x" } };
+    const update: DraftOp = { kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "x" } };
     expect(withNewItemId(update, "dft_44")).toBe(update);
   });
 
@@ -78,18 +78,18 @@ describe("createDraftFor", () => {
 
 describe("draftItemDetail", () => {
   it("is the item as drafted, with its draft mark, under its parent as the tool has it", () => {
-    const made = draft(create("new:1", { parentId: "jira:SHOP-1", description: "Cards saved for next time", points: 3 }));
-    const parts = draftItemDetail(made, synced(["jira:SHOP-1"]));
+    const made = draft(create("new:1", { parentId: "jira:jira/SHOP-1", description: "Cards saved for next time", points: 3 }));
+    const parts = draftItemDetail(made, synced(["jira:jira/SHOP-1"]));
     expect(parts.item).toMatchObject({
       id: "new:1",
       title: "Item new:1",
       description: "Cards saved for next time",
-      parentId: "jira:SHOP-1",
+      parentId: "jira:jira/SHOP-1",
       estimate: { points: 3 },
       source: { system: "jira", project: "SHOP", type: "Story" },
       draft: { isNew: true, draftIds: [made.id] },
     });
-    expect(parts.linked).toEqual([expect.objectContaining({ id: "jira:SHOP-1", title: "Checkout redesign" })]);
+    expect(parts.linked).toEqual([expect.objectContaining({ id: "jira:jira/SHOP-1", title: "Checkout redesign" })]);
     expect(parts.linked[0]?.description).toBeUndefined();
     expect(parts.items.get("new:1")?.title).toBe("Item new:1");
   });
@@ -110,7 +110,7 @@ describe("draftItemDetail", () => {
   });
 
   it("refuses a draft that doesn't create an item", () => {
-    const update = draft({ kind: "update", itemId: "jira:SHOP-14", fields: { title: "x" } });
+    const update = draft({ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "x" } });
     expect(() => draftItemDetail(update, new Map())).toThrow(/isn't a create draft/);
   });
 });

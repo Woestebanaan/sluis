@@ -75,7 +75,7 @@ describe("a draft's tags against the item as it is now", () => {
 
 describe("tag colors across boards", () => {
   const board = (name: string, tagColors: { tag: string; background: string; text?: string }[], project = "Phoenix"): BoardSnapshot => ({
-    id: `ado:${name}`,
+    id: `ado:azureDevOps/${name}`,
     source: "azure-devops",
     name,
     config: { tool: "azure-devops", project, team: name, backlog: "Stories", columns: [], fields: { column: "c" }, tagColors },

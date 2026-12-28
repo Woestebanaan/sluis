@@ -1,6 +1,6 @@
 /** What the two pretend tools do differently (fake-tool.ts's table), where the applier's tests don't reach. */
 import { describe, expect, it } from "vitest";
-import { SOURCE_PREFIX, type Relation, type WorkflowState, type WorkItem } from "@planner/core";
+import { SOURCE_SLOT, toolId, type Relation, type WorkflowState, type WorkItem } from "@planner/core";
 import { createFakeTool, type PretendSystem } from "./fake-tool";
 
 const STATES: Record<string, WorkflowState[]> = {
@@ -18,7 +18,7 @@ const STATES: Record<string, WorkflowState[]> = {
 const KEY: Record<PretendSystem, (number: number) => string> = { jira: (number) => `SHOP-${number}`, "azure-devops": String };
 
 function setup(system: PretendSystem) {
-  const id = (number: number) => `${SOURCE_PREFIX[system]}:${KEY[system](number)}`;
+  const id = (number: number) => toolId(system, SOURCE_SLOT[system], KEY[system](number));
   const item = (number: number): WorkItem => ({
     id: id(number),
     kind: "story",

@@ -48,6 +48,15 @@ Each answered for an issue that has none:
 GraphQL has all of them on `Issue` in one read: `parent`, `subIssues`, `blockedBy`, `blocking`,
 `relatesTo`, `duplicateOf`, `issueType`, `status`, `issueFieldValues`, `projectItems`.
 
+What GitHub holds a parent to, read on 2026-12-24 in its docs
+([Adding sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues),
+from the page's source in `github/docs`): "You can add up to 100 sub-issues per parent issue and
+create up to eight levels of nested sub-issues", and a sub-issue can be an issue of another
+repository. Nothing there ties a parent to an issue's type. That's GitHub's line in
+`PARENT_RULES` (`packages/core/src/tree.ts`). "Eight levels" is read as eight levels of
+sub-issues under the top issue, the wider of the two readings, so the app refuses nothing GitHub
+would take; whether GitHub counts the top issue as one of the eight isn't tried.
+
 ## Comments
 
 `GET /repos/{owner}/{repo}/issues/comments?sort=updated&since=…` lists a whole repository's
@@ -282,7 +291,7 @@ On 2026-12-19, with the reader wired to the settings (PLAN.md M34, Reading):
   number), the token saved as the secret `github.read` in a database in memory, the worker's
   readers built from those, then the first sync of changes, the look, a full sync, the board's
   placements and a second sync of changes. 94 issues, 8 of them bugs by their label and 86
-  tasks, 35 comments on 16 issues, one board of three columns with all 94 cards placed, the
+  tasks (all 94 are tasks since 2026-12-25: a label says nothing), 35 comments on 16 issues, one board of three columns with all 94 cards placed, the
   token's owner found as me. Requests: 20 for the first read (3.4 s), 6 for the look, 23 for
   the full sync, 5 for a read with nothing new. That last one is 5 and not 2 because the
   sync's cursor overlaps by a minute: the issues that changed within the minute before the
@@ -315,7 +324,9 @@ Read in GitHub's pages on 2026-12-20, not tried:
 - **A classic token needs `read:project`**, "read only access to user and organization projects"
   ([scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps)).
   `GET /orgs/{org}/issue-types`, which the reader asks too, needs `read:org`
-  ([issue types](https://docs.github.com/en/rest/orgs/issue-types)). Private repositories need
+  ([issue types](https://docs.github.com/en/rest/orgs/issue-types)): seen on 2026-12-25, a token that
+  reads the Project gets a 404 "Not Found" there, and one with `read:org` the list, whose
+  `X-Accepted-OAuth-Scopes` says `admin:org, read:org, write:org`. Private repositories need
   `repo`, which can write as well; there's no smaller scope.
 - An organization can refuse classic tokens (403), and one with SAML single sign-on wants the token
   authorized for it.
@@ -332,6 +343,54 @@ Read in GitHub's pages on 2026-12-20, not tried:
 - A list asked again with `If-None-Match` and its `ETag` answers 304. **Whether a 304 counts
   against the limit isn't settled here**: the counts `GET /rate_limit` gave didn't follow the
   requests made, so they can't tell. GitHub's docs say it doesn't count.
+
+## The calls a change makes
+
+Read on 2026-12-25 in GitHub's own description of its REST API
+([`github/rest-api-description`](https://github.com/github/rest-api-description), the file
+`descriptions/api.github.com/api.github.com.json`, version 1.1.4), for the writer
+(`packages/connectors/src/github/writer.ts`). **None of these was sent to GitHub yet**: the
+writer's tests answer them from a pretend GitHub, so what follows is what the description says
+and not what was seen.
+
+| Change | Call | Body |
+|---|---|---|
+| Title, description, labels, assignees, type | `PATCH /repos/{owner}/{repo}/issues/{n}` | `title`, `body`, `labels` and `assignees` (each the whole list: it replaces what's there, `[]` clears), `type` (the type's name, `null` for none) |
+| Status | `PATCH /orgs/{org}/projectsV2/{number}/items/{item_id}`, or `/users/{username}/…` | `{ "fields": [{ "id": <the field's id>, "value": <the option's id> }] }`; `value: null` clears it. 200, or 422 |
+| Parent | `POST /repos/{owner}/{repo}/issues/{parent's n}/sub_issues` | `{ "sub_issue_id": <the issue's id, not its number>, "replace_parent": true }`. 201 |
+| No parent | `DELETE /repos/{owner}/{repo}/issues/{parent's n}/sub_issue` | `{ "sub_issue_id": <the issue's id> }` |
+| Comment | `POST /repos/{owner}/{repo}/issues/{n}/comments` | `{ "body" }`, Markdown. 201, the comment |
+| New issue | `POST /repos/{owner}/{repo}/issues` | `title`, and `body`, `labels`, `assignees`, `type`, `parent_issue_id` (the parent's id, not its number). 201, the issue |
+| Into the Project | `POST …/projectsV2/{number}/items` | `{ "type": "Issue", "id": <the issue's id> }`. 201, the item |
+| One item, read back | `GET …/projectsV2/{number}/items/{item_id}?fields[]=<id>` | The item as the list has it |
+
+What the description says beside the shapes:
+
+- **A type is dropped without a word** when the token's account can't set one: "Only users with
+  push access can set the type for issues. If the type is provided but the user doesn't have
+  permission, it is silently dropped." The same is said of labels and assignees. So the writer
+  reads the issue back after a change, and the app shows what GitHub kept.
+- **A parent's owner**: "The sub-issue must belong to the same repository owner as the parent
+  issue". Another repository of that owner is fine. The writer refuses another owner's before
+  it sends anything.
+- **`parent_issue_url`** on an issue is "URL to get the parent issue of this issue, if it is a
+  sub-issue", a string or null, with no example. That reads two ways: the parent's own address
+  (`…/repos/acme/shop/issues/12`) or the call that answers with it (`…/issues/15/parent`). The
+  reader takes both: the first names the parent with no request, the second costs one request
+  for each sub-issue. My issues have no parent, and the key is left out of them altogether, in
+  the issues' list and in a Project's items. **Whether a sub-issue in a Project's item carries
+  it is the first thing to see**: if it doesn't, a parent set from the app won't show after the
+  next read, and the reader has to ask another way (`sub_issues_summary` says which issues have
+  sub-issues, and `GET …/issues/{n}/sub_issues` lists them).
+- **Assignees** go in one edit of the issue as the whole list, the new first one and then the
+  others, where the plan had GitHub's add and remove (`POST` and `DELETE …/assignees`): one
+  call can't land half, and add puts a name at the end, where it wouldn't show as the first.
+  Whether GitHub keeps the order it's sent is not seen.
+- **Which token**: the description doesn't list a classic token's scopes. GitHub's docs give
+  `project` for changing a Project and `repo` (or `public_repo`) for changing issues; the
+  token's help on the settings page says those. Not tried.
+- **Not there in REST**: a card's place in its column (GraphQL's
+  `updateProjectV2ItemPosition`), a delete, and an upload. The writer refuses each in words.
 
 ## Not seen, because my issues have none
 

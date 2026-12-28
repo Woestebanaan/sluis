@@ -6,14 +6,11 @@
 import { z } from "zod";
 import { SOURCE_LABELS } from "./board";
 import { sourceSchema, type Source } from "./schemas";
+import { byTool, TOOLS } from "./tools";
 import type { BoardSnapshot } from "./sync";
 
 /** What the tool calls them: "Tags" in Azure DevOps, "Labels" in Jira and GitHub. */
-export const LABELS_WORD: Record<Source, { one: string; many: string }> = {
-  "azure-devops": { one: "tag", many: "tags" },
-  jira: { one: "label", many: "labels" },
-  github: { one: "label", many: "labels" },
-};
+export const LABELS_WORD: Record<Source, { one: string; many: string }> = byTool((tool) => tool.words.label);
 
 /** "Tags" or "Labels" for items of these tools; "Tags" where both mix, or when none is known. */
 export function labelsHeading(systems: readonly Source[]): string {
@@ -22,8 +19,6 @@ export function labelsHeading(systems: readonly Source[]): string {
 
 /** Azure DevOps: at most this many characters in one tag. */
 const ADO_TAG_LENGTH = 400;
-/** The most of them a tool takes on one item, where it has a limit. */
-const MOST_ON_ONE_ITEM: Record<Source, number | undefined> = { "azure-devops": 100, jira: undefined, github: undefined };
 
 /** Why the tool won't take this tag, in plain words; null when it will. */
 export function labelProblem(system: Source, label: string): string | null {
@@ -57,7 +52,7 @@ export function labelWarning(system: Source, label: string): string | null {
 /** Why the tool won't take this list of tags on one item; empty when it will. Each problem once. */
 export function labelsProblems(system: Source, labels: readonly string[]): string[] {
   const problems = labels.flatMap((label) => labelProblem(system, label) ?? []);
-  const most = MOST_ON_ONE_ITEM[system];
+  const most = TOOLS[system].labels.mostOnOneItem;
   if (most !== undefined && labels.length > most) {
     problems.push(`${SOURCE_LABELS[system]} takes at most ${most} ${LABELS_WORD[system].many} on one item; this has ${labels.length}.`);
   }

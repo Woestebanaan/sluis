@@ -27,7 +27,7 @@
  * Nothing here changes Jira or Azure DevOps: what follows is building and reading (CLAUDE.md,
  * hard rule 1). One thing at a time, in the order the changes came.
  */
-import { jobSchedulesOf, type SettingEffect, type SettingId } from "@planner/core";
+import { jobSchedulesOf, sameValue, sitesOf, type SettingEffect } from "@planner/core";
 import { forgetFound, notifyEvent, readFoundSettings, safeErrorText, type Db } from "@planner/db";
 import type { SettingsStore } from "@planner/settings";
 import { log } from "@planner/telemetry";
@@ -60,8 +60,6 @@ export interface SettingsFollowing {
 /** The settings whose change is tried at once by a run of the embeddings job: the model it asks, and whether it runs at all. */
 const forEmbeddings = (id: string): boolean => id.startsWith("ai.duplicates.embeddings") || id === "ai.duplicates.enabled";
 
-/** The settings whose change makes what was found in a tool something found elsewhere. */
-const SITE = { "connections.jira.address": "jira", "connections.azureDevOps.organization": "azure-devops" } as const satisfies Partial<Record<SettingId, string>>;
 
 export async function followSettings(deps: SettingsFollowDeps): Promise<SettingsFollowing> {
   const { db, store } = deps;
@@ -101,11 +99,16 @@ export async function followSettings(deps: SettingsFollowDeps): Promise<Settings
   // What was found in the tools before this start is the layer under the file from the first moment.
   await refound();
 
+  /** Where each connection is, by its name, as last seen. */
+  let sites = sitesOf(store.state().values);
   const stop = store.onChange(({ ids, follows }) => {
     const read = !fromWorker;
+    // With another site in a connection's place, what was found in that connection was found elsewhere.
+    const next = sitesOf(store.state().values);
+    const moved = [...new Set([...Object.keys(sites), ...Object.keys(next)])].filter((name) => !sameValue(sites[name], next[name]));
+    sites = next;
     void inTurn(async () => {
-      const moved = (Object.keys(SITE) as (keyof typeof SITE)[]).filter((id) => ids.includes(id));
-      for (const id of moved) await forgetFound(db, SITE[id], now());
+      for (const connection of moved) await forgetFound(db, connection, now());
       if (moved.length > 0) await refound();
       await follow(follows, { read, embeddings: ids.some(forEmbeddings) });
       await notifyEvent(db, { type: "settings.changed" }).catch(warn("Couldn't announce the new settings"));

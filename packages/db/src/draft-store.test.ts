@@ -13,7 +13,7 @@ import {
 import { readDrafts } from "./drafts";
 import { drafts } from "./schema";
 import { seedSampleData } from "./seed";
-import { upsertSyncedItems } from "./sync";
+import { saveSyncState, saveTypes, upsertSyncedItems } from "./sync";
 import { createTestDb } from "./test-support";
 import { readBoard } from "./board";
 
@@ -36,7 +36,7 @@ afterEach(async () => {
   await connection.close();
 });
 
-const shop14 = sampleItems.find((item) => item.id === "jira:SHOP-14")!;
+const shop14 = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!;
 
 async function draftTitle(title: string, author: "me" | "agent" = "me", batchId?: string) {
   const saved = await saveDrafts(db(), { author, drafts: [{ op: { kind: "update", itemId: shop14.id, fields: { title } }, reason: "Clearer." }], ...(batchId ? { batchId } : {}) }, clock);
@@ -56,7 +56,7 @@ describe("saveDrafts", () => {
         summary: "Tidy SHOP-14",
         drafts: [
           { op: { kind: "update", itemId: shop14.id, fields: { title: "Delivery date in the cart" } }, reason: " Shorter. " },
-          { op: { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Stored cards", parentId: "jira:SHOP-1" } } },
+          { op: { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Stored cards", parentId: "jira:jira/SHOP-1" } } },
         ],
       },
       clock,
@@ -69,6 +69,31 @@ describe("saveDrafts", () => {
     // The new item goes by its own draft's id.
     expect(saved.drafts[1]?.op).toMatchObject({ kind: "create", tempId: `new:${saved.drafts[1]!.id}` });
     expect((await listDrafts(db())).drafts.length).toBe(2);
+  });
+
+  it("lets GitHub issues go under each other whatever their labels, and refuses a loop that waiting drafts would make", async () => {
+    const { parentId: _none, ...own } = shop14;
+    const issue = (n: number, labels: string[]): WorkItem => ({
+      ...own,
+      id: `gh:acme/shop#${n}`,
+      kind: "task",
+      labels,
+      source: { system: "github", project: "acme/1", externalId: `acme/shop#${n}`, url: `https://github.com/acme/shop/issues/${n}`, type: "Issue", state: "Todo", revision: "2026-12-19T10:00:00.000Z" },
+    });
+    await upsertSyncedItems(db(), [issue(1, ["bug"]), issue(2, ["enhancement"]), issue(3, [])].map(synced), clock.now(), "poll");
+    const under = (n: number, parent: number | null) =>
+      saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "update", itemId: `gh:acme/shop#${n}`, fields: { parentId: parent === null ? null : `gh:acme/shop#${parent}` } } }] }, clock);
+
+    // 3 under 2, and 2 under 1: only drafts say so.
+    expect(await under(3, 2)).toMatchObject({ ok: true });
+    expect(await under(2, 1)).toMatchObject({ ok: true });
+    expect(await under(1, 3)).toEqual({
+      ok: false,
+      problems: [{ index: 0, message: "acme/shop#3 is under this item already, or a draft that waits puts it there, so it can't be its parent." }],
+    });
+    // The newest draft of an item counts: with 2 out from under 1 again, 1 can go under 3.
+    expect(await under(2, null)).toMatchObject({ ok: true });
+    expect(await under(1, 3)).toMatchObject({ ok: true });
   });
 
   it("takes a draft for an item of any tool, a GitHub issue too (PLAN.md M34)", async () => {
@@ -133,6 +158,36 @@ describe("saveDrafts", () => {
   });
 });
 
+describe("a new item's connection (M40)", () => {
+  const create = (target: { project: string; connection?: string }) => ({ kind: "create" as const, tempId: "new:1", target: { system: "jira" as const, type: "Story", ...target }, fields: { title: "x" } });
+  const targetOf = (saved: Awaited<ReturnType<typeof saveDrafts>>) => (saved.ok && saved.drafts[0]?.op.kind === "create" ? saved.drafts[0].op.target : saved);
+  /** A second Jira site, with one project of its own and one whose key the first has too. */
+  const withWork = async () => {
+    for (const project of ["OPS", "SHOP"]) {
+      await saveSyncState(db(), { source: "jira", connection: "work" }, project, { lastPollAt: new Date("2026-11-08T11:00:00Z") });
+      await saveTypes(db(), "work", [{ source: "jira", project, name: "Story", kind: "story", states: [{ name: "To Do", category: "todo" }] }]);
+    }
+  };
+
+  it("is written into its target where one connection of its tool has that project", async () => {
+    await withWork();
+    expect(targetOf(await saveDrafts(db(), { author: "agent", drafts: [{ op: create({ project: "OPS" }) }] }, clock))).toEqual({ system: "jira", project: "OPS", type: "Story", connection: "work" });
+  });
+
+  it("has to be said where two connections have a project of that key, and is kept as said", async () => {
+    await withWork();
+    const unsaid = await saveDrafts(db(), { author: "agent", drafts: [{ op: create({ project: "SHOP" }) }] }, clock);
+    expect(unsaid).toEqual({ ok: false, problems: [{ index: 0, message: expect.stringMatching(/each have a Jira project "SHOP"\. Say which connection the new item goes to, in its target\.$/) }] });
+    expect(targetOf(await saveDrafts(db(), { author: "agent", drafts: [{ op: create({ project: "SHOP", connection: "work" }) }] }, clock))).toMatchObject({ project: "SHOP", connection: "work" });
+    expect(targetOf(await saveDrafts(db(), { author: "agent", drafts: [{ op: create({ project: "SHOP", connection: "jira" }) }] }, clock))).toMatchObject({ project: "SHOP", connection: "jira" });
+  });
+
+  it("takes an item named the short way as the one its connection holds", async () => {
+    const saved = await saveDrafts(db(), { author: "agent", drafts: [{ op: { kind: "update", itemId: "jira:SHOP-14", fields: { title: "Clearer" } } }] }, clock);
+    expect(saved.ok && saved.drafts[0]?.op).toMatchObject({ itemId: "jira:jira/SHOP-14" });
+  });
+});
+
 describe("listDrafts", () => {
   it("lists drafts that wait, with their words and items", async () => {
     await draftTitle("Delivery date in the cart");
@@ -155,7 +210,7 @@ describe("editDraft", () => {
     expect(edited).toMatchObject({ ok: true, value: { reason: "Started.", op: { fields: { title: "Better", state: "In Progress" } } } });
 
     expect(await editDraft(db(), id, { op: { kind: "update", itemId: shop14.id, fields: { state: "Shipped" } } })).toMatchObject({ ok: false, status: 400 });
-    expect(await editDraft(db(), id, { op: { kind: "update", itemId: "jira:SHOP-15", fields: { title: "x" } } })).toMatchObject({
+    expect(await editDraft(db(), id, { op: { kind: "update", itemId: "jira:jira/SHOP-15", fields: { title: "x" } } })).toMatchObject({
       ok: false,
       error: "An edit can't move a draft to another item. Discard it and make a new one.",
     });

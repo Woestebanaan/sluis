@@ -6,6 +6,7 @@ import { dayText, END_DATE_LABELS } from "../dates";
 import { displayId, displayIdOf, PRIORITY_LABELS, SOURCE_LABELS, STATE_WORD } from "../board";
 import { systemOfItemId, type Draft, type DraftOp, type DraftTarget, type EditableFields, type Person, type Relation, type Source, type SprintRef, type WorkItem } from "../schemas";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
+import { TOOLS } from "../tools";
 import { listWords } from "../words";
 
 export interface CopyContext {
@@ -14,9 +15,6 @@ export interface CopyContext {
   people?: ReadonlyMap<string, Person>;
   sprints?: ReadonlyMap<string, SprintRef>;
 }
-
-const NEW_ITEM_NAMES: Record<Source, string> = { jira: "issue", "azure-devops": "work item", github: "issue" };
-const LINK_WORD: Record<Source, string> = { jira: "a remote link", "azure-devops": "a hyperlink", github: "a link" };
 
 /** "SHOP-14" or "#1207" from an item id. Anything else, such as a URL or a draft's temp id, as it is. */
 const shortId = displayIdOf;
@@ -70,12 +68,12 @@ class Phrases {
   }
 
   addLink(relation: Relation, system: Source): string {
-    const what = relation.type === "link" ? LINK_WORD[system] : `a "${relation.type}" link`;
+    const what = relation.type === "link" ? TOOLS[system].words.addressLink : `a "${relation.type}" link`;
     return this.withComment(`add ${what} to ${this.linkTarget(relation.to)}`, relation);
   }
 
   removeLink(relation: Relation, system: Source): string {
-    const what = relation.type === "link" ? LINK_WORD[system].replace(/^a /, "the ") : `the "${relation.type}" link`;
+    const what = relation.type === "link" ? TOOLS[system].words.addressLink.replace(/^a /, "the ") : `the "${relation.type}" link`;
     return `remove ${what} to ${this.linkTarget(relation.to)}`;
   }
 
@@ -136,7 +134,7 @@ function itemOf({ op }: Draft): string {
 }
 
 function newItemLine(op: Extract<DraftOp, { kind: "create" }>, target: DraftTarget, phrases: Phrases): string {
-  const head = `New ${NEW_ITEM_NAMES[target.system]} in ${target.project}`;
+  const head = `New ${TOOLS[target.system].words.item} in ${target.project}`;
   const { title, parentId, ...rest } = op.fields;
   const details = phrases.fields(rest, target.system);
   const parent = parentId ? `, parent ${shortId(parentId)}` : "";

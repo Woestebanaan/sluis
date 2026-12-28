@@ -15,6 +15,7 @@
  * (drafts/validate.ts) comes after this one, where the database is
  * (packages/db/src/field-presses.ts).
  */
+import { ITEM_ID_EXAMPLES, ITEM_ID_EXAMPLES_OR, acrossConnections, connectionOfItem, connectionOfId, projectOfItem, projectIn } from "./ids";
 import { z } from "zod";
 import { compactItemSchema, type CompactItem } from "./agent";
 import { ALL_TOOLS, displayId, KIND_LABELS, PRIORITY_LABELS, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD } from "./board";
@@ -25,7 +26,7 @@ import { FIELD_AGENTS, fieldAgentPressSchema, fieldMemoryPrompt, fieldNameSchema
 import { labelsProblems, LABELS_WORD, tagMeaning, type TagInUse } from "./labels";
 import { draftTargetSchema, editableFieldsSchema, kindSchema, type EditableFields, type Priority, type WorkItem } from "./schemas";
 import type { Meta } from "./sync";
-import { allowedParentKinds, describeAllowedParents } from "./tree";
+import { allowedParentKinds, describeAllowedParents, type HierarchyOptions } from "./tree";
 
 /** The fields whose agent suggests a value: every one but the two it writes. */
 export type SuggestedField = Exclude<FieldName, "title" | "description">;
@@ -76,17 +77,19 @@ const statesOf = (facts: SuggestionFacts, type: string) => (typesOf(facts).find(
 
 const peopleOf = ({ item, meta }: SuggestionFacts) => meta.people.filter((person) => person.tools.includes(item.source.system));
 
-/** Sprints of the item's tool, and for Azure DevOps of its project: the ones that run or are still to come, and its own. */
-const sprintsOf = ({ item, meta }: SuggestionFacts) =>
-  meta.sprints.filter(
+/** Sprints of the item's tool and its connection of it (PLAN.md M40), and for Azure DevOps of its project: the ones that run or are still to come, and its own. */
+const sprintsOf = ({ item, meta }: SuggestionFacts) => {
+  const connection = connectionOfItem(item) ?? projectOfItem(meta.projects, item)?.connection;
+  return meta.sprints.filter(
     (sprint) =>
       sprintIsFor(sprint, item.source.system, item.source.project) &&
+      (connection === undefined || (connectionOfId(sprint.id) ?? connection) === connection) &&
       (sprint.state !== "closed" || sprint.id === item.sprint?.id),
   );
+};
 
-const hierarchyOf = ({ meta }: SuggestionFacts) => ({
-  hasFeatures: (system: WorkItem["source"]["system"], project: string) =>
-    (meta.projects.find((one) => one.source === system && one.key === project)?.types ?? []).some((type) => type.kind === "feature"),
+const hierarchyOf = ({ meta }: SuggestionFacts): HierarchyOptions => ({
+  hasFeatures: (of) => (projectIn(meta.projects, of)?.types ?? []).some((type) => type.kind === "feature"),
 });
 
 /** The tags in use where the item is, by name: its own project's first. */
@@ -349,8 +352,9 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
       if (allowed.length === 0) return refused(`${rule}, so it has no parent to suggest.`);
       if (text === item.id) return refused("An item can't be its own parent.");
       const parent = facts.parent;
-      if (!parent || parent.status === "removed") return refused(`There's no item ${text}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.`);
+      if (!parent || parent.status === "removed") return refused(`There's no item ${text}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.`);
       if (parent.source.system !== item.source.system) return refused(`A parent has to be in the same tool: ${displayId(parent)} is in ${SOURCE_LABELS[parent.source.system]}, and this item in ${tool}.`);
+      if (acrossConnections(item.id, parent.id)) return refused(`A parent has to be in the item's own connection of ${tool}: ${displayId(parent)} is in another one.`);
       if (!allowed.includes(parent.kind)) return refused(`${displayId(parent)} is ${KIND_LABELS[parent.kind]}. ${rule}.`);
       return { ok: true, fields: { parentId: parent.id }, shown: `${displayId(parent)} ${parent.title}`, same: item.parentId === parent.id };
     }
@@ -475,7 +479,7 @@ function takesWords(takes: FieldTakes): string {
     case "day":
       return "a day, as year-month-day (2026-11-19).";
     case "item":
-      return takes.kinds.length > 0 ? `the id of another item, one that is ${takes.kinds.map((kind) => KIND_LABELS[kind]).join(" or ")}, as the tools give it (jira:SHOP-14, ado:1207, gh:acme/shop#12).` : "nothing: an item of this kind stays at the top. Say that you have nothing to suggest.";
+      return takes.kinds.length > 0 ? `the id of another item, one that is ${takes.kinds.map((kind) => KIND_LABELS[kind]).join(" or ")}, as the tools give it (${ITEM_ID_EXAMPLES}).` : "nothing: an item of this kind stays at the top. Say that you have nothing to suggest.";
   }
 }
 

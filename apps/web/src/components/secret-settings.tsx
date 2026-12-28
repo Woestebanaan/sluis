@@ -22,7 +22,7 @@
  * brings the address `secret=`: that secret's Add opens with the cursor in its value, or New
  * secret with its name filled in when the table hasn't the name.
  */
-import { SECRET_USE_WORDS, secretNameSchema, secretReference, SETTINGS, type SecretsView, type SecretUse, type SecretView, type SettingId } from "@planner/core";
+import { SECRET_USE_WORDS, secretNameSchema, secretReference, settingSection, type SecretsView, type SecretUse, type SecretView, type SettingId } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -41,7 +41,7 @@ import { api } from "@/lib/api";
 import { dateTime, dayDate, dayKey, errorMessage, shortDay } from "@/lib/format";
 import { queryKeys, useSecrets, useSettings } from "@/lib/queries";
 import { secretsToMind, soonWords, type SecretToMind } from "@/lib/secret-rows";
-import { valuesOf } from "@/lib/setting-rows";
+import { isOfNoConnection, valuesOf } from "@/lib/setting-rows";
 import { sectionOf, settingsSearch } from "@/lib/settings-sections";
 
 export const NO_KEY = "Can't be saved here: sluis has no key to seal it with. Start sluis again.";
@@ -156,6 +156,7 @@ const COLUMNS = 6;
  */
 function SecretRows({ secret, canSave, mind, asked, onAsked }: { secret: SecretView; canSave: SecretsView["canSave"]; mind: SecretToMind | undefined; asked: boolean; onAsked: () => void }) {
   const show = useShowSecrets();
+  const settings = useSettings().data;
   const [mode, setMode] = useState<"shown" | "typing" | "removing">("shown");
   const [text, setText] = useState("");
   // The day that goes with a value I'm typing: the one it has, until I pick another.
@@ -226,7 +227,7 @@ function SecretRows({ secret, canSave, mind, asked, onAsked }: { secret: SecretV
             <ul aria-label={`Settings that use ${secret.name}`} className="flex flex-col gap-0.5">
               {secret.usedBy.map((by) => (
                 <li key={`${by.id} ${by.title}`}>
-                  {Object.hasOwn(SETTINGS, by.id) ? (
+                  {settingSection(by.id) !== undefined && !isOfNoConnection(by.id, settings) ? (
                     <Link
                       to="/settings"
                       search={settingsSearch(sectionOf(by.id as SettingId), by.id as SettingId)}

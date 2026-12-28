@@ -172,9 +172,12 @@ env; and `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls
 - Validate with zod at every boundary: HTTP input, connector responses, LLM output, env vars.
 - `packages/core` takes everything as arguments (including the current time) so it stays testable.
 - Name things the way the interface talks to me: "draft", "apply", "work item", not internal jargon.
-- What the tools do differently goes in a table keyed by the tool (`Record<Source, …>`) or a
-  `switch` with a case for each, so the compiler finds the place when a tool is added. Never a
-  choice between two answers on one tool's name: eslint refuses it (`PLAN.md` M34).
+- What the tools do differently goes in each tool's description
+  (`packages/core/src/tools/<tool>.ts`, `PLAN.md` M40). What a description can't hold (a reader,
+  a writer, a look, SQL) goes in its layer's one list keyed by the tool (`Record<Source, …>`),
+  and what is worked out step by step in a `switch` with a case for each, so the compiler finds
+  the place when a tool is added. Never a choice between two answers on one tool's name: eslint
+  refuses it (`PLAN.md` M34).
 - Error messages say what went wrong and what to do next, in plain words.
 - Every source file starts with a comment that says what it owns and where its plan is. Keep it
   true when the file changes.
@@ -197,6 +200,6 @@ env; and `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls
   existing data.
 - Pin exact versions for every dependency. Prefer the latest stable release, and check its license
   before adding it.
-- Work goes on `main`, committed as it's done, and is pushed only when I ask. One other branch
-  is kept: `github`, which holds M34 (GitHub Projects) until it's merged into `main`. `desktop`
-  was merged into `main` and deleted on 2026-12-08.
+- Work goes on `main`, committed as it's done, and is pushed only when I ask. `github`, which held
+  M34 (GitHub Projects), was merged into `main` on 2026-12-28. `desktop` was merged into `main` and
+  deleted on 2026-12-08.

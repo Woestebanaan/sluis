@@ -7,7 +7,7 @@
  *
  * The steps and the scopes are the README's (steps 3, 4, 11 and 21): change both together.
  */
-import type { SettingId } from "@planner/core";
+import { linesOf, type Source } from "@planner/core";
 import { ExternalLink } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { useSettings } from "@/lib/queries";
@@ -16,7 +16,8 @@ import { valuesOf } from "@/lib/setting-rows";
 export interface TokenHelp {
   /** What the token is, in a line or two that always show. */
   what: string;
-  Steps: ComponentType;
+  /** The steps, for the connection the token is of, by its name: they link to that connection's own site. */
+  Steps: ComponentType<{ connection: string }>;
 }
 
 /** Opens in my browser, also from the desktop app's window. */
@@ -68,6 +69,30 @@ function GithubSteps() {
   );
 }
 
+/** The token a change goes to GitHub with: it edits issues, which takes `repo`, and a Project's fields, which takes `project`. */
+function GithubWriteSteps() {
+  return (
+    <Steps>
+      <li>
+        Open <Out href="https://github.com/settings/tokens/new?description=sluis-write&scopes=repo,project">a new classic token</Out> on GitHub, where the read token was made: <Named>Developer settings</Named>,{" "}
+        <Named>Personal access tokens</Named>, <Named>Tokens (classic)</Named>.
+      </li>
+      <li>Name it, such as sluis-write, and choose when it expires.</li>
+      <li>
+        Tick <Scope>project</Scope>, which changes a Project's fields such as Status, and <Scope>repo</Scope>, which changes issues. If every repository in the Project is public, <Scope>public_repo</Scope> under it is enough. If an
+        organization owns the Project, tick <Scope>read:org</Scope> too.
+      </li>
+      <li>
+        GitHub has nothing smaller for a classic token: this one can change everything in those repositories, code included. sluis sends it only when you save, drag, create or apply.
+      </li>
+      <li>
+        Select <Named>Generate token</Named>. {PASTE}
+      </li>
+      <li>If the organization uses SAML single sign-on, authorize the token for it on GitHub.</li>
+    </Steps>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Jira
 // ---------------------------------------------------------------------------
@@ -83,8 +108,8 @@ function cloudIdPage(address: string | undefined): string | undefined {
   return protocol === "https:" && hostname.endsWith(".atlassian.net") ? `${origin}/_edge/tenant_info` : undefined;
 }
 
-function JiraSteps({ name, scopes }: { name: string; scopes: readonly string[] }) {
-  const address = valuesOf(useSettings().data)["connections.jira.address"];
+function JiraSteps({ connection, name, scopes }: { connection: string; name: string; scopes: readonly string[] }) {
+  const { address } = linesOf(valuesOf(useSettings().data), { name: connection, tool: "jira" });
   const cloudId = cloudIdPage(address);
   return (
     <Steps>
@@ -123,8 +148,8 @@ function JiraSteps({ name, scopes }: { name: string; scopes: readonly string[] }
 // Azure DevOps
 // ---------------------------------------------------------------------------
 
-function AzureDevOpsSteps({ name, children }: { name: string; children: ReactNode }) {
-  const organization = valuesOf(useSettings().data)["connections.azureDevOps.organization"];
+function AzureDevOpsSteps({ connection, name, children }: { connection: string; name: string; children: ReactNode }) {
+  const { organization } = linesOf(valuesOf(useSettings().data), { name: connection, tool: "azure-devops" });
   return (
     <Steps>
       <li>
@@ -144,27 +169,35 @@ function AzureDevOpsSteps({ name, children }: { name: string; children: ReactNod
 
 // ---------------------------------------------------------------------------
 
-export const TOKEN_HELP: Partial<Record<SettingId, TokenHelp>> = {
-  "connections.github.readToken": { what: "A classic GitHub token that can read your Projects.", Steps: GithubSteps },
-  "connections.jira.readToken": { what: "A Jira API token with scopes that can only read.", Steps: () => <JiraSteps name="sluis-read" scopes={JIRA_READ} /> },
-  "connections.jira.writeToken": {
-    what: "A second Jira API token, for the changes you make here. Without one, Jira's items are read-only in sluis.",
-    Steps: () => <JiraSteps name="sluis-write" scopes={JIRA_WRITE} />,
+/** Each tool's tokens, by the line of its connection that names one. */
+export const TOKEN_HELP: Record<Source, Readonly<Record<string, TokenHelp>>> = {
+  github: {
+    readToken: { what: "A classic GitHub token that can read your Projects.", Steps: GithubSteps },
+    writeToken: { what: "A second GitHub token, for the changes you make here. Without one, GitHub's items are read-only in sluis.", Steps: GithubWriteSteps },
   },
-  "connections.azureDevOps.readToken": {
-    what: "An Azure DevOps personal access token that can only read.",
-    Steps: () => (
-      <AzureDevOpsSteps name="sluis-read">
-        Under <Named>Scopes</Named>, choose <Named>Custom defined</Named> and tick only <Named>Work Items: Read</Named> and <Named>Project and Team: Read</Named>. <Named>Show all scopes</Named> brings up the second.
-      </AzureDevOpsSteps>
-    ),
+  jira: {
+    readToken: { what: "A Jira API token with scopes that can only read.", Steps: ({ connection }) => <JiraSteps connection={connection} name="sluis-read" scopes={JIRA_READ} /> },
+    writeToken: {
+      what: "A second Jira API token, for the changes you make here. Without one, Jira's items are read-only in sluis.",
+      Steps: ({ connection }) => <JiraSteps connection={connection} name="sluis-write" scopes={JIRA_WRITE} />,
+    },
   },
-  "connections.azureDevOps.writeToken": {
-    what: "A second Azure DevOps token, for the changes you make here. Without one, Azure DevOps's items are read-only in sluis.",
-    Steps: () => (
-      <AzureDevOpsSteps name="sluis-write">
-        Under <Named>Scopes</Named>, choose <Named>Custom defined</Named> and tick only <Named>Work Items: Read &amp; write</Named>.
-      </AzureDevOpsSteps>
-    ),
+  "azure-devops": {
+    readToken: {
+      what: "An Azure DevOps personal access token that can only read.",
+      Steps: ({ connection }) => (
+        <AzureDevOpsSteps connection={connection} name="sluis-read">
+          Under <Named>Scopes</Named>, choose <Named>Custom defined</Named> and tick only <Named>Work Items: Read</Named> and <Named>Project and Team: Read</Named>. <Named>Show all scopes</Named> brings up the second.
+        </AzureDevOpsSteps>
+      ),
+    },
+    writeToken: {
+      what: "A second Azure DevOps token, for the changes you make here. Without one, Azure DevOps's items are read-only in sluis.",
+      Steps: ({ connection }) => (
+        <AzureDevOpsSteps connection={connection} name="sluis-write">
+          Under <Named>Scopes</Named>, choose <Named>Custom defined</Named> and tick only <Named>Work Items: Read &amp; write</Named>.
+        </AzureDevOpsSteps>
+      ),
+    },
   },
 };

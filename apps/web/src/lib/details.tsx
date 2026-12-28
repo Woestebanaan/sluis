@@ -8,7 +8,7 @@
  * come from its tree, so a move shows there at once and "Change" offers the parents a drag
  * would accept, and an item opens on its canvas.
  */
-import type { DraftRow, ItemDetail, WorkItem } from "@planner/core";
+import { idNow, type DraftRow, type ItemDetail, type WorkItem } from "@planner/core";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useLayoutEffect, type AnchorHTMLAttributes, type ReactNode } from "react";
 import { z } from "zod";
@@ -72,7 +72,8 @@ export const focusSearch = { focus: z.string().min(1).optional().catch(undefined
 /** The selected item's id, from the URL. */
 export function useFocusId(): string | null {
   const focus = useSearch({ strict: false, select: (search) => (search as { focus?: unknown }).focus });
-  return typeof focus === "string" && focus !== "" ? focus : null;
+  // An address kept from before ids said their connection opens the item it meant then.
+  return typeof focus === "string" && focus !== "" ? idNow(focus) : null;
 }
 
 /** The page's search params with `id` selected, or with nothing selected. */

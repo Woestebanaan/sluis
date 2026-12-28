@@ -31,8 +31,8 @@ read only so far: M34):
   app's own process, section 7).
 - **Four views.** A graph of how items relate, a Kanban board, a list (table), and Planning, a
   Gantt chart (M20). Every view is a URL.
-- **Duplicates.** Items that describe the same work are found when I scan an item, between the tools, within one
-  tool and within one project (word matching, embeddings, then an AI judge), and shown as suggestions
+- **Duplicates.** Items that describe the same work are found when I scan an item, between the tools, between two
+  connections of one tool, within one tool and within one project (word matching, embeddings, then an AI judge), and shown as suggestions
   I confirm or reject.
 - **An AI agent in a chat panel.** It answers questions, opens views, and drafts changes and new
   work items. I review the drafts, change them where their item shows, and apply or discard them
@@ -205,7 +205,7 @@ in the data folder, and a token or a key is a secret that line names, kept seale
 The field mapping is on the settings page too, since 2026-12-04 (it was a file, `mapping.yaml`,
 mounted from a ConfigMap): per connected tool, the story points, sprint, rank and date fields,
 kinds by type name, priorities, what Resolved means, and the Jira and Azure DevOps boards to read
-placements from; for GitHub, what a label, an issue type and a Status option mean (M34). Nobody
+placements from; for GitHub, what an issue type and a Status option mean (M34). Nobody
 copies a field id: before a tool's first read the worker looks in it
 (the reads `pnpm sync:check` does), keeps what the tool offers for the page to pick from, and
 fills that tool's part in; no board is switched on for me. What I save on the page counts, and
@@ -221,7 +221,10 @@ M25 is no longer read at all.
 
 ## 6. Domain model (`packages/core`)
 
-All ids are prefixed by tool: `jira:SHOP-14`, `ado:1207`, `gh:owner/repo#12`.
+All ids are prefixed by tool, and say their connection where the tool's own ids are one
+site's (M40, `ids.ts`): `jira:jira/SHOP-14`, `ado:azureDevOps/1207`, `gh:owner/repo#12`. The
+short form of before, `jira:SHOP-14`, is read for good as the connection named after its tool;
+older parts of this plan write it.
 
 ```ts
 export type Source = "jira" | "azure-devops" | "github";
@@ -395,19 +398,20 @@ Drizzle schema, on PGlite: PostgreSQL in the app's own process, on files in the 
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `work_items` | current snapshot | `id` pk, `source`, `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `fields jsonb` (the tool's own fields' values by key, M35; migration 0041), `raw jsonb`, `synced_at`, `removed_at` |
+| `work_items` | current snapshot | `id` pk, `source`, `connection` (the connection it's read from, by its name: M40), `project`, `external_id`, `kind`, `title`, `description`, `status`, `state`, `parent_id`, `assignee_id`, `priority`, `sprint_id`, `rank`, `labels text[]`, `points`, `start_date`, `end_date` (`date`: planning days, M20), `created_at`, `updated_at`, `revision`, `fields jsonb` (the tool's own fields' values by key, M35; migration 0041), `raw jsonb`, `synced_at`, `removed_at` |
 | `work_item_versions` | history | `item_id`, `revision`, `data jsonb`, `valid_from` (indexed, for Activity: migration 0018, `docs/notes/activity-scale.md`; a version ends where the item's next one starts), `synced_by` (the job that stored it: `poll`, `full` or `apply`; null before migration 0022), `changed_by jsonb` (who changed it in the tool: Azure DevOps' `System.ChangedBy`; the full sync fills it in for a revision stored before) |
 | `relations` | native links from the tools | `id`, `from_id`, `to_id`, `type`, `source_system`, `raw_type`, `link_id`, `comment`, `synced_at` |
-| `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
-| `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:1207/<guid>`, `jira:SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
+| `work_item_comments` | each item's discussion, as the tool has it (snapshot: the sync and the re-read after posting write it) | `id` (`ado:azureDevOps/1207/45`), `item_id` (cascades with the item), `author_id`, `author_name`, `body` (Markdown), `created_at`, `updated_at`, `synced_at` |
+| `work_item_attachments` | each item's files, as the tool has them (snapshot: the sync and the re-read after attaching write it) | `id` (`ado:azureDevOps/1207/<guid>`, `jira:jira/SHOP-14/10010`), `item_id` (cascades with the item), `name`, `size`, `mime_type`, `url` (opens in the tool), `author_id`, `author_name`, `created_at`, `synced_at` |
 | `attachment_files` | files I added, until their draft sends them to the tool (not synced data; deleted once the tool has them, or a day after no waiting draft names them) | `id` (`att_…`), `name`, `content_type`, `size`, `content bytea`, `created_at` |
-| `people` | identities across tools | `id` (email), `name`, `jira_account_id`, `ado_unique_name`, `github_login` (M34; migration 0044) |
-| `sprints` | iterations and sprints | `id`, `source`, `name`, `start`, `end`, `state` |
-| `boards` | board configuration | `id`, `source`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
-| `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `project`, `name`, `kind`, `states jsonb` |
-| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0042): written by the full sync, a project read whole replacing its rows | `source`, `project`, `type`, `field_id` (the tool's id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
+| `people` | identities across tools | `id` (email), `name` |
+| `person_accounts` | what each connection knows a person by (M40; migration 0048, which moved the columns `people` had for each tool here) | `person_id`, `connection`, `source`, `account`; one row for a person and a connection |
+| `sprints` | iterations and sprints | `id`, `source`, `connection`, `name`, `start`, `end`, `state` |
+| `boards` | board configuration | `id`, `source`, `connection`, `name`, `config jsonb` (columns with states, Azure DevOps field names, Azure DevOps tag colors) |
+| `work_item_types` | types and their workflow states per project, for `/api/meta` and draft validation | `source`, `connection`, `project`, `name` (pk: connection, project, name), `kind`, `states jsonb` |
+| `tool_fields` | each project's own fields per type, beyond sluis's twelve (M35's catalog; migration 0042): written by the full sync, a project read whole replacing its rows | `source`, `connection`, `project`, `type`, `field_id` (the tool's id; pk: connection, project, type, field_id), `name`, `field_type` (text, long text, number, date, a moment, yes or no, one of a list, several, a person, people, a work item, tags, other), `tool_type`, `options jsonb`, `writable`, `required` |
 | `placements` | computed card positions | `item_id`, `board_id`, `column` |
-| `tags` | computed: the tags in use (M17) | `source`, `project`, `name` pk, `items`, `open_items`, `background`, `text` (the color most boards give it) |
+| `tags` | computed: the tags in use (M17) | `source`, `connection`, `project`, `name` (pk: connection, project, name), `items`, `open_items`, `background`, `text` (the color most boards give it) |
 | `draft_batches` | groups of drafts | `id`, `author`, `thread_id`, `summary`, `created_at` |
 | `drafts` | everything proposed or applied | columns from `Draft`; `op jsonb`; index on `state` |
 | `applied_changes` | audit trail | `id`, `draft_id`, `at`, `system`, `item_id`, `op jsonb`, `before jsonb`, `after jsonb`, `response jsonb` |
@@ -415,7 +419,7 @@ Drizzle schema, on PGlite: PostgreSQL in the app's own process, on files in the 
 | `duplicate_candidates` | the pairs a scan kept, with the judge's verdicts and my decisions | `pair_id` pk, `a_id`, `b_id`, `score` (how alike the titles are), `similarity` (by meaning), `scope`, `status`, `verdict`, `confidence`, `reason`, `pair_hash` (what the judge read, which includes the model), `computed_at`, `decision` |
 | `item_scans` | when each item was last scanned for duplicates, by its own scan or the scan of every open item (app data: the worker's `scanItem` writes it, before the judge; migration 0029) | `item_id` pk, `scanned_at`, `found` (the pairs it kept) |
 | `embeddings` | vectors | `item_id`, `model`, `text_hash`, `vector vector(1024)` (a model's vectors fitted to that width: zeros after a narrower one, the first 1,024 of a wider one), no vector index (a scan compares every vector, exactly; migration 0016); `item_revision`, `parent_title` (what the text was last checked against) and `embedded_at`, so a run only reads what a sync changed |
-| `sync_state` | polling cursors | `source`, `project`, `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
+| `sync_state` | polling cursors | `source`, `connection`, `project` (pk: connection, project), `cursor`, `last_poll_at`, `last_full_at`, `last_error` |
 | `app_settings` | what the database keeps beside `settings.jsonc` (M28): what sluis found in the tools, and which restricted settings I said yes to. The settings themselves are the file's | `key` pk (`mapping-found`, `me-found`, `model-efforts`, `settings-confirmed`, and `settings-revision`, which counts the changes of the secrets and of what was found), `value jsonb`, `updated_at` |
 | `job_runs` | each run of a worker job, for Settings (app data: the worker writes it and keeps the last 20 of each job) | `id`, `queue`, `started_at`, `finished_at`, `outcome` (`succeeded`, `failed`, `interrupted`; null while it runs), `summary`, `problem` |
 | `skill_changes` | the skills the agent wrote or changed, each as it was shown to me (M29; migration 0036). The skills themselves are folders | `id`, `name`, `op jsonb` (a new one whole, or a change with what it replaces), `reason`, `thread_id`, `status` (waits, saved or dropped), `created_at`, `decided_at`, `seen_at` |
@@ -602,7 +606,7 @@ internal (`PORT` and `INTERNAL_PORT`).
 | `POST /api/list`, `/api/list/pages` | The list, a page at a time |
 | `POST /api/items/:id/draft` | An edit in the details, put into the drafts that wait for the item (section 15, "Editing directly"). Changes drafts only |
 | `POST`, `GET /api/items/:id/duplicates/scan` | Queue a scan of one item for duplicates, and how it's going (section 13) |
-| `GET /api/meta` | Projects, issue types, workflow states per type, boards, sprints, people, token expiry dates, which tools are writable, which people are me (`me`: whom the settings page names under each connection, M24), and the push public key (`push`, null when notifications aren't set up) |
+| `GET /api/meta` | Projects, issue types, workflow states per type, boards, sprints, people with the connections that know them, the connections (`connections`, M40: each one's name, tool and title, whether the app can change it, and the day its tokens run out), which people are me (`me`: whom the settings page names under each connection, M24), and the push public key (`push`, null when notifications aren't set up) |
 | `GET /api/tags` | The tags in use (M17): each project's tags with how many items have them (open ones apart) and the color most boards give them, most used first |
 | `GET /api/drafts` | Drafts by state (the ones that wait, unless `state` says otherwise), with their words, a diff and the items they name. The filters by batch and author and `GET /api/drafts/:id` for one draft were removed on 2026-12-23: nothing asked for them |
 | `POST /api/drafts` | Drafts I make by hand ("Save as draft"), checked like the agent's, stored as one batch |
@@ -768,7 +772,8 @@ idempotent and safe to retry.
 `packages/db/src/jobs.ts`). Every job with its icon (`components/job-icon.tsx`: the sync's arrows for
 `sync.poll`, with a small moon for `sync.full` and a small sun for `notify.daily`), what it does, when
 it runs, Running or Waiting, its last run (when, how long, and what it did, such as "Read 3, changed
-1.", or why it failed) and its next. **Run now** queues any of them but a scan (of one item) and
+1.", or why it failed) and its next. A run that failed says when it's tried again, and isn't one that
+waits: **Run now** starts another meanwhile. **Run now** queues any of them but a scan (of one item) and
 `notify` (about something). The scan of every open item says how far it got while it runs ("Running
 since 22:01, for 3 min: 312 of 1840 open items scanned.", `noteJobRun`), and has **Stop** in Run
 now's place (`POST /api/jobs/scanAll/stop`, which cancels its steps in pg-boss). The three on a clock can be changed and saved: how often the sync reads
@@ -799,8 +804,8 @@ agent's `analyze_item` say it's off. Each model is used once it's set (`modelSet
 a chat model nobody judges.
 
 1. **The closest, two ways.** By meaning: the item's vector against every open item's, exactly, with
-   no index, so nothing is missed (about 240 ms at 20,000 on PGlite), the 15 nearest from each tool so one tool
-   can't crowd out the other, down to a similarity of 0.5. By words: the full-text index asked for
+   no index, so nothing is missed (about 240 ms at 20,000 on PGlite), the 15 nearest from each connection of each tool so one tool,
+   or one of a tool's two sites (M40), can't crowd out the other, down to a similarity of 0.5. By words: the full-text index asked for
    any of the item's own words (its title's first, then what its description repeats, 40 at most),
    and the title's letters (`pg_trgm`), 30 each. The three lists are merged by rank (reciprocal rank
    fusion). Pairs the tool links as duplicates are confirmed, and not judged.
@@ -1214,8 +1219,8 @@ every route the layout has:
 
 - **A top bar**, on one row at every width: the two arrows to go back and forward through the trail
   behind (`components/nav-history.tsx`, as VS Code's command center has them, each sitting disabled
-  at its end of the trail; Alt+Left and Alt+Right, and Cmd+[ and Cmd+] on a Mac, the keys kept out
-  of text fields), the **command menu**'s search field beside them (the menu starts every
+  at its end of the trail; their shortcuts are settings, to start with Ctrl/⌘+[ and ], and Alt+Left
+  and Alt+Right, kept out of text fields), the **command menu**'s search field beside them (the menu starts every
   command: opened with nothing typed it shows only where to go and what to make, Go to and
   Create, and everything else is there once it's typed for: Sync now, Go back and Go forward,
   each of Settings' sections, the updates, Report a bug, and below the items the settings a
@@ -1337,8 +1342,11 @@ activity page.
   details (Activity) have Apply and Discard. A card with a draft waiting doesn't move again
   until that draft is applied or discarded.
   After a sync, the levels on the canvas load again in one request. "Change" offers parents
-  from the api: the item's tool and project, one backlog level up (`packages/core/src/tree.ts`),
-  narrowed down by typing. Links between cards on the canvas (blocks, relates to, duplicates,
+  from the api: what the item's tool takes as its parent, narrowed down by typing. That's each
+  tool's own rule, in one table keyed by the tool (`PARENT_RULES` in
+  `packages/core/src/tree.ts`, 2026-12-24): Jira's and Azure DevOps' items go one backlog level
+  up in their own project, and a GitHub issue under any other issue of any Project, whatever
+  their types, up to 100 under one and eight levels under the top one (M34). Links between cards on the canvas (blocks, relates to, duplicates,
   clones, tests; both tools' and this app's own between them) show as dashed lines with their
   kind halfway along and an arrow at the card a directed link points to (`POST /api/tree/links`
   for the loaded cards, `relation-lines.ts`). The selected card's lines stand out; with drafts
@@ -1642,7 +1650,7 @@ type a choice too; nothing is outlined there, since all of it is drafted.
 ### Command menu
 
 The search field in the middle of the top bar opens it, and so do Ctrl/⌘+K anywhere and `/`
-outside a text field (`components/command-menu.tsx`, shadcn's Command on cmdk in a
+outside a text field, unless I set other keys (`components/command-menu.tsx`, shadcn's Command on cmdk in a
 Dialog). With nothing typed it lists **Go to** (Graph, Board, List, Planning, Activity, Memories, keeping the
 filters and the selected item like the menu on the left, then Settings and the start page, each with its shortcut) and **Create** (New item). As I type it offers, in this order: the item with that id when the words are one
 (SHOP-14, #1207); the commands whose names match; **Filter the <view> by "…"** (from a page that isn't a view, the list opens), shown in the filter bar as a chip
@@ -1659,8 +1667,8 @@ is connected". `/` (`components/start-page.tsx`) has at its bottom, in the middl
 yet, a button each with an icon and a word or two on what it takes, and under them one line of places
 to go, each with its keys:
 
-- **Nothing connected:** Connect Azure DevOps, GitHub and Jira, each with what it takes, opening its
-  part of Settings. The banner "Nothing is connected yet" isn't shown there, as the page says it.
+- **Nothing connected:** Connect Azure DevOps, GitHub and Jira, each with what it takes: a click makes
+  the connection, as New connection does, and goes to its settings. The banner "Nothing is connected yet" isn't shown there, as the page says it.
 - **Connected, and no read token saved:** that tool's token to save.
 - **Connected:** the line has Graph, Board, List and Planning, with the filters I left, and Search or
   run a command. To set up: Switch on a board, while none is and no GitHub Project is connected, and
@@ -1682,19 +1690,36 @@ lost, its canvas is hidden: an undrawn one is black. The shaders'
 constants and the drift rates are the look that was agreed, and what makes the motion loop: they
 aren't changed without asking.
 
-Clicking the page that's open in the menu on the left leaves it for the start page.
+Clicking the page that's open in the menu on the left leaves it for the start page, and so do that
+page's own keys.
 
 **Shortcuts** ("add shortcuts for every page", "make them configurable in the settingspage
-(settings.jsonc)"): ⌘1 to ⌘7 for Graph, Board, List, Planning, Activity, Terminals and Memories, ⌘0
-for the start page and ⌘, for Settings; Ctrl on Windows and Linux. Each is a setting,
-`shortcuts.<page>`, written `mod+1`, where `mod` is ⌘ on a Mac and Ctrl elsewhere, or empty for
-none. Settings' section Keyboard shortcuts has a line for each: a click on its keys waits for
-others. Keys the app or its window has (⌘K, ⌘C, ⌘Q) and ones that would go off while typing are
-refused with why (`packages/core/src/shortcuts.ts`); two pages with the same keys say so, and the
-first in the list opens. The command menu listens for them and runs its own command for the page, so
-filters and the selected item are kept the same way; not while a dialog is open. In a terminal on
-Windows and Linux, Ctrl's keys are the terminal's. The menu's tooltips, the command menu and the
-start page show them.
+(settings.jsonc)"): ⌘1 to ⌘7 for Graph, Board, List, Planning, Activity, Terminals and Memories,
+and ⌘, for Settings; Ctrl on Windows and Linux. The start page has none (asked on 2026-12-25; it had
+⌘0): the keys of the page that's open lead to it. Since 2026-12-25 ("all keyboard shortcuts should be
+configurable like go back and go forward, etc") every other shortcut is one too:
+
+| Setting | To start with | What it does |
+| --- | --- | --- |
+| `shortcuts.search` | `mod+k or /` | the command menu, from anywhere |
+| `shortcuts.find` | `mod+f` | the command menu, on the board and the list |
+| `shortcuts.filter` | `f` | the view's Filter menu |
+| `shortcuts.details` | `mod+b` | collapses and expands the details |
+| `shortcuts.back`, `shortcuts.forward` | `mod+[ or alt+left`, `mod+] or alt+right` | the trail behind |
+| `shortcuts.send` | `mod+enter` | saves a description or a new item, posts a comment, opens a bug report's form |
+
+Each is a setting, `shortcuts.<name>`, written `mod+1`, where `mod` is ⌘ on a Mac and Ctrl elsewhere,
+with `or` between two that both do, or empty for none. Settings' section Keyboard shortcuts has a line
+for each: a click on its keys waits for others, which take the place of all it had. Keys a text field
+or the window has (⌘C, ⌘Q) and ones that would go off while typing are refused with why
+(`packages/core/src/shortcuts.ts`); only the search and the filter can be a key alone, which says
+nothing in a text field. Two with the same keys say so, and the first in the list counts. What isn't a
+shortcut stays as it is: Escape, Enter, Tab and the arrows by themselves, and ⌘Z.
+
+The top bar listens once for all of them (`apps/web/src/lib/shortcuts.ts`), and each part says what
+its own does. A page's runs the command menu's command for it, so filters and the selected item are
+kept the same way; not while a dialog is open. In a terminal on Windows and Linux, Ctrl's keys are the
+terminal's. The tooltips, the command menu and the start page show them.
 
 ### The product page
 
@@ -1807,8 +1832,10 @@ is discarded (`planFieldEdit` in `packages/core`). A new type (M19) goes into th
 state of that type, in the same draft: the item's own when the new type has it, else the new
 type's first in the same category, else its first (`stateForNewType`); the State list then offers
 the new type's states, and Keep on the type takes the state out too when the tool's type doesn't
-have it. Parent and children: Change (by searching, one
-backlog level up) and Remove draft the parent the same way; Add a child opens the New item dialog
+have it. Parent and children: Change (by searching, where the tool's own rule takes a parent
+from, `PARENT_RULES`: one backlog level up, or for GitHub any issue; a parent that's under the
+item itself is refused, the drafts that wait counted, `packages/core/src/drafts/validate.ts`) and
+Remove draft the parent the same way; Add a child opens the New item dialog
 under it, as a graph card's + does; Add an existing child (by searching, one level
 down) and a child's Take out draft that child's parent, into the child's drafts, and the item's
 details carry those drafts (`readItemDetail`), outlined or struck through with Keep. Links: adding
@@ -2312,13 +2339,14 @@ Still open:
       that's found, the App Store's words and `npx` by name from the Dock on the Mac.
 - [ ] M34: GitHub Projects as a third tool (below; issue #7), planned 2026-12-13; reading is
       built and not released (2026-12-19): a Project set under Settings is read and shows in
-      every view, and its items can't be changed from the app yet. The issues of a GitHub
+      every view, and its items are changed with the writer's first part since 2026-12-25,
+      which no call of was tried on GitHub yet. The issues of a GitHub
       Project are read beside Jira's and Azure DevOps's, shown in every view, matched for
       duplicates across the three, and changed through the same apply path. A spike first,
       reading only; then room for a third tool with no change in what the app does; then
       reading; then writing. Done: room for a third tool. Under way: the spike, and reading.
       Next: the rest of reading (parents, links, the fake tool's GitHub side, the agent's
-      evals on a model), then writing (hard rules 1 to 3 have GitHub in their words since 2026-12-23). Of the
+      evals on a model), then the rest of writing (the Writing box has what's open). Of the
       ten choices, 3 and 7 are still open.
 - [ ] M35: the fields as a dictionary, and the field agents on it (below), asked and planned
       2026-12-18; being built: the agents per place and the Memories page for sluis's own
@@ -2331,6 +2359,15 @@ Still open:
       A field has an agent for each place its button is. The Memories page gets simpler: one
       entry per field, Add a field agent, and a section per place on a field's page, shown in a
       prototype's pictures. Next box: showing and filtering.
+- [ ] M40: connections, several of a tool, one tool alone, and tools as parts that can be
+      added (below), asked and proposed 2026-12-25. A connection is one site, organization or
+      account of a tool, with a name of its own, and a tool has none, one or several. The app
+      speaks only of the tools that are connected. A tool is one description and its reader and
+      writer, added and removed as one. All six choices are answered (2026-12-26). Built: a
+      tool in one place, only what's connected shows, settings.jsonc's one list of
+      connections, a connection under a name of my own in the settings, New connection on
+      the page, and a reader and a writer for each connection. Open: the connection in the
+      database and the ids, which changes stored data, and with it several of one tool.
 
 ### M0. Scaffold
 The workspace, eslint and dependency-cruiser with the rules of section 18, the license check, a
@@ -3505,7 +3542,7 @@ puts right the docs it makes untrue, and stops for my review.
   |---|---|---|---|---|
   | Downloaded | `sluis.app.tar.gz` | the `-setup.exe` | the AppImage | by the system's own updater, not by the app (below) |
   | Put in place | the `.app` swapped in place, then started again | the installer, passive, for me alone without an administrator, as now; Windows has to end sluis first | the file replaced | apt or dnf, from sluis's own repository, as VS Code's are; the app only says a new version is out |
-  | Needs | the cask's shape, signed ad hoc for now (below) | nothing new; unsigned, so SmartScreen may ask, to see | that I can write where the file is | an apt and a dnf repository with a signing key (9e) |
+  | Needs | the cask's shape, signed with a Developer ID and notarized since 2026-12-28 (below) | nothing new; unsigned, so SmartScreen may ask, to see | that I can write where the file is | an apt and a dnf repository with a signing key (9e) |
 
   **The data folder across versions**, which VS Code doesn't have to think about: a new version
   migrates the database on its first start, and there's no way back.
@@ -3537,8 +3574,8 @@ puts right the docs it makes untrue, and stops for my review.
      when I say.
   2. `windows.yml` and `linux.yml` build with `bundle.createUpdaterArtifacts`, sign with the
      update key from Actions' secrets, and put their files in a draft release.
-  3. On my Mac, `pnpm desktop:app cask` with the same key: `sluis.app.tar.gz` and its `.sig`,
-     added to the draft.
+  3. On my Mac, `pnpm desktop:app cask --dmg` with the same key: `sluis.app.tar.gz` and its
+     `.sig`, and the disk image, added to the draft.
   4. `scripts/release-manifest.mjs` writes `latest.json` from the `.sig` files and the
      changelog's entry, under `darwin-aarch64-app`, `windows-x86_64-nsis` and
      `linux-x86_64-appimage` (never a bare `linux-x86_64`, which a `.deb` would take too), refuses
@@ -3699,7 +3736,7 @@ puts right the docs it makes untrue, and stops for my review.
       `CHANGELOG.md` entry as its notes; it stops when the tag isn't `package.json`'s version or
       the entry is missing. Only that last job can write releases, not the builds that hold the
       update key. On the Mac, `pnpm release mac vX.Y.Z` adds the Mac's update (checked to be that
-      version) and writes `latest.json` with the three systems' entries, and refuses to leave
+      version) and, since 2026-12-28, its disk image (checked to have Apple's ticket), and writes `latest.json` with the three systems' entries, and refuses to leave
       the Mac out unless told to. Publishing the draft is mine. A beta (`0.67.0-beta.1`, since
       2026-12-17) goes the same way as a pre-release, which is never GitHub's latest release, so
       no copy updates to it, nor do apt and dnf get it; it has no `latest.json`.
@@ -3779,6 +3816,11 @@ puts right the docs it makes untrue, and stops for my review.
     (`docs/notes/updates.md`). **Decided: the cask's shape updates itself, signed ad hoc for
     now**, so on my Mac only; 9f tries whether an update signed ad hoc opens there. A Developer
     ID and notarizing come when others use it.
+    **Since 2026-12-28** ("I want to create a dmg file for sluis"): I'm in the developer program,
+    and `pnpm desktop:app cask --dmg` signs the app with my Developer ID, has Apple notarize it,
+    and makes a disk image of it, signed and notarized too (`disk-image.mjs`; README step 15).
+    A release is built with it, so the update is the notarized app as well. Without `--dmg` the
+    cask's build stays ad hoc and sends nothing, for a quick try here.
   - **Linux's `.deb` and `.rpm`.** Three ways: tell me and link to it (the table above); or
     Tauri's own install, which asks for an administrator's password (the plugin's 2.10, to check
     first); or an apt and a dnf repository with a signing key, VS Code's way, together with the
@@ -3815,8 +3857,8 @@ puts right the docs it makes untrue, and stops for my review.
 Windows' Credential Manager, Linux's Secret Service), which comes first (said 2026-12-09); a
 backup of the data folder, since PGlite's `fsync` is off and drafts can't be read again from a
 tool; a duplicate scan on PGlite with an embeddings server; whether the night's sync catches up
-when the app wasn't open; and release builds: signed and notarized for the Mac, signed for
-Windows, in the stores (Homebrew, the Mac App Store, Scoop, the Microsoft Store). sluis's
+when the app wasn't open; and release builds: signed for Windows (the Mac's are signed and
+notarized since 2026-12-28), in the stores (Homebrew, the Mac App Store, Scoop, the Microsoft Store). sluis's
 license (Apache-2.0) and the repository going public moved into step 9e. In the cluster's repository, and mine: sluis's application, its database, its Vault
 paths, its sign-in application and its old address, switched off once
 I've moved to the app.
@@ -4116,7 +4158,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   - **Settings is one list to scroll**, as VS Code's is: Connections, Mapping, AI, Planning,
     Notifications and Background jobs, section under section. The menu brings a section into
     view and follows the list as it scrolls (`usePlaces`); under the section in view it lists
-    that section's parts (the tools under Connections and Mapping; Chat model, Memories,
+    that section's parts (the connections under Mapping, and not under Connections, which is
+    a list of them itself since 2026-12-28; Chat model, Memories,
     Skills, MCP servers and Duplicate detection under AI; `components/settings-part.tsx`).
     Only the page's own list scrolls, never the window. The section is in the address when
     it's picked, and a part too since 2026-12-18 (`?section=ai&part=skills`), so a link from
@@ -7053,7 +7096,9 @@ to confirm):
 3. **An issue in two connected projects** is one work item, whose state, sprint and project
    fields come from the first project in the connection's list that holds it.
 4. **Several assignees**: the first shows. A change replaces that one, through GitHub's add and
-   remove, and leaves the others.
+   remove, and leaves the others. *Built otherwise (2026-12-25), mine to turn back:* one edit of
+   the issue with the whole list, the new one first and the others after, since add puts a name
+   last, where it wouldn't show, and two calls can land half.
 5. **Delete** isn't offered for a GitHub item: its details say to delete it on GitHub (the API
    has it only in GraphQL, and it's permanent).
 6. **Attachments** are refused for GitHub items, with why: the API has no upload. An image
@@ -7078,8 +7123,10 @@ to confirm):
    leave closing to the project's own workflows.
 10. *(new)* **A kind without issue types.** Issue types are an organization's, so a personal
     account's repositories may have none (the spike says). Proposed: the kind comes from the
-    type by its name, mapped under Mapping as for the other two; else from a label named there
-    (`bug`, `epic`); else task, GitHub's own first type.
+    type by its name, mapped under Mapping as for the other two; else task, GitHub's own first
+    type. It proposed a label too (`bug`, `epic`), between those two: dropped on 2026-12-25 ("sluis
+    shouldn't change the behaviour based on tags"). No item is treated differently for its tags,
+    in any tool: they're shown, searched, filtered and edited.
 
 **What goes where:**
 
@@ -7088,7 +7135,7 @@ to confirm):
 | Work item id | `gh:owner/repo#123` | Typed as `owner/repo#123`, or `repo#123` while one repository is read; `#123` stays Azure DevOps's (`apps/web/src/lib/editing.ts`) |
 | Description, comments | The issue's body and comments | Markdown already: no converter |
 | Kind | Issue type by name | Choice 10 |
-| Parent | Sub-issues | 100 per parent, eight levels deep |
+| Parent | Sub-issues | 100 per parent, eight levels deep; any issue under any other, of any repository (below) |
 | Links | Blocked by and blocking, relates to, closed as duplicate | Relates to is new: the spike sees it answer |
 | State, board column | The project's Status field, and open or closed | One board per project, its Status options in order as columns, each option's category under Mapping; choice 9 |
 | Sprint | The project's iteration field | An iteration's start and length give the sprint's days |
@@ -7098,6 +7145,33 @@ to confirm):
 | Revision | The issue's `updated_at` and the project's field values | Below |
 | A person | A login: `github-user:<login>`, or their email when it's public | A new column, `people.github_login` |
 | Me | `GET /user` with the read token | `whoAmI` |
+
+**What a parent is held to, by tool** (built 2026-12-24, asked: "can you make these kinds of
+constrains tool specific?", after a drop in the graph refused one GitHub issue under another).
+The backlog levels the app held every parent to (Epic, Feature, Story or Bug, Task) are Jira's
+and Azure DevOps', and GitHub has none: any issue sits under any other, whatever their types and
+repositories. So what a tool takes as a parent is that tool's own line in one table,
+`PARENT_RULES` in `packages/core/src/tree.ts`, which a fourth tool has to fill in:
+
+| Tool | Kinds | Project | Limits |
+|---|---|---|---|
+| Jira | By levels: a sub-task under a story or a bug, those under an epic | The item's own | None of its own |
+| Azure DevOps | By levels, with Feature between Epic and Story where the project has it, and a bug also under a story | The item's own | None of its own |
+| GitHub | Any issue under any other | Any connected Project | 100 under one issue, eight levels under the top one |
+
+Everything that offers or checks a parent reads it there: a drop in the graph and its details'
+Change (`checkMove`), the parent and child searches in an item's details, the New item
+dialog's Parent, a draft item moved to another project, and what the parent's agent is told a
+parent may be. For every tool a parent stays in the item's own tool, is never the item itself
+or one under it, and is never a draft item. The limits count what the page has loaded, which
+can be less than GitHub has, so they refuse only what's surely too many; GitHub says the rest
+when the draft is applied. Azure DevOps' API takes more than its levels (a task under a
+feature), and its backlog doesn't show that well: its line keeps the levels, mine to loosen.
+Not changed: a draft from the agent or the MCP endpoint is checked for its parent existing and
+not for its level (`packages/core/src/drafts/validate.ts`), for every tool, as before. A GitHub
+parent drafted this way is applied like any change to a GitHub issue since the writer's first
+part (2026-12-25), and shows in the app when GitHub's answer for the issue names its parent,
+which no issue of mine has shown yet (`docs/notes/github-api.md`).
 
 **What a sync reads, and what it costs.** A project has no "changed since" for its own fields:
 the items list filters `updated:` by the day only, and means the issue. Proposed, for the spike
@@ -7155,16 +7229,16 @@ In it:
 
 How far it is (2026-12-19; the boxes below have the detail):
 
-- *Built:* **Connect**, with a read token alone: the write token's setting comes with Apply,
-  so no token that could change GitHub has a place in sluis before then. **Read**, without the
-  parent and the blocked-by links, whose shape my issues don't show. **The board**.
+- *Built:* **Connect**, with a read token, and since 2026-12-25 a write token. **Read**,
+  without the blocked-by links, whose shape my issues don't show, and with the parent as
+  GitHub's API description has it, which my issues don't show either. **The board**.
   **Everywhere an item shows**: the list, the graph, the details, `tool = github`, the
   filter's Tool, and `id = acme/shop#12` in the query line.
-- *Not built:* the parent and the links; **Duplicates** across the three, where the scan
+- *Not built:* the links; **Duplicates** across the three, where the scan
   already takes any two items and nothing was tried with a GitHub issue; **the agent**, whose
   tools read any item, and whose prompt and tools name three tools since 2026-12-24, with
-  five cases in the evals that no model has run yet; and **Apply**, which
-  waits for GitHub's writer (hard rules 1 to 3 name GitHub since 2026-12-23).
+  five cases in the evals that no model has run yet. **Apply** has the writer's first part
+  since 2026-12-25 (the Writing box below), with no call of it tried on GitHub yet.
 
 Later, each a step of its own:
 
@@ -7206,8 +7280,7 @@ closing when its Status becomes Done, which is tried from the app's window.
 - [ ] **The choices and the rules' words**: my yes to the ten above, and to hard rules 1 to 3
   naming GitHub. So far: choice 1, and the first version as it's written above, which takes
   choices 2, 4, 5, 6, 8 and 10 as they stand and choice 9's other way (2026-12-19). Within
-  choice 10, the label `bug` makes a bug to start with: built as it was recommended, asked on
-  2026-12-19 and not answered, and a line under Mapping to change. Open: choice 3 and choice 7
+  choice 10, a label says nothing about an issue's kind (2026-12-25). Open: choice 3 and choice 7
   (only a classic token with `repo`, `read:org` and `project` was tried). The rules' words:
   hard rules 1 to 3 name GitHub since 2026-12-23, at my word, so the writer no longer waits
   for them.
@@ -7240,7 +7313,7 @@ closing when its Status becomes Done, which is tried from the app's window.
   in tables keyed by the tool, or a `switch` with a case for each, so the compiler finds every
   place for a fourth: the words (`SOURCE_LABELS`, `STATE_WORD`, `SPRINT_WORD`, `LABELS_WORD`),
   how an id starts and is written (`SOURCE_PREFIX`: GitHub's is `gh:`; `displayId`), the order
-  (`SOURCE_ORDER`), the levels (`TOOL_HAS_FEATURES`), whose a sprint is (`sprintIsFor`), what a
+  (`SOURCE_ORDER`), the levels (`TOOL_HAS_FEATURES`; since 2026-12-24 a line of `PARENT_RULES`), whose a sprint is (`sprintIsFor`), what a
   delete does, the card's look (`TOOL_LOOK`). Each tool's slot by name (`SOURCE_SLOT`) has
   GitHub's: the connections (`connectedTools`, where it's never connected: no setting names a
   Project yet), the tokens, `Meta.writable` and `Meta.tokenExpiry`, the mapping's part and what
@@ -7308,10 +7381,9 @@ closing when its Status becomes Done, which is tried from the app's window.
   - **The comments are read an issue at a time**, four at once, for issues that have any, as
     Azure DevOps' are. That's a request for each such issue on a whole read, so the budget of
     60 requests for 2,000 items doesn't hold as it was proposed; it's for me to set again.
-  - **The mapping** has `kinds`, `kindLabels` and `statuses`: a type is the kind its name says
-    (Bug, Feature, Epic, Story, Task), a Status option means what its name says
-    (`statusCategoryByName`), and the label `bug` makes an issue without a type a bug, which
-    is `kindLabels`' start and mine to change. Every line has an answer when it's left out, so
+  - **The mapping** has `kinds` and `statuses`: a type is the kind its name says (Bug, Feature,
+    Epic, Story, Task), an issue without one is a task whatever its labels, and a Status option
+    means what its name says (`statusCategoryByName`). Every line has an answer when it's left out, so
     GitHub's part is never missing and a Project is read before sluis looked in it.
   - **The connection** is `connections.github.projects`, `.readToken` and `.me`, under
     **Settings**, **Connections**, **GitHub**. A Project is named by its owner and number
@@ -7323,9 +7395,11 @@ closing when its Status becomes Done, which is tried from the app's window.
     **Mapping** shows GitHub's three settings once it's connected. `tool = github`, the
     filter's Tool and the problem report name GitHub (`OFFERED_SOURCES`), and the query line
     takes an issue as GitHub writes it: `id = acme/shop#12`.
-  - **Read-only, and said so.** A change made in the app to a GitHub issue is a draft like any
-    other, and Apply is held back with "The app can't change GitHub items yet: they're read
-    here, and changing them from the app isn't built." The connection's box says the same.
+  - **Read-only without a write token, and said so.** A change made in the app to a GitHub
+    issue is a draft like any other, and until a write token is saved Apply is held back with
+    "The app can't change GitHub items yet: it has no write token for GitHub. Add one in
+    Settings, under Connections." Until 2026-12-25 GitHub had no write token to give, and both
+    said changing wasn't built.
   - **Tried** on 2026-12-19: on my own Project, the whole path from the settings to the
     database in memory, reading only (94 issues, 8 of them bugs by their label, 35 comments,
     one board with every card placed; the first read 20 requests and 3.4 s, a read with
@@ -7354,6 +7428,43 @@ closing when its Status becomes Done, which is tried from the app's window.
   revision check, so the applier's read before the write is the conflict check, as for Jira.
   The fake writer, and the writer's tests on recorded answers. Done when I've made each kind of
   change from the app's window, in a test project, with my write token, and seen it in GitHub.
+  *So far (2026-12-25): the writer's first part, over REST alone, with **no call of it tried on
+  GitHub**: each is as GitHub's API description has it (`docs/notes/github-api.md`, "The calls a
+  change makes"), and its tests answer from a pretend GitHub.*
+  - **The write token** is the setting `connections.github.writeToken`, the secret
+    `github.write` to start with, saved for changing like the other two, with its steps at the
+    row (a classic token with `project` and `repo`). `writerConfig` and `createWriters` build
+    the writer from the Projects and that token alone, since GitHub's mapping is never missing.
+  - **A field edit** is at most three calls, in this order: the issue's own fields in one edit
+    (title, description, labels, the type, the assignees by choice 4), its Status as the
+    Project item's field by the option's id, and its parent as a sub-issue of the parent, or
+    out from under the one it has. What can be refused here is looked up before the first call:
+    a status the Project lacks, a person GitHub never showed, a parent of another owner (GitHub
+    takes a sub-issue only under the same owner's issue) or one that's in no Project sluis
+    reads. A call GitHub refuses after another landed is a partial write, with the issue as it
+    is then. After a change the item is read back by its id in the Project, not through the
+    Project's filter.
+  - **A move** sets Status and nothing else (choice 9's other way). **A comment** is posted as
+    the Markdown it is.
+  - **A create** needs a parent for now: the issue is made in the parent's repository as its
+    sub-issue, added to the Project, and given its Status. Without a parent it's refused, since
+    the New item dialog doesn't ask for a repository yet (choice 8), and `draftTargetSchema` is
+    as it was. Once the issue exists, a failure says so and says not to apply the draft again.
+  - **Refused, each in words:** a delete (choice 5), a file, and an image in a description
+    (choice 6: no `uploadImage`, so the applier refuses it before anything is sent), a card's
+    place in its column, links, and priority, points, the sprint and the dates, which are the
+    Project's own fields and aren't mapped.
+  - **The parent is read** from the issue's `parent_issue_url`, in both forms its description
+    allows: the parent's own address, or the call to ask, one request for each sub-issue then.
+  - **Sending**: one change at a time; only an answer that says a limit is used up is sent
+    again, since GitHub did nothing then; a call that didn't get through says the change may
+    have been made.
+  - *Still open in this box:* every call tried on GitHub from the app's window; whether a
+    sub-issue's item in a Project carries `parent_issue_url` at all (if not, the reader asks
+    another way); whether GitHub keeps the assignees' order; the least a write token needs
+    (choice 7); a create without a parent (choice 8); the rank; links; the Project's fields
+    beyond Status; the fake writer's GitHub side; answers recorded from GitHub instead of a
+    pretend one.
 - [ ] **Duplicates across three tools.** The scan and the judge already take any two items.
   "Same work" for two GitHub items drafts closing one as a duplicate of the other
   (`duplicateOf`); across tools it stays this app's own link, as today. The duplicate eval
@@ -7831,6 +7942,508 @@ model is set.
   tests and a browser test (2026-12-24).
 - [ ] Tried by me in the app.
 
+### M40. Connections: several of a tool, one tool alone, and tools as parts that can be added
+
+Asked on 2026-12-25: "can you (re) architect / design how the connections work? I expect to
+have 1 or more ado, jira or GitHub connection. It's not a 1:1 relation. I also expect users to
+just use only one tool. And can you make the tools as extensions? So people can add/remove
+tools?" **Proposed on 2026-12-25; the choices at the end are all answered, and the steps
+below say what's built.** The first choice decided how far the third part goes.
+
+**What's there today, counted on 2026-12-25.**
+
+- *One connection for each tool, by the tool's name.* The settings are `connections.jira.*`,
+  `connections.azureDevOps.*` and `connections.github.*`, and the mapping `mapping.<tool>.*`.
+  What the worker and the apply path are handed has a slot for each (`ToolAccess`, `Writers`).
+- *Nothing stored says which site an item is from.* An item's id is `jira:SHOP-14`, `ado:1207`,
+  `gh:acme/shop#12`. Two Jira sites both have a SHOP-14, and two Azure DevOps organizations both
+  have a 1207, so a second connection would put one item in the other's place. That's why the
+  api refuses a change of Azure DevOps' organization while another's items are stored. The tables are
+  keyed the same way: `sync_state` and `work_item_types` by tool and project, `boards` and
+  `sprints` by tool, and `people` has a column for each tool's account.
+- *The three tools are a closed list in core* (`sourceSchema`), and what each does differently
+  is spread over 34 tables keyed by the tool (`Record<Source, …>`: 18 in core, 12 in the web,
+  2 in the database's package, 1 each in the connectors and the api) and 13 switches. M34 made
+  it so on purpose: the compiler finds every place when a tool is added. It also means a tool
+  is added in some fifty places.
+- *The app offers all three wherever it offers a tool* (`OFFERED_SOURCES`): the filter's Tool,
+  the query line, the start page, the problem report, the agent's prompt, whether or not
+  they're connected.
+
+**Two words, kept apart from here on.** A **tool** is a kind of place sluis can talk to: Jira,
+Azure DevOps, GitHub. A **connection** is one such place of mine: a site, an organization or
+an account, with its own address, tokens, projects, mapping and "this is me". A tool has none,
+one or several connections; an item belongs to one connection, and through it to a tool.
+
+**1. Several connections.**
+
+- *In the settings.* A connection has a name I give it, lower case and without spaces, which
+  never changes (`work`, `client-acme`), and a title that may. Its lines are
+  `connections.<name>.tool` and then that tool's own: `connections.work.address`,
+  `connections.work.projects`, `connections.work.readToken`, and its mapping `mapping.work.*`.
+  The three there are today read as they stand: `connections.jira.*` is the connection named
+  `jira`, of the tool Jira, and the same for `azureDevOps` and `github`. So no
+  `settings.jsonc` changes, and the secrets keep their names (`jira.read`; a new connection's
+  are `work.read` and `work.write` to start with). The list of settings holds each tool's
+  lines once, as a pattern; the page, the schema and the new file's text are made from it for
+  each connection (*to check first: what M28's list and M36's structure need for a pattern*).
+- *On the page.* Connections is a list of the connections I set up, with **New connection** as
+  its last row, and nothing else (asked on 2026-12-28; until then a box each, open, and one for a tool without
+  any). A row has what it's called, its tool where that doesn't say, where it is with its
+  projects, or what it still needs, and how it's doing; it unfolds in place to its settings
+  and Remove connection, as an MCP server's row does, and by itself when the address names it
+  or a setting of it. New connection is always there and opens no dialog: it has a button for
+  each tool, and a click on one makes the connection. Its name is made for it.
+  Mapping has a part for each connection.
+- *In the ids.* An item's id carries its connection where the tool's own ids are a site's:
+  `jira:work/SHOP-14`, `ado:client-acme/1207`. A Jira key and an Azure DevOps number have no
+  `/`, so it reads one way. GitHub's ids are whole already (`gh:acme/shop#12` is one issue
+  whoever reads it) and stay. The same holds for every id that is a site's: a board, a sprint,
+  a tool's own field (`jira:work/customfield_10016`: the same number is another field on
+  another site), and so a field's agent, which belongs to a field by its key. What shows is
+  the short form as today (`SHOP-14`), with the connection's title beside it only when a tool
+  has more than one; `id = SHOP-14` in the query line finds it in every connection.
+- *In the database.* A `connection` column beside `source` on `work_items`, `sync_state`,
+  `work_item_types`, `tool_fields`, `tags`, `boards` and `sprints`, and their keys by
+  connection where they're by tool now. `source` stays, for `tool = jira`. A person's accounts
+  become rows of their own (person, connection, account) in place of a column for each tool.
+  One migration puts the connection in. **What the sync wrote it empties whole, and the next
+  sync reads it again under the new ids** (my answer of 2026-12-26, "Empty and read again",
+  to how the migration may touch the snapshot tables: hard rule 4 stays as it's written, no
+  row of them is changed, as a reset of the items empties them). So the versions an item had
+  are gone with that migration, the embeddings are made again, and the first start reads
+  every project in full. What isn't the sync's keeps its rows and has its ids renamed, to
+  the connection named after the tool: this app's own links, the possible duplicates and my
+  decisions, the drafts, the applied changes, and what a terminal or an MCP call was about.
+  The old short form is read as that connection for good, so an id in a memory, a
+  conversation, a saved view or an address still finds its item.
+- *In the code.* What's read from the settings is a list of connections, each with its tool,
+  its token and its mapping. One reader for each connection; one writer for each connection
+  with a write token, and the applier takes the writer of the item's connection. The rules
+  hold as they stand: a writer is still `packages/connectors/src/*/writer.ts`, built only by
+  the apply path, and each connection's write token is sealed with the key the jobs don't have.
+- *Between connections.* A parent stays in its item's connection where the tool keeps it in a
+  project now, and a tool's own link stays in one connection; across connections there's this
+  app's own link, as across tools today. Duplicates are looked for across connections as
+  across tools. "Me" is found for each connection.
+
+**2. One tool alone.** The app speaks only of what's connected. The tools in use are those
+with a connection, and that list takes `OFFERED_SOURCES`' place: in the filter's Tool, the
+query line, the graph's groups, the problem report, the start page's next steps and the
+agent's prompt and tools. With one tool in use there's no Tool filter and no tool's mark on a
+card, and the words are that tool's own where they differ ("issue", "iteration", "state").
+With one connection there's no connection to pick or show. The README's steps say which to
+skip.
+
+**3. A tool is one part, added and removed as one.** Everything a tool is goes behind one
+description, in one place for each layer, and the rest of the code asks for it by the tool's
+name:
+
+- *What it is, as data* (core, pure): its name and words, how its ids are written and shown,
+  what a parent is held to, which links it has, what a delete does, the lines a connection of
+  it has and which of them it needs, its mapping's lines, the steps to get each token, its
+  color and how its types look. Today's 30 tables in core and the web fold into this one. The
+  page builds a connection's rows, its token help and its mapping from the data, so a tool
+  brings no component of its own unless its mapping needs one.
+- *How it reads* (`packages/connectors/src/<tool>/reader.ts` and `map.ts`), from a connection.
+- *How it changes* (`packages/connectors/src/<tool>/writer.ts`), from a connection, imported
+  only by the apply path as now.
+
+The compiler still finds what's missing when a tool is added: a description that lacks a part
+doesn't compile, where today a table lacks a key. Adding a tool is then a folder and a line in
+each layer's list of tools, and removing one is taking them out.
+
+*How far "extension" goes is choice 1.* Three levels, each on the one before:
+
+- **(a) In the repository.** As above. A tool is added by a change to sluis and comes with a
+  release. For me, in the app, a tool is there once it has a connection and gone when its last
+  is removed. No rule changes.
+- **(b) Switched on and off.** A list of tools under Settings, each on or off; one that's off
+  is offered nowhere, as AI's parts are while AI is off. Little more than (a), and little
+  gained beside "a tool with no connection shows nowhere".
+- **(c) From outside.** A tool somebody else wrote, in a folder of the data folder, added
+  without a new sluis. This one the hard rules don't allow as they stand: its write code
+  isn't in `packages/connectors` (rule 2), nothing in the repository holds it to changing a
+  tool only on my click, or its reader to not changing anything (rules 1 and 3), its token
+  would be in the hands of code sluis didn't write (rule 7), and its packages' licenses are
+  unseen (rule 5). The one shape I'd propose that keeps the rules' meaning: an outside tool
+  never has a token or the network. It hands sluis the requests to send and maps the answers;
+  sluis sends a reader's requests with the client that can't change anything (`http.ts`) and
+  a writer's only from the apply path, to the connection's own address and nowhere else; and
+  its code runs where it can open no file and no connection. That's a milestone of its own
+  after this one, with new words in rules 2, 5 and 7 that are mine to give, as an MCP server
+  got them.
+
+I'd build (a) now, written so that a tool's description is data and its reader and writer take
+their HTTP client from sluis, which is what (c) would need of them. (c) is then a step and not
+a second rewrite.
+
+**The choices, mine to answer:**
+
+1. **How far "extension" goes**: (a) in the repository, (b) with a switch, or (c) from
+   outside. *Proposed: (a) now, shaped for (c); (c) its own milestone with the rules' new
+   words; no switch.* **Answered 2026-12-25: "Inside Sluis for now."** So (a), and (c) waits
+   for its own asking.
+2. **A connection in the id** of a Jira and an Azure DevOps item (`jira:work/SHOP-14`), with
+   one migration of what's stored and the old form read for good. The other way: the three
+   connections of today keep the short form and only a new one is written out, which needs no
+   migration and leaves two forms. *Proposed: in every id.* This changes stored data, so it
+   waits for my yes. **Answered 2026-12-25: "Connection in ids."** So in every id, with the
+   one migration, tried on a copy of my own data folder first.
+3. **The settings' shape**: lines by the connection's name (`connections.work.address`), so
+   today's file stays as it is, or one line `connections` that holds them all, as
+   `ai.mcp.servers` does. *Proposed: lines by name.* **Answered 2026-12-26, having seen an
+   example of each: "One list is easier to read."** So settings.jsonc has one `connections`,
+   a name for each connection with its lines inside and its mapping under `mapping`:
+
+   ```jsonc
+   "connections": {
+     "jira": {
+       "address": "https://your-site.atlassian.net",
+       "projects": ["SHOP", "OPS"],
+       "readToken": "${secret:jira.read}",
+       "mapping": { "storyPointsField": "customfield_10016" }
+     }
+   }
+   ```
+
+   **How it's built, which is less than I said it would cost**: the list is how the *file*
+   is written. Inside sluis each line of a connection stays a setting of its own, under the
+   id it has (`connections.jira.address`, `mapping.jira.storyPointsField`), which is its place
+   in the file with dots: so a row on the page, Reset setting, Changed, the search, what sluis
+   found in the tool standing under what I chose, and above all which lines wait for my yes
+   and which secret is opened for reading and which only for an Apply, all stay as they are,
+   line by line. The page needs no editor of its own for the list, and what's stored by a
+   setting's id (what I said yes to, what was found) needs no migration. The lines as they
+   were written before, `"connections.jira.address": …`, are still read, and are moved into
+   the list by Rename them at the top of Settings, or the first time a connection is changed
+   in the app.
+4. **Two connections to the same site** (the same Jira address, the same organization):
+   refused, with "add the project to the connection there is". *Proposed: refused.* GitHub is
+   the one tool where two make sense, an account each. **Answered 2026-12-26: refused.**
+5. **A GitHub issue two connections read** is one item, of the first connection in the list
+   that holds it, as choice 3 of M34 has it for two Projects. *Proposed: so.* **Answered
+   2026-12-26: one item.** So GitHub's ids stay as they are.
+6. **A connection's name can't be changed**, since it's in the ids; its title can. *Proposed:
+   so.* **Answered 2026-12-26: fixed, with a title that can change.**
+
+**The steps**, each leaving the app working, and each with `pnpm typecheck`, `pnpm lint` and
+`pnpm test`:
+
+- [x] **The choices**: my answers to the six. *Choices 1 and 2 (2026-12-25), and 4, 5 and 6
+  (2026-12-26), and 3 the same day, after an example of each shape.*
+- [x] **A tool in one place**, with no change in what the app does: the description in core,
+  the tables folded into it, the web's parts made from it. The tests stay as they are.
+  *Built 2026-12-25.* `packages/core/src/tools/`: `tool.ts` says what a description holds
+  (`ToolDescription`: the name and place, how an id starts, shows and is typed, the words,
+  what a parent is held to, whether sprints nest, the links, the most labels, what a delete
+  is, why a description takes no image), `jira.ts`, `azure-devops.ts` and `github.ts` are the
+  three, and `index.ts` lists them (`TOOLS`) with `byTool`, which gives one thing of each by
+  the tool's name. 21 tables read from them or are gone: core's names keep working
+  (`SOURCE_LABELS`, `SOURCE_PREFIX`, `SOURCE_ORDER`, `STATE_WORD`, `SPRINT_WORD`,
+  `WEB_LINK_TYPE`, `LABELS_WORD`, `END_DATE_LABELS`, `PARENT_RULES`), each now one line of
+  `byTool`. A typed id is each tool's own pattern (`typedItemId`), in the query line and the
+  command menu, which so finds a GitHub issue by `acme/shop#12` too: the one thing the app
+  does that it didn't. Each layer keeps one list of tools for what a description can't hold:
+  the readers (`LIVE_READER`), the writers (`LIVE_WRITER` in `apps/api/src/apply/writers.ts`,
+  an if for each tool before), the looks (`TOOL_STYLES`, which took the dot's color in) and
+  how ids sort (`ID_KEYS`). Four tables wait for the steps they belong to: a connection's
+  token settings, its slot's name and whether its board is read (`TOKEN_SETTINGS`,
+  `SOURCE_SLOT`, `BOARD_READ`: connections by name), and a person's account (`ACCOUNT`: the
+  database). The 13 switches stay: they're worked out step by step, not looked up. Every test
+  there was passes unchanged; `tools/tools.test.ts` holds the three to having their own name,
+  place, id start and typed id. `CLAUDE.md`'s convention says a description first.
+- [x] **Only what's connected shows**: the tools in use in place of `OFFERED_SOURCES`, and one
+  tool alone as part 2 says. A browser test with one tool connected.
+  *Built 2026-12-25.* **The tools in use** are those connected on the settings page and those
+  whose items are here (`toolsInUse` in `packages/core/src/tools-in-use.ts`): so the sample
+  data's two are in use with nothing connected, and a tool I disconnected is while its items
+  remain. The api says them in `GET /api/meta` (`tools`) and to the agent's port
+  (`/internal/meta`); an api that doesn't say means every tool, as before.
+  **With one in use** (`tellsToolsApart`) the app names no tool beside an item: no Tool in the
+  filter (it stays while a query names one, to be cleared), no Tool column or grouping in the
+  list (they stay while they're on), no dot before an id in the list and the activity, no Tool
+  field in an item's details or on a new item, no tool's name on a found item in the command
+  menu, on a graph's group ("No parent") or in the tip of a kind. A card keeps its tool's look:
+  that is how the tool draws it, not a mark to tell tools apart. Sentences that name the tool
+  an item lives in ("Open in Jira", "Keep what Jira has") stay.
+  **The words** are the tools' own where every tool in use agrees: "Iteration" for a sprint
+  with Azure DevOps or GitHub or both (`sprintHeading`), in the filter and the list's column,
+  and "Labels" for tags with Jira or GitHub or both (`labelsHeading`, which went by the
+  projects before and now by the tools in use, and which the list's column follows too).
+  **Not built, and why**: the list's State column keeps its name with Jira or GitHub alone,
+  whose word for it is "status", since the list has a Status column of its own; and "work
+  item" isn't turned into "issue" in the app's own sentences, where it's the app's word for
+  what it shows.
+  **The lists**: the filter's Tool and the problem report go by the tools in use (the report
+  says "No tool connected" for none). The query line reads any tool sluis knows, so a line
+  from before still reads, and answers a wrong name with the tools in use. The start page and
+  the settings keep every tool: that's where one is connected.
+  **The agent's prompt** is about the tools in use (`rulesFor` in `apps/agent/src/prompt.ts`):
+  their names, an example id of each (`id.example` in a tool's description), the kinds of
+  link they have (`linkTypesInWords`), what holds between tools only while there's more than
+  one, and what holds for one alone (`agent.about`, `agent.retyping` in its description) only
+  while it's in use. With all three it reads as it did, but for GitHub's line, which was
+  out of date: it said a GitHub issue can't be changed from the app, and now says what the
+  writer's first part changes and what it refuses. The agent's tools' own descriptions, which
+  are written once and not for each question, still name every tool.
+  **Tests**: `tools-in-use.test.ts` in core; the api's meta; the prompt with one, two and no
+  tool; the problem report; and `apps/web/e2e/one-tool.spec.ts` in a browser, which answers
+  the api's meta as it is but for the tools in use, on the sample data (so Azure DevOps'
+  items are still in the list there: what the test holds is what the app names and offers).
+- [x] **settings.jsonc has one list of connections** (choice 3), with the three connections
+  there are, under their tools' names. *Built 2026-12-26.* Where a setting is written in the
+  file is its own fact, apart from its id: `settingFilePath` in
+  `packages/core/src/settings-file-shape.ts` puts `connections.<name>.<field>` at
+  `"connections" › name › field` and `mapping.<name>.<field>` at `"connections" › name ›
+  "mapping" › field`, and every other setting on a line of its own. The file's reader gives
+  each line inside the list under its id, with the line it's on, so the layers, the lines
+  that wait for my yes, the secrets and the page are as they were. The writer changes a
+  value where it is, adds a line below its connection's last one, makes the connection and
+  the list where they aren't there, and takes an empty mapping, connection and list out
+  again; in a file sluis made the list waits as `// "connections": {},` and goes back to
+  that. A connection's line written as a line of its own is still read, and said as a line
+  with a new place (kind `moved`, not something wrong): Rename them moves each into the
+  list with its value, with the copy it always keeps, and so does the first change of a
+  connection made in the app, so the file is never half one way. A line that waited for my
+  yes still waits after it's moved: what I said yes to goes by id and value. A comment at
+  the end of a moved line isn't taken along (it's in the copy); a comment above it stays.
+  The JSON Schema has the list, with each connection's settings and its mapping's inside and
+  nothing else allowed there, and marks the lines written apart as ones to move; a new file
+  says how the list is written and where each connection's setting goes in it; Copy as JSON
+  copies a connection's setting as the list has it. *Not in this step:* a connection under
+  a name of my own (the next step).
+- [x] **Connections by name in the settings**: a connection under a name of my own, with its
+  tool's settings. *Built 2026-12-26.* A connection's settings are no fixed entries of the
+  list any more. Each tool's lines are declared once, as a pattern
+  (`packages/core/src/connection-settings.ts`), and made into the settings
+  `connections.<name>.<line>` and `mapping.<name>.<line>` of each connection there is. Which
+  there are is read from settings.jsonc's own lines: every name in the list of connections.
+  A connection says which tool it's of with a `tool` line; one named after its tool (`jira`,
+  `azureDevOps`, `github`) needs none, and a tool with no connection at all is offered one
+  under its own name, so a new sluis is as it was. Every connection also has a `title`, what
+  it's shown as (choice 6: the name stays, the title is a row like any other); without one,
+  the tool's own is called by its tool and any other by its name. Its secrets are named
+  after it to start with (`work.read`, `work.write`).
+  **What decides where a token goes waits for my yes**, as before, and `tool` is such a
+  line: a connection written outside the app is no connection in use until I've said yes to
+  its tool, and nothing of it is read, connected or sent anywhere meanwhile. A connection's
+  tool never changes: the window refuses it, and in the file it's a new line to say yes to,
+  which drops what I said yes to for that name under the other tool. A name that says no
+  tool, a tool sluis doesn't know, or that no connection can have (lower-case letters,
+  digits and hyphens, starting with a letter, 40 at most: the next step's rule) is said once
+  as something wrong in the file,
+  and none of its lines are settings.
+  **Still one connection of a tool is read**: the one under the tool's own name, else the
+  first by name. A second one is refused from the window, and written in the file it's said
+  as something wrong, shown on the page as Not read, and kept. Which of two is read follows
+  only from the lines that count: one that waits for my yes to its tool takes nothing from
+  the one in use, and the guard on another Azure DevOps organization holds for any
+  connection of it. What sluis found in a tool
+  (its mapping, who I am) is still kept by tool, and counts for the connection in use for
+  that tool; so does everything past the settings, which reads "Jira's connection" through
+  `connectedTools`, `tokenSecretOf` and `mappingOf` and doesn't know its name.
+  The store keeps the list of settings that goes with the file it read and hands it on
+  (`state().list`, `state().connections`); the api's view has the connections, and the page
+  has an entry for each that has a line in the file (`configuredConnections`,
+  `apps/web/src/lib/setting-rows.ts`), with its tool beside its title where the title doesn't
+  say, and Remove connection, which takes every line of it out. The agent reads and proposes by the
+  same list, and can't propose a connection into being: a setting of one that isn't there is
+  no setting. The JSON Schema takes a connection under any other name as one of a tool, by
+  its `tool` line.
+- [x] **Connections by name in the code**: the page's New connection, the list of
+  connections handed to the worker and the apply path, and a reader and a writer for each.
+  *Built 2026-12-26; adding one as it is now, 2026-12-28.* **New connection**, the last row of
+  Connections' list, asks only which tool, and writes the connection's `tool` line as any
+  change in the window is written, so nothing waits for a yes: adding it there is my yes. It's
+  then in the list right above that row, unfolded to its tool's rows to fill in. **Its name is made for it** (`nameForConnection`): the tool's own while no connection
+  has it (`jira`), and after that the tool with a number (`jira-2`), passing over a number
+  whose tokens a removed connection left saved, since they'd be sent to the new one's site.
+  A connection stays until Remove connection: one under its tool's own name whose last field
+  is emptied keeps its `tool` line, which otherwise only one just added has. The start page's
+  "Connect …" makes one the same way, and no search result or link leads to a setting of a
+  tool without a connection. Until 2026-12-28 a button, Add connection, opened a
+  dialog that asked the name and the title too; a name of my own is given in the file now. **A name of my
+  own is lower-case letters, digits and hyphens, starting with a letter, 40 at most**
+  (lower case, since it goes into its items' ids, where two that differ by a capital would
+  read as one), and never what a tool is called in an id and in its secrets' names
+  (`azure-devops`): that tool's own tokens would be this connection's to start with. The api
+  says so of a line it's sent for a name that can't be one, and "There's no connection
+  side. Add it first" for a line of one that isn't there.
+  **What's handed past the settings is a list of connections** (`ToolAccess.connections`,
+  made by `connectedOf` in core and given its tokens by `readToolAccess`): each with its
+  name, what it's called, its tool, where it is and, when one is saved and this side may
+  open it, its token, which is the secret that connection's own setting names. The readers
+  are one for each connection that can be read (`createReaders`), and the writers one for
+  each that can be changed (`createWriters`), each built by its tool in a `switch`. What's
+  said about a connection (no token, a token saved for the other use, an address that isn't
+  https, "Changes go to: …") says it by what it's called.
+  *Still by tool, until the next step:* the applier's writers are keyed by tool, since an
+  item doesn't say which connection it's from yet, so the first connection of a tool is the
+  one written to; the mapping the readers take; and what sluis found in a tool (its mapping,
+  who I am), which is rows in the database and moves with them. One connection of a tool is
+  still all that's read.
+- [x] **The connection in the ids and the tables** (choice 2): the ids, the columns, the
+  keys, the migration, and the short form read for good.
+  *Built 2026-12-26.* **An id says its connection** where the tool's own ids are one site's
+  (`packages/core/src/ids.ts`; a tool's description says so, `id.ofConnection`):
+  `jira:jira/SHOP-14`, `ado:azureDevOps/1207`, and the same for a sprint, a board, a tool's
+  own field and a comment's and a file's id, which hold their item's. GitHub's stay
+  (`gh:acme/shop#12`), and so do people's. The readers and the writers are given their
+  connection's name and write it into every id they make. What shows is as before:
+  `SHOP-14`, `#1207`.
+  **The short form is still read**, as the connection named after its tool (`idNow`): in a
+  view's filters and its address (`queryWithIdsNow`, which `compileQuery` runs, and the
+  page's `parseViewSearch` and `focus`), in a draft as it's saved (`opWithIdsNow`), and where
+  the page or the agent asks for an item by its id. An id typed as the tool writes it
+  (`SHOP-14` in the query line, the command menu, an answer of the agent's) is written with
+  the connection its tool is read from, which `GET /api/meta` says for each project.
+  **In the database** (migration `0047_connection_in_ids`): `connection` on `work_items`,
+  `sprints`, `boards`, `work_item_types`, `tool_fields`, `tags` and `sync_state`, and the
+  last four keyed by connection and project where they were by tool and project. The sync
+  stores, counts, marks removed, forgets and reads back by connection, so one project key in
+  two connections of a tool stays apart. The migration empties what the sync wrote and
+  renames the ids in what's kept, as "In the database" above says; a test runs it over a
+  database as it was before, with the ids of then
+  (`packages/db/src/connection-ids-migration.test.ts`).
+  **What it costs once:** the versions kept of every item, which the tools can't give back;
+  a full read of every project at the first start; and the embeddings made again, which is
+  the model's calls for every item while AI is on. Free text isn't rewritten: a chat, a
+  memory or a reason that says `jira:SHOP-14` still means its item, since the short form is
+  read. Ids kept from the one day a connection could have another name (this branch only)
+  are taken as the connection named after the tool.
+  *Not tried on a copy of my own data folder: that's mine to do before I open my folder
+  with it. sluis copies the folder itself before it migrates, as it does for every
+  migration.*
+- [x] **Several connections of one tool** (choices 4 and 5): what was still by tool. A
+  person's accounts as rows of their own (person, connection, account) in place of a column
+  for each tool. What sluis found in a tool (its mapping, who I am) kept by connection. The
+  applier's writers and the readers' mapping by connection: the applier takes the writer of
+  the item's connection. What's looked up by tool and project (a project's types and fields
+  for a form, the sprints a project offers) by connection and project. New connection offers
+  every tool, two connections to the same site are refused (choice 4), a GitHub issue two
+  connections read is one item (choice 5), a short id finds its item in whichever connection
+  holds it, and a connection's title shows where its tool has more than one.
+  *Built 2026-12-26.* **Every connection that's connected is read**, and a tool has as many
+  as settings.jsonc names (`connectedOf`, `packages/core/src/settings-values.ts`). Their
+  order, wherever one is needed, is tool by tool, and within a tool the connection under the
+  tool's own name first, then by name (`byConnectionOrder`, `packages/core/src/ids.ts`). The
+  settings store no longer refuses a second connection of a tool, and New connection offers
+  every tool.
+  **Each connection has its own mapping, token and what was found in it.** `mappingOf(values,
+  connection)` gives the mapping its own lines make; what sluis found is kept under the
+  connection's name with its tool beside it (`MappingFound`, `foundIn`), and who I am the
+  same (`saveDetectedMe`); the layer under the file is made by name (`foundSettings`). What's
+  handed past the settings is each connection with its token, mapping and what was found
+  (`ConnectionAccess`). An entry stored before this, under `jira`, `azureDevOps` or `github`
+  without its tool, is read as that tool's.
+  **A person's accounts are rows** (`person_accounts`: person, connection, tool, account;
+  migration `0048_person_accounts`, which moves each column's accounts to the connection named
+  after its tool and drops the columns; `packages/db/src/person-accounts-migration.test.ts`).
+  A sync writes each connection's own, and an Apply sends the account the connection it goes
+  to knows the person by, else the one another connection of its tool does (`accountIn`): a
+  tool's account is as a rule the person's whichever site saw them, and it's what names
+  someone for a GitHub issue one connection read and another changes. `GET /api/meta` says
+  which connections know each person, by name and never the account, so where a tool has
+  several a form offers the people of the item's own connection, and the sprints of it.
+  **A work item says its connection** (`source.connection`, filled from its row and, for a
+  drafted new item, from its target), so the page needn't work it out: GitHub's ids say none.
+  The page asks by it whether an item can be changed (`canWrite`), for its project's types
+  and states, and for what its connection is called.
+  **The applier takes the writer of the item's connection** (`writerFor`,
+  `apps/api/src/apply/applier.ts`): the one its id says; for an id that says none, the one
+  that read it, else the tool's first that can write, since a GitHub issue is the same
+  whoever's token changes it. An item of a connection without a write token is refused in
+  words though another connection of its tool has one. A new item goes to the connection its
+  target names (`target.connection`), which is written into the draft when it's saved where
+  one connection of its tool has that project. Where two have a project of that key, a draft
+  that doesn't say which is refused: "jira and work each have a Jira project "SHOP". Say
+  which connection the new item goes to, in its target." A draft from before, whose target
+  says none, goes to the connection that reads its project.
+  **Two connections to one site are refused** (choice 4): a change in the window that would
+  make it so, to either of the two, under the setting that says the site (409,
+  `sitesTwice` in `apps/api/src/settings-routes.ts`); in a file written by hand it's said
+  among the file's problems and the first of the two in their order is read
+  (`sameSiteTwice`). Jira's site and Azure DevOps' organization are compared without case
+  and without a slash at the end. GitHub has no line that says a site, so two GitHub
+  connections are both read.
+  **A GitHub issue two connections read is one item** (choice 5): it stays with the first
+  connection in their order that holds it, and a later one's read changes nothing of it
+  (`keptBy` in `upsertSyncedItems`, `packages/db/src/sync.ts`). Once the first no longer has
+  it, the next that reads it takes it.
+  **A short id finds its item** in whichever connection holds it
+  (`packages/db/src/ids.ts`: `idsNowIn`, `itemIdNow`; the routes that take an id, and a draft
+  as it's saved): the first in order where two hold one of that key, one that isn't removed
+  before one that is. The query line's `id` and `parent` take every connection's
+  (`typedItemIds`).
+  **A connection's title shows where its tool has more than one**: on a new item's project
+  ("SHOP · Work"), as a Connection field in an item's details, in the tip on a list row's
+  kind, and in the command menu (`connectionTitleOf`, `whoseItem`).
+  **`GET /api/meta` lists the connections** (`connections`: name, tool, title, whether the
+  app can change it, the day its tokens run out) where it had `tokenExpiry` and `writable`
+  by tool. On sample data the pretend tools are listed though nothing connects them, so the
+  sample's items can be changed as before. The token banner, the daily token check and the
+  "syncing keeps failing" notification are each connection's own.
+  **A parent, a tool's own link and an order stay within one connection**
+  (`acrossConnections`, `packages/core/src/ids.ts`): two connections of a tool are two
+  sites, so a drop, a draft and a field's agent refuse a parent from the other one in words,
+  and a link between the two is kept in this app, as one between two tools is: the page
+  says so under the item picked, and the agent's link becomes one kept here by itself.
+  GitHub's issues are the same whichever connection reads them, so nothing of this holds
+  them. Where an item can't be changed, the page and a refused Apply name its connection
+  while its tool has another: "This app can't change the Jira items of the connection work:
+  it has no write token for that one."
+  **The agent is told each project's connection** where a tool has more than one
+  (`/internal/meta`, the prompt's list of projects), and its new item's target takes it.
+  *Decided along the way, and different from what this box said before:* **the guard on
+  changing an Azure DevOps organization stays, by connection.** A connection's organization
+  can't change while items read from it are here, since its ids would then mean other items;
+  the refusal now also says how to read the other organization as well: add a connection for
+  it. A second organization is a second connection, which is what the guard stood in the way
+  of.
+  **Duplicates are found across connections** (asked 2026-12-27: "Duplicate detection should
+  detect duplicates over different connections"). The search by words always looked at every
+  open item; the search by meaning now takes its nearest from each connection of each tool
+  (`nearestByMeaning`), where it took them from each tool, so one site's items can't crowd
+  out the other's. A pair in two connections of one tool has a scope of its own, "Between two
+  connections" (`pairScope`, `PAIR_SCOPES`), and the kinds that match between tools match
+  there too (an epic and a feature, a story and a task). Called the same work, the pair is
+  linked in this app, as a pair between tools is. Two GitHub issues are never "between
+  connections": an issue is the same whichever connection reads it.
+  **The Feature level is asked with the item's connection** (asked 2026-12-27, "Yes fix
+  them"): `HierarchyOptions.hasFeatures` takes the project's tool, key and connection
+  (`ProjectPlace`, `packages/core/src/tree.ts`), so of two connections with a project of one
+  key, one with Features and one without, each gets its own answer: in a drop on the graph,
+  the forms, and a field's agent.
+  **A sprint and a board say which connection they're of, where their tool has more than
+  one.** A sprint's group is its connection's (`sprintGroup`, `sprintGroupKeyOf` in
+  `packages/core/src/board.ts`): the planning chart draws a strip for each connection, called
+  what the connection is, where two Jira sites' sprints lay over each other in one strip
+  called Jira; the filter's sprints of one name say whose each is ("Sprint 2 (Work)"); the
+  board's name has its connection's beside it ("Team board · Work"). A field's agent offers
+  the sprints of the item's own connection, and a draft that puts an item into another
+  connection's sprint is refused in words.
+  **The filter has a Connection** (asked 2026-12-27, "Add a Connection choice to the
+  filter"), while a tool has more than one connection, or the query names one, so it can be
+  cleared: every connection by what it's called, under its tool. Project stays a key, which
+  takes the project of that key in every connection; with Connection, one site's alone. In
+  the query it's `connections`, a list of names beside `sources` and `projects`, and in
+  `where` and the query line the field `connection` (`connection = work`, `connection in
+  (jira, work)`, `connection != work`), read by a connection's name or by what it's called
+  and written as its name; one that isn't there is answered with the ones that are. The
+  database filters on the column an item is stored under, and the check in memory on the
+  same, so a GitHub issue, whose id says no connection, is found by its own. The agent's
+  tools take `connections` too, read the same way: a name in another case or a title is
+  the connection it means, and one that isn't a connection goes back to the model in words
+  ("That connections isn't right: …") where it found nothing before saying why.
+  *Tried in tests with stand-ins for the tools, never against two real sites of one tool:
+  that's the next box.*
+- [ ] **Tried by me**: the migration on a copy of my own data folder, two connections of one
+  tool side by side, and the app with one tool alone.
+
+Not in M40: tools from outside (choice 1's (c)), and GitHub Enterprise Server, which this
+makes room for (a connection with an address, and its ids with their connection).
+
 ## 20. Questions to ask me along the way
 
 Answered so far: the inputs of section 5, the cluster's CNI (k3s with flannel, so no rules by
@@ -7959,7 +8572,7 @@ For M27's updates (step 9), answered on 2026-12-09 in a questionnaire; the step 
 under its question: the code goes public under Apache-2.0, in a new repository that starts from
 one commit with no history, the old one deleted by me and its history kept in a bundle, and
 the releases are the new repository's; the Mac's cask updates itself, signed
-ad hoc for now; Linux's `.deb` and `.rpm` update from an apt and a dnf repository of sluis's own;
+ad hoc until 2026-12-28 and with a Developer ID since; Linux's `.deb` and `.rpm` update from an apt and a dnf repository of sluis's own;
 updates are automatic by default. The same day: the keychain comes first after M27, and I'll
 connect a Jira site for M19 and M20.
 

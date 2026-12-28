@@ -36,11 +36,11 @@ describe("the tools' order in SQL (PLAN.md M34)", () => {
     const planOf = async (where: ReturnType<typeof sql>) =>
       (await rowsOf<{ "QUERY PLAN": string }>(db, sql`EXPLAIN SELECT ${w.id} FROM ${w} WHERE ${where} ORDER BY ${ORDER_TUPLE} LIMIT 50`)).map((row) => row["QUERY PLAN"]).join("\n");
 
-    const level = await planOf(sql`${w.treeParent} = 'jira:SHOP-1' AND ${w.status} <> 'removed'`);
+    const level = await planOf(sql`${w.treeParent} = 'jira:jira/SHOP-1' AND ${w.status} <> 'removed'`);
     expect(level).toContain("work_items_tree_idx");
     expect(level).not.toContain("Sort");
 
-    const cell = await planOf(sql`${w.boardId} = 'jira:42' AND ${w.boardColumn} = 'To Do' AND ${w.status} <> 'removed'`);
+    const cell = await planOf(sql`${w.boardId} = 'jira:jira/42' AND ${w.boardColumn} = 'To Do' AND ${w.status} <> 'removed'`);
     expect(cell).toContain("work_items_card_idx");
     expect(cell).not.toContain("Sort");
 

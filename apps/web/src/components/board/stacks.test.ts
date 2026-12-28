@@ -3,7 +3,7 @@ import { sampleItems } from "@planner/core/sample";
 import { describe, expect, it } from "vitest";
 import { aboveOf, isStack, rankNeighbors, shownOrder, stackCount, stackOf, treeOf, type StackNode } from "./stacks";
 
-const board: NativeBoard = { id: "jira:42", system: "jira", name: "Shop", columns: [{ name: "To Do", category: "todo" }] };
+const board: NativeBoard = { id: "jira:jira/42", system: "jira", name: "Shop", columns: [{ name: "To Do", category: "todo" }] };
 const item = (id: string, parentId?: string): WorkItem => {
   const { parentId: _parentId, ...base } = sampleItems[0]!;
   return { ...base, id, ...(parentId ? { parentId } : {}) };

@@ -29,6 +29,7 @@ import {
   localLinks,
   attachmentFiles,
   people,
+  personAccounts,
   placements,
   relations,
   skillChanges,
@@ -55,7 +56,7 @@ import { forgetSettings } from "./settings";
  */
 export const RESET_TABLES: Partial<Record<ResetPart, readonly PgTable[]>> = {
   // sync_state too, so a tool that's still connected is read in full again.
-  items: [workItems, workItemVersions, workItemComments, workItemAttachments, relations, placements, embeddings, people, sprints, boards, workItemTypes, toolFields, tags, syncState],
+  items: [workItems, workItemVersions, workItemComments, workItemAttachments, relations, placements, embeddings, people, personAccounts, sprints, boards, workItemTypes, toolFields, tags, syncState],
   drafts: [appliedChanges, drafts, draftBatches, attachmentFiles, localLinks],
   duplicates: [duplicateCandidates, itemScans],
   // The calls the agents made to the MCP servers belong to the conversations they were in.

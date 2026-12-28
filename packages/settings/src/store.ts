@@ -32,6 +32,21 @@
  *   `rename`, on my click in the app's own window, gives every such line its id of today in
  *   place (M36), after keeping the file as it was beside it (`RENAMED_COPY_FILE`). What I said
  *   yes to under an earlier id is that setting's yes.
+ * - A connection's line is written inside the file's one list of connections, and read under
+ *   its id all the same (core's settings-file-shape.ts; M40, choice 3). One still written as
+ *   a line of its own, as before the list, is read, and said (`moved`); `rename` writes it
+ *   inside, and so does the first `change` of a connection's line, so the file is never half
+ *   one way. Its id and its value stay, and with them my yes to it, or its wait for one.
+ * - Which settings there are follows from the file: a connection is there by its lines, under
+ *   a name of my own or its tool's, and has its tool's settings (core's connection-settings.ts;
+ *   M40). The state has the connections and the list of settings that goes with what was read
+ *   (`connections`, `list`). A tool has as many connections as the file names (M40, "Several
+ *   connections of one tool"; a second one to the same site is refused where the window's
+ *   changes come in, the api's settings-routes.ts, and said of a file written by hand).
+ *   `change` refuses a connection
+ *   changing tool, and a connection left without the line that says its tool; `confirm` of a
+ *   connection's `tool` line that says another tool than I said yes to before drops my yes to
+ *   its other lines, so a token I allowed for one tool's site never goes to another's.
  * - Settings' Reset of settings.jsonc puts the file aside, before the store opens
  *   (`putSettingsFileAside`, PLAN.md M37): it's kept as `RESET_SETTINGS_COPY_FILE`, and every
  *   setting is at its default until one is set.
@@ -44,37 +59,48 @@ import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   errorText,
-  changedSettings,
   chatVariables,
+  connectionNameOf,
+  connectionRefsIn,
+  connectionSettingId,
   EARLIER_SETTING_IDS,
   RENAMED_COPY_FILE,
   RESET_SETTINGS_COPY_FILE,
   checkSetting,
+  CONNECTIONS_KEY,
   effectsOf,
   FILLED_IN_MARK,
   GONE_SETTINGS,
   machineVariables,
   newSettingsFile,
+  readSettings,
   resolveSettings,
   sameValue,
+  settingFilePlaceWords,
   settingPlaceWords,
-  SETTINGS,
-  settingsJsonSchema,
+  SETTINGS_FILE_SHAPE,
+  SETTINGS_TO_START,
+  settingsFor,
+  settingsSchemaOfToday,
+  SOURCE_LABELS,
+  staysWritten,
   variablesNamedIn,
   waitingLines,
+  type ConnectionRef,
   type MachineFacts,
-  type ResolvedSettings,
   type SettingEffect,
   type SettingId,
   type SettingLayer,
+  type SettingList,
   type SettingsProblem,
+  type SettingsRead,
   type SettingsValues,
   type VariableLayers,
   type Variables,
   type VariablesProblem,
   turns,
 } from "@planner/core";
-import { changeSettingsText, readSettingsText, renameSettingLines, type FilledIn } from "./file";
+import { changeSettingsText, nestSettingLines, readSettingsText, renameSettingLines, type FilledIn } from "./file";
 import { follow, isMissing, keepSchema, withoutMark, writeWhole } from "./followed-file";
 import { readMachine, type ReadMachine } from "./machine";
 import { openVariablesStore, VariablesFileError, type VariablesChange } from "./variables-store";
@@ -90,7 +116,7 @@ export const SETTINGS_SCHEMA_FILE = "settings.schema.json";
  * setting is there as a comment with its default, waiting to be set. A comment is mine to write
  * anywhere in it; the store keeps every one where it is when it changes a line.
  */
-export const NEW_SETTINGS_FILE = newSettingsFile(SETTINGS, { place: settingPlaceWords, schemaFile: SETTINGS_SCHEMA_FILE });
+export const NEW_SETTINGS_FILE = newSettingsFile(SETTINGS_TO_START, { place: settingPlaceWords, schemaFile: SETTINGS_SCHEMA_FILE });
 /**
  * Settings' Reset of settings.jsonc (PLAN.md M37): the file goes aside, kept as
  * `RESET_SETTINGS_COPY_FILE` (one copy, of the last time), and every setting is at its default
@@ -109,7 +135,7 @@ export async function putSettingsFileAside(folder: string): Promise<boolean> {
 }
 
 /** Such a file, for the one that changes its lines: its mark, and a setting's line while it waits, which taking the line out puts back. */
-const FILLED_IN: FilledIn = { mark: FILLED_IN_MARK, waiting: (id) => waitingLines(SETTINGS, id) };
+const FILLED_IN: FilledIn = { mark: FILLED_IN_MARK, waiting: (id) => waitingLines(SETTINGS_TO_START, id) };
 
 /** How often the machine is looked at for sluis's own variables: its address changes with the network it's on. */
 const MACHINE_LOOK_MS = 10_000;
@@ -117,6 +143,10 @@ const MACHINE_LOOK_MS = 10_000;
 interface SettingsState {
   /** Every setting's value in use, with its variables filled in. */
   values: SettingsValues;
+  /** The connections the file has, and one under its own name for each tool without one (core's connection-settings.ts). One whose `tool` line waits for my yes is here, and has no value in use. */
+  connections: ConnectionRef[];
+  /** Every setting there is with these connections: what a value is checked by, and what an id is known by. */
+  list: SettingList;
   /** The settings whose line names variables, each as it's written: what a change of one starts from. Also one that isn't used because a variable in it has no value. */
   written: Partial<Record<SettingId, unknown>>;
   /** The variables a line may name now: mine, and sluis's own. */
@@ -130,7 +160,7 @@ interface SettingsState {
   /** What counts for each setting without the file: its default, or what sluis found. */
   withoutFile: SettingsValues;
   /** The line each setting is on in the file, counted from 1, for the ones that have a line there. None while the file can't be read. */
-  lineNumbers: Partial<Record<SettingId, number>>;
+  lineNumbers: Record<string, number>;
   /** Counts up each time a value in use changed, so what was built from the settings knows it's old. */
   revision: number;
 }
@@ -238,7 +268,7 @@ export interface SettingsStoreOptions {
   warn?: (message: string) => void;
 }
 
-const isSettingId = (id: string): id is SettingId => Object.hasOwn(SETTINGS, id);
+const isIn = (list: SettingList, id: string): id is SettingId => Object.hasOwn(list, id);
 /** What I said yes to, by the ids of today: a yes kept under an earlier id is its setting's, unless there's one under its id of today. */
 const yesOfToday = (kept: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
   const yes: Record<string, unknown> = {};
@@ -264,6 +294,8 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   let closedToMe = false;
   let fileProblems: SettingsProblem[] = [];
   let lineOf: (id: string) => number | undefined = () => undefined;
+  /** The connections' lines the file has as lines of their own. */
+  let apart: readonly string[] = [];
   let found: Readonly<Record<string, unknown>> = options.found ?? {};
   /** What I said yes to. Undefined: nobody keeps it, and every line counts. */
   let confirmed: Readonly<Record<string, unknown>> | undefined = options.confirmed ? yesOfToday(await options.confirmed.read()) : undefined;
@@ -276,8 +308,8 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
    * from the settings themselves, so they're read once without: a chat model named by its own
    * variable has none.
    */
-  const resolveWith = (file: Readonly<Record<string, unknown>>, mine: Variables, about: MachineFacts): { resolved: ResolvedSettings<typeof SETTINGS>; variables: VariableLayers } => {
-    const resolve = (variables: VariableLayers) => resolveSettings(SETTINGS, { file, found, gone: GONE_SETTINGS, variables, ...(confirmed ? { confirmed } : {}) });
+  const resolveWith = (file: Readonly<Record<string, unknown>>, mine: Variables, about: MachineFacts): { resolved: SettingsRead; variables: VariableLayers } => {
+    const resolve = (variables: VariableLayers) => readSettings({ file, found, gone: GONE_SETTINGS, variables, ...(confirmed ? { confirmed } : {}) });
     const ofMachine = machineVariables(about);
     const { "ai.chat.address": address, "ai.chat.model": model } = resolve({ mine, system: ofMachine }).values;
     // Only of the model it was said of: another one's context is another's.
@@ -286,7 +318,21 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     return { resolved: resolve(variables), variables };
   };
   const first = resolveWith({}, {}, facts);
-  let current: SettingsState = { values: first.resolved.values, written: {}, variables: first.variables, from: first.resolved.from, problems: [], held: {}, withoutFile: first.resolved.values, lineNumbers: {}, revision: 0 };
+  let current: SettingsState = {
+    values: first.resolved.values,
+    connections: first.resolved.connections,
+    list: first.resolved.list,
+    written: {},
+    variables: first.variables,
+    from: first.resolved.from,
+    problems: [],
+    held: {},
+    withoutFile: first.resolved.values,
+    lineNumbers: {},
+    revision: 0,
+  };
+  /** What counts for each setting of a list without the file: its default, or what sluis found, which it keeps by connection. */
+  const without = (list: SettingList): SettingsValues => resolveSettings(list, { found }).values as SettingsValues;
 
   await mkdir(options.folder, { recursive: true });
   let opened = false;
@@ -302,12 +348,15 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
         return line === undefined ? problem : { ...problem, line };
       }),
     ];
-    const ids = changedSettings(SETTINGS, current.values, resolved.values);
-    const withoutFile = resolveSettings(SETTINGS, { found }).values;
-    const lineNumbers: Partial<Record<SettingId, number>> = {};
+    const { list, connections } = resolved;
+    // A connection that came or went takes its settings along: each counts as changed when its value in use did.
+    const before: SettingList = { ...list, ...current.list };
+    const ids = (Object.keys({ ...current.list, ...list }) as SettingId[]).filter((id) => !sameValue(current.values[id], resolved.values[id]));
+    const withoutFile = without(list);
+    const lineNumbers: Record<string, number> = {};
     for (const id of Object.keys(lines)) {
-      const line = isSettingId(id) ? lineOf(id) : undefined;
-      if (isSettingId(id) && line !== undefined) lineNumbers[id] = line;
+      const line = isIn(list, id) ? lineOf(id) : undefined;
+      if (isIn(list, id) && line !== undefined) lineNumbers[id] = line;
     }
     // Also when no value in use changed: a line that waits for my yes and says something else now is news to the page.
     const told =
@@ -319,12 +368,14 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       // And one of the variables, which the page lists also when no setting names it.
       !sameValue(current.variables, variables) ||
       !sameValue(current.withoutFile, withoutFile) ||
+      // A connection with nothing set yet has no value that differs, and is news all the same.
+      !sameValue(current.connections, connections) ||
       // A line that moved is news to the page too: it says where each setting is in the file.
       !sameValue(current.lineNumbers, lineNumbers);
-    current = { values: resolved.values, written: resolved.written, variables, from: resolved.from, problems, held: resolved.held, withoutFile, lineNumbers, revision: current.revision + (ids.length > 0 ? 1 : 0) };
+    current = { values: resolved.values, connections, list, written: resolved.written, variables, from: resolved.from, problems, held: resolved.held, withoutFile, lineNumbers, revision: current.revision + (ids.length > 0 ? 1 : 0) };
     lookFromCluster();
     if (!told) return;
-    const changed: SettingsChanged = { ids, follows: effectsOf(SETTINGS, ids) };
+    const changed: SettingsChanged = { ids, follows: effectsOf(before, ids) };
     for (const listener of listeners) {
       try {
         listener(changed);
@@ -365,10 +416,15 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     }
     if (next === text && readOnce && !closedToMe) return;
     [text, closedToMe] = [next, false];
-    const parsed = readSettingsText(next ?? "");
+    const parsed = readSettingsText(next ?? "", undefined, SETTINGS_FILE_SHAPE);
     unreadable = !parsed.readable;
     if (parsed.readable) {
-      [lines, lineOf, fileProblems, readOnce] = [parsed.values, parsed.lineOf, parsed.problems, true];
+      // A connection's line written as a line of its own is the earlier way (M40, choice 3): read, and said, so the page offers to move it.
+      const moved = parsed.apart.map((id): SettingsProblem => {
+        const line = parsed.lineOf(id);
+        return { kind: "moved", id, ...(line === undefined ? {} : { line }), message: `${id} is written inside ${JSON.stringify(CONNECTIONS_KEY)} now: ${settingFilePlaceWords(id)}. It's still read; Rename them, at the top of Settings, moves it there.` };
+      });
+      [lines, lineOf, fileProblems, readOnce, apart] = [parsed.values, parsed.lineOf, [...parsed.problems, ...moved], true, parsed.apart];
     } else {
       const meanwhile = readOnce ? "Until that's fixed, sluis goes by the settings it read before." : "Until that's fixed, nothing in the file counts.";
       fileProblems = parsed.problems.map((problem) => ({ ...problem, message: `${problem.message} ${meanwhile}` }));
@@ -397,25 +453,55 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       throw new SettingsFileError([`${fileProblems[0]?.message ?? "settings.jsonc can't be read."} sluis doesn't write in a file it can't read, so nothing was saved: fix it in the file first, or take the file away.`]);
     }
     const refused: string[] = [];
-    const lower = resolveSettings(SETTINGS, { found }).values;
+    // The connections there would be with this change: a connection is there by its lines, so the settings there are follow from them.
+    const wanted: Record<string, unknown> = { ...lines };
+    for (const id of reset) delete wanted[id];
+    for (const [id, value] of Object.entries(set)) {
+      if (value === undefined || value === null) delete wanted[id];
+      else wanted[id] = value;
+    }
+    const after = connectionRefsIn(wanted);
+    const now = connectionRefsIn(lines);
+    const had = new Set(now.toolless.map((one) => one.name));
+    for (const one of after.toolless) {
+      // A connection's `tool` line can't go alone, or the rest would be no one's; the lines of a connection that goes all go. One the file
+      // had so already is said among its problems, and stands in the way of nothing else.
+      if (!had.has(one.name) || Object.keys(set).some((id) => connectionNameOf(id) === one.name)) refused.push(one.message);
+    }
+    for (const one of after.written) {
+      const was = now.written.find((ref) => ref.name === one.name);
+      // A connection's tool never changes: another tool's is another connection.
+      if (was && was.tool !== one.tool) refused.push(`${one.name} is a connection of ${SOURCE_LABELS[was.tool]}, and stays one. Add another connection for ${SOURCE_LABELS[one.tool]}, under another name.`);
+    }
+    if (refused.length > 0) throw new SettingsFileError([...refused, "Nothing was saved."]);
+    const list = settingsFor(after.refs);
+    const lower = without(list);
     const toSet: Record<string, unknown> = {};
     const yesTo: Record<string, unknown> = {};
     const toRemove = new Set<string>();
     for (const id of reset) {
-      if (isSettingId(id)) toRemove.add(id);
+      // Also a line of a connection that goes with this change, which is no setting after it.
+      if (isIn(list, id) || isIn(current.list, id)) toRemove.add(id);
       else refused.push(`There's no setting ${id}.`);
     }
     for (const [id, value] of Object.entries(set)) {
-      const checked = checkSetting(SETTINGS, id, value, current.variables);
+      const checked = checkSetting(list, id, value, current.variables);
       if ("problem" in checked) refused.push(checked.problem);
       // The file holds only what differs from what counts without it, and what names a variable, which may differ tomorrow.
-      else if (checked.value === undefined || (!checked.names && isSettingId(id) && sameValue(checked.value, lower[id]))) toRemove.add(id);
+      else if (checked.value === undefined || (!checked.names && !staysWritten(id) && isIn(list, id) && sameValue(checked.value, lower[id]))) toRemove.add(id);
       else [toSet[id], yesTo[id]] = [checked.written, checked.asks];
     }
     if (refused.length > 0) throw new SettingsFileError([...refused, "Nothing was saved."]);
     // A setting written under its name of today no longer needs the line under an earlier one.
     for (const id of [...Object.keys(toSet), ...toRemove]) {
-      for (const old of (isSettingId(id) ? SETTINGS[id].was : undefined) ?? []) toRemove.add(old);
+      for (const old of (isIn(list, id) ? list[id]?.was : undefined) ?? []) toRemove.add(old);
+    }
+    // A connection stays until it's removed, which takes its `tool` line out too: one under its tool's own name whose last line goes
+    // otherwise, a field emptied to type something else, keeps that line, which says it's there. A line of its mapping alone is none.
+    for (const { name, tool } of now.written) {
+      const [own, id] = [connectionSettingId(name, ""), connectionSettingId(name, "tool")];
+      const [had, set] = [Object.keys(lines), Object.keys(toSet)].map((ids) => ids.filter((one) => one.startsWith(own)));
+      if (had?.length && !set?.length && had.every((one) => toRemove.has(one)) && !toRemove.has(id)) [toSet[id], yesTo[id]] = [tool, tool];
     }
     // Nor does the file need the line of a setting there no longer is, which sluis wrote itself
     // and passes over now. One that's said as a problem stays, for me to see and take out.
@@ -423,13 +509,13 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
       if (Object.hasOwn(lines, id) && wrongWith(lines[id]) === undefined) toRemove.add(id);
     }
 
-    const next = changeSettingsText(text ?? NEW_SETTINGS_FILE, { set: toSet, remove: [...toRemove] }, FILLED_IN);
+    const next = changeSettingsText(text ?? NEW_SETTINGS_FILE, { set: toSet, remove: [...toRemove] }, FILLED_IN, SETTINGS_FILE_SHAPE);
     // What the window writes is said yes to as it's written, before the file is read again.
     const before = confirmed;
     if (confirmed) {
       const yes: Record<string, unknown> = { ...confirmed };
       for (const id of toRemove) delete yes[id];
-      for (const [id, value] of Object.entries(yesTo)) if (isSettingId(id) && (SETTINGS[id] as { restricted?: true }).restricted) yes[id] = value;
+      for (const [id, value] of Object.entries(yesTo)) if (list[id]?.restricted) yes[id] = value;
       confirmed = yes;
     }
     // No file is made only to say that nothing differs from the defaults.
@@ -455,21 +541,28 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   const confirm = async (seen: Readonly<Record<string, unknown>>): Promise<SettingsState> => {
     await read();
     const ids = Object.keys(seen);
-    const unknown = ids.filter((id) => !isSettingId(id));
+    const unknown = ids.filter((id) => !isIn(current.list, id));
     if (unknown.length > 0) throw new SettingsFileError([...unknown.map((id) => `There's no setting ${id}.`), "Nothing changed."]);
     if (!confirmed) return current;
     // A yes is to what I saw. The file was read again just now: a line that says something else waits for another look.
     const moved: Record<string, string> = {};
     for (const id of ids) {
-      if (isSettingId(id) && Object.hasOwn(current.held, id) && !sameValue(current.held[id], seen[id])) {
+      if (isIn(current.list, id) && Object.hasOwn(current.held, id) && !sameValue(current.held[id], seen[id])) {
         moved[id] = `${id} was changed in settings.jsonc again since you looked, so your yes was to something else. Look at what it says now.`;
       }
     }
     if (Object.keys(moved).length > 0) throw new SettingsFileError([...Object.values(moved), "Nothing changed."], moved);
     const yes: Record<string, unknown> = { ...confirmed };
-    for (const id of ids) {
+    const saysTool = (id: string): boolean => id === connectionSettingId(connectionNameOf(id) ?? "", "tool");
+    // A connection's tool first: it takes my earlier yes to the connection's other lines away, and never one of this same yes.
+    for (const id of [...ids.filter(saysTool), ...ids.filter((id) => !saysTool(id))]) {
       // Only a line that's held now; one that isn't (any more) is left as it is.
-      if (isSettingId(id) && Object.hasOwn(current.held, id)) yes[id] = current.held[id];
+      if (!isIn(current.list, id) || !Object.hasOwn(current.held, id)) continue;
+      // A yes to a connection being of another tool than it was is to that alone: what I said yes to for it as the other tool's is asked again.
+      if (saysTool(id) && Object.hasOwn(yes, id)) {
+        for (const kept of Object.keys(yes)) if (connectionNameOf(kept) === connectionNameOf(id)) delete yes[kept];
+      }
+      yes[id] = current.held[id];
     }
     if (sameValue(yes, confirmed)) return current;
     confirmed = yes;
@@ -510,15 +603,16 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     return current;
   };
   /** A setting's line under an id it had before. */
-  const earlierLine = (id: string): unknown => ((isSettingId(id) ? SETTINGS[id].was : undefined) ?? []).map((old) => lines[old]).find((line) => line !== undefined);
+  const earlierLine = (id: string): unknown => ((isIn(current.list, id) ? current.list[id]?.was : undefined) ?? []).map((old) => lines[old]).find((line) => line !== undefined);
 
   const renameLines = async (): Promise<SettingsState> => {
     await read();
     if (unreadable) {
       throw new SettingsFileError([`${fileProblems[0]?.message ?? "settings.jsonc can't be read."} sluis doesn't write in a file it can't read, so nothing was renamed: fix it in the file first.`]);
     }
-    if (text === undefined || !Object.keys(lines).some((id) => Object.hasOwn(EARLIER_SETTING_IDS, id))) return current;
-    const next = renameSettingLines(text, EARLIER_SETTING_IDS);
+    if (text === undefined || (apart.length === 0 && !Object.keys(lines).some((id) => Object.hasOwn(EARLIER_SETTING_IDS, id)))) return current;
+    // Each line under its id of today, and then a connection's inside the list of connections.
+    const next = nestSettingLines(renameSettingLines(text, EARLIER_SETTING_IDS), SETTINGS_FILE_SHAPE);
     // The file as it was first, beside it: without that copy nothing is renamed.
     const copy = path.join(options.folder, RENAMED_COPY_FILE);
     await writeFile(copy, text, { mode: 0o600 }).catch((error: unknown) => {
@@ -534,7 +628,7 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
   const there = (one: string): Promise<boolean> => stat(one).then(() => true, () => false);
   // With both there, the new one counts and the old one is left as it is.
   if (!(await there(file)) && (await there(earlier))) await rename(earlier, file);
-  await keepSchema(path.join(options.folder, SETTINGS_SCHEMA_FILE), settingsJsonSchema(SETTINGS));
+  await keepSchema(path.join(options.folder, SETTINGS_SCHEMA_FILE), settingsSchemaOfToday());
   await read();
   // As the cluster that's switched on sees this machine, from the first moment.
   await lookAtMachine();

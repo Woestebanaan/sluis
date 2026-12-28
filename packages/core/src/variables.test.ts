@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkSetting, resolveSettings } from "./settings-layers";
-import { SETTINGS } from "./settings-list";
+import { OWN_SETTINGS } from "./settings-list";
 import { TERMINAL_PROFILE_TEMPLATES, type TerminalProfile } from "./terminals";
 import {
   asWritten,
@@ -109,7 +109,7 @@ describe("variables.jsonc", () => {
 describe("a setting that names a variable", () => {
   const mine = { host: "models.example.com" };
   const read = (file: Record<string, unknown>, more: { confirmed?: Record<string, unknown>; mine?: Record<string, string>; system?: Record<string, string> } = {}) =>
-    resolveSettings(SETTINGS, { file, variables: { mine: more.mine ?? mine, system: more.system ?? system }, ...(more.confirmed ? { confirmed: more.confirmed } : {}) });
+    resolveSettings(OWN_SETTINGS, { file, variables: { mine: more.mine ?? mine, system: more.system ?? system }, ...(more.confirmed ? { confirmed: more.confirmed } : {}) });
 
   it("is checked and used with the value in it, and kept as it's written", () => {
     const { values, written, problems } = read({ "ai.chat.address": "https://${variable:host}/v1", "ai.chat.model": "m" });
@@ -147,7 +147,7 @@ describe("a setting that names a variable", () => {
 
   it("never takes a secret's place", () => {
     expect(read({ "ai.chat.key": "${variable:host}" }).problems).toMatchObject([{ kind: "secret" }]);
-    expect(checkSetting(SETTINGS, "ai.mcp.servers", { one: { command: "x", env: { API_KEY: "${variable:host}" } } }, { mine, system })).toHaveProperty("problem");
+    expect(checkSetting(OWN_SETTINGS, "ai.mcp.servers", { one: { command: "x", env: { API_KEY: "${variable:host}" } } }, { mine, system })).toHaveProperty("problem");
   });
 
   it("counts under my yes while my variable holds what it held then, and waits for another when it doesn't", () => {

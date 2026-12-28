@@ -4,7 +4,7 @@ import { refusedInput } from "./refused-input";
 
 describe("a tool call whose input was refused", () => {
   it("names the field at fault and says what to do next", () => {
-    const { error } = modelQuerySchema.safeParse({ labelsMatch: "every", around: { id: "jira:SHOP-14", depth: 7 } });
+    const { error } = modelQuerySchema.safeParse({ labelsMatch: "every", around: { id: "jira:jira/SHOP-14", depth: 7 } });
     const said = refusedInput("search_work_items", error);
     expect(said).toMatch(/^search_work_items didn't run, because of its input\. /);
     expect(said).toMatch(/labelsMatch: Invalid option: expected one of "any"\|"all"/);

@@ -39,8 +39,9 @@ async function addJira(count: number, kind: "epic" | "bug", from = 1) {
     Array.from({ length: count }, (_, i) => {
       const n = from + i;
       return {
-        id: `jira:BULK-${n}`,
+        id: `jira:jira/BULK-${n}`,
         source: "jira" as const,
+        connection: "jira",
         project: "BULK",
         externalId: `BULK-${n}`,
         url: `https://example.atlassian.net/browse/BULK-${n}`,
@@ -66,6 +67,7 @@ async function addGithub(count: number, kind: "epic" | "bug", from = 1) {
       return {
         id: `gh:acme/shop#${n}`,
         source: "github" as const,
+        connection: "github",
         project: "acme/1",
         externalId: `acme/shop#${n}`,
         url: `https://github.com/acme/shop/issues/${n}`,
@@ -101,8 +103,8 @@ describe("the graph a level at a time", () => {
   });
 
   it("says how many children each card has, and how many are done", async () => {
-    const [epic] = (await wholeLevel({ parent: null })).filter((card) => cardId(card) === "jira:SHOP-1");
-    const children = sampleItems.filter((item) => item.parentId === "jira:SHOP-1");
+    const [epic] = (await wholeLevel({ parent: null })).filter((card) => cardId(card) === "jira:jira/SHOP-1");
+    const children = sampleItems.filter((item) => item.parentId === "jira:jira/SHOP-1");
     expect(epic).toMatchObject({ kind: "item", matches: true, childCount: children.length, childTotal: children.length, rollup: { done: children.filter((c) => c.status === "done").length, total: children.length } });
   });
 
@@ -164,13 +166,13 @@ describe("the graph a level at a time", () => {
     const tasks = sampleItems.filter((item) => item.kind === "task" && item.status !== "removed");
     const top = await wholeLevel({ parent: null, query });
     expect(top.every((card) => card.kind === "group" || !card.matches || card.item.kind === "task")).toBe(true);
-    const shop1 = top.find((card) => cardId(card) === "jira:SHOP-1");
+    const shop1 = top.find((card) => cardId(card) === "jira:jira/SHOP-1");
     expect(shop1).toMatchObject({ kind: "item", matches: false });
-    const under = await wholeLevel({ parent: "jira:SHOP-1", query });
+    const under = await wholeLevel({ parent: "jira:jira/SHOP-1", query });
     // Children of the epic that are tasks or have one below.
-    expect(under.map(cardId)).toContain("jira:SHOP-21");
+    expect(under.map(cardId)).toContain("jira:jira/SHOP-21");
     expect(shop1?.childCount).toBe(under.length);
-    expect(shop1?.childTotal).toBe(sampleItems.filter((item) => item.parentId === "jira:SHOP-1" && item.status !== "removed").length);
+    expect(shop1?.childTotal).toBe(sampleItems.filter((item) => item.parentId === "jira:jira/SHOP-1" && item.status !== "removed").length);
     for (const card of under) expect(card.kind === "item" && (card.matches ? card.item.kind === "task" : card.childCount > 0)).toBe(true);
     // Every task shows somewhere.
     const seen = new Set<string>();
@@ -186,72 +188,72 @@ describe("the graph a level at a time", () => {
 
   it("with filters, shows an exception anyway, marked, under its real parents", async () => {
     const hidden = { kinds: ["bug" as const] };
-    expect(await revealInTree(db, { id: "jira:SHOP-14", query: hidden })).toMatchObject({ hidden: "filters" });
-    const query = { ...hidden, also: { ids: ["jira:SHOP-14"] } };
-    const found = await revealInTree(db, { id: "jira:SHOP-14", query });
-    expect(found).toMatchObject({ hidden: null, path: ["jira:SHOP-1"] });
+    expect(await revealInTree(db, { id: "jira:jira/SHOP-14", query: hidden })).toMatchObject({ hidden: "filters" });
+    const query = { ...hidden, also: { ids: ["jira:jira/SHOP-14"] } };
+    const found = await revealInTree(db, { id: "jira:jira/SHOP-14", query });
+    expect(found).toMatchObject({ hidden: null, path: ["jira:jira/SHOP-1"] });
     // Its parent is there for it, dimmed, and counts it; the item says it's an exception.
     const top = await wholeLevel({ parent: null, query });
-    const epic = top.find((card) => cardId(card) === "jira:SHOP-1")!;
+    const epic = top.find((card) => cardId(card) === "jira:jira/SHOP-1")!;
     expect(epic).toMatchObject({ kind: "item", matches: false, childCount: 1 });
     expect("also" in epic).toBe(false);
-    const under = await wholeLevel({ parent: "jira:SHOP-1", query });
-    expect(under.map(cardId)).toEqual(["jira:SHOP-14"]);
+    const under = await wholeLevel({ parent: "jira:jira/SHOP-1", query });
+    expect(under.map(cardId)).toEqual(["jira:jira/SHOP-14"]);
     expect(under[0]).toMatchObject({ kind: "item", matches: false, also: true });
     // A bug still shows as a match, and an item that passes the filters and is an exception too is a plain match, counted once.
-    const both = await wholeLevel({ parent: "ado:140", query: { ...hidden, also: { ids: ["ado:1216"] } } });
-    expect(both.map(cardId)).toEqual(["ado:1216"]);
+    const both = await wholeLevel({ parent: "ado:azureDevOps/140", query: { ...hidden, also: { ids: ["ado:azureDevOps/1216"] } } });
+    expect(both.map(cardId)).toEqual(["ado:azureDevOps/1216"]);
     expect(both[0]).toMatchObject({ matches: true });
     expect("also" in both[0]!).toBe(false);
-    const feature = (await wholeLevel({ parent: "ado:100", query: { ...hidden, also: { ids: ["ado:1216"] } } })).find((card) => cardId(card) === "ado:140");
+    const feature = (await wholeLevel({ parent: "ado:azureDevOps/100", query: { ...hidden, also: { ids: ["ado:azureDevOps/1216"] } } })).find((card) => cardId(card) === "ado:azureDevOps/140");
     expect(feature).toMatchObject({ childCount: 1 });
   });
 
   it("with filters, says how many children a card has in all, and shows them all once they're exceptions", async () => {
     const hidden = { kinds: ["bug" as const] };
-    const children = sampleItems.filter((item) => item.parentId === "jira:SHOP-1" && item.status !== "removed");
+    const children = sampleItems.filter((item) => item.parentId === "jira:jira/SHOP-1" && item.status !== "removed");
     // Nothing under the epic is a bug, so the epic isn't there at all.
-    expect((await wholeLevel({ parent: null, query: hidden })).map(cardId)).not.toContain("jira:SHOP-1");
+    expect((await wholeLevel({ parent: null, query: hidden })).map(cardId)).not.toContain("jira:jira/SHOP-1");
     // Shown as an exception, it says "0 of 5".
-    const shown = { ...hidden, also: { ids: ["jira:SHOP-1"] } };
-    const closed = (await wholeLevel({ parent: null, query: shown })).find((card) => cardId(card) === "jira:SHOP-1");
+    const shown = { ...hidden, also: { ids: ["jira:jira/SHOP-1"] } };
+    const closed = (await wholeLevel({ parent: null, query: shown })).find((card) => cardId(card) === "jira:jira/SHOP-1");
     expect(closed).toMatchObject({ also: true, childCount: 0, childTotal: children.length });
     // Opened, its children are exceptions: all of them, in the tree's order, as a level with filters.
-    const query = { ...hidden, also: { ids: ["jira:SHOP-1"], childrenOf: ["jira:SHOP-1"] } };
-    const opened = (await wholeLevel({ parent: null, query })).find((card) => cardId(card) === "jira:SHOP-1");
+    const query = { ...hidden, also: { ids: ["jira:jira/SHOP-1"], childrenOf: ["jira:jira/SHOP-1"] } };
+    const opened = (await wholeLevel({ parent: null, query })).find((card) => cardId(card) === "jira:jira/SHOP-1");
     expect(opened).toMatchObject({ childCount: children.length, childTotal: children.length });
-    const page = await readTreeLevel(db, { parent: "jira:SHOP-1", query });
+    const page = await readTreeLevel(db, { parent: "jira:jira/SHOP-1", query });
     expect(page).toMatchObject({ filtered: true, total: children.length, offset: 0, next: null });
-    expect(page.cards.map(cardId)).toEqual((await wholeLevel({ parent: "jira:SHOP-1" })).map(cardId));
+    expect(page.cards.map(cardId)).toEqual((await wholeLevel({ parent: "jira:jira/SHOP-1" })).map(cardId));
     for (const card of page.cards) expect(card).toMatchObject({ kind: "item", matches: false, also: true });
     // Where some children pass the filters, those stay plain matches among the exceptions.
-    const mixed = await wholeLevel({ parent: "ado:140", query: { ...hidden, also: { childrenOf: ["ado:140"] } } });
+    const mixed = await wholeLevel({ parent: "ado:azureDevOps/140", query: { ...hidden, also: { childrenOf: ["ado:azureDevOps/140"] } } });
     expect(mixed.map((card) => [cardId(card), card.kind === "item" && card.matches, card.kind === "item" && card.also === true])).toEqual(
-      (await wholeLevel({ parent: "ado:140" })).map((card) => [cardId(card), card.kind === "item" && card.item.kind === "bug", card.kind === "item" && card.item.kind !== "bug"]),
+      (await wholeLevel({ parent: "ado:azureDevOps/140" })).map((card) => [cardId(card), card.kind === "item" && card.item.kind === "bug", card.kind === "item" && card.item.kind !== "bug"]),
     );
     // Opening the graph at one of them works as at any card.
-    expect(await revealInTree(db, { id: "jira:SHOP-23", query })).toMatchObject({ hidden: null, path: ["jira:SHOP-1"] });
+    expect(await revealInTree(db, { id: "jira:jira/SHOP-23", query })).toMatchObject({ hidden: null, path: ["jira:jira/SHOP-1"] });
   });
 
   it("with filters, shows the rest of a group as exceptions, and never a removed item", async () => {
     await addJira(3, "bug", 900);
-    await db.update(workItems).set({ status: "removed" }).where(eq(workItems.id, "jira:BULK-902"));
+    await db.update(workItems).set({ status: "removed" }).where(eq(workItems.id, "jira:jira/BULK-902"));
     const query = { text: "coupon", also: { childrenOf: ["group:jira:bug"] } };
     const group = (await wholeLevel({ parent: null, query })).find((card) => cardId(card) === "group:jira:bug");
     const bugs = sampleItems.filter((item) => item.source.system === "jira" && item.kind === "bug" && !item.parentId && item.status !== "removed").length + 2;
     expect(group).toMatchObject({ childCount: bugs, childTotal: bugs });
     const members = await wholeLevel({ parent: "group:jira:bug", query });
-    expect(members.map(cardId)).toEqual(expect.arrayContaining(["jira:BULK-900", "jira:BULK-901", "jira:SHOP-18"]));
-    expect(members.map(cardId)).not.toContain("jira:BULK-902");
-    expect(members.find((card) => cardId(card) === "jira:BULK-900")).toMatchObject({ matches: false, also: true });
-    expect(members.find((card) => cardId(card) === "jira:SHOP-18")).toMatchObject({ matches: true });
+    expect(members.map(cardId)).toEqual(expect.arrayContaining(["jira:jira/BULK-900", "jira:jira/BULK-901", "jira:jira/SHOP-18"]));
+    expect(members.map(cardId)).not.toContain("jira:jira/BULK-902");
+    expect(members.find((card) => cardId(card) === "jira:jira/BULK-900")).toMatchObject({ matches: false, also: true });
+    expect(members.find((card) => cardId(card) === "jira:jira/SHOP-18")).toMatchObject({ matches: true });
     // Named itself, a removed item still doesn't show.
-    expect(await revealInTree(db, { id: "jira:BULK-902", query: { text: "coupon", also: { ids: ["jira:BULK-902"] } } })).toBeUndefined();
+    expect(await revealInTree(db, { id: "jira:jira/BULK-902", query: { text: "coupon", also: { ids: ["jira:jira/BULK-902"] } } })).toBeUndefined();
   });
 
   it("without filters, exceptions change nothing", async () => {
     const plain = await readTreeLevel(db, { parent: null });
-    expect(await readTreeLevel(db, { parent: null, query: { also: { ids: ["jira:SHOP-14"], childrenOf: ["ado:101"] } } })).toEqual(plain);
+    expect(await readTreeLevel(db, { parent: null, query: { also: { ids: ["jira:jira/SHOP-14"], childrenOf: ["ado:azureDevOps/101"] } } })).toEqual(plain);
   });
 
   it("with a where, shows what its conditions say: or between fields, not, and a field without a value", async () => {
@@ -272,15 +274,15 @@ describe("the graph a level at a time", () => {
       expected((item) => item.assignee?.id === "sanne@example.com" || item.labels.includes("tech debt")),
     );
     // What the links and the dates say, which the tree's own SQL has to say too.
-    expect(await ids({ field: "blocked", is: true })).toEqual(["ado:1207", "ado:1211", "ado:1230", "jira:SHOP-14", "jira:SHOP-21"]);
-    expect(await ids({ and: [{ field: "status", in: ["todo", "in_progress"] }, { field: "end", compare: "<", day: "2026-02-14" }] })).toEqual(["ado:1215", "ado:1232", "jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-21"]);
+    expect(await ids({ field: "blocked", is: true })).toEqual(["ado:azureDevOps/1207", "ado:azureDevOps/1211", "ado:azureDevOps/1230", "jira:jira/SHOP-14", "jira:jira/SHOP-21"]);
+    expect(await ids({ and: [{ field: "status", in: ["todo", "in_progress"] }, { field: "end", compare: "<", day: "2026-02-14" }] })).toEqual(["ado:azureDevOps/1215", "ado:azureDevOps/1232", "jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-21"]);
     // Without an assignee, "not Priya's" holds.
     expect(await ids({ and: [{ field: "kind", in: ["story"] }, { not: { field: "assignee", in: ["priya@example.com"] } }] })).toEqual(
       expected((item) => item.kind === "story" && item.assignee?.id !== "priya@example.com"),
     );
     expect(await ids({ and: [{ field: "parent", empty: true }, { not: { field: "kind", in: ["epic"] } }] })).toEqual(expected((item) => !item.parentId && item.kind !== "epic"));
-    expect(await ids({ or: [{ field: "id", in: ["ado:1232"] }, { field: "parent", in: ["jira:SHOP-26"] }, { field: "text", has: "webhook" }] })).toEqual(
-      expected((item) => item.id === "ado:1232" || item.parentId === "jira:SHOP-26" || /webhook/i.test(item.title + (item.description ?? ""))),
+    expect(await ids({ or: [{ field: "id", in: ["ado:azureDevOps/1232"] }, { field: "parent", in: ["jira:jira/SHOP-26"] }, { field: "text", has: "webhook" }] })).toEqual(
+      expected((item) => item.id === "ado:azureDevOps/1232" || item.parentId === "jira:jira/SHOP-26" || /webhook/i.test(item.title + (item.description ?? ""))),
     );
     expect(await ids({ and: [{ field: "sprint", empty: true }, { field: "tag", empty: true }, { field: "tool", in: ["azure-devops"] }] })).toEqual(
       expected((item) => !item.sprint && item.labels.length === 0 && item.source.system === "azure-devops"),
@@ -289,14 +291,14 @@ describe("the graph a level at a time", () => {
 
   it("opens at an item: each level from the top, starting at the next step", async () => {
     await addJira(120, "bug");
-    const reveal = (await revealInTree(db, { id: "jira:BULK-100" }))!;
+    const reveal = (await revealInTree(db, { id: "jira:jira/BULK-100" }))!;
     expect(reveal).toMatchObject({ hidden: null, path: ["group:jira:bug"] });
     expect(reveal.levels.map((level) => level.parent)).toEqual([null, "group:jira:bug"]);
     expect(reveal.levels[0]!.cards.map(cardId)).toContain("group:jira:bug");
     const bugs = await wholeLevel({ parent: "group:jira:bug" });
-    const position = bugs.findIndex((card) => cardId(card) === "jira:BULK-100");
+    const position = bugs.findIndex((card) => cardId(card) === "jira:jira/BULK-100");
     expect(reveal.levels[1]!.offset).toBe(position);
-    expect(cardId(reveal.levels[1]!.cards[0]!)).toBe("jira:BULK-100");
+    expect(cardId(reveal.levels[1]!.cards[0]!)).toBe("jira:jira/BULK-100");
     // A level the reveal loaded lines up with the same level read from the top.
     const top = await wholeLevel({ parent: null });
     const first = reveal.levels[0]!;
@@ -306,13 +308,13 @@ describe("the graph a level at a time", () => {
   it("reads several pages at once, and any page again from its own cursor", async () => {
     await addJira(120, "bug");
     const second = await readTreeLevel(db, { parent: "group:jira:bug", after: (await readTreeLevel(db, { parent: "group:jira:bug" })).next! });
-    const [top, epic, again] = await readTreeLevels(db, { pages: [{ parent: null }, { parent: "jira:SHOP-1" }, { parent: "group:jira:bug", after: second.start! }] });
+    const [top, epic, again] = await readTreeLevels(db, { pages: [{ parent: null }, { parent: "jira:jira/SHOP-1" }, { parent: "group:jira:bug", after: second.start! }] });
     expect(top).toEqual(await readTreeLevel(db, { parent: null }));
-    expect(epic).toEqual(await readTreeLevel(db, { parent: "jira:SHOP-1" }));
+    expect(epic).toEqual(await readTreeLevel(db, { parent: "jira:jira/SHOP-1" }));
     expect(again!.cards.map(cardId)).toEqual(second.cards.map(cardId));
     expect(again!.offset).toBe(second.offset);
     // A page that starts at an item, as when opening the graph there, reads again from that item.
-    const reveal = (await revealInTree(db, { id: "jira:BULK-100" }))!;
+    const reveal = (await revealInTree(db, { id: "jira:jira/BULK-100" }))!;
     const bugs = reveal.levels[1]!;
     const reread = await readTreeLevel(db, { parent: "group:jira:bug", after: bugs.start! });
     expect(reread.cards.map(cardId)).toEqual(bugs.cards.map(cardId));
@@ -320,59 +322,59 @@ describe("the graph a level at a time", () => {
   });
 
   it("says when an item can't show: neither it nor anything under it passes the filters", async () => {
-    expect(await revealInTree(db, { id: "jira:SHOP-14", query: { kinds: ["bug"] } })).toMatchObject({ hidden: "filters", levels: [] });
-    expect(await revealInTree(db, { id: "jira:NOPE-1" })).toBeUndefined();
+    expect(await revealInTree(db, { id: "jira:jira/SHOP-14", query: { kinds: ["bug"] } })).toMatchObject({ hidden: "filters", levels: [] });
+    expect(await revealInTree(db, { id: "jira:jira/NOPE-1" })).toBeUndefined();
   });
 
   it("with Show drafts, moves drafted items, shows draft items first and counts them", async () => {
     await db.insert(draftBatches).values({ id: "b1", author: "me" });
     await db.insert(drafts).values([
-      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-14", fields: { parentId: null, title: "Delivery date in the cart" } } },
-      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "create", tempId: "new:d2", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Pay later", parentId: "jira:SHOP-1" } } },
+      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-14", fields: { parentId: null, title: "Delivery date in the cart" } } },
+      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "create", tempId: "new:d2", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Pay later", parentId: "jira:jira/SHOP-1" } } },
     ]);
     const query = { includeDrafts: true };
-    const epic = await wholeLevel({ parent: "jira:SHOP-1", query });
+    const epic = await wholeLevel({ parent: "jira:jira/SHOP-1", query });
     expect(cardId(epic[0]!)).toBe("new:d2");
     expect(epic[0]).toMatchObject({ kind: "item", item: { title: "Pay later", draft: { isNew: true } } });
-    expect(epic.map(cardId)).not.toContain("jira:SHOP-14");
+    expect(epic.map(cardId)).not.toContain("jira:jira/SHOP-14");
     const stories = await wholeLevel({ parent: "group:jira:story", query });
-    expect(stories.find((card) => cardId(card) === "jira:SHOP-14")).toMatchObject({ kind: "item", item: { title: "Delivery date in the cart", draft: { changed: expect.arrayContaining(["parentId", "title"]) } } });
+    expect(stories.find((card) => cardId(card) === "jira:jira/SHOP-14")).toMatchObject({ kind: "item", item: { title: "Delivery date in the cart", draft: { changed: expect.arrayContaining(["parentId", "title"]) } } });
     const top = await wholeLevel({ parent: null, query });
     const without = await wholeLevel({ parent: null });
     // One left the epic and one arrived, so its count stays; the stories' group gained one.
     const count = (cards: TreeCard[], id: string) => cards.find((card) => cardId(card) === id)?.childCount;
-    expect(count(top, "jira:SHOP-1")).toBe(count(without, "jira:SHOP-1"));
+    expect(count(top, "jira:jira/SHOP-1")).toBe(count(without, "jira:jira/SHOP-1"));
     expect(count(top, "group:jira:story")).toBe((count(without, "group:jira:story") ?? 0) + 1);
     // Without Show drafts, nothing moved.
-    expect((await wholeLevel({ parent: "jira:SHOP-1" })).map(cardId)).toContain("jira:SHOP-14");
+    expect((await wholeLevel({ parent: "jira:jira/SHOP-1" })).map(cardId)).toContain("jira:jira/SHOP-14");
     // A draft item opens like any item: first on its drafted parent's first page.
     const reveal = (await revealInTree(db, { id: "new:d2", query }))!;
-    expect(reveal).toMatchObject({ hidden: null, path: ["jira:SHOP-1"] });
-    expect(reveal.levels.map((level) => level.parent)).toEqual([null, "jira:SHOP-1"]);
+    expect(reveal).toMatchObject({ hidden: null, path: ["jira:jira/SHOP-1"] });
+    expect(reveal.levels.map((level) => level.parent)).toEqual([null, "jira:jira/SHOP-1"]);
     expect(cardId(reveal.levels[1]!.cards[0]!)).toBe("new:d2");
     expect(await revealInTree(db, { id: "new:d2" })).toBeUndefined();
     // So does an item a draft moves: under its drafted parent, here the stories' group, not its epic.
-    const moved = (await revealInTree(db, { id: "jira:SHOP-14", query }))!;
+    const moved = (await revealInTree(db, { id: "jira:jira/SHOP-14", query }))!;
     expect(moved).toMatchObject({ hidden: null, path: ["group:jira:story"] });
     expect(moved.levels.map((level) => level.parent)).toEqual([null, "group:jira:story"]);
-    expect(cardId(moved.levels[1]!.cards[0]!)).toBe("jira:SHOP-14");
+    expect(cardId(moved.levels[1]!.cards[0]!)).toBe("jira:jira/SHOP-14");
     // Without Show drafts, where the tool has it.
-    expect(await revealInTree(db, { id: "jira:SHOP-14" })).toMatchObject({ hidden: null, path: ["jira:SHOP-1"] });
+    expect(await revealInTree(db, { id: "jira:jira/SHOP-14" })).toMatchObject({ hidden: null, path: ["jira:jira/SHOP-1"] });
   });
 
   it("with Show drafts, a link a draft adds counts for 'around', as on the board and in the list", async () => {
-    const around = { id: "jira:SHOP-14", depth: 1 as const, links: ["relates" as const] };
+    const around = { id: "jira:jira/SHOP-14", depth: 1 as const, links: ["relates" as const] };
     await db.insert(draftBatches).values({ id: "b1", author: "me" });
     await db.insert(drafts).values({
       id: "d1",
       batchId: "b1",
       author: "me",
       reason: "",
-      op: { kind: "add-link", relation: { from: "jira:SHOP-14", to: "jira:SHOP-18", type: "relates", source: { system: "jira", rawType: "Relates" } } },
+      op: { kind: "add-link", relation: { from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-18", type: "relates", source: { system: "jira", rawType: "Relates" } } },
     });
     const found = async (query: object) => (await wholeLevel({ parent: "group:jira:bug", query })).map(cardId);
-    expect(await found({ around })).not.toContain("jira:SHOP-18");
-    expect(await found({ around, includeDrafts: true })).toContain("jira:SHOP-18");
+    expect(await found({ around })).not.toContain("jira:jira/SHOP-18");
+    expect(await found({ around, includeDrafts: true })).toContain("jira:jira/SHOP-18");
   });
 
   it("with Show drafts, leaves out a group that drafts move everything out of", async () => {
@@ -380,7 +382,7 @@ describe("the graph a level at a time", () => {
     const before = await readTreeLevel(db, { parent: null, query: { includeDrafts: true } });
     expect(before.cards.map(cardId)).toContain("group:azure-devops:story");
     await db.insert(draftBatches).values({ id: "b1", author: "me" });
-    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:1224", fields: { parentId: "ado:140" } } });
+    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:azureDevOps/1224", fields: { parentId: "ado:azureDevOps/140" } } });
     const after = await readTreeLevel(db, { parent: null, query: { includeDrafts: true } });
     expect(after.cards.map(cardId)).not.toContain("group:azure-devops:story");
     expect(after.total).toBe(before.total - 1);
@@ -393,33 +395,33 @@ describe("the links between the graph's cards", () => {
   const keys = (links: { from: string; type: string; to: string }[]) => links.map((link) => `${link.from} ${link.type} ${link.to}`).sort();
 
   it("are the ones with both ends among the cards, both tools' and this app's, without web links", async () => {
-    const { links } = await readTreeLinks(db, { ids: ["jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-23", "jira:SHOP-21", "ado:1220", "ado:1211", "ado:1224"] });
+    const { links } = await readTreeLinks(db, { ids: ["jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-23", "jira:jira/SHOP-21", "ado:azureDevOps/1220", "ado:azureDevOps/1211", "ado:azureDevOps/1224"] });
     expect(keys(links)).toEqual([
-      "ado:1220 blocks ado:1211",
-      "ado:1220 blocks jira:SHOP-21",
-      "ado:1220 relates ado:1224",
-      "jira:SHOP-14 relates jira:SHOP-23",
-      "jira:SHOP-15 blocks jira:SHOP-14",
+      "ado:azureDevOps/1220 blocks ado:azureDevOps/1211",
+      "ado:azureDevOps/1220 blocks jira:jira/SHOP-21",
+      "ado:azureDevOps/1220 relates ado:azureDevOps/1224",
+      "jira:jira/SHOP-14 relates jira:jira/SHOP-23",
+      "jira:jira/SHOP-15 blocks jira:jira/SHOP-14",
     ]);
-    expect(links.find((link) => link.to === "jira:SHOP-21")).toMatchObject({ source: { system: "app" }, comment: expect.stringContaining("iDEAL") });
+    expect(links.find((link) => link.to === "jira:jira/SHOP-21")).toMatchObject({ source: { system: "app" }, comment: expect.stringContaining("iDEAL") });
     // SHOP-9's links reach cards that aren't there.
-    expect((await readTreeLinks(db, { ids: ["jira:SHOP-9", "ado:1220"] })).links).toEqual([]);
+    expect((await readTreeLinks(db, { ids: ["jira:jira/SHOP-9", "ado:azureDevOps/1220"] })).links).toEqual([]);
     expect((await readTreeLinks(db, { ids: [] })).links).toEqual([]);
   });
 
   it("with Show drafts, as drafts would leave them: added ones marked, removed ones gone, a draft item's too", async () => {
     await db.insert(draftBatches).values({ id: "b1", author: "me" });
     await db.insert(drafts).values([
-      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "add-link", relation: { from: "jira:SHOP-23", to: "jira:SHOP-15", type: "blocks", source: { system: "jira", rawType: "Blocks" } } } },
-      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "remove-link", relation: { from: "jira:SHOP-15", to: "jira:SHOP-14", type: "blocks", source: { system: "jira", rawType: "Blocks", linkId: "10232" } } } },
+      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "add-link", relation: { from: "jira:jira/SHOP-23", to: "jira:jira/SHOP-15", type: "blocks", source: { system: "jira", rawType: "Blocks" } } } },
+      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "remove-link", relation: { from: "jira:jira/SHOP-15", to: "jira:jira/SHOP-14", type: "blocks", source: { system: "jira", rawType: "Blocks", linkId: "10232" } } } },
       { id: "d3", batchId: "b1", author: "me", reason: "", op: { kind: "create", tempId: "new:d3", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Pay later" } } },
-      { id: "d4", batchId: "b1", author: "me", reason: "", op: { kind: "add-link", relation: { from: "new:d3", to: "jira:SHOP-14", type: "relates", source: { system: "jira", rawType: "Relates" } } } },
+      { id: "d4", batchId: "b1", author: "me", reason: "", op: { kind: "add-link", relation: { from: "new:d3", to: "jira:jira/SHOP-14", type: "relates", source: { system: "jira", rawType: "Relates" } } } },
     ]);
-    const ids = ["jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-23", "new:d3"];
-    expect(keys((await readTreeLinks(db, { ids })).links)).toEqual(["jira:SHOP-14 relates jira:SHOP-23", "jira:SHOP-15 blocks jira:SHOP-14"]);
+    const ids = ["jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-23", "new:d3"];
+    expect(keys((await readTreeLinks(db, { ids })).links)).toEqual(["jira:jira/SHOP-14 relates jira:jira/SHOP-23", "jira:jira/SHOP-15 blocks jira:jira/SHOP-14"]);
     const drafted = (await readTreeLinks(db, { ids, includeDrafts: true })).links;
-    expect(keys(drafted)).toEqual(["jira:SHOP-14 relates jira:SHOP-23", "jira:SHOP-14 relates new:d3", "jira:SHOP-23 blocks jira:SHOP-15"]);
-    expect(drafted.find((link) => link.from === "jira:SHOP-23")).toMatchObject({ draftId: "d1" });
-    expect(drafted.find((link) => link.to === "jira:SHOP-23")).not.toHaveProperty("draftId");
+    expect(keys(drafted)).toEqual(["jira:jira/SHOP-14 relates jira:jira/SHOP-23", "jira:jira/SHOP-14 relates new:d3", "jira:jira/SHOP-23 blocks jira:jira/SHOP-15"]);
+    expect(drafted.find((link) => link.from === "jira:jira/SHOP-23")).toMatchObject({ draftId: "d1" });
+    expect(drafted.find((link) => link.to === "jira:jira/SHOP-23")).not.toHaveProperty("draftId");
   });
 });

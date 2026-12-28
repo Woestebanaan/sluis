@@ -1,8 +1,8 @@
 # Work Planner
 
 A personal tool that shows Jira, Azure DevOps and GitHub work items together as a graph, a list, a
-board and a planning chart, finds duplicates between the tools and within one, and lets an AI agent draft changes that
-you review and apply. GitHub's items can only be read for now (step 21). `PLAN.md` has the full plan, and `CLAUDE.md` has the rules it's built under.
+board and a planning chart, finds duplicates between the tools, between two connections of one, and within one, and lets an AI agent draft changes that
+you review and apply. GitHub's items can be changed since 2026-12-25, with calls that haven't been tried on GitHub yet (step 21). `PLAN.md` has the full plan, and `CLAUDE.md` has the rules it's built under.
 
 ## Where it stands
 
@@ -25,7 +25,7 @@ That means the app has to run before it can be connected. You create the tokens 
 Jira, Azure DevOps and GitHub (steps 3, 4 and 21), then paste them into Settings (step 5). **Tokens never go in chat, a
 commit or a log.** `.env` is ignored by git.
 
-Each tool gets two tokens, except GitHub, which has only the first for now. The **read** token is used by the background sync, which only reads. The
+Each tool gets two tokens. The **read** token is used by the background sync, which only reads. The
 **write** token is sealed with a second key, which the background jobs aren't given, and is used only when you
 save an edit, drag a card, create or delete an item, or click Apply in the app's window. Nothing writes in the background or on the agent's behalf (`CLAUDE.md`, hard
 rules 1 to 3). You can run everything except editing with only the read tokens.
@@ -164,6 +164,12 @@ inactive. The sync uses it all the time, so this only matters if the app has bee
 This step has five parts: the keys, starting the app on live data, saving your connections on the Settings page,
 a look at the mapping sluis made for them, and who you are in each tool.
 
+**One tool is enough.** Connect only the tools you use, and skip the steps for the others: step 3 without Jira,
+step 4 without Azure DevOps, step 21 without GitHub. The app speaks only of the tools in use: the ones you connected,
+and any whose items are still here. With one in use there's no **Tool** to filter or group by, no Tool column and no
+dot beside an item's id, the agent is told of that tool alone, and a sprint and a label are called what that tool
+calls them ("Iteration" with Azure DevOps or GitHub alone, "Labels" with Jira or GitHub alone).
+
 **a. The keys.** The app seals every token it stores (AES-256-GCM), so the database never holds one in the
 clear. It makes the two keys itself, the first time it starts on a data folder: `settings.key` seals the read tokens
 and the models' keys, and `write.key` seals the write tokens (step 11). The background jobs get the first alone,
@@ -190,24 +196,40 @@ shows only the settings you changed; both stay at the top while you scroll. To o
 Every setting is a row that saves by itself: a switch or a choice at once, a text field when you leave it or press
 Enter (Escape puts back what was there). A row you changed has a blue bar beside it. The gear at a row's right has
 **Reset setting**, which puts it back to its default, **Copy setting ID**, **Copy as JSON** and **Show in
-settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting. A file
+settings.jsonc**. What you change is written to `settings.jsonc` in the data folder, one line per setting; a
+connection's settings are together, inside `"connections"` and under the connection's name, with what you changed of its
+mapping under `"mapping"` there. A file
 sluis makes lists every setting with what it does and its default, each as a comment (`//`) until you set it:
 [docs/settings.new.jsonc](docs/settings.new.jsonc) is what a new one looks like. Only the lines without `//` are set.
 No token is ever in that file: a token's setting holds the name of its secret, such as `${secret:jira.read}`.
+
+**Connections**, which is first, lists the connections you set up, each with where it is, its projects and how it's
+doing. Select one to unfold its settings. The list's last row, **New connection**, adds one: pick its tool there, and
+its settings unfold to fill in:
+
+- **Azure DevOps:** the organization and the projects.
+- **GitHub:** the Projects, each by its owner and number or its address (step 21).
+- **Jira:** the address, the account's email and the projects.
+
+A tool can have several connections, each to another site, organization or account. What one is **shown as** is its
+first setting. Its name in the file is made for it and stays: the first of a tool has the tool's own, `jira`,
+`azureDevOps` or `github`, and the next ones a number, such as `jira-2`, with the secrets `jira-2.read` and
+`jira-2.write`. For a name of your own, write the connection in the file:
+`"connections": { "work": { "tool": "jira", "title": "Work", … } }`. The name is lower-case letters, digits and hyphens.
+Its `"tool"` line says which tool it's of. Because that line decides where a token is sent, sluis asks before it
+uses a connection you wrote in the file, at the top of Settings. Every connection is read, each with its own
+tokens and mapping, and an item is changed with the write token of the connection it was read from. One site or
+organization is read once: a second connection to the same one is refused on the page, and one written in the
+file is kept and shown as **Not read**. Where a tool has more than one connection, sluis says which an item is
+of: in its details, and beside a project's name when you make a new item.
 
 A text that isn't secret can have a name too. **Variables** lists what sluis knows of this computer, such as
 `machine.clusterAddress`, its address as a terminal's container reaches it, and the ones you add with **New variable**.
 Any setting can name one, as `${variable:machine.clusterAddress}`; **Copy** beside it copies that text. The setting
 follows when the variable changes. Yours are kept in `variables.jsonc`, beside `settings.jsonc`.
 
-**Connections**, which is first, has one part per tool. Not using all of the tools? Leave the others'
-parts as they are.
-
-- **Azure DevOps:** the organization and the projects.
-- **GitHub:** the Projects, each by its owner and number or its address (step 21).
-- **Jira:** the address, the account's email and the projects.
 - **The tokens** aren't settings: sluis keeps them in **Secrets**, each under a name (`jira.read`, `jira.write`,
-  `azure-devops.read`, `azure-devops.write` and `github.read` to start with). A connection's read token and write token rows are a
+  `azure-devops.read`, `azure-devops.write`, `github.read` and `github.write` to start with). A connection's read token and write token rows are a
   frame marked **Kept in Secrets**, which shows the secret's name and whether a token is saved under it. Select
   **Add the token** in the read token's frame, paste the token, pick the day it runs out (the day you picked when you
   created it) and select **Save in Secrets**. The app warns two weeks before that day. Leave the write tokens for
@@ -242,7 +264,7 @@ There is one block per connected tool:
   names of your own, and the boards.
 - **Azure DevOps:** the Story points field (several when your projects use different processes), what Resolved
   counts as, the date fields with their time zone, the work item types that count as another kind, and the boards.
-- **GitHub:** the issue types and labels that count as a kind, and what a Status means (step 21).
+- **GitHub:** the issue types that count as a kind, and what a Status means (step 21).
 - **Jira: boards** and **Azure DevOps: boards** start with every board switched off. Switch on the ones you want in
   the board view. Items are synced from the whole project either way. A GitHub Project's board is read with the Project.
 
@@ -397,7 +419,7 @@ the desktop app's window on a Mac and Linux, runs `e2e/webkit.spec.ts`.
 ### 11. Let the app make changes: write tokens
 
 Editing, dragging cards, creating, linking and deleting items need a second token per tool, one that can write.
-That's Jira and Azure DevOps: GitHub's items can't be changed from the app yet (step 21). Only
+GitHub's is in step 21, with what it can change so far. Only
 the app's window can have it used, and only when you click: Save, a drop on the board, Create, Delete, or Apply. The
 background jobs keep the read-only token, and the agent (step 12) never gets either.
 
@@ -459,7 +481,7 @@ never destroys an item for good.
 
 **c. Paste them into Settings**, as the start of this step says: at the tool's **write token** row, or under
 **Settings**, **Secrets**, with **Add** beside `jira.write` or `azure-devops.write`. This works the same in
-`pnpm dev` and in the app, and needs no restart: the writers follow at once. Under **Connections** the block's badge changes from
+`pnpm dev` and in the app, and needs no restart: the writers follow at once. Under **Connections** its entry changes from
 Read-only to Connected.
 
 Without a tool's write token, editing an item of that tool says so, and everything else keeps working.
@@ -679,7 +701,7 @@ EMBED_BASE_URL=http://127.0.0.1:8080/v1 LLM_BASE_URL=http://127.0.0.1:8080/v1 LL
 This is what the desktop app runs (milestones 25 and 26), without its window: one process holds the api, the
 background jobs and the pages, on a database in a folder; the agent runs beside it. It only listens on this machine (127.0.0.1) and answers only the address it
 prints. **It changes Jira or Azure DevOps only once you give it a write token** on its settings page; with a read
-token alone it reads, and GitHub it only reads for now. What was measured, and what's still open, is in `docs/notes/desktop.md`.
+token alone it reads. What was measured, and what's still open, is in `docs/notes/desktop.md`.
 
 1. **On sample data first**, in a folder you can throw away:
 
@@ -766,9 +788,8 @@ PLAN.md M27, step 7). Step 18 puts all three in a release.
    That shape updates itself, so it also makes the update, `sluis.app.tar.gz` beside the app with its `.sig`, and
    needs the update key (step 16). The App Store's shape doesn't, and needs no key.
 
-   The signature is ad hoc, so the app runs on this Mac only. Set `SIGN_IDENTITY` to a certificate's name to sign
-   it for others; the store and a notarized cask need the Apple Developer Program ($99 a year), and enrolling
-   takes a while.
+   The signature is ad hoc, so the app runs on this Mac only. For other people's Macs there's a disk image, signed
+   and notarized: "A disk image for other Macs", below.
 
 4. **Open it**: `open apps/desktop/shell/src-tauri/target/release/bundle/macos/sluis.app`. It starts its own
    backend and opens one window on it; quitting stops everything it started. If the backend can't start, the
@@ -785,6 +806,40 @@ PLAN.md M27, step 7). Step 18 puts all three in a release.
 5. **Connect a tool**: in the app's **Settings**, **Connections**, as in step 5. A read token alone reads; with a
    write token (step 11) the app changes items too. Enter tokens yourself: nobody else needs to see them. For a
    first try use a test project of your own, not work's.
+
+**A disk image for other Macs** (`.dmg`) is the cask's shape signed with a certificate of yours and notarized: Apple
+scans it by machine and gives it a ticket, without which macOS refuses it on any Mac but this one
+(`docs/notes/desktop.md`, "A disk image, signed and notarized"). It needs the Apple Developer Program ($99 a year), and
+no Xcode. Once, on the Mac that builds:
+
+1. **The certificate.** Open Keychain Access (`open -a "Keychain Access"`), and in the menu bar choose **Keychain
+   Access**, **Certificate Assistant**, **Request a Certificate from a Certificate Authority**: your email and name, the
+   CA's email empty, **Saved to disk**. At <https://developer.apple.com/account/resources/certificates/add> choose
+   **Developer ID**, then **Developer ID Application**, with **G2 Sub-CA** if it asks, and give it that file. Download
+   the certificate, double-click it, and add it to the **login** keychain: with iCloud it fails with error -25294.
+   Your name is in the certificate, and anyone who has the app can read it there.
+2. **Apple's intermediate certificate**, which Xcode would have brought. `security find-identity -v -p codesigning` should
+   now name your certificate. If it says `0 valid identities found`, download
+   <https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer> and add it to the **login** keychain too.
+3. **The notarizing password.** At <https://account.apple.com>, **Sign-In and Security**, **App-Specific Passwords**,
+   generate one, then save it in the Keychain under the name the build looks for. It asks for the password; your
+   Team ID is at <https://developer.apple.com/account>, under **Membership details**:
+
+   ```bash
+   xcrun notarytool store-credentials sluis-notary --team-id <Team ID> --apple-id <your Apple Account's email>
+   ```
+
+Then, each time:
+
+```bash
+pnpm desktop:app cask --dmg
+```
+
+The first time, macOS asks whether `codesign` may use your key: give your Mac's password and choose **Always Allow**.
+It sends the app and then the disk image to Apple and waits for each answer, usually minutes. The disk image is
+`apps/desktop/shell/src-tauri/target/release/bundle/dmg/sluis_<version>_aarch64.dmg`; open it and drag sluis to
+Applications. It's for Macs with Apple's own chip. The certificate lasts a limited time, which Keychain Access shows:
+what was signed before it ran out keeps working, and a new version needs a new one.
 
 **Windows' installer** is built by GitHub Actions on GitHub's own runners, by cross-compiling on Linux
 (`.github/workflows/windows.yml`; `docs/notes/desktop.md`, "Windows, built on Linux"). It builds for a version's tag
@@ -971,7 +1026,8 @@ finds the new version within six hours, or at once with **Check for updates** (P
    draft release `v<version>` with them, with each update's signature. It stops when the tag isn't `package.json`'s
    version or `CHANGELOG.md` has no entry for it.
 3. **The Mac**, once the draft is there: `git pull`, then with the update key (step 16)
-   `pnpm desktop:app cask && pnpm release mac v<version>`. That adds the Mac's update to the draft and writes
+   `pnpm desktop:app cask --dmg && pnpm release mac v<version>` (step 15, "A disk image for other Macs"). That adds
+   the Mac's update and its disk image to the draft and writes
    `latest.json`, the manifest, with all three systems in it. Without a Mac build this time,
    `pnpm release manifest v<version> --without-mac` writes it anyway, and every Mac copy's look fails until the next
    release has one.
@@ -1161,8 +1217,8 @@ How well the agent uses a browser was measured on one model (`docs/notes/agent-e
 sluis reads the issues of a GitHub Project (the kind with a table and a board, at
 `github.com/orgs/<owner>/projects/<number>`), from whichever repositories they're in, and shows them beside
 Jira's and Azure DevOps's (PLAN.md M34). Only issues: pull requests, drafts and archived items in the Project
-are left out. For now it only reads: a change you make to a GitHub issue in the app stays a draft, and Apply
-says it can't be sent yet. This is on the branch `github`, and not in a release.
+are left out. With a read token alone it only reads; a second token lets the app change an issue (item 7).
+This is on `main` since 2026-12-28, and not in a release yet.
 
 1. **A token to read with.** On GitHub: your picture, **Settings**, **Developer settings**, **Personal access
    tokens**, **Tokens (classic)**, **Generate new token (classic)**. Name it `sluis-read`, set a day it runs
@@ -1177,10 +1233,10 @@ says it can't be sent yet. This is on the branch `github`, and not in a release.
    ([GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)),
    and hasn't been tried on an organization's, so use a classic one for now. An organization can refuse classic
    tokens, and then GitHub answers 403.
-2. **Name the Project.** In sluis: **Settings**, **Connections**, **GitHub**. Under **GitHub Projects**, paste
+2. **Name the Project.** In sluis: **Settings**, **Connections**, at **New connection**, select **GitHub**. Under **GitHub Projects**, paste
    the Project's address from your browser, or type its owner and number, such as `acme/1`. Several go in
    with commas between them. The address is kept as the owner and number.
-3. **Save the token.** In the same box, at **GitHub: read token**, select **Add the token**, paste it, give
+3. **Save the token.** In the same entry, at **GitHub: read token**, select **Add the token**, paste it, give
    the day it runs out if you want a warning before then, and select **Save in Secrets**. It's kept
    encrypted, never shown again, and never written in `settings.jsonc`.
 4. **The first read starts by itself.** The box says **Read-only** with the Project's name, and the top bar
@@ -1188,14 +1244,29 @@ says it can't be sent yet. This is on the branch `github`, and not in a release.
 5. **Look at it.** The list and the graph have the issues, with ids as GitHub writes them (`acme/shop#12`).
    The board has a board for each Project, its Status options as the columns. In the filter, **Tool** has
    GitHub, and the query line takes `tool = github` and `id = acme/shop#12`.
-6. **What a label or a Status means** is under **Settings**, **Mapping**, **GitHub**. To start with, an issue
-   type is the kind its name says (Bug, Feature, Epic, Story, Task), an issue without a type that's labelled
-   `bug` is a bug, anything else is a task, and a Status option goes by its name ("In Progress", "Done").
-   Add a line for a label or a Status of your own, and everything is read again with it.
+6. **What an issue type or a Status means** is under **Settings**, **Mapping**, **GitHub**. To start with, an issue
+   type is the kind its name says (Bug, Feature, Epic, Story, Task), any other type is a task, as an issue
+   without one is, and a Status option goes by its name ("In Progress", "Done"). Labels say nothing about it.
+   Add a line for a type or a Status of your own, and everything is read again with it.
 
-Not there yet: changing an issue from the app, sub-issues as parents, links between issues, iterations as
-sprints, and the Project's other fields (priority, size, dates). An issue with no Status shows in the board's
-first column.
+7. **A token to change with**, when you want to change issues from the app. The same way as the first, named
+   `sluis-write`, with **project** (a Project's fields, such as Status) and **repo** (issues; **public_repo**
+   is enough when every repository is public), and **read:org** for an organization's Project. GitHub has
+   nothing smaller for a classic token: it can change everything in those repositories, code included. Save
+   it at **GitHub: write token**, as a secret **for changing**: it's sealed with the key the background jobs
+   don't have, and is sent only when you save, drag, create or apply. The box then says **Connected**.
+
+   What a change can be so far: the title, the description, labels, the assignee (the first one; the others
+   stay), the type, the Status (also by dragging a card to another column), the parent (the issue becomes a
+   sub-issue of it; the parent has to be of the same owner and in a Project sluis reads), a comment, and a
+   new issue under a parent, which goes into the parent's repository and into the Project. **None of this
+   has been tried on GitHub yet**: the calls are as GitHub's API description has them. Try each on a test
+   Project first, and look at the issue on GitHub after.
+
+Not there yet: a new issue without a parent (the app can't ask for its repository yet), a card's place in its
+column, deleting, files and pasted images, links between issues, iterations as sprints, and the Project's
+other fields (priority, size, dates). Apply says so in words for each. An issue with no Status shows in the
+board's first column.
 
 ### Troubleshooting
 
@@ -1252,7 +1323,7 @@ send anything but reads, but the token itself is no longer the safeguard, so tre
 | What you see | What to do |
 |---|---|
 | Saving says the app can't change items in Jira or Azure DevOps | That tool's write token isn't set. See step 11 |
-| Saving says the app can't change GitHub items yet | That isn't built yet: GitHub's items are only read. Change the issue on GitHub (step 21) |
+| Saving says the app can't change GitHub items yet | It has no write token for GitHub. Add one (step 21, item 7) |
 | `Jira rejected the write token` | It expired or was copied wrong, or it's a classic token. With the `api.atlassian.com` address, both Jira tokens have to be scoped |
 | `the write token is missing a scope` | Usually `write:issue:jira-software`, when reordering a card. Create a new token with the scopes in step 11a |
 | `Jira's workflow has no transition from X to Y` | The workflow doesn't allow that move in one step. Move it in Jira through a status in between, or change the workflow |

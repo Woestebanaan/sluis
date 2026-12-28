@@ -57,6 +57,7 @@ import {
   AI_IS_OFF,
   aiOn,
   aiSettingsOf,
+  settingsOf,
   AGENT_SETTINGS_SECTIONS,
   checkSettingsProposal,
   proposalLineWords,
@@ -114,6 +115,11 @@ import {
   type SkillProposalResponse,
   type SkillRead,
   type SkillsAccess,
+  connectedTools,
+  toolsInUse,
+  type AgentMeta,
+  ITEM_ID_EXAMPLES_OR,
+  queryProblem,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -146,6 +152,7 @@ import {
   countSkillLoad,
   proposeSkillChange,
   readLookBack,
+  itemIdNow,
 } from "@planner/db";
 import { exceptionAttributes, log as defaultLog, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
@@ -263,7 +270,11 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.use("*", async (c, next) => (c.req.path === MODEL_ROUTE || aiOn(aiSettingsOf(values())) ? next() : c.json({ error: AI_IS_OFF }, 409)));
 
   // Who's asking ("me" in the agent's queries and its catalog) is whom the settings page names: the read tokens' owner, unless I chose someone.
-  app.get("/internal/meta", async (c) => c.json(await agentMeta(db, myIdsOf(values()))));
+  // With the tools in use, which the settings and the projects say together: the prompt speaks only of those (PLAN.md M40, part 2).
+  app.get("/internal/meta", async (c) => {
+    const meta = await agentMeta(db, myIdsOf(values()));
+    return c.json({ ...meta, tools: toolsInUse(connectedTools(values()), meta.projects.map((project) => project.source)) } satisfies AgentMeta);
+  });
 
   // The kinds of terminal, while terminals are on (PLAN.md M31): the agent then has the tool that proposes one. Their names and commands, never their secrets.
   app.get("/internal/terminal-kinds", (c) => {
@@ -289,7 +300,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("problem" in checked) return c.json({ error: checked.problem }, 400);
     const kept = await proposeSettings(db, { lines: checked.lines, reason: body.value.reason.trim(), threadId: body.value.threadId }, clock.now());
     if ("problem" in kept) return c.json({ error: kept.problem }, 409);
-    return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map(proposalLineWords) });
+    return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map((line) => proposalLineWords(line, settingsOf(values()))) });
   });
 
   // A terminal's screen, read once for each yes (PLAN.md M33). The read waits for my Allow this once
@@ -382,7 +393,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if (isSuggestedField(named.field)) return c.json({ error: `${FIELD_AGENTS[named.field].label}'s agent suggests a value: it's pressed through …/press, not given a text.` }, 409);
     const body = await jsonBody(c, fieldTextRequestSchema, "item");
     if ("response" in body) return body.response;
-    const text = await readWrittenFieldText(db, named.field, body.value.itemId);
+    const text = await readWrittenFieldText(db, named.field, await itemIdNow(db, body.value.itemId));
     if (!text.ok) return c.json({ error: text.error }, text.status);
     return c.json({ agent: await fieldAgent(named.field), ...text.value });
   });
@@ -411,10 +422,11 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if (!kind) {
       return c.json({ error: kinds.length > 0 ? `There's no pod named ${body.value.kind}. The pods are ${kinds.map((one) => one.name).join(", ")}.` : "No pod is set up: the person adds one in Settings, under Terminals." }, 404);
     }
-    if (body.value.itemId && !(await agentItem(db, body.value.itemId))) {
-      return c.json({ error: `There's no item ${body.value.itemId}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.` }, 404);
+    const about = body.value.itemId === undefined ? undefined : await itemIdNow(db, body.value.itemId);
+    if (about && !(await agentItem(db, about))) {
+      return c.json({ error: `There's no item ${about}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.` }, 404);
     }
-    const proposed = await proposeTerminal(db, { ...body.value, kind: kind.name }, clock.now());
+    const proposed = await proposeTerminal(db, { ...body.value, ...(about ? { itemId: about } : {}), kind: kind.name }, clock.now());
     if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
     const { id, itemId } = proposed.proposal;
     return c.json({ id, kind: kind.name, ...(itemId ? { item: itemId } : {}) });
@@ -510,15 +522,16 @@ export function createInternalApp(deps: InternalDeps): Hono {
 
   /**
    * The agent's query as a Query: its `where`, written as text, read with every person and
-   * sprint the sync has (PLAN.md M22, part 4). A text that isn't conditions comes back as the
-   * problem in words, for the model to fix.
+   * sprint the sync has (PLAN.md M22, part 4), and its `connections` with the ones that are read
+   * (PLAN.md M40). A text that isn't conditions, or a connection that isn't one, comes back as
+   * the problem in words, for the model to fix.
    */
   const queryOf = async (c: Context, input: AgentQuery): Promise<{ query: Query } | { response: Response }> => {
     try {
-      return { query: queryOfAgent(input, input.where?.trim() ? await agentNames(db, myIdsOf(values())) : {}) };
+      return { query: queryOfAgent(input, input.where?.trim() || (input.connections ?? []).length > 0 ? await agentNames(db, myIdsOf(values())) : {}) };
     } catch (error) {
       if (!(error instanceof QueryTextError)) throw error;
-      return { response: c.json({ error: `That where isn't right: ${error.message}` }, 400) };
+      return { response: c.json({ error: queryProblem(error) }, 400) };
     }
   };
 
@@ -543,10 +556,10 @@ export function createInternalApp(deps: InternalDeps): Hono {
   });
 
   app.get("/internal/items/:id", async (c) => {
-    const item = await agentItem(db, c.req.param("id"));
+    const item = await agentItem(db, await itemIdNow(db, c.req.param("id")));
     // A draft item that's gone was discarded: there's nothing to search for.
     if (!item && isTempId(c.req.param("id"))) return c.json({ error: `There's no draft item ${c.req.param("id")}: its draft was discarded, or never made. list_drafts shows the drafts that wait.` }, 404);
-    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like jira:SHOP-14, ado:1207 or gh:acme/shop#12.` }, 404);
+    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.` }, 404);
     return c.json(item);
   });
 
@@ -595,7 +608,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The drafts that wait for me, to read. Applying or discarding them is mine, in the app.
   app.get("/internal/drafts", async (c) => {
     const itemId = c.req.query("item");
-    return c.json(await agentDrafts(db, itemId ? { itemId } : {}));
+    return c.json(await agentDrafts(db, itemId ? { itemId: await itemIdNow(db, itemId) } : {}));
   });
 
   // Drafts, with the agent as author. They change nothing until I apply them in the app.

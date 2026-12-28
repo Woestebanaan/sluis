@@ -14,6 +14,7 @@
  * text, full-text vectors, nine indexes), so projects are generated in parallel where the
  * database has more than one connection; PGlite has one.
  */
+import { SOURCE_SLOT } from "@planner/core";
 import { count, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { rowsOf } from "./raw";
@@ -87,8 +88,8 @@ export async function seedScale(db: Db, { items, concurrency = 1 }: { items: num
       select 'person' || i || '@example.com', 'Person ' || i from generate_series(0, 2999) i
       on conflict (id) do nothing`,
     // Two weeks each, sprint 17 running now: half the stories, tasks and bugs are planned by their sprint (PLAN.md M20).
-    sql`insert into sprints (id, source, name, state, "start", "end")
-      select case when p.source = 'jira' then 'jira:' else 'ado:' end || 'sprint:' || (p.pno * 20 + s), p.source, p.project || ' Sprint ' || s,
+    sql`insert into sprints (id, source, connection, name, state, "start", "end")
+      select case when p.source = 'jira' then 'jira:jira/' else 'ado:azureDevOps/' end || 'sprint:' || (p.pno * 20 + s), p.source, case when p.source = 'jira' then 'jira' else 'azureDevOps' end, p.project || ' Sprint ' || s,
         case when s < 17 then 'past' when s = 17 then 'current' else 'future' end,
         date_trunc('day', now() at time zone 'UTC') at time zone 'UTC' + ((s - 17) * 14 - 3) * interval '1 day',
         date_trunc('day', now() at time zone 'UTC') at time zone 'UTC' + ((s - 17) * 14 + 10) * interval '1 day'
@@ -99,11 +100,11 @@ export async function seedScale(db: Db, { items, concurrency = 1 }: { items: num
   // uk which parent (skewed to the first ones, so some get very big), u2 to u5 the rest.
   const project = (pno: number) => [
     sql`select setseed(${pno / 100}::float8)`,
-    sql`insert into work_items (id, source, project, external_id, url, kind, type, title, description, status, state, parent_id,
+    sql`insert into work_items (id, source, connection, project, external_id, url, kind, type, title, description, status, state, parent_id,
         assignee_id, priority, sprint_id, rank, labels, points, start_date, end_date, created_at, updated_at, revision, raw)
       select
-        case when s.source = 'jira' then 'jira:' || s.ext else 'ado:' || s.ext end,
-        s.source, s.project, s.ext,
+        case when s.source = 'jira' then 'jira:jira/' || s.ext else 'ado:azureDevOps/' || s.ext end,
+        s.source, case when s.source = 'jira' then 'jira' else 'azureDevOps' end, s.project, s.ext,
         case when s.source = 'jira' then 'https://example.atlassian.net/browse/' || s.ext
           else 'https://dev.azure.com/example/' || replace(s.project, ' ', '%20') || '/_workitems/edit/' || s.ext end,
         s.kind, s.type,
@@ -116,12 +117,12 @@ export async function seedScale(db: Db, { items, concurrency = 1 }: { items: num
           when 'in_progress' then case when s.source = 'jira' then 'In Progress' else 'Active' end
           else case when s.source = 'jira' then 'To Do' else 'New' end end,
         case when s.parent_local is null then null
-          when s.source = 'jira' then 'jira:' || s.project || '-' || s.parent_local
-          else 'ado:' || (s.pno * 1000000 + s.parent_local) end,
+          when s.source = 'jira' then 'jira:jira/' || s.project || '-' || s.parent_local
+          else 'ado:azureDevOps/' || (s.pno * 1000000 + s.parent_local) end,
         case when s.u3 < 0.1 then null else 'person' || floor(3000 * power(s.u3, 2.5))::int || '@example.com' end,
         case when s.u4 < 0.3 then null else 1 + floor(s.u4 * 10)::int % 4 end,
         case when s.kind in ('epic', 'feature') or s.u4 < 0.5 then null
-          else case when s.source = 'jira' then 'jira:' else 'ado:' end || 'sprint:' || (s.pno * 20 + floor(s.u5 * 20)::int) end,
+          else case when s.source = 'jira' then 'jira:jira/' else 'ado:azureDevOps/' end || 'sprint:' || (s.pno * 20 + floor(s.u5 * 20)::int) end,
         case when s.source = 'jira' then '0|' || lpad(to_hex((s.local::bigint * 2654435761) % 4294967291), 8, '0') || ':'
           else ((s.local::bigint * 2654435761) % 4294967291)::text end,
         case when s.u2 < 0.5 then '{}'::text[] else array['label' || floor(800 * power(s.u2, 3))::int, 'label' || floor(800 * s.u5)::int] end,
@@ -216,7 +217,7 @@ function scaleBoards(): { id: string; source: "jira" | "azure-devops"; name: str
   const boards: { id: string; source: "jira" | "azure-devops"; name: string; config: unknown }[] = [];
   for (let p = 1; p <= 20; p++) {
     boards.push({
-      id: `jira:gen-K${p}`,
+      id: `jira:jira/gen-K${p}`,
       source: "jira",
       name: `K${p} board`,
       config: {
@@ -233,7 +234,7 @@ function scaleBoards(): { id: string; source: "jira" | "azure-devops"; name: str
     });
     if (p <= 3) {
       boards.push({
-        id: `jira:gen-K${p}-program`,
+        id: `jira:jira/gen-K${p}-program`,
         source: "jira",
         name: `K${p} program`,
         config: {
@@ -254,7 +255,7 @@ function scaleBoards(): { id: string; source: "jira" | "azure-devops"; name: str
     const stories = { "User Story": "", Bug: "" };
     const mapped = (types: Record<string, string>, state: string) => Object.fromEntries(Object.keys(types).map((type) => [type, state]));
     boards.push({
-      id: `ado:gen-project-${n}-stories`,
+      id: `ado:azureDevOps/gen-project-${n}-stories`,
       source: "azure-devops",
       name: `${project} stories`,
       config: {
@@ -274,7 +275,7 @@ function scaleBoards(): { id: string; source: "jira" | "azure-devops"; name: str
     });
     for (const [level, type, backlog] of [["F", "Feature", "Features"], ["E", "Epic", "Epics"]] as const) {
       boards.push({
-        id: `ado:gen-project-${n}-${backlog.toLowerCase()}`,
+        id: `ado:azureDevOps/gen-project-${n}-${backlog.toLowerCase()}`,
         source: "azure-devops",
         name: `${project} ${backlog.toLowerCase()}`,
         config: {
@@ -314,9 +315,9 @@ export async function seedScaleBoards(
 
   await db.execute(sql`delete from drafts where batch_id = 'gen-batch'`);
   await db.execute(sql`delete from draft_batches where id = 'gen-batch'`);
-  await db.execute(sql`delete from boards where id like 'jira:gen-%' or id like 'ado:gen-%'`);
+  await db.execute(sql`delete from boards where id like 'jira:jira/gen-%' or id like 'ado:azureDevOps/gen-%'`);
   for (const board of boards) {
-    await db.execute(sql`insert into boards (id, source, name, config) values (${board.id}, ${board.source}, ${board.name}, ${JSON.stringify(board.config)}::jsonb)`);
+    await db.execute(sql`insert into boards (id, source, connection, name, config) values (${board.id}, ${board.source}, ${SOURCE_SLOT[board.source]}, ${board.name}, ${JSON.stringify(board.config)}::jsonb)`);
   }
   await db.execute(sql`delete from work_item_types where project ~ '^(K[0-9]+|Project [0-9]+)$'`);
   for (let p = 1; p <= 20; p++) {
@@ -328,7 +329,7 @@ export async function seedScaleBoards(
         { name: "In Review", category: "in_progress" },
         { name: "Done", category: "done" },
       ];
-      await db.execute(sql`insert into work_item_types (source, project, name, kind, states) values ('jira', ${`K${p}`}, ${type}, ${kind}, ${JSON.stringify(states)}::jsonb)`);
+      await db.execute(sql`insert into work_item_types (source, connection, project, name, kind, states) values ('jira', 'jira', ${`K${p}`}, ${type}, ${kind}, ${JSON.stringify(states)}::jsonb)`);
     }
     for (const type of ADO_TYPES) {
       const kind = type === "User Story" ? "story" : type.toLowerCase();
@@ -340,7 +341,7 @@ export async function seedScaleBoards(
         { name: "Closed", category: "done" },
         { name: "Removed", category: "removed" },
       ];
-      await db.execute(sql`insert into work_item_types (source, project, name, kind, states) values ('azure-devops', ${`Project ${p}`}, ${type}, ${kind}, ${JSON.stringify(states)}::jsonb)`);
+      await db.execute(sql`insert into work_item_types (source, connection, project, name, kind, states) values ('azure-devops', 'azureDevOps', ${`Project ${p}`}, ${type}, ${kind}, ${JSON.stringify(states)}::jsonb)`);
     }
   }
 
@@ -359,7 +360,7 @@ export async function seedScaleBoards(
             'pad', ${padding})))
           where w.source = 'jira' and w.project = ${key} and w.raw ->> 'generated' = 'true'`,
         sql`insert into placements (item_id, board_id, "column")
-          select w.id, ${`jira:gen-${key}`}, c.col from work_items w
+          select w.id, ${`jira:jira/gen-${key}`}, c.col from work_items w
           cross join lateral (select case w.raw -> 'fields' -> 'status' ->> 'id'
             when ${JIRA_STATUS.todo} then 'To Do' when ${JIRA_STATUS.doing} then 'In Progress'
             when ${JIRA_STATUS.review} then 'In Review' when ${JIRA_STATUS.done} then 'Done' end as col) c
@@ -367,7 +368,7 @@ export async function seedScaleBoards(
       ];
       if (pno <= 3) {
         steps.push(sql`insert into placements (item_id, board_id, "column")
-          select w.id, ${`jira:gen-${key}-program`}, c.col from work_items w
+          select w.id, ${`jira:jira/gen-${key}-program`}, c.col from work_items w
           cross join lateral (select case w.raw -> 'fields' -> 'status' ->> 'id'
             when ${JIRA_STATUS.todo} then 'Backlog' when ${JIRA_STATUS.doing} then 'Doing'
             when ${JIRA_STATUS.review} then 'Doing' when ${JIRA_STATUS.done} then 'Done' end as col) c
@@ -398,7 +399,7 @@ export async function seedScaleBoards(
             end || jsonb_strip_nulls(jsonb_build_object('pad', ${padding}))))
           where w.source = 'azure-devops' and w.project = ${name} and w.raw ->> 'generated' = 'true'`,
       sql`insert into placements (item_id, board_id, "column")
-          select w.id, ${`ado:gen-project-${n}-stories`}, w.raw -> 'fields' ->> ${s.column}::text
+          select w.id, ${`ado:azureDevOps/gen-project-${n}-stories`}, w.raw -> 'fields' ->> ${s.column}::text
           from work_items w
           where w.source = 'azure-devops' and w.project = ${name} and w.status <> 'removed' and w.kind in ('story', 'bug')
             and w.raw -> 'fields' ->> ${s.column}::text is not null`,
@@ -407,7 +408,7 @@ export async function seedScaleBoards(
         [e.column, "epics", "epic"],
       ].map(
         ([field, board, kind]) => sql`insert into placements (item_id, board_id, "column")
-          select w.id, ${`ado:gen-project-${n}-${board}`}, w.raw -> 'fields' ->> ${field}::text from work_items w
+          select w.id, ${`ado:azureDevOps/gen-project-${n}-${board}`}, w.raw -> 'fields' ->> ${field}::text from work_items w
           where w.source = 'azure-devops' and w.project = ${name} and w.status <> 'removed' and w.kind = ${kind}
             and w.raw -> 'fields' ->> ${field}::text is not null`,
       ),
@@ -458,6 +459,6 @@ export async function seedScaleBoards(
     }
   }
 
-  const [placed] = await rowsOf<{ n: number }>(db, sql`select count(*)::int as n from placements where board_id like 'jira:gen-%' or board_id like 'ado:gen-%'`);
+  const [placed] = await rowsOf<{ n: number }>(db, sql`select count(*)::int as n from placements where board_id like 'jira:jira/gen-%' or board_id like 'ado:azureDevOps/gen-%'`);
   return { boards: boards.length, placements: placed?.n ?? 0, drafts: made };
 }

@@ -4,7 +4,7 @@
  * (work-item-graph/graph-details.tsx), and the New item dialog's Parent field for the item it
  * drafts (new-item-dialog.tsx). PLAN.md section 15, Views, Graph.
  */
-import { allowedParentKinds, describeAllowedParents, displayId, type HierarchyOptions, type Kind, type WorkItem } from "@planner/core";
+import { allowedParentKinds, describeAllowedParents, displayId, PARENT_RULES, type HierarchyOptions, type Kind, type WorkItem } from "@planner/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Unlink } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
@@ -17,8 +17,9 @@ import { ItemTypeIcon } from "@/components/tool-style";
 const CANDIDATES = 50;
 
 /**
- * The candidates come from the api (one backlog level up, in the item's tool and project), not
- * from the cards the graph has loaded, so a parent anywhere in the project can be picked.
+ * The candidates come from the api (what the item's tool takes as its parent, PARENT_RULES in
+ * packages/core/src/tree.ts: by levels one backlog level up in its own project, or any item of
+ * the tool), not from the cards the graph has loaded, so a parent anywhere there can be picked.
  * `subject`: the item that gets the parent, or the new item as the rules see it.
  * `accept`: narrows the candidates down further, such as to the moves the graph allows.
  * `none`: the choice under the list for no parent, left out when there's nothing to remove.
@@ -45,14 +46,16 @@ export function ParentList({
 }) {
   const { system, project } = subject.source;
   const kinds = allowedParentKinds(subject, hierarchy);
+  // Where the tool takes a parent from: the item's own project, or any of the tool's.
+  const within = PARENT_RULES[system].sameProject ? project : undefined;
   const [text, setText] = useState("");
   const typed = useDeferredValue(text.trim());
   const found = useQuery({
-    queryKey: [...queryKeys.views, "parents", system, project, kinds, typed],
+    queryKey: [...queryKeys.views, "parents", system, within, kinds, typed],
     queryFn: () =>
       api.resolveView({
         view: "list",
-        query: { sources: [system], projects: [project], kinds, ...(typed ? { text: typed } : {}), limit: CANDIDATES },
+        query: { sources: [system], ...(within ? { projects: [within] } : {}), kinds, ...(typed ? { text: typed } : {}), limit: CANDIDATES },
       }),
     enabled: kinds.length > 0,
     placeholderData: keepPreviousData,
@@ -99,7 +102,7 @@ export function ParentList({
           </>
         )}
       </CommandList>
-      <p className="border-t px-3 py-2 text-xs text-muted-foreground">{describeAllowedParents(subject, hierarchy)}, in the same project.</p>
+      <p className="border-t px-3 py-2 text-xs text-muted-foreground">{`${describeAllowedParents(subject, hierarchy)}${within ? ", in the same project" : ""}.`}</p>
     </Command>
   );
 }

@@ -171,9 +171,9 @@ describe("a field's memory, for that field's button (PLAN.md M30)", () => {
     expect(((await unknown.json()) as { error: string }).error).toBe(`There's no field "newComment" to have a memory. The fields are: ${[...FIELD_NAMES, "newTitle", "newDescription", "newParent"].join(", ")}.`);
     expect((await call("GET", "/internal/memories/knowledge")).status).toBe(404);
     // Their buttons write in the dialog, through the agent's own routes: the field routes are for an item's fields.
-    expect((await call("POST", "/internal/field-agents/newTitle/press", { itemId: "jira:SHOP-14" })).status).toBe(404);
-    expect((await call("POST", "/internal/field-agents/newDescription/text", { itemId: "jira:SHOP-14" })).status).toBe(404);
-    expect((await call("POST", "/internal/field-agents/newTitle/check", { itemId: "jira:SHOP-14", value: "x" })).status).toBe(404);
+    expect((await call("POST", "/internal/field-agents/newTitle/press", { itemId: "jira:jira/SHOP-14" })).status).toBe(404);
+    expect((await call("POST", "/internal/field-agents/newDescription/text", { itemId: "jira:jira/SHOP-14" })).status).toBe(404);
+    expect((await call("POST", "/internal/field-agents/newTitle/check", { itemId: "jira:jira/SHOP-14", value: "x" })).status).toBe(404);
   });
 
   it("can't be changed from here: the agent's port has no route for it", async () => {
@@ -189,15 +189,15 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
   it("hands over the field's agent, the item, what the field takes and how many model calls the press may take", async () => {
     await saveFieldMemory(memories, "priority", { task: "Say how urgent it is.", entries: [{ text: "A security bug is at least High." }] }, "me", new Date("2026-12-12T09:00:00Z"));
     try {
-      const told = fieldPressSchema.parse(await (await press("priority", "jira:SHOP-14")).json());
+      const told = fieldPressSchema.parse(await (await press("priority", "jira:jira/SHOP-14")).json());
       expect(told.agent).toMatchObject({ field: "priority", agentsOn: true, memory: { task: "Say how urgent it is.", on: true, entries: [{ text: "A security bug is at least High." }] } });
-      expect(told.item).toMatchObject({ id: "jira:SHOP-14", priority: 3 });
+      expect(told.item).toMatchObject({ id: "jira:jira/SHOP-14", priority: 3 });
       expect(told.now).toBe("Medium");
       expect(told.takes).toMatchObject({ kind: "choice" });
       expect(told.calls).toBe(3);
       settings.set({ "ai.memories.fieldAgentCalls": 2, "ai.memories.enabled": false });
       try {
-        expect(fieldPressSchema.parse(await (await press("priority", "jira:SHOP-14")).json())).toMatchObject({ calls: 2, agent: { agentsOn: false } });
+        expect(fieldPressSchema.parse(await (await press("priority", "jira:jira/SHOP-14")).json())).toMatchObject({ calls: 2, agent: { agentsOn: false } });
       } finally {
         settings.set({ "ai.memories.fieldAgentCalls": "auto", "ai.memories.enabled": true });
       }
@@ -205,14 +205,14 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
       await removeFieldMemory(memories, "priority");
     }
     // A field without a memory is handed over as that: the agent's app says it has none.
-    expect(fieldPressSchema.parse(await (await press("points", "jira:SHOP-14")).json()).agent.memory).toBeNull();
+    expect(fieldPressSchema.parse(await (await press("points", "jira:jira/SHOP-14")).json()).agent.memory).toBeNull();
   });
 
   it("gives a press more model calls while a tool of an MCP server is on, unless I chose a number (PLAN.md M32, issue #15)", async () => {
     let on: AgentMcpTool[] = [];
     const served = internal({ mcp: { agentTools: () => Promise.resolve(on), agentCall: () => Promise.reject(new Error("a press isn't made here")), release: () => {} } });
     const callsOf = async () => {
-      const response = await served.request("/internal/field-agents/priority/press", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify({ itemId: "jira:SHOP-14" }) });
+      const response = await served.request("/internal/field-agents/priority/press", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify({ itemId: "jira:jira/SHOP-14" }) });
       return fieldPressSchema.parse(await response.json()).calls;
     };
     expect(await callsOf()).toBe(3);
@@ -230,10 +230,10 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
   it("checks the model's value by the check a draft gets, and drafts nothing", async () => {
     const drafts = async () => (await listDrafts(db, {})).drafts.length;
     const before = await drafts();
-    expect(fieldCheckSchema.parse(await (await check("priority", "jira:SHOP-14", "High")).json())).toEqual({ ok: true, fields: { priority: 2 }, shown: "High", same: false });
-    expect(fieldCheckSchema.parse(await (await check("priority", "jira:SHOP-14", "Medium")).json())).toMatchObject({ ok: true, same: true });
-    expect(fieldCheckSchema.parse(await (await check("state", "jira:SHOP-14", "Closed")).json())).toEqual({ ok: false, problem: `"Closed" isn't a status of Story in SHOP. Use one of: To Do, In Progress, In Review, Done.` });
-    expect(fieldCheckSchema.parse(await (await check("endDate", "jira:SHOP-14", "2026-01-01")).json())).toMatchObject({ ok: false });
+    expect(fieldCheckSchema.parse(await (await check("priority", "jira:jira/SHOP-14", "High")).json())).toEqual({ ok: true, fields: { priority: 2 }, shown: "High", same: false });
+    expect(fieldCheckSchema.parse(await (await check("priority", "jira:jira/SHOP-14", "Medium")).json())).toMatchObject({ ok: true, same: true });
+    expect(fieldCheckSchema.parse(await (await check("state", "jira:jira/SHOP-14", "Closed")).json())).toEqual({ ok: false, problem: `"Closed" isn't a status of Story in SHOP. Use one of: To Do, In Progress, In Review, Done.` });
+    expect(fieldCheckSchema.parse(await (await check("endDate", "jira:jira/SHOP-14", "2026-01-01")).json())).toMatchObject({ ok: false });
     expect(await drafts()).toBe(before);
   });
 
@@ -244,8 +244,8 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
     const told = fieldPressSchema.parse(await (await call("POST", "/internal/field-agents/parentId/press", { newItem })).json());
     expect(told).toMatchObject({ item: { id: "new:unsaved", title: "Gift cards at checkout", type: "Story", project: "SHOP" }, takes: { kind: "item", kinds: ["epic"] }, now: "none", isNew: true });
     const checked = async (value: unknown) => fieldCheckSchema.parse(await (await call("POST", "/internal/field-agents/parentId/check", { newItem, value })).json());
-    expect(await checked("jira:SHOP-1")).toEqual({ ok: true, fields: { parentId: "jira:SHOP-1" }, shown: "SHOP-1 Checkout redesign", same: false });
-    expect(await checked("jira:SHOP-14")).toMatchObject({ ok: false });
+    expect(await checked("jira:jira/SHOP-1")).toEqual({ ok: true, fields: { parentId: "jira:jira/SHOP-1" }, shown: "SHOP-1 Checkout redesign", same: false });
+    expect(await checked("jira:jira/SHOP-14")).toMatchObject({ ok: false });
     expect(await drafts()).toBe(before);
   });
 
@@ -258,7 +258,7 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
       expect(await agentFor({ newItem })).toMatchObject({ field: "parentId", memory: { task: "Find the epic it belongs under." } });
       await saveFieldMemory(memories, "newParent", { task: "Find the epic a new story belongs under." }, "me", at);
       expect(await agentFor({ newItem })).toMatchObject({ field: "newParent", place: "newItem", memory: { task: "Find the epic a new story belongs under." } });
-      expect(await agentFor({ itemId: "jira:SHOP-14" })).toMatchObject({ field: "parentId" });
+      expect(await agentFor({ itemId: "jira:jira/SHOP-14" })).toMatchObject({ field: "parentId" });
     } finally {
       await removeFieldMemory(memories, "newParent");
       await removeFieldMemory(memories, "parentId");
@@ -267,17 +267,17 @@ describe("a press of a field's agent at a field I choose or set (PLAN.md M30)", 
 
   it("says in words what it can't be asked", async () => {
     const said = async (response: Response) => [response.status, ((await response.json()) as { error: string }).error];
-    expect(await said(await press("title", "jira:SHOP-14"))).toEqual([409, "Title's agent writes its text where the field is edited. It has no value to suggest."]);
-    expect(await said(await check("description", "jira:SHOP-14", "text"))).toEqual([409, "Description's agent writes its text where the field is edited. It has no value to suggest."]);
-    expect((await press("mood", "jira:SHOP-14")).status).toBe(404);
-    expect(await said(await press("priority", "jira:SHOP-999"))).toEqual([404, "There's no item jira:SHOP-999, so Priority's agent has nothing to look at. Open the item again."]);
+    expect(await said(await press("title", "jira:jira/SHOP-14"))).toEqual([409, "Title's agent writes its text where the field is edited. It has no value to suggest."]);
+    expect(await said(await check("description", "jira:jira/SHOP-14", "text"))).toEqual([409, "Description's agent writes its text where the field is edited. It has no value to suggest."]);
+    expect((await press("mood", "jira:jira/SHOP-14")).status).toBe(404);
+    expect(await said(await press("priority", "jira:jira/SHOP-999"))).toEqual([404, "There's no item jira:jira/SHOP-999, so Priority's agent has nothing to look at. Open the item again."]);
     // A draft item that's gone: applied or discarded since.
     expect((await press("priority", "new:dft_1")).status).toBe(404);
-    expect((await call("POST", "/internal/field-agents/priority/press", { item: "jira:SHOP-14" })).status).toBe(400);
+    expect((await call("POST", "/internal/field-agents/priority/press", { item: "jira:jira/SHOP-14" })).status).toBe(400);
     // One item or the other, never both.
-    expect((await call("POST", "/internal/field-agents/priority/press", { itemId: "jira:SHOP-14", newItem: { target: { system: "jira", project: "SHOP", type: "Story" }, fields: {} } })).status).toBe(400);
-    expect((await call("POST", "/internal/field-agents/priority/press", { itemId: "jira:SHOP-14" }, null)).status).toBe(401);
-    expect((await call("POST", "/internal/field-agents/priority/check", { itemId: "jira:SHOP-14", value: "High" }, null)).status).toBe(401);
+    expect((await call("POST", "/internal/field-agents/priority/press", { itemId: "jira:jira/SHOP-14", newItem: { target: { system: "jira", project: "SHOP", type: "Story" }, fields: {} } })).status).toBe(400);
+    expect((await call("POST", "/internal/field-agents/priority/press", { itemId: "jira:jira/SHOP-14" }, null)).status).toBe(401);
+    expect((await call("POST", "/internal/field-agents/priority/check", { itemId: "jira:jira/SHOP-14", value: "High" }, null)).status).toBe(401);
   });
 });
 
@@ -287,20 +287,20 @@ describe("an item's text for the title's or the description's agent, when the ch
   it("hands over the field's agent and the item's title and whole description, and drafts nothing", async () => {
     const drafts = async () => (await listDrafts(db, {})).drafts.length;
     const before = await drafts();
-    const item = sampleItems.find((one) => one.id === "jira:SHOP-14")!;
-    const told = fieldTextSchema.parse(await (await text("title", "jira:SHOP-14")).json());
+    const item = sampleItems.find((one) => one.id === "jira:jira/SHOP-14")!;
+    const told = fieldTextSchema.parse(await (await text("title", "jira:jira/SHOP-14")).json());
     expect(told).toEqual({ agent: { ...(await readFieldAgent(memories, "title")), agentsOn: true, followed: [] }, title: item.title, description: item.description ?? "" });
-    expect(fieldTextSchema.parse(await (await text("description", "jira:SHOP-14")).json()).agent.field).toBe("description");
+    expect(fieldTextSchema.parse(await (await text("description", "jira:jira/SHOP-14")).json()).agent.field).toBe("description");
     expect(await drafts()).toBe(before);
   });
 
   it("says in words what it can't be asked", async () => {
     const said = async (response: Response) => [response.status, ((await response.json()) as { error: string }).error];
-    expect(await said(await text("priority", "jira:SHOP-14"))).toEqual([409, "Priority's agent suggests a value: it's pressed through …/press, not given a text."]);
-    expect(await said(await text("title", "jira:SHOP-999"))).toEqual([404, "There's no item jira:SHOP-999, so Title's agent has nothing to write from."]);
-    expect((await text("mood", "jira:SHOP-14")).status).toBe(404);
-    expect((await call("POST", "/internal/field-agents/title/text", { id: "jira:SHOP-14" })).status).toBe(400);
-    expect((await text("title", "jira:SHOP-14", null)).status).toBe(401);
+    expect(await said(await text("priority", "jira:jira/SHOP-14"))).toEqual([409, "Priority's agent suggests a value: it's pressed through …/press, not given a text."]);
+    expect(await said(await text("title", "jira:jira/SHOP-999"))).toEqual([404, "There's no item jira:jira/SHOP-999, so Title's agent has nothing to write from."]);
+    expect((await text("mood", "jira:jira/SHOP-14")).status).toBe(404);
+    expect((await call("POST", "/internal/field-agents/title/text", { id: "jira:jira/SHOP-14" })).status).toBe(400);
+    expect((await text("title", "jira:jira/SHOP-14", null)).status).toBe(401);
   });
 });
 
@@ -460,11 +460,11 @@ describe("a terminal the agent proposes (PLAN.md M31)", () => {
     try {
       // The kinds by name and command: not their secrets, their image or their network.
       expect(await kinds()).toEqual([{ name: "Claude Code", command: "claude" }]);
-      const answer = await propose({ task: "Fix the rounding.", kind: "claude code", itemId: "jira:SHOP-14", threadId: "t1" });
+      const answer = await propose({ task: "Fix the rounding.", kind: "claude code", itemId: "jira:jira/SHOP-14", threadId: "t1" });
       expect(answer.status).toBe(200);
       const proposed = terminalProposalResponseSchema.parse(await answer.json());
-      expect(proposed).toEqual({ id: expect.stringMatching(/^tpr_/), kind: "Claude Code", item: "jira:SHOP-14" });
-      expect(await readTerminalProposal(db, proposed.id)).toMatchObject({ status: "waiting", task: "Fix the rounding.", kind: "Claude Code", itemId: "jira:SHOP-14" });
+      expect(proposed).toEqual({ id: expect.stringMatching(/^tpr_/), kind: "Claude Code", item: "jira:jira/SHOP-14" });
+      expect(await readTerminalProposal(db, proposed.id)).toMatchObject({ status: "waiting", task: "Fix the rounding.", kind: "Claude Code", itemId: "jira:jira/SHOP-14" });
     } finally {
       settings.set({ "terminals.clusters.contexts": undefined, "terminals.pods": undefined });
     }
@@ -476,7 +476,7 @@ describe("a terminal the agent proposes (PLAN.md M31)", () => {
       const nope = await propose({ task: "Look around.", kind: "Codex" });
       expect(nope.status).toBe(404);
       expect(await nope.json()).toEqual({ error: "There's no pod named Codex. The pods are Claude Code." });
-      expect((await propose({ task: "Look around.", kind: "Claude Code", itemId: "jira:NOPE-1" })).status).toBe(404);
+      expect((await propose({ task: "Look around.", kind: "Claude Code", itemId: "jira:jira/NOPE-1" })).status).toBe(404);
       expect((await propose({ task: "  ", kind: "Claude Code" })).status).toBe(400);
       expect((await propose({ task: "Look around.", kind: "Claude Code", folders: [{ path: "/Users" }] })).status).toBe(400);
       expect((await propose({ task: "Look around.", kind: "Claude Code", secrets: [{ as: "TOKEN", secret: "jira.read" }] })).status).toBe(400);
@@ -821,14 +821,14 @@ describe("the internal port's route table", () => {
     expect(await me()).toEqual(["sanne@example.com"]);
     try {
       // The read token's owner, found by the sync, counts where I chose nobody; where I chose, my choice does.
-      await saveDetectedMe(db, "azure-devops", "daan@example.com", new Date());
+      await saveDetectedMe(db, "azureDevOps", "daan@example.com", new Date());
       await saveDetectedMe(db, "jira", "daan@example.com", new Date());
       await settings.refound();
       expect(await me()).toEqual(["daan@example.com", "sanne@example.com"]);
       settings.set({ "connections.jira.me": undefined });
       expect(await me()).toEqual(["daan@example.com"]);
     } finally {
-      await saveDetectedMe(db, "azure-devops", null, new Date());
+      await saveDetectedMe(db, "azureDevOps", null, new Date());
       await saveDetectedMe(db, "jira", null, new Date());
       await settings.refound();
       settings.set({ "connections.jira.me": "sanne@example.com" });
@@ -863,32 +863,45 @@ describe("the internal port's route table", () => {
 describe("the reads", () => {
   it("query returns compact rows", async () => {
     const response = agentQueryResponseSchema.parse(await (await call("POST", "/internal/query", { text: "coupon" })).json());
-    expect(response.rows.map((row) => row.id)).toContain("jira:SHOP-18");
+    expect(response.rows.map((row) => row.id)).toContain("jira:jira/SHOP-18");
     expect(response.rows[0]).not.toHaveProperty("description");
   });
 
   it("query takes conditions as text beside the flat fields, with people by name and me", async () => {
     const ids = async (body: unknown) => agentQueryResponseSchema.parse(await (await call("POST", "/internal/query", body)).json()).rows.map((row) => row.id).sort();
     // Stories that are Sanne's (me, by MY_EMAILS) or tagged tech debt.
-    expect(await ids({ kinds: ["story"], where: 'assignee = me or tag = "tech debt"' })).toEqual(["ado:1189", "ado:1220", "ado:1224", "jira:SHOP-14", "jira:SHOP-9"]);
-    expect(await ids({ kinds: ["story"], where: "assignee = sanne@example.com or tag in (\"tech debt\")" })).toEqual(["ado:1189", "ado:1220", "ado:1224", "jira:SHOP-14", "jira:SHOP-9"]);
-    expect(await ids({ projects: ["SHOP"], where: "not (kind = story or kind = epic)" })).toEqual(["jira:SHOP-18", "jira:SHOP-21", "jira:SHOP-25"]);
-    expect(await ids({ where: "parent = SHOP-26 or id = #1232" })).toEqual(["ado:1232", "jira:SHOP-27"]);
+    expect(await ids({ kinds: ["story"], where: 'assignee = me or tag = "tech debt"' })).toEqual(["ado:azureDevOps/1189", "ado:azureDevOps/1220", "ado:azureDevOps/1224", "jira:jira/SHOP-14", "jira:jira/SHOP-9"]);
+    expect(await ids({ kinds: ["story"], where: "assignee = sanne@example.com or tag in (\"tech debt\")" })).toEqual(["ado:azureDevOps/1189", "ado:azureDevOps/1220", "ado:azureDevOps/1224", "jira:jira/SHOP-14", "jira:jira/SHOP-9"]);
+    expect(await ids({ projects: ["SHOP"], where: "not (kind = story or kind = epic)" })).toEqual(["jira:jira/SHOP-18", "jira:jira/SHOP-21", "jira:jira/SHOP-25"]);
+    expect(await ids({ where: "parent = SHOP-26 or id = #1232" })).toEqual(["ado:azureDevOps/1232", "jira:jira/SHOP-27"]);
     // Exceptions come with it, as in the app.
-    expect(await ids({ kinds: ["epic"], sources: ["jira"], where: "", also: { ids: ["ado:1232"] } })).toEqual(["ado:1232", "jira:SHOP-1", "jira:SHOP-26"]);
+    expect(await ids({ kinds: ["epic"], sources: ["jira"], where: "", also: { ids: ["ado:azureDevOps/1232"] } })).toEqual(["ado:azureDevOps/1232", "jira:jira/SHOP-1", "jira:jira/SHOP-26"]);
     // A where that isn't conditions comes back in words the model can act on.
     const wrong = await call("POST", "/internal/query", { where: "priority > 2" });
     expect(wrong.status).toBe(400);
-    expect(await wrong.json()).toEqual({ error: expect.stringMatching(/^That where isn't right: Unknown field "priority" at 1\. Fields: tool, project, kind/) });
+    expect(await wrong.json()).toEqual({ error: expect.stringMatching(/^That where isn't right: Unknown field "priority" at 1\. Fields: tool, connection, project, kind/) });
     expect(await (await call("POST", "/internal/query", { where: "kind = bug also SHOP-14" })).json()).toEqual({ error: expect.stringMatching(/"also" doesn't go in where/) });
+  });
+
+  it("query takes connections by name, in whatever case, and says which there are for one that isn't (PLAN.md M40)", async () => {
+    const ids = async (body: unknown) => agentQueryResponseSchema.parse(await (await call("POST", "/internal/query", body)).json()).rows.map((row) => row.id).sort();
+    const epics = await ids({ kinds: ["epic"] });
+    expect(await ids({ kinds: ["epic"], connections: ["jira"] })).toEqual(epics.filter((id) => id.startsWith("jira:")));
+    expect(await ids({ kinds: ["epic"], connections: ["AzureDevOps"] })).toEqual(epics.filter((id) => id.startsWith("ado:")));
+    expect(await ids({ kinds: ["epic"], where: "connection != jira" })).toEqual(epics.filter((id) => id.startsWith("ado:")));
+    // Filled in with nothing, as a model does: no filter.
+    expect(await ids({ kinds: ["epic"], connections: [""] })).toEqual(epics);
+    const wrong = await call("POST", "/internal/query", { connections: ["home"] });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toEqual({ error: `That connections isn't right: There's no connection "home". The connections are: azureDevOps, jira.` });
   });
 
   it("query and count know which items are blocked, and which hold others up", async () => {
     const ids = async (body: unknown) => agentQueryResponseSchema.parse(await (await call("POST", "/internal/query", body)).json()).rows.map((row) => row.id).sort();
     // SHOP-21 by a link between the tools, which only this app holds.
-    expect(await ids({ where: "blocked = yes" })).toEqual(["ado:1207", "ado:1211", "ado:1230", "jira:SHOP-14", "jira:SHOP-21"]);
-    expect(await ids({ sources: ["jira"], where: "blocked = yes and status = todo" })).toEqual(["jira:SHOP-14"]);
-    expect(await ids({ where: "blocking = yes" })).toEqual(["ado:1215", "ado:1220", "jira:SHOP-15"]);
+    expect(await ids({ where: "blocked = yes" })).toEqual(["ado:azureDevOps/1207", "ado:azureDevOps/1211", "ado:azureDevOps/1230", "jira:jira/SHOP-14", "jira:jira/SHOP-21"]);
+    expect(await ids({ sources: ["jira"], where: "blocked = yes and status = todo" })).toEqual(["jira:jira/SHOP-14"]);
+    expect(await ids({ where: "blocking = yes" })).toEqual(["ado:azureDevOps/1215", "ado:azureDevOps/1220", "jira:jira/SHOP-15"]);
     const counted = countResponseSchema.parse(await (await call("POST", "/internal/count", { query: { where: "blocked = yes" }, groupBy: ["tool"] })).json());
     expect(counted).toMatchObject({ totalItems: 5, groups: [{ tool: "azure-devops", items: 3 }, { tool: "jira", items: 2 }] });
   });
@@ -930,7 +943,7 @@ describe("the reads", () => {
     expect(points.total).toBe(live.reduce((sum, item) => sum + (item.estimate?.points ?? 0), 0));
     expect(points.groups.map((group) => group.points).reduce((a, b) => Number(a) + Number(b), 0)).toBe(points.total);
     const parents = await count({ groupBy: ["parent"], limit: 100 });
-    expect(parents.groups.find((group) => group.parentId === "jira:SHOP-1")).toEqual({ parent: "SHOP-1 Checkout redesign", parentId: "jira:SHOP-1", items: live.filter((item) => item.parentId === "jira:SHOP-1").length });
+    expect(parents.groups.find((group) => group.parentId === "jira:jira/SHOP-1")).toEqual({ parent: "SHOP-1 Checkout redesign", parentId: "jira:jira/SHOP-1", items: live.filter((item) => item.parentId === "jira:jira/SHOP-1").length });
 
     expect((await call("POST", "/internal/count", { groupBy: ["mood"] })).status).toBe(400);
     expect((await call("POST", "/internal/count", { groupBy: ["kind", "status", "tool"] })).status).toBe(400);
@@ -940,34 +953,35 @@ describe("the reads", () => {
     expect(agentMetaSchema.parse(await (await call("GET", "/internal/meta")).json()).me).toEqual(["sanne@example.com"]);
   });
 
-  it("an item comes with its links, children and parent", async () => {
+  it("an item comes with its links, children and parent, also by the short id of before ids said their connection", async () => {
+    expect(compactItemSchema.parse(await (await call("GET", `/internal/items/${encodeURIComponent("jira:jira/SHOP-14")}`)).json()).id).toBe("jira:jira/SHOP-14");
     const item = compactItemSchema.parse(await (await call("GET", "/internal/items/jira:SHOP-14")).json());
-    expect(item).toMatchObject({ id: "jira:SHOP-14", parent: { id: "jira:SHOP-1", title: "Checkout redesign" }, system: "jira" });
-    expect(item.links).toEqual([{ type: "relates", direction: "both", other: "jira:SHOP-23", otherTitle: "Gift wrapping option at checkout" }]);
+    expect(item).toMatchObject({ id: "jira:jira/SHOP-14", parent: { id: "jira:jira/SHOP-1", title: "Checkout redesign" }, system: "jira" });
+    expect(item.links).toEqual([{ type: "relates", direction: "both", other: "jira:jira/SHOP-23", otherTitle: "Gift wrapping option at checkout" }]);
     expect((await call("GET", "/internal/items/jira:SHOP-999")).status).toBe(404);
   });
 
   it("an item says outright what blocks it and what it blocks, each with where it stands", async () => {
     const item = async (id: string) => compactItemSchema.parse(await (await call("GET", `/internal/items/${encodeURIComponent(id)}`)).json());
-    const blocked = await item("jira:SHOP-14");
-    expect(blocked.blockedBy).toEqual([{ id: "jira:SHOP-15", title: "Save address book entries per customer", state: "In Progress", status: "in_progress" }]);
+    const blocked = await item("jira:jira/SHOP-14");
+    expect(blocked.blockedBy).toEqual([{ id: "jira:jira/SHOP-15", title: "Save address book entries per customer", state: "In Progress", status: "in_progress" }]);
     expect(blocked.blocks).toBeUndefined();
-    const blocker = await item("jira:SHOP-15");
-    expect(blocker.blocks).toEqual([{ id: "jira:SHOP-14", title: "Show the delivery date on the cart page", state: "To Do", status: "todo" }]);
+    const blocker = await item("jira:jira/SHOP-15");
+    expect(blocker.blocks).toEqual([{ id: "jira:jira/SHOP-14", title: "Show the delivery date on the cart page", state: "To Do", status: "todo" }]);
     expect(blocker.blockedBy).toBeUndefined();
     // By a link between the tools, which only this app holds.
-    expect((await item("jira:SHOP-21")).blockedBy).toEqual([expect.objectContaining({ id: "ado:1220", status: "todo", local: true })]);
+    expect((await item("jira:jira/SHOP-21")).blockedBy).toEqual([expect.objectContaining({ id: "ado:azureDevOps/1220", status: "todo", local: true })]);
     // Said once: a "blocks" link isn't among the links as well.
     expect([blocked, blocker].flatMap((read) => read.links.map((link) => link.type))).not.toContain("blocks");
-    expect(await item("jira:SHOP-9")).not.toHaveProperty("blockedBy");
+    expect(await item("jira:jira/SHOP-9")).not.toHaveProperty("blockedBy");
   });
 
   it("query knows what is past its end, and a row says when its dates are its sprint's", async () => {
     const rows = agentQueryResponseSchema.parse(await (await call("POST", "/internal/query", { status: ["todo", "in_progress"], where: "end < 2026-02-14" })).json()).rows;
-    expect(rows.map((row) => row.id).sort()).toEqual(["ado:1215", "ado:1232", "jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-21"]);
+    expect(rows.map((row) => row.id).sort()).toEqual(["ado:azureDevOps/1215", "ado:azureDevOps/1232", "jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-21"]);
     // #1232 has no dates of its own: Sprint 12 plans it, as on the plan chart.
-    expect(rows.find((row) => row.id === "ado:1232")).toMatchObject({ startDate: "2026-02-02", endDate: "2026-02-13", datesFrom: "sprint" });
-    expect(rows.find((row) => row.id === "jira:SHOP-14")).not.toHaveProperty("datesFrom");
+    expect(rows.find((row) => row.id === "ado:azureDevOps/1232")).toMatchObject({ startDate: "2026-02-02", endDate: "2026-02-13", datesFrom: "sprint" });
+    expect(rows.find((row) => row.id === "jira:jira/SHOP-14")).not.toHaveProperty("datesFrom");
     // By the names the tools and these rows give the dates.
     const again = agentQueryResponseSchema.parse(await (await call("POST", "/internal/query", { status: ["todo", "in_progress"], where: "endDate < 2026-02-14" })).json()).rows;
     expect(again.map((row) => row.id).sort()).toEqual(rows.map((row) => row.id).sort());
@@ -976,10 +990,10 @@ describe("the reads", () => {
   });
 
   it("a draft item reads as its draft would make it, until that draft is gone", async () => {
-    const [created] = await saveDraftsFor(db, "me", { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Pick a delivery time slot", description: "Customers ask for it.", parentId: "jira:SHOP-1" } });
+    const [created] = await saveDraftsFor(db, "me", { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Pick a delivery time slot", description: "Customers ask for it.", parentId: "jira:jira/SHOP-1" } });
     const id = `new:${created!.id}`;
     const item = compactItemSchema.parse(await (await call("GET", `/internal/items/${encodeURIComponent(id)}`)).json());
-    expect(item).toMatchObject({ id, draft: true, title: "Pick a delivery time slot", description: "Customers ask for it.", type: "Story", project: "SHOP", parent: { id: "jira:SHOP-1", title: "Checkout redesign" } });
+    expect(item).toMatchObject({ id, draft: true, title: "Pick a delivery time slot", description: "Customers ask for it.", type: "Story", project: "SHOP", parent: { id: "jira:jira/SHOP-1", title: "Checkout redesign" } });
     expect(item.openDrafts).toEqual([{ id: created!.id, summary: expect.stringContaining("Pick a delivery time slot") }]);
     const gone = await call("GET", "/internal/items/new%3Adft_never");
     expect(gone.status).toBe(404);
@@ -987,9 +1001,9 @@ describe("the reads", () => {
   });
 
   it("traverse returns nodes and the edges between them", async () => {
-    const result = traverseResponseSchema.parse(await (await call("POST", "/internal/traverse", { id: "jira:SHOP-1", depth: 1, links: ["parent"] })).json());
-    expect(result.nodes.map((node) => node.id)).toContain("jira:SHOP-14");
-    expect(result.edges).toContainEqual({ from: "jira:SHOP-1", to: "jira:SHOP-14", type: "parent" });
+    const result = traverseResponseSchema.parse(await (await call("POST", "/internal/traverse", { id: "jira:jira/SHOP-1", depth: 1, links: ["parent"] })).json());
+    expect(result.nodes.map((node) => node.id)).toContain("jira:jira/SHOP-14");
+    expect(result.edges).toContainEqual({ from: "jira:jira/SHOP-1", to: "jira:jira/SHOP-14", type: "parent" });
   });
 
   it("analyze scans the item, waits for the judge, and answers with its pairs", async () => {
@@ -1003,7 +1017,7 @@ describe("the reads", () => {
         setTimeout(() => {
           void db
             .insert(duplicateCandidates)
-            .values({ pairId: pairKey("jira:SHOP-14", "ado:1231"), aId: "jira:SHOP-14", bId: "ado:1231", score: 0.57, verdict: "duplicate", confidence: 0.95, reason: "Same page, same date.", scope: "between-tools" })
+            .values({ pairId: pairKey("jira:jira/SHOP-14", "ado:azureDevOps/1231"), aId: "jira:jira/SHOP-14", bId: "ado:azureDevOps/1231", score: 0.57, verdict: "duplicate", confidence: 0.95, reason: "Same page, same date.", scope: "between-tools" })
             .onConflictDoUpdate({ target: duplicateCandidates.pairId, set: { verdict: "duplicate", confidence: 0.95, reason: "Same page, same date." } })
             .then(() => (status = { state: "done", finishedAt: new Date().toISOString(), found: 1, judged: 1 }));
         }, 50);
@@ -1013,11 +1027,11 @@ describe("the reads", () => {
     };
     const scanning = internal({ scans });
     const ask = (id: string) => scanning.request("/internal/analyze", { method: "POST", headers: { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" }, body: JSON.stringify({ id }) });
-    const one = duplicatesResponseSchema.parse(await (await ask("jira:SHOP-14")).json());
-    expect(asked).toEqual(["jira:SHOP-14"]);
+    const one = duplicatesResponseSchema.parse(await (await ask("jira:jira/SHOP-14")).json());
+    expect(asked).toEqual(["jira:jira/SHOP-14"]);
     expect(one.note).toBeUndefined();
-    expect(one.candidates).toContainEqual(expect.objectContaining({ pairId: pairKey("jira:SHOP-14", "ado:1231"), verdict: "duplicate", reason: "Same page, same date." }));
-    expect((await ask("jira:NOPE-1")).status).toBe(404);
+    expect(one.candidates).toContainEqual(expect.objectContaining({ pairId: pairKey("jira:jira/SHOP-14", "ado:azureDevOps/1231"), verdict: "duplicate", reason: "Same page, same date." }));
+    expect((await ask("jira:jira/NOPE-1")).status).toBe(404);
   });
 
   it("analyze says what's going on when the scan fails, or takes longer than it waits", async () => {
@@ -1027,7 +1041,7 @@ describe("the reads", () => {
     };
     const slow: ScanRequester = { requestScan: async () => "queued", scanStatus: async () => ({ state: "running" }) };
     const headers = { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" };
-    const body = JSON.stringify({ id: "jira:SHOP-14" });
+    const body = JSON.stringify({ id: "jira:jira/SHOP-14" });
     const failed = duplicatesResponseSchema.parse(await (await internal({ scans: failing }).request("/internal/analyze", { method: "POST", headers, body })).json());
     expect(failed.note).toMatch(/judge didn't answer/);
     const waited = duplicatesResponseSchema.parse(await (await internal({ scans: slow, scanWaitMs: 300 }).request("/internal/analyze", { method: "POST", headers, body })).json());
@@ -1038,7 +1052,7 @@ describe("the reads", () => {
     const off = internal();
     settings.set({ "ai.duplicates.enabled": false });
     try {
-      const response = await off.request("/internal/analyze", { method: "POST", headers: { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" }, body: JSON.stringify({ id: "jira:SHOP-14" }) });
+      const response = await off.request("/internal/analyze", { method: "POST", headers: { [AGENT_TOKEN_HEADER]: TOKEN, "content-type": "application/json" }, body: JSON.stringify({ id: "jira:jira/SHOP-14" }) });
       expect(response.status).toBe(409);
       expect(((await response.json()) as { error: string }).error).toMatch(/turned off/);
     } finally {
@@ -1055,11 +1069,11 @@ describe("the reads", () => {
 describe("drafts from the agent", () => {
   it("are stored as one batch per turn, by the agent, and change nothing", async () => {
     const first = agentDraftsResponseSchema.parse(
-      await (await call("POST", "/internal/drafts", { batchId: "bat_turn1", threadId: "t1", reason: "Shipped.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }] })).json(),
+      await (await call("POST", "/internal/drafts", { batchId: "bat_turn1", threadId: "t1", reason: "Shipped.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "In Progress" } }] })).json(),
     );
     expect(first).toMatchObject({ ok: true, batchId: "bat_turn1", drafts: [{ summary: expect.stringContaining("set status to In Progress") }] });
     const second = agentDraftsResponseSchema.parse(
-      await (await call("POST", "/internal/drafts", { batchId: "bat_turn1", reason: "Related.", ops: [{ kind: "add-link", relation: { from: "jira:SHOP-14", to: "jira:SHOP-27", type: "relates", source: { system: "jira", rawType: "Relates" } } }] })).json(),
+      await (await call("POST", "/internal/drafts", { batchId: "bat_turn1", reason: "Related.", ops: [{ kind: "add-link", relation: { from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-27", type: "relates", source: { system: "jira", rawType: "Relates" } } }] })).json(),
     );
     expect(second.ok).toBe(true);
     if (!first.ok) return;
@@ -1069,7 +1083,7 @@ describe("drafts from the agent", () => {
 
   it("are listed while they wait, all of them or one item's", async () => {
     const all = agentDraftListSchema.parse(await (await call("GET", "/internal/drafts")).json());
-    const turn = all.drafts.filter((draft) => draft.author === "agent" && draft.itemId === "jira:SHOP-14");
+    const turn = all.drafts.filter((draft) => draft.author === "agent" && draft.itemId === "jira:jira/SHOP-14");
     expect(turn.map((draft) => draft.summary)).toEqual([expect.stringContaining("set status to In Progress"), expect.stringContaining("add a \"relates\" link to Jira SHOP-27")]);
     expect(turn[0]).toMatchObject({ state: "open", itemTitle: expect.any(String) });
     // An item's drafts include those that only name it, such as a link to it.
@@ -1080,7 +1094,7 @@ describe("drafts from the agent", () => {
 
   it("come back with problems the model can act on, and nothing is stored", async () => {
     const response = agentDraftsResponseSchema.parse(
-      await (await call("POST", "/internal/drafts", { batchId: "bat_turn2", reason: "x", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Shipped" } }] })).json(),
+      await (await call("POST", "/internal/drafts", { batchId: "bat_turn2", reason: "x", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "Shipped" } }] })).json(),
     );
     expect(response).toEqual({ ok: false, problems: [{ index: 0, message: '"Shipped" isn\'t a status of Story in SHOP. Use one of: To Do, In Progress, In Review, Done.' }] });
   });
@@ -1099,7 +1113,7 @@ describe("an item's discussion for the agent", () => {
   it("can't get a file from the agent, nor a new item with files: the person adds them", async () => {
     const file = { id: "att_1", name: "flow.png", size: 4, contentType: "image/png" };
     for (const op of [
-      { kind: "add-attachment", itemId: "ado:1207", file },
+      { kind: "add-attachment", itemId: "ado:azureDevOps/1207", file },
       { kind: "create", target: { system: "azure-devops", project: "Phoenix", type: "User Story" }, fields: { title: "Retry" }, attachments: [file] },
     ]) {
       const response = await call("POST", "/internal/drafts", { batchId: "bat_file", reason: "Asked.", ops: [op] });
@@ -1109,7 +1123,7 @@ describe("an item's discussion for the agent", () => {
   });
 
   it("can't get a comment from the agent: the person posts them", async () => {
-    const response = await call("POST", "/internal/drafts", { batchId: "bat_comment", reason: "Asked.", ops: [{ kind: "add-comment", itemId: "ado:1207", body: "Hello" }] });
+    const response = await call("POST", "/internal/drafts", { batchId: "bat_comment", reason: "Asked.", ops: [{ kind: "add-comment", itemId: "ado:azureDevOps/1207", body: "Hello" }] });
     expect(response.status).toBe(400);
     expect(((await response.json()) as { error: string }).error).toContain("The agent can't propose comments");
   });
@@ -1119,18 +1133,18 @@ describe("fields the agent fills in with what they already are", () => {
   it("are left out of a proposal, and one with nothing else changes nothing", async () => {
     const detail = compactItemSchema.parse(await (await call("GET", "/internal/items/ado%3A1220")).json());
     const filled = { title: "Upgrade the payment SDK to version 6", state: detail.state, assigneeId: "sanne@example.com", priority: detail.priority, sprintId: null, labels: detail.labels, points: null, parentId: detail.parent?.id ?? null };
-    const response = agentDraftsResponseSchema.parse(await (await call("POST", "/internal/drafts", { batchId: "bat_filled", reason: "Asked.", ops: [{ kind: "update", itemId: "ado:1220", fields: filled }] })).json());
+    const response = agentDraftsResponseSchema.parse(await (await call("POST", "/internal/drafts", { batchId: "bat_filled", reason: "Asked.", ops: [{ kind: "update", itemId: "ado:azureDevOps/1220", fields: filled }] })).json());
     if (!response.ok) throw new Error(JSON.stringify(response.problems));
     const [stored] = await readDrafts(db, [response.drafts[0]!.id]);
-    expect(stored?.op).toEqual({ kind: "update", itemId: "ado:1220", fields: { title: "Upgrade the payment SDK to version 6" } });
+    expect(stored?.op).toEqual({ kind: "update", itemId: "ado:azureDevOps/1220", fields: { title: "Upgrade the payment SDK to version 6" } });
 
-    const same = agentDraftsResponseSchema.parse(await (await call("POST", "/internal/drafts", { batchId: "bat_same", reason: "Asked.", ops: [{ kind: "update", itemId: "ado:1220", fields: { ...filled, title: detail.title } }] })).json());
+    const same = agentDraftsResponseSchema.parse(await (await call("POST", "/internal/drafts", { batchId: "bat_same", reason: "Asked.", ops: [{ kind: "update", itemId: "ado:azureDevOps/1220", fields: { ...filled, title: detail.title } }] })).json());
     expect(same).toEqual({ ok: false, problems: [{ index: 0, message: expect.stringMatching(/changes nothing/) }] });
   });
 
   it("are left out of a change to my draft, which keeps what I drafted", async () => {
     // My title change, from the details; the agent then changes the title again, filling in every field.
-    const [mine] = await saveDraftsFor(db, "me", { kind: "update", itemId: "ado:1224", fields: { title: "Remove PayLater" } });
+    const [mine] = await saveDraftsFor(db, "me", { kind: "update", itemId: "ado:azureDevOps/1224", fields: { title: "Remove PayLater" } });
     const detail = compactItemSchema.parse(await (await call("GET", "/internal/items/ado%3A1224")).json());
     const response = await call("PATCH", `/internal/drafts/${mine!.id}`, {
       fields: { title: "Remove the PayLater integration for good", state: detail.state, assigneeId: null, sprintId: null, labels: detail.labels, points: null, parentId: detail.parent?.id ?? null },
@@ -1138,7 +1152,7 @@ describe("fields the agent fills in with what they already are", () => {
     });
     expect(response.status).toBe(200);
     const [stored] = await readDrafts(db, [mine!.id]);
-    expect(stored).toMatchObject({ author: "me", reason: "Clearer title.", op: { kind: "update", itemId: "ado:1224", fields: { title: "Remove the PayLater integration for good" } } });
+    expect(stored).toMatchObject({ author: "me", reason: "Clearer title.", op: { kind: "update", itemId: "ado:azureDevOps/1224", fields: { title: "Remove the PayLater integration for good" } } });
     expect(Object.keys((stored!.op as { fields: object }).fields)).toEqual(["title"]);
 
     const nothing = await call("PATCH", `/internal/drafts/${mine!.id}`, { fields: { state: detail.state } });
@@ -1150,15 +1164,15 @@ describe("fields the agent fills in with what they already are", () => {
 describe("the agent changing a draft that waits", () => {
   it("gives a draft item a parent and another type in the draft that makes it, which keeps its author", async () => {
     const [created] = await saveDraftsFor(db, "me", { kind: "create", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "Export the report for the broker" } });
-    const response = await call("PATCH", `/internal/drafts/${created!.id}`, { fields: { parentId: "jira:SHOP-1" }, type: "Bug" });
+    const response = await call("PATCH", `/internal/drafts/${created!.id}`, { fields: { parentId: "jira:jira/SHOP-1" }, type: "Bug" });
     expect(response.status).toBe(200);
     expect(agentDraftEditResponseSchema.parse(await response.json()).draft).toEqual({ id: created!.id, summary: expect.stringContaining("Export the report for the broker"), itemId: `new:${created!.id}` });
     const [stored] = await readDrafts(db, [created!.id]);
-    expect(stored).toMatchObject({ author: "me", state: "open", op: { kind: "create", tempId: `new:${created!.id}`, target: { type: "Bug" }, fields: { title: "Export the report for the broker", parentId: "jira:SHOP-1" } } });
+    expect(stored).toMatchObject({ author: "me", state: "open", op: { kind: "create", tempId: `new:${created!.id}`, target: { type: "Bug" }, fields: { title: "Export the report for the broker", parentId: "jira:jira/SHOP-1" } } });
   });
 
   it("checks the result like any draft, and says what's wrong", async () => {
-    const [created] = await saveDraftsFor(db, "agent", { kind: "update", itemId: "jira:SHOP-23", fields: { state: "In Progress" } });
+    const [created] = await saveDraftsFor(db, "agent", { kind: "update", itemId: "jira:jira/SHOP-23", fields: { state: "In Progress" } });
     const wrong = await call("PATCH", `/internal/drafts/${created!.id}`, { fields: { state: "Shipped" } });
     expect(wrong.status).toBe(400);
     expect(await wrong.json()).toEqual({ error: expect.stringMatching(/^"Shipped" isn't a status of/) });
@@ -1220,10 +1234,10 @@ describe("a turn that ended unseen", () => {
     withQueue().request("/internal/turns/unseen", { method: "POST", headers: { "content-type": "application/json", [AGENT_TOKEN_HEADER]: TOKEN }, body: JSON.stringify(body) });
 
   it("queues one notification, its words from the turn's drafts, when the turn left some", async () => {
-    await call("POST", "/internal/drafts", { batchId: BATCH, threadId: "t-unseen", summary: "Start SHOP-14", reason: "Asked.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }] });
+    await call("POST", "/internal/drafts", { batchId: BATCH, threadId: "t-unseen", summary: "Start SHOP-14", reason: "Asked.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "In Progress" } }] });
     const response = await report({ batchId: BATCH, threadId: "t-unseen" });
     expect(await response.json()).toEqual({ notified: true });
-    expect(queued).toEqual([{ job: { kind: "agent", batchId: BATCH, count: 1, summary: "Start SHOP-14", itemId: "jira:SHOP-14" }, key: `agent:${BATCH}` }]);
+    expect(queued).toEqual([{ job: { kind: "agent", batchId: BATCH, count: 1, summary: "Start SHOP-14", itemId: "jira:jira/SHOP-14" }, key: `agent:${BATCH}` }]);
   });
 
   it("queues nothing for a turn without drafts, another conversation's, or anything but a turn", async () => {
@@ -1253,7 +1267,7 @@ describe("while AI is off (CLAUDE.md, hard rule 10)", () => {
       ["GET", "/internal/settings"],
       ["POST", "/internal/query", { query: {} }],
       ["GET", "/internal/items/jira:SHOP-14"],
-      ["POST", "/internal/drafts", { batchId: `bat_agent_${"c".repeat(24)}`, threadId: "t-off", summary: "Start SHOP-14", reason: "Asked.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }] }],
+      ["POST", "/internal/drafts", { batchId: `bat_agent_${"c".repeat(24)}`, threadId: "t-off", summary: "Start SHOP-14", reason: "Asked.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "In Progress" } }] }],
     ] as const) {
       const response = await ask(method, path, body);
       expect(response.status, `${method} ${path}`).toBe(409);

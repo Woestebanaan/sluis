@@ -3,10 +3,11 @@
  * router's own history, so "back" returns to where the page came from and "forward" to where it
  * went after — the pages and the items picked on the way, as the browser's own history keeps
  * them. Each sits disabled at its end of the trail — the router's own useCanGoBack, and here too
- * for forward, which the router doesn't answer for. Alt+Left and Alt+Right do the same on Windows
- * and Linux, and Cmd+[ and Cmd+] on a Mac, where Option+Left is the text cursor's own and Mac
- * apps and browsers use Cmd+[; as in VS Code, the keys stay out of text fields.
+ * for forward, which the router doesn't answer for. Their shortcuts are settings (Settings,
+ * Keyboard shortcuts): to start with Ctrl/⌘+[ and Ctrl/⌘+], as Mac apps have it, and Alt+Left and
+ * Alt+Right, as Windows and Linux have it. As in VS Code, the keys stay out of text fields.
  */
+import { shortcutAria, shortcutWords, type ShortcutId } from "@planner/core";
 import { useCanGoBack, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isMac, isTyping } from "@/lib/keys";
+import { useShortcut, useShortcuts } from "@/lib/shortcuts";
 
 /**
  * Whether a page lies forward. The router numbers every entry of the history, and one lies
@@ -48,58 +50,52 @@ export function useCanGoForward(): boolean {
   return canGoForward;
 }
 
-function NavButton({ label, shortcut, keyShortcuts, atEnd, onClick, children }: { label: string; shortcut: string; keyShortcuts: string; atEnd: boolean; onClick: () => void; children: React.ReactNode }) {
+function NavButton({ label, shortcut, atEnd, onClick, children }: { label: string; shortcut: ShortcutId; atEnd: boolean; onClick: () => void; children: React.ReactNode }) {
+  const keys = useShortcuts()[shortcut];
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         {/* aria-disabled, not disabled: the button stays focusable and keeps its tooltip, and a click on it at the end of the trail no longer falls through to the title bar's drag region. */}
-        <Button variant="ghost" size="icon-sm" className="text-muted-foreground title-bar:size-6 aria-disabled:opacity-50" aria-disabled={atEnd} aria-label={label} aria-keyshortcuts={keyShortcuts} onClick={atEnd ? undefined : onClick}>
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground title-bar:size-6 aria-disabled:opacity-50" aria-disabled={atEnd} aria-label={label} aria-keyshortcuts={shortcutAria(keys, isMac())} onClick={atEnd ? undefined : onClick}>
           {children}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" align="start">
-        {label} ({shortcut})
+        {label}
+        {keys.length > 0 && ` (${shortcutWords(keys, isMac())})`}
       </TooltipContent>
     </Tooltip>
   );
 }
+
+const BACK_AND_FORWARD = ["back", "forward"] as const;
 
 /** The two arrows beside the search field in the top bar, as small as the sync button and smaller in the title bar. */
 export function NavHistory() {
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const canGoForward = useCanGoForward();
-  const mac = isMac();
 
-  // Alt+Left and Alt+Right on Windows and Linux, Cmd+[ and Cmd+] on a Mac, as in VS Code. They
-  // stay out of fields, where the keys belong to the text, and out of anything a handler has
-  // already taken; they do nothing when the way is closed. The state is read when the key is
-  // pressed, so the listener is added once.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || isTyping(event.target)) return;
-      const plain = isMac()
-        ? event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
-        : event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-      if (!plain) return;
-      const back = isMac() ? event.key === "[" : event.key === "ArrowLeft";
-      const forward = isMac() ? event.key === "]" : event.key === "ArrowRight";
-      if ((back && router.history.canGoBack()) || (forward && router.history.location.state.__TSR_index < highest)) {
-        event.preventDefault();
-        if (back) router.history.back();
-        else router.history.forward();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [router]);
+  // Their keys stay out of fields, where they belong to the text, and do nothing when the way is closed.
+  // The state is read when the key is pressed.
+  useShortcut(BACK_AND_FORWARD, (id, event) => {
+    if (isTyping(event.target)) return false;
+    if (id === "back") {
+      if (!router.history.canGoBack()) return false;
+      router.history.back();
+    } else {
+      if (router.history.location.state.__TSR_index >= highest) return false;
+      router.history.forward();
+    }
+    return true;
+  });
 
   return (
     <ButtonGroup aria-label="Page history" className="shrink-0">
-      <NavButton label="Go back" shortcut={mac ? "⌘[" : "Alt+←"} keyShortcuts={mac ? "Meta+[" : "Alt+ArrowLeft"} atEnd={!canGoBack} onClick={() => router.history.back()}>
+      <NavButton label="Go back" shortcut="back" atEnd={!canGoBack} onClick={() => router.history.back()}>
         <ArrowLeft className="size-4 title-bar:size-3.5" />
       </NavButton>
-      <NavButton label="Go forward" shortcut={mac ? "⌘]" : "Alt+→"} keyShortcuts={mac ? "Meta+]" : "Alt+ArrowRight"} atEnd={!canGoForward} onClick={() => router.history.forward()}>
+      <NavButton label="Go forward" shortcut="forward" atEnd={!canGoForward} onClick={() => router.history.forward()}>
         <ArrowRight className="size-4 title-bar:size-3.5" />
       </NavButton>
     </ButtonGroup>

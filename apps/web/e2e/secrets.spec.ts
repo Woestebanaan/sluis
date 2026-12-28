@@ -49,7 +49,7 @@ test.describe("Settings, Secrets", () => {
     await expect(secrets(page)).toContainText("Kept apart from your settings");
     const table = secrets(page).getByRole("table", { name: "Secrets" });
     await expect(table.getByRole("columnheader")).toContainText(["Name", "Opened for", "Saved", "Runs out", "Used by"]);
-    await expect(table.locator("tbody")).toHaveCount(7);
+    await expect(table.locator("tbody")).toHaveCount(8);
 
     const read = secret(page, "jira.read");
     await expect(read).not.toContainText("Not saved");
@@ -96,6 +96,7 @@ test.describe("Settings, Secrets", () => {
     // The secret the connection's write token names: it's there now, and the app can change Azure DevOps's items.
     await sections(page).getByRole("link", { name: "Connections" }).click();
     const ado = page.getByRole("region", { name: "Connections", exact: true }).getByRole("region", { name: "Azure DevOps", exact: true });
+    await ado.getByRole("button", { name: /^Azure DevOps/, expanded: false }).click();
     await expect(ado.getByRole("combobox", { name: "Azure DevOps: write token", exact: true })).toHaveText("azure-devops.write");
     await expect(row(page, "connections.azureDevOps.writeToken")).not.toContainText("Nothing is saved under");
     await expect(row(page, "connections.azureDevOps.writeToken")).not.toContainText("Not saved");

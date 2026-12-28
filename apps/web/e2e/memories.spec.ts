@@ -62,7 +62,7 @@ async function pick(page: Page, label: string) {
 }
 /** New item is in the command menu, from the search field in the top bar. */
 const openCommandMenu = async (page: Page) => {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await expect(commandMenu(page)).toBeVisible();
   return commandMenu(page);
 };
@@ -333,7 +333,7 @@ test("switching a field's agent off takes its button away, and the memory waits"
   expect(await memoryOf(request, "title")).toMatchObject({ on: false, asCame: false });
 
   // An item's title has no agent's button now; the balloon stays, to talk about the memory that waits.
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   await field(page, "title").hover();
   await expect(field(page, "title").getByRole("button", { name: "Talk about Title's agent" })).toBeVisible();
   await expect(field(page, "title").getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
@@ -345,7 +345,7 @@ test("switching a field's agent off takes its button away, and the memory waits"
   const again = (await pick(page, "Title")).getByRole("switch", { name: "On" });
   await again.click();
   await expect(again).toBeChecked();
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   await field(page, "title").hover();
   await expect(field(page, "title").getByRole("button", { name: "Write the title from the description" })).toBeVisible();
 });
@@ -362,7 +362,7 @@ test("switching New item's Description off takes the dialog's description button
   expect(await memoryOf(request, "description")).toMatchObject({ on: true, asCame: true });
 
   // In the New item dialog the description has no agent's button now, and the title has its own.
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   const dialog = await openNewItem(page);
   await expect(dialog.getByRole("textbox", { name: "Description" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Write the description with the agent" })).toHaveCount(0);
@@ -487,7 +487,7 @@ test("Field agents, under AI's Memories, takes every field's button away and say
   await expect(dialog.getByRole("button", { name: "Write the title from the description" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   // Nor has a field in the details the button that starts a conversation about its memory.
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   await expect(field(page, "priority").getByText("Priority", { exact: true })).toBeVisible();
   await expect(details(page).getByRole("button", { name: /^(Give .+ an agent|Talk about .+'s agent)$/ })).toHaveCount(0);
 
@@ -811,7 +811,7 @@ const talkLine = (page: Page, name: string) => agentPanel(page).locator(`[data-m
 const opening = (page: Page, name: string) => agentPanel(page).locator(`[data-memory-opening="${name}"]`);
 
 test("a field without a memory has a +: its conversation opens with the task proposed for it, and one click defines the memory", async ({ page, request }) => {
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   const priority = field(page, "priority");
   await priority.hover();
   await priority.getByRole("button", { name: "Give Priority an agent" }).click();
@@ -858,7 +858,7 @@ test("a field without a memory has a +: its conversation opens with the task pro
 });
 
 test("in the +'s conversation, what I say its agent should do is proposed as its task", async ({ page, request }) => {
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   const points = field(page, "points");
   await points.hover();
   await points.getByRole("button", { name: "Give Points an agent" }).click();
@@ -882,7 +882,7 @@ test("in the +'s conversation, what I say its agent should do is proposed as its
 
 test("a field with a memory has the balloon: its conversation opens with the task and what it keeps in mind, and my words become a change to save", async ({ page, request }) => {
   expect((await request.patch(`${API}/api/memories/title`, { data: { entries: [{ text: "Titles are in Dutch." }, { text: "No ids in a title." }] } })).ok()).toBe(true);
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   const title = field(page, "title");
   await title.hover();
   await title.getByRole("button", { name: "Talk about Title's agent" }).click();
@@ -1005,7 +1005,7 @@ test("Talk about it, at General knowledge, opens a conversation with what it kno
 });
 
 test("the description has the balloon right of its agent's button, and keeps it while that agent is switched off", async ({ page, request }) => {
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   await details(page).getByRole("tab", { name: "Description", exact: true }).click();
   const description = field(page, "description");
   await description.hover();

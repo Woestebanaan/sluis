@@ -7,8 +7,11 @@
  * There is no request here that applies a change, makes a decision or starts a sync, and
  * none may be added (CLAUDE.md, hard rule 3).
  */
+import { PAIR_SCOPES } from "./candidates";
 import { z } from "zod";
-import { conditionsFromText, printQueryText, type QueryNames } from "./query-text";
+import { idNow } from "./ids";
+import { queryWithIdsNow } from "./query";
+import { conditionsFromText, connectionsSaid, printQueryText, type QueryNames } from "./query-text";
 import { cleanQuery } from "./view-url";
 import { boardGroupBySchema, draftAuthorSchema, draftOpInputSchema, draftStateSchema, edgeTypeSchema, itemStatusSchema, kindSchema, flatQuerySchema, sourceSchema, viewSpecSchema, type Query, type ViewSpec } from "./schemas";
 
@@ -178,8 +181,8 @@ export const compactCandidateSchema = z.object({
   pairId: z.string(),
   a: z.object({ id: z.string(), title: z.string() }),
   b: z.object({ id: z.string(), title: z.string() }),
-  /** "between tools", "same tool", "same project". */
-  scope: z.enum(["between-tools", "same-tool", "same-project"]),
+  /** "between tools", "between connections" (two of one tool), "same tool", "same project". */
+  scope: z.enum(PAIR_SCOPES),
   /** The AI judge's verdict, once it has looked at the pair. */
   verdict: z.enum(["duplicate", "overlap", "related", "different"]).optional(),
   confidence: z.number().optional(),
@@ -232,9 +235,13 @@ export type AgentDraftEditResponse = z.infer<typeof agentDraftEditResponseSchema
 
 /** GET /internal/meta: projects, their types and states, boards, sprints and people, for the system prompt. */
 export const agentMetaSchema = z.object({
+  /** The tools in use (tools-in-use.ts): the prompt speaks only of these. Every tool, from an api that doesn't say. */
+  tools: z.array(sourceSchema).default(() => [...sourceSchema.options]),
   projects: z.array(
     z.object({
       source: sourceSchema,
+      /** The connection the project is read from (PLAN.md M40): said in the prompt where a tool has more than one, for a new item's target. */
+      connection: z.string().optional(),
       key: z.string(),
       types: z.array(z.object({ name: z.string(), kind: kindSchema, states: z.array(z.string()) })),
     }),
@@ -249,7 +256,7 @@ export type AgentMeta = z.infer<typeof agentMetaSchema>;
 
 /** The fields `where` knows, for the tools' descriptions. */
 const WHERE_HELP =
-  'Conditions the other fields can\'t say, as text: or between fields, not, brackets, and what an item\'s links say. Examples: (assignee = me or tag = urgent) · kind != bug and sprint is empty · not (status = done or tag in (wontfix, "tech debt")) · parent in (SHOP-1, #140) · id in (SHOP-14, #1207) · tag is not empty · blocked = yes · end < 2026-11-01. Fields: tool, project, kind, status, assignee, sprint, tag, text, updated, start, end, id, parent, drafted, planned, blocked, blocking, duplicates. A field takes =, !=, in (a, b), not in (a, b), is empty or is not empty; text takes ~ "words"; updated takes >= and < a day (2026-11-01); start and end take <, <=, =, >= and > a day, and is empty; drafted, planned, blocked, blocking and duplicates take = yes or = no. start and end: the first and the last day an item is planned for (its own dates, or its sprint\'s when it has none), so end < today\'s date finds what is past its end. blocked = yes: an item that isn\'t done blocks it. blocking = yes: it isn\'t done and blocks an item that isn\'t done. duplicates = yes: a duplicate scan found possible duplicates for it that nobody has decided on yet. Join with and, or, not. People and sprints by id or name; a value with spaces in quotes. It counts together with the other fields.';
+  'Conditions the other fields can\'t say, as text: or between fields, not, brackets, and what an item\'s links say. Examples: (assignee = me or tag = urgent) · kind != bug and sprint is empty · not (status = done or tag in (wontfix, "tech debt")) · parent in (SHOP-1, #140) · id in (SHOP-14, #1207) · tag is not empty · blocked = yes · end < 2026-11-01. Fields: tool, connection, project, kind, status, assignee, sprint, tag, text, updated, start, end, id, parent, drafted, planned, blocked, blocking, duplicates. A field takes =, !=, in (a, b), not in (a, b), is empty or is not empty; text takes ~ "words"; updated takes >= and < a day (2026-11-01); start and end take <, <=, =, >= and > a day, and is empty; drafted, planned, blocked, blocking and duplicates take = yes or = no. start and end: the first and the last day an item is planned for (its own dates, or its sprint\'s when it has none), so end < today\'s date finds what is past its end. blocked = yes: an item that isn\'t done blocks it. blocking = yes: it isn\'t done and blocks an item that isn\'t done. duplicates = yes: a duplicate scan found possible duplicates for it that nobody has decided on yet. Join with and, or, not. People and sprints by id or name, a connection by its name; a value with spaces in quotes. It counts together with the other fields.';
 
 /**
  * A query the way the agent's tools take it (PLAN.md M22, part 4): the flat fields, exceptions
@@ -334,13 +341,16 @@ export function modelQuery(input: ModelQuery): AgentQuery {
 }
 
 /**
- * The agent's query as a Query: its `where` read as conditions. Throws a QueryTextError when the
- * text isn't conditions, with what's wrong in words the model can act on.
+ * The agent's query as a Query: its `where` read as conditions, and its `connections` as the
+ * names they are. Throws a QueryTextError when the text isn't conditions or a connection isn't
+ * one, with what's wrong in words the model can act on (queryProblem).
  */
 export function queryOfAgent(input: AgentQuery, names: QueryNames = {}): Query {
-  const { where: text, ...flat } = input;
+  const { where: text, connections, ...flat } = input;
   const where = text?.trim() ? conditionsFromText(text, names) : undefined;
-  return { ...flat, ...(where ? { where } : {}) };
+  // A model fills a list in with "" as readily as it leaves it out.
+  const said = (connections ?? []).filter((value) => !meansNothing(value));
+  return { ...flat, ...(said.length > 0 ? { connections: connectionsSaid(said, names) } : {}), ...(where ? { where } : {}) };
 }
 
 /** A Query as the agent's tools would take it: `where` as text, ids as they are. What the note on what's on screen shows. */
@@ -453,8 +463,8 @@ export type ShowViewInput = z.infer<typeof showViewInputSchema>;
 /** `names`: the people and sprints the query's `where` may name. Throws a QueryTextError when that text isn't conditions. */
 export function viewSpecFromInput(input: ShowViewInput, names: QueryNames = {}): ViewSpec {
   // A model can fill in a parameter it means nothing by: "" and [], or None for no item.
-  const query = cleanQuery(queryOfAgent(modelQuery(input.query ?? {}), names));
-  const focus = input.focus && !meansNothing(input.focus) ? { focus: input.focus } : {};
+  const query = cleanQuery(queryWithIdsNow(queryOfAgent(modelQuery(input.query ?? {}), names), names.connections));
+  const focus = input.focus && !meansNothing(input.focus) ? { focus: idNow(input.focus, names.connections) } : {};
   switch (input.view) {
     case "graph":
       return viewSpecSchema.parse({ view: "graph", query, ...focus });

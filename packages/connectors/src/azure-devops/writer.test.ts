@@ -47,7 +47,7 @@ function workItem(overrides: { id?: number; rev?: number; type?: string; state?:
 }
 
 const board: BoardSnapshot = {
-  id: "ado:phoenix-team-stories",
+  id: "ado:azureDevOps/phoenix-team-stories",
   source: "azure-devops",
   name: "Phoenix Team: Stories",
   config: {
@@ -68,7 +68,7 @@ let server: TestServer;
 let stored: ReturnType<typeof workItem>;
 
 function writer() {
-  return createAdoWriter({ org: "example", pat: "write-pat", projects: ["Phoenix"], mapping, fetch: server.fetch, sleep: async () => {} });
+  return createAdoWriter({ connection: "azureDevOps", org: "example", pat: "write-pat", projects: ["Phoenix"], mapping, fetch: server.fetch, sleep: async () => {} });
 }
 
 async function current(): Promise<SyncedItem> {
@@ -123,7 +123,7 @@ describe("the Azure DevOps writer", () => {
         description: "Ship **it**",
         assigneeId: "priya@example.com",
         priority: 1,
-        sprintId: "ado:Phoenix\\Sprint 12",
+        sprintId: "ado:azureDevOps/Phoenix\\Sprint 12",
         labels: ["payments", "risk"],
         points: 5,
       },
@@ -170,7 +170,7 @@ describe("the Azure DevOps writer", () => {
   it("clears fields, moves the item out of its sprint and changes its parent", async () => {
     stored = workItem({ fields: { "System.Tags": "payments; risk" } });
     server.on("PATCH", "/_apis/wit/workitems/1207", { status: 200, body: { id: 1207, rev: 6 } });
-    await writer().update(await current(), { assigneeId: null, sprintId: null, points: null, labels: [], parentId: "ado:140" }, people);
+    await writer().update(await current(), { assigneeId: null, sprintId: null, points: null, labels: [], parentId: "ado:azureDevOps/140" }, people);
     expect(patchBody()).toEqual([
       { op: "test", path: "/rev", value: 5 },
       { op: "add", path: "/fields/System.AssignedTo", value: "" },
@@ -305,14 +305,14 @@ describe("the Azure DevOps writer", () => {
 
   it("reorders through the team's backlog order, between two neighbors", async () => {
     server.on("PATCH", "/Phoenix/Phoenix%20Team/_apis/work/workitemsorder", { status: 200, body: { count: 1, value: [{ id: 1207, order: 1999850 }] } });
-    await writer().rank(await current(), { beforeId: "ado:1211", afterId: "ado:1215", board });
+    await writer().rank(await current(), { beforeId: "ado:azureDevOps/1211", afterId: "ado:azureDevOps/1215", board });
     const request = server.writes()[0];
     expect(request?.headers["content-type"]).toBe("application/json");
     expect(request?.body).toEqual({ ids: [1207], previousId: 1215, nextId: 1211 });
   });
 
   it("needs a board to reorder, because Azure DevOps orders per team", async () => {
-    await expect(writer().rank(await current(), { afterId: "ado:1215" })).rejects.toThrow(/per team/);
+    await expect(writer().rank(await current(), { afterId: "ado:azureDevOps/1215" })).rejects.toThrow(/per team/);
   });
 
   it("creates a work item of a type, with its parent, then sets its state", async () => {
@@ -322,7 +322,7 @@ describe("the Azure DevOps writer", () => {
       return { status: 200, body: {} };
     });
     stored = workItem({ id: 1300, rev: 1, type: "User Story", state: "New", relations: [] });
-    const outcome = await writer().create({ system: "azure-devops", project: "Phoenix", type: "User Story" }, { title: "New one", description: "Why", parentId: "ado:140", state: "Active", assigneeId: null }, people);
+    const outcome = await writer().create({ system: "azure-devops", project: "Phoenix", type: "User Story" }, { title: "New one", description: "Why", parentId: "ado:azureDevOps/140", state: "Active", assigneeId: null }, people);
     expect(server.writes().map((r) => [r.method, r.path.split("?")[0], r.body])).toEqual([
       [
         "POST",
@@ -335,7 +335,7 @@ describe("the Azure DevOps writer", () => {
       ],
       ["PATCH", "/_apis/wit/workitems/1300", [{ op: "test", path: "/rev", value: 1 }, { op: "add", path: "/fields/System.State", value: "Active" }]],
     ]);
-    expect(outcome.item.workItem.id).toBe("ado:1300");
+    expect(outcome.item.workItem.id).toBe("ado:azureDevOps/1300");
   });
 
   it("deletes to the Recycle Bin, never for good", async () => {
@@ -347,7 +347,7 @@ describe("the Azure DevOps writer", () => {
 
   it("adds links from the from end with the link type the reader maps back", async () => {
     server.on("PATCH", "/_apis/wit/workitems/1207", { status: 200, body: {} });
-    await writer().addLink(await current(), { from: "ado:1207", to: "ado:1230", type: "duplicates", comment: "Same", source: { system: "azure-devops", rawType: "" } });
+    await writer().addLink(await current(), { from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1230", type: "duplicates", comment: "Same", source: { system: "azure-devops", rawType: "" } });
     expect(patchBody()[1]).toEqual({
       op: "add",
       path: "/relations/-",
@@ -357,19 +357,19 @@ describe("the Azure DevOps writer", () => {
 
   it("removes a link by its place in the item's relations", async () => {
     server.on("PATCH", "/_apis/wit/workitems/1207", { status: 200, body: {} });
-    await writer().removeLink(await current(), { from: "ado:1207", to: "ado:1211", type: "blocks", source: { system: "azure-devops", rawType: "System.LinkTypes.Dependency-Forward" } });
+    await writer().removeLink(await current(), { from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1211", type: "blocks", source: { system: "azure-devops", rawType: "System.LinkTypes.Dependency-Forward" } });
     expect(patchBody()).toEqual([
       { op: "test", path: "/rev", value: 5 },
       { op: "remove", path: "/relations/1" },
     ]);
 
     server.requests.length = 0;
-    await writer().removeLink(await current(), { from: "ado:1207", to: "https://example.atlassian.net/browse/SHOP-14", type: "link", source: { system: "azure-devops", rawType: "Hyperlink" } });
+    await writer().removeLink(await current(), { from: "ado:azureDevOps/1207", to: "https://example.atlassian.net/browse/SHOP-14", type: "link", source: { system: "azure-devops", rawType: "Hyperlink" } });
     expect(patchBody()[1]).toEqual({ op: "remove", path: "/relations/2" });
   });
 
   it("does nothing for a link that's already gone", async () => {
-    const outcome = await writer().removeLink(await current(), { from: "ado:1207", to: "ado:9999", type: "relates", source: { system: "azure-devops", rawType: "System.LinkTypes.Related" } });
+    const outcome = await writer().removeLink(await current(), { from: "ado:azureDevOps/1207", to: "ado:azureDevOps/9999", type: "relates", source: { system: "azure-devops", rawType: "System.LinkTypes.Related" } });
     expect(outcome.response).toEqual({ alreadyGone: true });
     expect(server.writes()).toEqual([]);
   });
@@ -403,10 +403,10 @@ describe("an Azure DevOps work item's discussion", () => {
   it("is read with the item, every page, oldest first, as Markdown, without deleted comments", async () => {
     const item = await writer().readItem("1207");
     expect(item?.comments).toEqual([
-      { id: "ado:1207/45", itemId: "ado:1207", author: { id: "priya@example.com", name: "Priya Nair" }, body: "Declines with code **51** aren't retried.", createdAt: "2026-11-02T09:14:00.000Z" },
+      { id: "ado:azureDevOps/1207/45", itemId: "ado:azureDevOps/1207", author: { id: "priya@example.com", name: "Priya Nair" }, body: "Declines with code **51** aren't retried.", createdAt: "2026-11-02T09:14:00.000Z" },
       {
-        id: "ado:1207/47",
-        itemId: "ado:1207",
+        id: "ado:azureDevOps/1207/47",
+        itemId: "ado:azureDevOps/1207",
         author: { id: "lucas@example.com", name: "Lucas Jansen" },
         body: "One retry, **then** the error.",
         createdAt: "2026-11-03T15:40:00.000Z",
@@ -438,7 +438,7 @@ describe("an Azure DevOps work item's discussion", () => {
     const [post] = server.writes();
     expect(post).toMatchObject({ method: "POST", path: "/Phoenix/_apis/wit/workItems/1207/comments?format=html&api-version=7.1-preview.4", body: { text: "<p>Shipped in <strong>2.4</strong>.</p>" } });
     expect(post?.headers["content-type"]).toBe("application/json");
-    expect(outcome.comment).toMatchObject({ id: "ado:1207/48", body: "Shipped in **2.4**." });
+    expect(outcome.comment).toMatchObject({ id: "ado:azureDevOps/1207/48", body: "Shipped in **2.4**." });
     expect(outcome.item?.comments).toHaveLength(3);
     expect(outcome.response).toEqual({ comment: 48 });
   });
@@ -472,8 +472,8 @@ describe("an Azure DevOps work item's attachments", () => {
     const item = await writer().readItem("1207");
     expect(item?.attachments).toEqual([
       {
-        id: `ado:1207/${guid}`,
-        itemId: "ado:1207",
+        id: `ado:azureDevOps/1207/${guid}`,
+        itemId: "ado:azureDevOps/1207",
         name: "declined payment.png",
         size: 18_432,
         url: `${fileUrl}?fileName=declined%20payment.png`,
@@ -500,7 +500,7 @@ describe("an Azure DevOps work item's attachments", () => {
     expect(upload).toMatchObject({ method: "POST", path: "/Phoenix/_apis/wit/attachments?fileName=flow.png&api-version=7.1", body: bytes });
     expect(upload?.headers["content-type"]).toBe("application/octet-stream");
     expect(link).toMatchObject({ method: "PATCH", body: [{ op: "add", path: "/relations/-", value: { rel: "AttachedFile", url: `${fileUrl}?fileName=flow.png` } }] });
-    expect(outcome.attachment).toMatchObject({ id: `ado:1207/${guid}`, name: "flow.png", size: 18_432 });
+    expect(outcome.attachment).toMatchObject({ id: `ado:azureDevOps/1207/${guid}`, name: "flow.png", size: 18_432 });
     expect(outcome.item?.workItem.source.revision).toBe("6");
     expect(outcome.response).toEqual({ attachment: guid, rev: 6 });
   });

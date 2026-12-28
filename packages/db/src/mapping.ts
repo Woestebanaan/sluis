@@ -46,10 +46,12 @@ export function rowToRelation(row: {
   };
 }
 
-export function itemToRow(item: WorkItem): WorkItemInsert {
+/** An item as its row. `connection` is the one it was read from, by its name. */
+export function itemToRow(item: WorkItem, connection: string): WorkItemInsert {
   return {
     id: item.id,
     source: item.source.system,
+    connection,
     project: item.source.project,
     externalId: item.source.externalId,
     url: item.source.url,
@@ -116,6 +118,7 @@ export function rowToItem(row: ItemRow): WorkItem {
     updatedAt: row.updatedAt.toISOString(),
     source: {
       system: row.source,
+      connection: row.connection,
       project: row.project,
       externalId: row.externalId,
       url: row.url,

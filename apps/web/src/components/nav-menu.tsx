@@ -6,7 +6,7 @@
  * at its bottom, Settings (settings-page.tsx), with how many skills the agent wrote want looking at
  * (PLAN.md M29). Filters carry over from view to view, and the selected item to every page,
  * so the details stay open. Each tooltip has the page's shortcut (Settings, Keyboard
- * shortcuts; command-menu.tsx listens for it). Clicking the page that's open leaves it for the
+ * shortcuts; command-menu.tsx has what it does). Clicking the page that's open leaves it for the
  * start page (start-page.tsx), as VS Code's empty window shows when nothing is open.
  */
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -19,14 +19,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
 import { isMac } from "@/lib/keys";
-import { usePageShortcuts } from "@/lib/page-shortcuts";
 import { useAiOn, useDrafts, useMemories, useSkills, useTerminals, useTerminalsOn } from "@/lib/queries";
 import { partSearch } from "@/lib/settings-sections";
+import { useShortcuts } from "@/lib/shortcuts";
 import { rememberedTools, VIEW_TYPES, VIEWS } from "@/lib/view-spec";
 
 /** One icon in the menu. `link` is the page's Link, with its icon. `stays`: a click on it while its page is open still follows the link. */
 function MenuItem({ page, label, current, stays = false, link }: { page: ShortcutPage; label: string; current: boolean; stays?: boolean; link: ReactElement }) {
-  const shortcut = usePageShortcuts()[page];
+  const shortcuts = useShortcuts()[page];
   const navigate = useNavigate();
   // The page that's open: a plain click leaves it, and the start page shows. With ⌘ or Ctrl the browser opens the link as ever.
   const leave = (event: MouseEvent) => {
@@ -43,14 +43,14 @@ function MenuItem({ page, label, current, stays = false, link }: { page: Shortcu
           size="icon"
           className={current ? undefined : "text-muted-foreground"}
           onClick={leave}
-          aria-keyshortcuts={shortcut && shortcutAria(shortcut, isMac())}
+          aria-keyshortcuts={shortcutAria(shortcuts, isMac())}
         >
           {link}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="right">
         {label}
-        {shortcut && ` (${shortcutWords(shortcut, isMac())})`}
+        {shortcuts.length > 0 && ` (${shortcutWords(shortcuts, isMac())})`}
       </TooltipContent>
     </Tooltip>
   );

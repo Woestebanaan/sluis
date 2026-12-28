@@ -203,6 +203,31 @@ sluis (0.56.0) doesn't know" (in the app's window, with the log's last lines). E
 An older version that knows every migration the database ran opens it without any of this: going
 back across a release that changed nothing in the database just works.
 
+**The update that puts a connection in every id (PLAN.md M40) reads the tools again.** After it
+the app is empty until its first full sync is done: the items, their links, the boards and the
+sprints were emptied and are read again, under ids that say their connection
+(`jira:jira/SHOP-14` where it was `jira:SHOP-14`). My drafts, the applied changes, this app's own
+links, my decisions on duplicates, the chats and the memories are kept. Gone for good are the
+versions kept of each item, which the tools can't give back: what changed in the tools shows in
+the activity from that sync on, and what I applied from here stays. The embeddings are made again
+while AI is on. To have the versions, keep the copy
+(`data-before-…`) and the version before.
+
+**A connection shows "Not read"** (PLAN.md M40). It's to the same Jira site or Azure DevOps
+organization as another connection, and one site is read once: the first of the two is read,
+the one under its tool's own name before one of my own, then by name. Give it another site, add
+its projects to the other connection, or take it out of settings.jsonc. Its lines are kept
+meanwhile.
+
+**"… each have a Jira project "SHOP". Say which connection the new item goes to".** Two
+connections of one tool each read a project of that key, and a draft for a new item didn't say
+which. Made in the New item dialog it says so by itself: pick the project with the connection's
+name beside it. A draft of the agent's needs `connection` in its target.
+
+**"This app can't change the Jira items of the connection work".** That connection has no write
+token, though another connection of its tool has one: an item is changed with the token of the
+connection it was read from. Add a write token under that connection in Settings.
+
 **"Couldn't keep a copy … so nothing in it was changed".** The copy needs as much room as the data
 folder takes, beside it. Make room, or check that sluis may write in the folder that holds the
 data folder, and start sluis again. Nothing was migrated, so the version before still opens it.

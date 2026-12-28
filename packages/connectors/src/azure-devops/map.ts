@@ -17,10 +17,14 @@ import {
   type ItemStatus,
   type ToolField,
   type ToolFieldValue,
+  toolId,
 } from "@planner/core";
 import { z } from "zod";
 import type { AdoMapping } from "../config";
 import { ownFieldValues } from "../own-fields";
+
+/** The id of something of Azure DevOps' in a connection: a work item by its number, an iteration by its path, a board by its slug (core's ids.ts). */
+export const adoId = (connection: string, own: string): string => toolId("azure-devops", connection, own);
 import { htmlToMarkdown } from "./html";
 
 const identitySchema = z.looseObject({
@@ -74,6 +78,8 @@ export interface AdoProjectMeta {
 }
 
 export interface AdoMapContext {
+  /** The connection the work item is read from, by its name: it's in the ids (core's ids.ts). */
+  connection: string;
   org: string;
   mapping: AdoMapping;
   meta: AdoProjectMeta;
@@ -132,17 +138,17 @@ function personOf(identity: z.output<typeof identitySchema>): PersonSighting | u
   if (!uniqueName) return undefined;
   const name = identity.displayName ?? uniqueName;
   const email = EMAIL.test(uniqueName) ? uniqueName.toLowerCase() : undefined;
-  return { id: email ?? `ado-user:${uniqueName}`, name, adoUniqueName: uniqueName };
+  return { id: email ?? `ado-user:${uniqueName}`, name, account: uniqueName };
 }
 
 /**
  * Iterations are identified by path: that's what a work item and a team's iteration
  * list have in common. An item on the root path isn't in a sprint.
  */
-function sprintOf(path: string | null | undefined): { ref: SprintRef; sighting: SprintSighting } | undefined {
+function sprintOf(connection: string, path: string | null | undefined): { ref: SprintRef; sighting: SprintSighting } | undefined {
   if (!path || !path.includes("\\")) return undefined;
   const name = path.split("\\").at(-1) ?? path;
-  const id = `ado:${path}`;
+  const id = adoId(connection, path);
   return { ref: { id, name }, sighting: { id, source: "azure-devops", name } };
 }
 
@@ -167,7 +173,7 @@ function descriptionOf(item: AdoWorkItem): string | undefined {
  * shape. A long text is Markdown when the item says it was saved so, HTML otherwise, as the
  * description is.
  */
-function adoFieldValue(item: AdoWorkItem): (field: ToolField, raw: unknown) => ToolFieldValue | undefined {
+function adoFieldValue(item: AdoWorkItem, connection: string): (field: ToolField, raw: unknown) => ToolFieldValue | undefined {
   return (field, raw) => {
     switch (field.fieldType) {
       case "text":
@@ -196,13 +202,14 @@ function adoFieldValue(item: AdoWorkItem): (field: ToolField, raw: unknown) => T
         return field.fieldType === "people" ? [choice] : choice;
       }
       case "item":
-        return typeof raw === "number" ? `ado:${raw}` : undefined;
+        return typeof raw === "number" ? adoId(connection, String(raw)) : undefined;
     }
   };
 }
 
-function relationsOf(item: AdoWorkItem): { relations: Relation[]; parentId?: string } {
-  const self = `ado:${item.id}`;
+function relationsOf(item: AdoWorkItem, connection: string): { relations: Relation[]; parentId?: string } {
+  // A link is between two work items of one organization, so the other end is of this connection too.
+  const self = adoId(connection, String(item.id));
   const relations: Relation[] = [];
   let parentId: string | undefined;
 
@@ -218,13 +225,13 @@ function relationsOf(item: AdoWorkItem): { relations: Relation[]; parentId?: str
     const target = workItemIdFrom(link.url);
     if (!target) continue;
     if (link.rel === PARENT_LINK) {
-      parentId = `ado:${target}`;
+      parentId = adoId(connection, String(target));
       continue;
     }
     if (link.rel === CHILD_LINK || NOT_MODELED.test(link.rel)) continue;
 
     const known = WORK_LINKS[link.rel] ?? { type: "relates" as const, from: "this" as const };
-    const other = `ado:${target}`;
+    const other = adoId(connection, String(target));
     relations.push(
       normalizeRelation({
         from: known.from === "this" ? self : other,
@@ -236,7 +243,7 @@ function relationsOf(item: AdoWorkItem): { relations: Relation[]; parentId?: str
     );
   }
 
-  if (!parentId && item.fields["System.Parent"]) parentId = `ado:${item.fields["System.Parent"]}`;
+  if (!parentId && item.fields["System.Parent"]) parentId = adoId(connection, String(item.fields["System.Parent"]));
   return { relations, ...(parentId ? { parentId } : {}) };
 }
 
@@ -252,8 +259,7 @@ const attachedFileSchema = z.looseObject({
  * The files attached to a work item: its AttachedFile relations, oldest first. The relation's URL
  * opens the file for someone signed in to Azure DevOps; with fileName it keeps its name.
  */
-function attachmentsOf(item: AdoWorkItem): ItemAttachment[] {
-  const itemId = `ado:${item.id}`;
+function attachmentsOf(item: AdoWorkItem, itemId: string): ItemAttachment[] {
   const files = (item.relations ?? []).flatMap((link): ItemAttachment[] => {
     if (link.rel !== "AttachedFile") return [];
     const [address = link.url] = link.url.split("?");
@@ -304,7 +310,8 @@ function dayOf(fields: Record<string, unknown>, names: readonly string[], timeZo
 export function mapWorkItem(raw: unknown, context: AdoMapContext): SyncedItem | null {
   const item = adoWorkItemSchema.parse(raw);
   const { fields } = item;
-  const { mapping, meta, org } = context;
+  const { mapping, meta, org, connection } = context;
+  const id = adoId(connection, String(item.id));
 
   const typeName = fields["System.WorkItemType"];
   const kind = meta.kinds.get(typeName);
@@ -320,7 +327,7 @@ export function mapWorkItem(raw: unknown, context: AdoMapContext): SyncedItem | 
   const assignee = assigneeIdentity ? personOf(assigneeIdentity) : undefined;
   const changedByIdentity = fields["System.ChangedBy"];
   const changedBy = changedByIdentity ? personOf(changedByIdentity) : undefined;
-  const sprint = sprintOf(fields["System.IterationPath"]);
+  const sprint = sprintOf(connection, fields["System.IterationPath"]);
   const priority = fields["Microsoft.VSTS.Common.Priority"];
   const rank = fields["Microsoft.VSTS.Common.StackRank"] ?? fields["Microsoft.VSTS.Common.BacklogPriority"];
   const points = mapping.storyPointsField.map((field) => (fields as Record<string, unknown>)[field]).find((value) => typeof value === "number");
@@ -328,15 +335,15 @@ export function mapWorkItem(raw: unknown, context: AdoMapContext): SyncedItem | 
   const description = descriptionOf(item);
   const startDate = dayOf(fields, [mapping.startDateField], mapping.timeZone);
   const endDate = dayOf(fields, mapping.endDateFields, mapping.timeZone);
-  const { relations, parentId } = relationsOf(item);
-  const own = ownFieldValues(context.own, typeName, fields, adoFieldValue(item));
+  const { relations, parentId } = relationsOf(item, connection);
+  const own = ownFieldValues(connection, context.own, typeName, fields, adoFieldValue(item, connection));
   const estimate = {
     ...(typeof points === "number" ? { points } : {}),
     ...(typeof remaining === "number" ? { remainingHours: remaining } : {}),
   };
 
   const workItem = workItemSchema.parse({
-    id: `ado:${item.id}`,
+    id,
     kind,
     title: fields["System.Title"],
     ...(description ? { description } : {}),
@@ -375,7 +382,7 @@ export function mapWorkItem(raw: unknown, context: AdoMapContext): SyncedItem | 
     sprints: sprint ? [sprint.sighting] : [],
     ...(changedBy ? { changedBy: { id: changedBy.id, name: changedBy.name } } : {}),
     // The relations are always read with the item, so these are all its files.
-    attachments: attachmentsOf(item),
+    attachments: attachmentsOf(item, id),
   };
 }
 

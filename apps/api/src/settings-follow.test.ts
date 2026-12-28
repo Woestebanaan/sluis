@@ -8,7 +8,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { jobSchedulesOf, type JiraFound, type JobSchedules, type PlannerEvent, type RunnableJob } from "@planner/core";
+import { jobSchedulesOf, type JobSchedules, type PlannerEvent, type RunnableJob, type FoundOf } from "@planner/core";
 import { confirmedSettings, readFound, saveDetectedMe, saveMappingFound, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, type SettingsStore } from "@planner/settings";
@@ -19,7 +19,8 @@ import { followSettings, type SettingsFollowDeps } from "./settings-follow";
 const NOW = new Date("2026-12-11T10:00:00Z");
 const TIME_ZONE = "Europe/Amsterdam";
 const jira = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] };
-const jiraFound: JiraFound = {
+const jiraFound: FoundOf<"jira"> = {
+  tool: "jira",
   at: "2026-12-11T09:00:00.000Z",
   problems: [],
   storyPoints: [{ id: "customfield_10028", name: "Story Points" }],
@@ -28,7 +29,7 @@ const jiraFound: JiraFound = {
   startDate: [],
   boards: [{ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" }],
 };
-const adoFound = { at: "2026-12-11T09:00:00.000Z", problems: [], storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints"], boards: [] };
+const adoFound: FoundOf<"azure-devops"> = { tool: "azure-devops", at: "2026-12-11T09:00:00.000Z", problems: [], storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints"], boards: [] };
 
 let db: Db;
 let close: () => Promise<void>;
@@ -248,7 +249,7 @@ describe("a tool at another address", () => {
     // What the worker found in both tools since, and whom each read token belongs to.
     await saveMappingFound(db, { jira: jiraFound, azureDevOps: adoFound }, NOW);
     await saveDetectedMe(db, "jira", "sanne@example.com", NOW);
-    await saveDetectedMe(db, "azure-devops", "daan@example.com", NOW);
+    await saveDetectedMe(db, "azureDevOps", "daan@example.com", NOW);
     await following?.refound();
     await settled();
     asked = [];

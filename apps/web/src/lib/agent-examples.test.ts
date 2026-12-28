@@ -4,7 +4,7 @@ import { agentExamples } from "./agent-examples";
 
 const item = (over: Partial<WorkItem> & { system?: "jira" | "azure-devops"; externalId?: string }) =>
   ({
-    id: "jira:SHOP-14",
+    id: "jira:jira/SHOP-14",
     title: "Show the delivery date",
     kind: "story",
     status: "todo",
@@ -32,7 +32,7 @@ describe("agentExamples", () => {
       "Improve the description of SHOP-14",
       "Show SHOP-14 and what's around it on the graph",
     ]);
-    expect(agentExamples({ item: item({ id: "ado:140", system: "azure-devops", externalId: "140", kind: "feature" }) }).questions.slice(0, 2)).toEqual([
+    expect(agentExamples({ item: item({ id: "ado:azureDevOps/140", system: "azure-devops", externalId: "140", kind: "feature" }) }).questions.slice(0, 2)).toEqual([
       "What's under #140, and what's still open?",
       "Draft the stories #140 still needs",
     ]);

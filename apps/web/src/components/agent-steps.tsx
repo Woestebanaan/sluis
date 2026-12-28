@@ -20,17 +20,18 @@ import {
   fieldNameSchema,
   fieldRunSchema,
   fieldSuggestionSchema,
-  isSettingId,
   isTempId,
   newItemId,
   readMcpAnswer,
   SETTING_SECTION_LABELS,
-  SETTINGS,
   showViewInputSchema,
   SLUIS_TOOL_NAMES,
   viewSpecFromInput,
   type FieldRunProgress,
   type QueryNames,
+  SETTINGS_TO_START,
+  settingSection,
+  type SettingId,
 } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
@@ -179,8 +180,9 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       return { icon: <Settings />, text: title ? `Read the settings: ${title}` : "Read the settings", link: { to: "/settings", search: section ? settingsSearch(section) : {}, label: "Open" } };
     }
     case "show_setting": {
-      const id = typeof args.id === "string" && isSettingId(args.id) ? args.id : undefined;
-      const title = id ? SETTINGS[id].title : "a setting";
+      // A setting of a connection under a name of my own isn't one a new sluis has: its id then says which it is.
+      const id = typeof args.id === "string" && settingSection(args.id) !== undefined ? (args.id as SettingId) : undefined;
+      const title = id ? (SETTINGS_TO_START[id]?.title ?? id) : "a setting";
       if (running) return { icon: <Settings />, text: `Opening ${title} in Settings…` };
       if (!id || output.error) return { icon: <Settings />, text: "Couldn't open that setting", tone: "problem" };
       return { icon: <Settings />, text: `Opened ${title} in Settings`, link: { to: "/settings", search: settingsSearch(sectionOf(id), id), label: "Open again" } };

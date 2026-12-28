@@ -31,7 +31,7 @@ const WIDTHS: SidebarWidths = { key: "planner.detailsWidth", usual: 448, min: 32
 
 /** Wraps the layout: the sidebar's state, and what pages use to select items and add to the details. */
 export function DetailsProvider({ className, children }: { className?: string; children: ReactNode }) {
-  // Hidden while nothing is selected, since there's nothing to show: Ctrl/⌘+B can't bring it out then.
+  // Hidden while nothing is selected, since there's nothing to show: its shortcut can't bring it out then.
   const hasFocus = useFocusId() !== null;
   const [open, setOpen] = useState(true);
   const [source, setSource] = useState<DetailsSource | null>(null);

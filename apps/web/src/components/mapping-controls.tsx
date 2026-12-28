@@ -10,7 +10,7 @@
  * id when I leave the field. Saving changes nothing in Jira or Azure DevOps; it has everything
  * read again, since every item is read differently with another mapping.
  */
-import { KIND_LABELS, kindSchema, PRIORITY_LABELS, sameValue, statusCategorySchema, type AdoBoardRef, type FieldOption, type JiraFound, type Priority, type SettingId, type SettingsView, type StatusCategory } from "@planner/core";
+import { connectionLineOf, connectionNameOf, foundIn, type FoundOf, type Source, KIND_LABELS, kindSchema, PRIORITY_LABELS, sameValue, statusCategorySchema, type AdoBoardRef, type FieldOption, type JiraFound, type Priority, type SettingsView, type StatusCategory } from "@planner/core";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { draftKeys, TextControl, useDraftText, type SettingControlProps } from "@/components/setting-row";
@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { useSettings } from "@/lib/queries";
+import { useSettings, useSettingsList } from "@/lib/queries";
 import { listOfText, settingOfId, writtenOf } from "@/lib/setting-rows";
 
 const hint = "text-xs text-muted-foreground";
@@ -39,23 +39,29 @@ function Found({ options, onPick }: { options: FieldOption[]; onPick: (id: strin
   );
 }
 
-/** Which of what was found in Jira each field setting picks from. */
-const JIRA_FIELDS: Partial<Record<SettingId, "storyPoints" | "sprint" | "rank" | "startDate">> = {
-  "mapping.jira.storyPointsField": "storyPoints",
-  "mapping.jira.sprintField": "sprint",
-  "mapping.jira.rankField": "rank",
-  "mapping.jira.startDateField": "startDate",
+/** What the worker found in the connection a setting is of (PLAN.md M40): each connection has its own to pick from. */
+function useFound<Tool extends Source>(id: string, tool: Tool): FoundOf<Tool> | undefined {
+  return foundIn(useSettings().data?.mappingFound, connectionNameOf(id) ?? "", tool);
+}
+
+/** Which of what was found in Jira each field setting picks from, by the line of the mapping it is. */
+const JIRA_FIELDS: Readonly<Record<string, "storyPoints" | "sprint" | "rank" | "startDate">> = {
+  storyPointsField: "storyPoints",
+  sprintField: "sprint",
+  rankField: "rank",
+  startDateField: "startDate",
 };
 
 /** A Jira field's id, with what Jira calls it and the other fields that would fit. The start date may also be none at all. */
 export function JiraFieldControl(props: SettingControlProps) {
   const { id, value, save } = props;
-  const found: JiraFound | undefined = useSettings().data?.mappingFound.jira;
-  const kind = JIRA_FIELDS[id];
+  const found: JiraFound | undefined = useFound(id, "jira");
+  const line = connectionLineOf(id) ?? "";
+  const kind = Object.hasOwn(JIRA_FIELDS, line) ? JIRA_FIELDS[line] : undefined;
   const options = (kind ? found?.[kind] : undefined) ?? [];
   const current = typeof value === "string" ? value : "";
   const name = options.find((option) => option.id === current)?.name;
-  const mayBeNone = id === "mapping.jira.startDateField";
+  const mayBeNone = kind === "startDate";
   return (
     <div className="flex flex-col gap-1.5">
       <TextControl {...props} {...(value === null ? { placeholder: "None" } : {})} />
@@ -75,7 +81,7 @@ export function JiraFieldControl(props: SettingControlProps) {
 
 /** Azure DevOps's story points fields: a list, with what the tool has to add to it at a click. */
 export function AdoPointsControl(props: SettingControlProps) {
-  const found = useSettings().data?.mappingFound.azureDevOps;
+  const found = useFound(props.id, "azure-devops");
   const listed = Array.isArray(props.value) ? props.value.map(String) : [];
   const options = (found?.storyPoints ?? []).filter((field) => !listed.includes(field)).map((field) => ({ id: field, name: field.split(".").at(-1) ?? field }));
   return (
@@ -110,7 +116,7 @@ const recordOf = <T,>(rows: Named<T>[]): Record<string, T> => Object.fromEntries
  */
 function NamedList<T extends string | number>({ props, choices, words, first, placeholder, add }: { props: SettingControlProps; choices: readonly T[]; words: Record<T, string>; first: T; placeholder: string; add: string }) {
   const { id, value, save, touched } = props;
-  const label = settingOfId(id).title;
+  const label = settingOfId(id, useSettingsList()).title;
   const [rows, setRows] = useState(() => namedOf<T>(value));
   const [dirty, setDirty] = useState(false);
   const [seen, setSeen] = useState(value);
@@ -198,11 +204,6 @@ export function KindsControl(props: SettingControlProps) {
   return <NamedList props={props} choices={KINDS} words={KIND_LABELS} first="bug" placeholder="Bug" add="Add a type" />;
 }
 
-/** Which kind an issue without a type is, by a label it has (GitHub; PLAN.md M34, choice 10). */
-export function KindLabelsControl(props: SettingControlProps) {
-  return <NamedList props={props} choices={KINDS} words={KIND_LABELS} first="bug" placeholder="bug" add="Add a label" />;
-}
-
 const STATUS_CATEGORIES = statusCategorySchema.options;
 const STATUS_CATEGORY_WORDS: Record<StatusCategory, string> = { todo: "To do", in_progress: "In progress", done: "Done" };
 
@@ -241,8 +242,8 @@ function Boards<B>({ boards, isOn, onToggle, empty }: { boards: { board: B; key:
 const BOARD_ID = /^[1-9]\d*$/;
 
 /** Jira's boards: the ones found in the connected projects to switch on, and any other by its id. */
-export function JiraBoardsControl({ value, pending, save, touched }: SettingControlProps) {
-  const found = useSettings().data?.mappingFound.jira?.boards ?? [];
+export function JiraBoardsControl({ id: setting, value, pending, save, touched }: SettingControlProps) {
+  const found = useFound(setting, "jira")?.boards ?? [];
   const read = ((pending ? pending.value : value) as number[] | undefined) ?? [];
   const foundIds = new Set(found.map((board) => board.id));
   const listed = read.filter((id) => foundIds.has(id));
@@ -259,7 +260,7 @@ export function JiraBoardsControl({ value, pending, save, touched }: SettingCont
     }
     const next = [...new Set([...listed, ...typed.map(Number)])];
     if (sameValue(next, read)) draft.settle(others.join(", "));
-    else save(next, { onSuccess: (view) => draft.settle(((view.values["mapping.jira.boards"] as number[] | undefined) ?? []).filter((id) => !foundIds.has(id)).join(", ")) });
+    else save(next, { onSuccess: (view) => draft.settle(((view.values[setting] as number[] | undefined) ?? []).filter((id) => !foundIds.has(id)).join(", ")) });
   };
 
   return (
@@ -305,8 +306,8 @@ export function JiraBoardsControl({ value, pending, save, touched }: SettingCont
 const boardKey = (board: AdoBoardRef) => JSON.stringify([board.project, board.team, board.backlog]);
 
 /** Azure DevOps's team boards, one per backlog level, to switch on. */
-export function AdoBoardsControl({ value, pending, save }: SettingControlProps) {
-  const found = useSettings().data?.mappingFound.azureDevOps;
+export function AdoBoardsControl({ id, value, pending, save }: SettingControlProps) {
+  const found = useFound(id, "azure-devops");
   const read = ((pending ? pending.value : value) as AdoBoardRef[] | undefined) ?? [];
   const foundKeys = new Set((found?.boards ?? []).map(boardKey));
   // What the look listed, then what's switched on and wasn't there: a team or board renamed since.

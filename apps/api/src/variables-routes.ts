@@ -13,7 +13,7 @@
  * A variable is plain text that shows, so one with a saved secret's value in it is refused, as a
  * kind's config file is (hard rule 7). The value is compared here and never sent back.
  */
-import { isSettingId, secretWrittenOut, SETTINGS, variableInputSchema, variableUsers, variablesView, type VariablesView } from "@planner/core";
+import { secretWrittenOut, variableInputSchema, variableUsers, variablesView, type VariablesView } from "@planner/core";
 import { listSecrets, readTerminalSecrets, safeErrorText, type Db, type SettingsKeys } from "@planner/db";
 import type { SettingsStore, VariablesChange } from "@planner/settings";
 import { log } from "@planner/telemetry";
@@ -36,9 +36,9 @@ export function registerVariablesRoutes(app: Hono, deps: VariablesRouteDeps): vo
   const { variables } = store;
 
   const view = (): VariablesView => {
-    const { written, held, variables: now } = store.state();
+    const { written, held, variables: now, list } = store.state();
     // A line that waits for my yes names its variables as well: what it would use is there to see.
-    const users = [written, held].flatMap((lines) => variableUsers(lines, (id) => (isSettingId(id) ? SETTINGS[id].title : id)));
+    const users = [written, held].flatMap((lines) => variableUsers(lines, (id) => list[id]?.title ?? id));
     return { variables: variablesView(now.mine, now.system, users), problems: [...variables.problems()] };
   };
 

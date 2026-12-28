@@ -5,7 +5,7 @@
  * drafts, so they sit behind the same checks as everything here.
  */
 import { createDraftsRequestSchema, draftListParamsSchema, draftProblemText, editDraftRequestSchema, fieldEditRequestSchema } from "@planner/core";
-import { draftEntries, editDraft, editItemFields, listDrafts, notifyEvent, saveDrafts, type Clock, type Db } from "@planner/db";
+import { draftEntries, editDraft, editItemFields, itemIdNow, listDrafts, notifyEvent, saveDrafts, type Clock, type Db } from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { Hono } from "hono";
 import { tellPages } from "./events";
@@ -48,7 +48,7 @@ export function registerDraftRoutes(app: Hono, { db }: { db: Db }): void {
   app.post("/api/items/:id/draft", async (c) => {
     const body = await jsonBody(c, fieldEditRequestSchema, "edit of the item's fields");
     if ("response" in body) return body.response;
-    const edited = await editItemFields(db, c.req.param("id"), body.value, clock);
+    const edited = await editItemFields(db, await itemIdNow(db, c.req.param("id")), body.value, clock);
     if (!edited.ok) return c.json({ error: edited.error }, edited.status);
     await announce();
     const { entries } = await draftEntries(db, edited.value.drafts);

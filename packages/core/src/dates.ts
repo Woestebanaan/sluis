@@ -5,12 +5,13 @@
  * zone and every date are arguments.
  */
 import type { Source, SprintRef } from "./schemas";
+import { byTool } from "./tools";
 
 /** What the tool calls an item's start. */
 export const START_DATE_LABEL = "Start date";
 
 /** What the tool calls an item's end: Azure DevOps' Target Date, Jira's Due date. A GitHub Project names its date fields itself, so there it's sluis's own word. */
-export const END_DATE_LABELS: Record<Source, string> = { "azure-devops": "Target date", jira: "Due date", github: "End date" };
+export const END_DATE_LABELS: Record<Source, string> = byTool((tool) => tool.words.endDate);
 
 /**
  * The calendar day a moment falls on in a time zone: "2026-11-18T23:00:00Z" is 19 November in

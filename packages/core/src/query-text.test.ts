@@ -16,11 +16,20 @@ const names: QueryNames = {
     { id: "p2", name: "Priya Nairobi" },
   ],
   sprints: [
-    { id: "ado:Phoenix\\Sprint 12", name: "Sprint 12" },
-    { id: "jira:sprint:30", name: "Sprint 12" },
-    { id: "jira:sprint:31", name: "Sprint 13" },
+    { id: "ado:azureDevOps/Phoenix\\Sprint 12", name: "Sprint 12" },
+    { id: "jira:jira/sprint:30", name: "Sprint 12" },
+    { id: "jira:jira/sprint:31", name: "Sprint 13" },
   ],
   me: ["sanne@example.com"],
+};
+/** Two Jira sites and an Azure DevOps organization, each with what it's called. */
+const withConnections: QueryNames = {
+  ...names,
+  connections: [
+    { name: "jira", tool: "jira", title: "Jira" },
+    { name: "work", tool: "jira", title: "Work site" },
+    { name: "azureDevOps", tool: "azure-devops", title: "Azure DevOps" },
+  ],
 };
 const parse = (text: string) => parseQueryText(text, names);
 const print = (query: Query) => printQueryText(query, names);
@@ -64,8 +73,8 @@ describe("parseQueryText", () => {
     // Part of one name is enough; the same name in both tools is one person.
     expect(parse("assignee = sanne")).toEqual({ assigneeIds: ["sanne@example.com"] });
     expect(parse('assignee in ("Daan Bakker", me)')).toEqual({ assigneeIds: ["daan@example.com", "ado-daan", "sanne@example.com"] });
-    expect(parse('sprint = "Sprint 13"')).toEqual({ sprintIds: ["jira:sprint:31"] });
-    expect(parse('sprint = "Sprint 12"')).toEqual({ sprintIds: ["ado:Phoenix\\Sprint 12", "jira:sprint:30"] });
+    expect(parse('sprint = "Sprint 13"')).toEqual({ sprintIds: ["jira:jira/sprint:31"] });
+    expect(parse('sprint = "Sprint 12"')).toEqual({ sprintIds: ["ado:azureDevOps/Phoenix\\Sprint 12", "jira:jira/sprint:30"] });
     expect(parse("assignee = priya@example.com")).toEqual({ assigneeIds: ["priya@example.com"] });
   });
 
@@ -88,7 +97,7 @@ describe("parseQueryText", () => {
       where: { and: [{ not: { field: "kind", in: ["bug", "task"] } }, { not: { field: "sprint", empty: true } }] },
     });
     expect(parse("kind = bug and kind = task")).toEqual({ kinds: ["bug"], where: { field: "kind", in: ["task"] } });
-    expect(parse("parent = SHOP-1 or id in (#1207, shop-14)")).toEqual({ where: { or: [{ field: "parent", in: ["jira:SHOP-1"] }, { field: "id", in: ["ado:1207", "jira:SHOP-14"] }] } });
+    expect(parse("parent = SHOP-1 or id in (#1207, shop-14)")).toEqual({ where: { or: [{ field: "parent", in: ["jira:jira/SHOP-1"] }, { field: "id", in: ["ado:azureDevOps/1207", "jira:jira/SHOP-14"] }] } });
     expect(parse('text !~ "checkout" and updated < 2026-02-01 and planned = no')).toEqual({
       where: { and: [{ not: { field: "text", has: "checkout" } }, { field: "updated", before: "2026-02-01T00:00:00Z" }, { not: { field: "planned", is: true } }] },
     });
@@ -120,7 +129,7 @@ describe("parseQueryText", () => {
   it("binds not before and, and and before or, and brackets decide otherwise", () => {
     const a: Where = { field: "kind", in: ["bug"] };
     const b: Where = { field: "tag", in: ["x"] };
-    const c: Where = { field: "id", in: ["ado:1"] };
+    const c: Where = { field: "id", in: ["ado:azureDevOps/1"] };
     expect(parse("kind = bug or tag = x and id = 1").where).toEqual({ or: [a, { and: [b, c] }] });
     expect(parse("(kind = bug or tag = x) and id = 1").where).toEqual({ and: [{ or: [a, b] }, c] });
     expect(parse("not kind = bug or tag = x").where).toEqual({ or: [{ not: a }, b] });
@@ -129,7 +138,7 @@ describe("parseQueryText", () => {
   });
 
   it("reads the exceptions after also", () => {
-    expect(parse("kind = bug also SHOP-14, children of #1207")).toEqual({ kinds: ["bug"], also: { ids: ["jira:SHOP-14"], childrenOf: ["ado:1207"] } });
+    expect(parse("kind = bug also SHOP-14, children of #1207")).toEqual({ kinds: ["bug"], also: { ids: ["jira:jira/SHOP-14"], childrenOf: ["ado:azureDevOps/1207"] } });
     // A GitHub issue as GitHub writes it, or by its id in full (PLAN.md M34).
     expect(parse("id in (acme/shop#12, gh:acme/web.app#3)")).toEqual({ where: { field: "id", in: ["gh:acme/shop#12", "gh:acme/web.app#3"] } });
     expect(print(parse("parent = acme/shop#12"))).toBe("parent = acme/shop#12");
@@ -137,15 +146,30 @@ describe("parseQueryText", () => {
   });
 
   it("takes other names people write for the fields", () => {
-    expect(parse("label = ux and key = SHOP-14 and source = jira")).toEqual({ labels: ["ux"], sources: ["jira"], where: { field: "id", in: ["jira:SHOP-14"] } });
+    expect(parse("label = ux and key = SHOP-14 and source = jira")).toEqual({ labels: ["ux"], sources: ["jira"], where: { field: "id", in: ["jira:jira/SHOP-14"] } });
   });
 
   it("without names, keeps ids as they're written", () => {
     expect(parseQueryText("assignee = x@example.com and sprint = s1 and project = ANY")).toEqual({ assigneeIds: ["x@example.com"], sprintIds: ["s1"], projects: ["ANY"] });
   });
 
+  it("reads a connection by its name or by what it's called, and writes its name (PLAN.md M40)", () => {
+    const read = (text: string) => parseQueryText(text, withConnections);
+    expect(read("connection = work and project = SHOP")).toEqual({ connections: ["work"], projects: ["SHOP"] });
+    expect(read('connection in (JIRA, "work site")')).toEqual({ connections: ["jira", "work"] });
+    expect(read("connections = azuredevops")).toEqual({ connections: ["azureDevOps"] });
+    // The second condition on it, and "not", stay conditions.
+    expect(read("connection = work and connection != jira")).toEqual({ connections: ["work"], where: { not: { field: "connection", in: ["jira"] } } });
+    expect(printQueryText({ sources: ["jira"], connections: ["work", "jira"], projects: ["SHOP"] }, withConnections)).toBe("tool = jira and connection in (work, jira) and project = SHOP");
+    // One that isn't there is answered with the ones that are; without any to check against, a name is taken as written.
+    expect(() => read("connection = home")).toThrow(`There's no connection "home". The connections are: jira, work, azureDevOps.`);
+    expect(parse("connection = other")).toEqual({ connections: ["other"] });
+    // Every item is of a connection.
+    expect(problem("connection is empty").message).toMatch(/^connection always has a value, so "is empty" doesn't fit it\./);
+  });
+
   it("says what's wrong, where, and what to do", () => {
-    expect(problem("priority = 1")).toMatchObject({ at: 0, message: expect.stringMatching(/^Unknown field "priority" at 1\. Fields: tool, project, kind/) });
+    expect(problem("priority = 1")).toMatchObject({ at: 0, message: expect.stringMatching(/^Unknown field "priority" at 1\. Fields: tool, connection, project, kind/) });
     expect(problem("kind = bug and").message).toMatch(/A condition is missing at the end/);
     expect(problem("kind = saga").message).toBe(`"saga" isn't a kind. It's one of: epic, feature, story, task, bug.`);
     // A value with a space needs quotes, and the list of values shows them.
@@ -185,7 +209,7 @@ describe("printQueryText", () => {
   it("writes the flat fields in the filter bar's order, by the names on screen", () => {
     expect(print({})).toBe("");
     expect(print({ status: ["todo", "in_progress"], sources: ["jira"], projects: ["SHOP"], kinds: ["bug"] })).toBe('tool = jira and project = SHOP and kind = bug and status in (todo, "in progress")');
-    expect(print({ assigneeIds: ["sanne@example.com", "priya@example.com"], sprintIds: ["jira:sprint:31"] })).toBe('assignee in (me, "Priya Nair") and sprint = "Sprint 13"');
+    expect(print({ assigneeIds: ["sanne@example.com", "priya@example.com"], sprintIds: ["jira:jira/sprint:31"] })).toBe('assignee in (me, "Priya Nair") and sprint = "Sprint 13"');
     expect(print({ assigneeIds: [UNASSIGNED] })).toBe("assignee is empty");
     expect(print({ assigneeIds: ["priya@example.com", UNASSIGNED] })).toBe('assignee = "Priya Nair" or assignee is empty');
     expect(print({ kinds: ["bug"], assigneeIds: ["priya@example.com", UNASSIGNED] })).toBe('kind = bug and (assignee = "Priya Nair" or assignee is empty)');
@@ -199,8 +223,8 @@ describe("printQueryText", () => {
     // One of the two Daans, and one of the two sprints called Sprint 12: the id says which.
     expect(print({ assigneeIds: ["daan@example.com"] })).toBe("assignee = daan@example.com");
     expect(print({ assigneeIds: ["daan@example.com", "ado-daan"] })).toBe('assignee = "Daan Bakker"');
-    expect(print({ sprintIds: ["jira:sprint:30"] })).toBe("sprint = jira:sprint:30");
-    expect(print({ sprintIds: ["ado:Phoenix\\Sprint 12", "jira:sprint:30"] })).toBe('sprint = "Sprint 12"');
+    expect(print({ sprintIds: ["jira:jira/sprint:30"] })).toBe("sprint = jira:jira/sprint:30");
+    expect(print({ sprintIds: ["ado:azureDevOps/Phoenix\\Sprint 12", "jira:jira/sprint:30"] })).toBe('sprint = "Sprint 12"');
     expect(printQueryText({ assigneeIds: ["sanne@example.com"] })).toBe("assignee = sanne@example.com");
   });
 
@@ -213,11 +237,11 @@ describe("printQueryText", () => {
     expect(print({ where: { and: [{ not: { field: "kind", in: ["bug", "task"] } }, { not: { field: "sprint", empty: true } }, { not: { field: "text", has: "x" } }] } })).toBe(
       'kind not in (bug, task) and sprint is not empty and text !~ "x"',
     );
-    expect(print({ where: { or: [{ field: "parent", in: ["jira:SHOP-1"] }, { field: "id", in: ["ado:1207", "jira:SHOP-14"] }] } })).toBe("parent = SHOP-1 or id in (#1207, SHOP-14)");
-    expect(print({ kinds: ["bug"], also: { ids: ["jira:SHOP-14"], childrenOf: ["ado:1207", "group:jira:bug"] } })).toBe("kind = bug also SHOP-14, children of #1207, children of group:jira:bug");
-    expect(print({ also: { ids: ["jira:SHOP-14"] } })).toBe("also SHOP-14");
+    expect(print({ where: { or: [{ field: "parent", in: ["jira:jira/SHOP-1"] }, { field: "id", in: ["ado:azureDevOps/1207", "jira:jira/SHOP-14"] }] } })).toBe("parent = SHOP-1 or id in (#1207, SHOP-14)");
+    expect(print({ kinds: ["bug"], also: { ids: ["jira:jira/SHOP-14"], childrenOf: ["ado:azureDevOps/1207", "group:jira:bug"] } })).toBe("kind = bug also SHOP-14, children of #1207, children of group:jira:bug");
+    expect(print({ also: { ids: ["jira:jira/SHOP-14"] } })).toBe("also SHOP-14");
     // The agent's neighborhood, the limit and Hide drafts aren't filters to type.
-    expect(print({ around: { id: "jira:SHOP-1", depth: 2 }, limit: 10, includeDrafts: false })).toBe("");
+    expect(print({ around: { id: "jira:jira/SHOP-1", depth: 2 }, limit: 10, includeDrafts: false })).toBe("");
   });
 });
 
@@ -226,7 +250,9 @@ describe("the text and the query, back and forth", () => {
   const queries: Query[] = [
     {},
     { sources: ["jira", "azure-devops"], projects: ["SHOP"], kinds: ["story", "bug"], status: ["todo", "in_progress", "done", "removed"] },
-    { assigneeIds: ["sanne@example.com", "daan@example.com", "ado-daan", UNASSIGNED], sprintIds: ["jira:sprint:31", "jira:sprint:30"] },
+    { sources: ["jira"], connections: ["work", "jira"], projects: ["SHOP"] },
+    { connections: ["work"], where: { not: { field: "connection", in: ["azureDevOps"] } } },
+    { assigneeIds: ["sanne@example.com", "daan@example.com", "ado-daan", UNASSIGNED], sprintIds: ["jira:jira/sprint:31", "jira:jira/sprint:30"] },
     { assigneeIds: [UNASSIGNED], labels: ["tech debt"], unlabeled: true },
     { labels: ["a", "b", "c"], labelsMatch: "all" },
     { labels: ["a", "b"], labelsMatch: "all", unlabeled: true },
@@ -237,7 +263,7 @@ describe("the text and the query, back and forth", () => {
     { where: { not: { and: [{ field: "kind", in: ["bug"] }, { or: [{ field: "sprint", empty: true }, { not: { field: "tool", in: ["jira"] } }] }] } } },
     { where: { or: [{ and: [{ field: "kind", in: ["bug"] }, { field: "tag", in: ["x"] }] }, { field: "updated", before: "2026-02-01T00:00:00Z" }, { not: { field: "drafted", is: true } }] } },
     { kinds: ["bug"], status: ["done"], where: { and: [{ field: "kind", in: ["task"] }, { not: { not: { field: "planned", is: true } } }] } },
-    { where: { field: "parent", empty: true }, also: { ids: ["jira:SHOP-14", "ado:1207", "new:dft_1"], childrenOf: ["jira:SHOP-1", "group:azure-devops:story"] } },
+    { where: { field: "parent", empty: true }, also: { ids: ["jira:jira/SHOP-14", "ado:azureDevOps/1207", "new:dft_1"], childrenOf: ["jira:jira/SHOP-1", "group:azure-devops:story"] } },
     { labels: ["a"], text: "one", where: { and: [{ field: "tag", in: ["b", "c"] }, { not: { field: "updated", since: "2026-01-01T00:00:00Z" } }] } },
     { status: ["todo", "in_progress"], where: { or: [{ field: "blocked", is: true }, { and: [{ field: "blocking", is: true }, { not: { field: "blocked", is: true } }] }] } },
     { status: ["todo"], where: { or: [{ field: "end", compare: "<", day: "2026-12-05" }, { not: { field: "end", compare: "=", day: "2026-12-24" } }, { not: { field: "start", compare: ">=", day: "2026-11-01" } }, { field: "start", empty: true }] } },
@@ -282,9 +308,9 @@ describe("conditions for the agent's tools", () => {
   it("reads a where as conditions alone, none moved to a flat field", () => {
     expect(conditionsFromText("kind = bug and tag = ux", names)).toEqual({ and: [{ field: "kind", in: ["bug"] }, { field: "tag", in: ["ux"] }] });
     expect(conditionsFromText("  ", names)).toBeUndefined();
-    expect(queryOfAgent({ kinds: ["story"], where: "assignee = me or tag = urgent", also: { ids: ["jira:SHOP-14"] } }, names)).toEqual({
+    expect(queryOfAgent({ kinds: ["story"], where: "assignee = me or tag = urgent", also: { ids: ["jira:jira/SHOP-14"] } }, names)).toEqual({
       kinds: ["story"],
-      also: { ids: ["jira:SHOP-14"] },
+      also: { ids: ["jira:jira/SHOP-14"] },
       where: { or: [{ field: "assignee", in: ["sanne@example.com"] }, { field: "tag", in: ["urgent"] }] },
     });
     expect(queryOfAgent({ kinds: ["story"], where: "" }, names)).toEqual({ kinds: ["story"] });
@@ -301,13 +327,13 @@ describe("conditions for the agent's tools", () => {
   });
 
   it("takes an id the names don't hold: a person who left, a sprint that's over", () => {
-    expect(conditionsFromText("assignee = gone@example.com or sprint = jira:sprint:2", names)).toEqual({ or: [{ field: "assignee", in: ["gone@example.com"] }, { field: "sprint", in: ["jira:sprint:2"] }] });
+    expect(conditionsFromText("assignee = gone@example.com or sprint = jira:jira/sprint:2", names)).toEqual({ or: [{ field: "assignee", in: ["gone@example.com"] }, { field: "sprint", in: ["jira:jira/sprint:2"] }] });
   });
 
   it("keeps the backslash in a sprint's id, written once as the list of sprints shows it or twice as the text writes it", () => {
-    const sprint = { field: "sprint", in: ["ado:Phoenix\\Sprint 12"] };
-    expect(conditionsFromText(String.raw`sprint = "ado:Phoenix\Sprint 12"`, names)).toEqual(sprint);
-    expect(conditionsFromText(String.raw`sprint = "ado:Phoenix\\Sprint 12"`, names)).toEqual(sprint);
+    const sprint = { field: "sprint", in: ["ado:azureDevOps/Phoenix\\Sprint 12"] };
+    expect(conditionsFromText(String.raw`sprint = "ado:azureDevOps/Phoenix\Sprint 12"`, names)).toEqual(sprint);
+    expect(conditionsFromText(String.raw`sprint = "ado:azureDevOps/Phoenix\\Sprint 12"`, names)).toEqual(sprint);
     // Before a quote, it still keeps the quote.
     expect(conditionsFromText(String.raw`tag = "say \"hi\"" or tag = 'it\'s'`, names)).toEqual({ or: [{ field: "tag", in: ['say "hi"'] }, { field: "tag", in: ["it's"] }] });
   });
@@ -318,11 +344,28 @@ describe("conditions for the agent's tools", () => {
   });
 
   it("writes a query back the way the tools take it, for the note on what's on screen", () => {
-    const query: Query = { kinds: ["bug"], also: { ids: ["jira:SHOP-14"] }, where: { or: [{ field: "assignee", in: ["sanne@example.com"] }, { not: { field: "tag", in: ["tech debt"] } }] } };
-    expect(agentQueryOf(query)).toEqual({ kinds: ["bug"], also: { ids: ["jira:SHOP-14"] }, where: 'assignee = sanne@example.com or tag != "tech debt"' });
+    const query: Query = { kinds: ["bug"], also: { ids: ["jira:jira/SHOP-14"] }, where: { or: [{ field: "assignee", in: ["sanne@example.com"] }, { not: { field: "tag", in: ["tech debt"] } }] } };
+    expect(agentQueryOf(query)).toEqual({ kinds: ["bug"], also: { ids: ["jira:jira/SHOP-14"] }, where: 'assignee = sanne@example.com or tag != "tech debt"' });
     // Read again with the names the api has, it's the same query.
     expect(queryOfAgent(agentQueryOf(query), names)).toEqual(query);
-    expect(screenNote({ page: "graph", query })).toBe(`[On screen: the graph, filters {"kinds":["bug"],"also":{"ids":["jira:SHOP-14"]},"where":"assignee = sanne@example.com or tag != \\"tech debt\\""}]`);
+    expect(screenNote({ page: "graph", query })).toBe(`[On screen: the graph, filters {"kinds":["bug"],"also":{"ids":["jira:jira/SHOP-14"]},"where":"assignee = sanne@example.com or tag != \\"tech debt\\""}]`);
     expect(screenNote({ page: "list", query: { kinds: ["bug"] } })).toBe('[On screen: the list, filters {"kinds":["bug"]}]');
+  });
+});
+
+describe("an item's id with several connections of its tool", () => {
+  const both: QueryNames = { ...names, connections: [{ name: "jira", tool: "jira" }, { name: "work", tool: "jira" }, { name: "azureDevOps", tool: "azure-devops" }] };
+
+  it("is asked for in each of them: what I typed is found whichever site it's on", () => {
+    expect(parseQueryText("id = SHOP-14", both)).toEqual({ where: { field: "id", in: ["jira:jira/SHOP-14", "jira:work/SHOP-14"] } });
+    expect(parseQueryText("parent = jira:SHOP-1 or id = #1207", both)).toEqual({
+      where: { or: [{ field: "parent", in: ["jira:jira/SHOP-1", "jira:work/SHOP-1"] }, { field: "id", in: ["ado:azureDevOps/1207"] }] },
+    });
+    // One that says its connection is that one alone.
+    expect(parseQueryText("id = jira:work/SHOP-14", both)).toEqual({ where: { field: "id", in: ["jira:work/SHOP-14"] } });
+  });
+
+  it("is printed once, as it was typed", () => {
+    expect(printQueryText({ where: { field: "id", in: ["jira:jira/SHOP-14", "jira:work/SHOP-14"] } }, both)).toBe(printQueryText({ where: { field: "id", in: ["jira:jira/SHOP-14"] } }, both));
   });
 });

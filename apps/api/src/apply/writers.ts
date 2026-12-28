@@ -1,15 +1,16 @@
 /**
- * Builds the writers for the tools connected on the settings page, with the write tokens only
- * the api can open (PLAN.md milestone 24), and keeps them in step with that page
+ * Builds the writers for the connections on the settings page, one for each (PLAN.md M40), with
+ * the write tokens only the api can open (PLAN.md milestone 24), and keeps them in step with that page
  * (writersFromSettings). This and the rest of apply/ are the only code allowed to import a
  * writer (CLAUDE.md, hard rule 2; .dependency-cruiser.cjs). The api's own process and the
  * desktop app (milestone 26) both get their writers here, so there's one way a writer is made.
  *
  * With CONNECTORS_MODE=fixtures, changes go to a pretend tool in memory instead.
  */
-import { writerConfig, writerEnvSchema } from "@planner/connectors";
-import { sourceSchema, type SettingsValues, type ToolAccess } from "@planner/core";
+import { mappingSection, placeOf, writerConfig, writerEnvSchema, type ReadyConnection, type ToolWriter } from "@planner/connectors";
+import { githubMappingSchema, type SettingsValues, type ToolAccess } from "@planner/core";
 import { createAdoWriter } from "@planner/connectors/azure-devops/writer";
+import { createGithubWriter } from "@planner/connectors/github/writer";
 import { createJiraWriter } from "@planner/connectors/jira/writer";
 import { readToolAccess, readToolFields, type Db, type SettingsKeys } from "@planner/db";
 import { log } from "@planner/telemetry";
@@ -21,31 +22,51 @@ export { createFakeWriters };
 interface WriterSetup {
   writers: Writers;
   mode: "live" | "fixtures";
-  /** Why a tool can't be written to. Logged at startup. */
+  /** Why a connection can't be written to. Logged at startup. */
   notes: string[];
+  /** The connections changes go to, each by what it's called. None on fixtures: those go to the pretend tools. */
+  to: string[];
 }
 
 /** `access` is the connections with their write tokens (readToolAccess in packages/db, "write"). */
 function createWriters(access: ToolAccess, env: Record<string, string | undefined>, db: Db): WriterSetup {
   const parsed = writerEnvSchema.safeParse(env);
-  if (!parsed.success) return { writers: {}, mode: "live", notes: parsed.error.issues.map((issue) => issue.message) };
+  if (!parsed.success) return { writers: {}, mode: "live", notes: parsed.error.issues.map((issue) => issue.message), to: [] };
   if (parsed.data.CONNECTORS_MODE === "fixtures") {
-    return { writers: createFakeWriters(db), mode: "fixtures", notes: ["CONNECTORS_MODE=fixtures: changes go to a pretend tool in memory, and are gone when the api restarts."] };
+    return { writers: createFakeWriters(db), mode: "fixtures", notes: ["CONNECTORS_MODE=fixtures: changes go to a pretend tool in memory, and are gone when the api restarts."], to: [] };
   }
 
   const config = writerConfig(access);
-  const writers: Writers = {};
-  // The item read again after a change keeps its own fields' values (PLAN.md M35).
-  const ownFields = (source: "jira" | "azure-devops") => (project: string) => readToolFields(db, source, project);
-  if (config.jira && config.mapping?.jira) writers.jira = createJiraWriter({ ...config.jira, mapping: config.mapping.jira, ownFields: ownFields("jira") });
-  if (config.azureDevOps && config.mapping?.azureDevOps) {
-    writers["azure-devops"] = createAdoWriter({ ...config.azureDevOps, mapping: config.mapping.azureDevOps, ownFields: ownFields("azure-devops") });
+  // One writer for each connection, by its name: the applier takes the writer of the item's connection (PLAN.md M40).
+  const writers: Writers = Object.fromEntries(config.connections.map((connection) => [connection.name, liveWriter(connection, db)]));
+  return { writers, mode: "live", notes: config.notes, to: config.connections.map((connection) => connection.title) };
+}
+
+/** The item read again after a change keeps its own fields' values (PLAN.md M35). */
+const ownFields = (db: Db, connection: ReadyConnection) => (project: string) => readToolFields(db, connection.name, project);
+
+/**
+ * A connection's writer, from where it is, its write token and its own mapping's part for its
+ * tool: one for each connection, and the only place a writer is made (CLAUDE.md, hard rule 2;
+ * PLAN.md M40). `connection` is one that can be written to.
+ */
+function liveWriter(connection: ReadyConnection, db: Db): ToolWriter {
+  const { mapping } = connection;
+  switch (connection.tool) {
+    case "jira":
+      return createJiraWriter({ ...placeOf(connection), mapping: mappingSection(mapping, "jira"), ownFields: ownFields(db, connection) });
+    case "azure-devops": {
+      const { token, ...place } = placeOf(connection);
+      return createAdoWriter({ ...place, pat: token, mapping: mappingSection(mapping, "azureDevOps"), ownFields: ownFields(db, connection) });
+    }
+    case "github":
+      // GitHub's part of the mapping has an answer for everything left out, so a Project is changed before sluis looked in it.
+      return createGithubWriter({ ...placeOf(connection), mapping: mapping.github ?? githubMappingSchema.parse({}) });
   }
-  return { writers, mode: "live", notes: config.notes };
 }
 
 export interface FollowingWriters {
-  /** The object the applier keeps: the tools in it change as the settings do. */
+  /** The object the applier keeps, by connection: the writers in it change as the settings do. */
   writers: Writers;
   /** CONNECTORS_MODE=fixtures: changes go to the pretend tools. Known once `follow` has run. */
   sampleData(): boolean;
@@ -73,15 +94,12 @@ export function writersFromSettings(options: { db: Db; keys: SettingsKeys; value
   const build = async (): Promise<void> => {
     if (built && sampleData) return;
     const setup = createWriters(await readToolAccess(db, keys, options.values(), "write"), env, db);
-    for (const tool of sourceSchema.options) {
-      const writer = setup.writers[tool];
-      if (writer) writers[tool] = writer;
-      else delete writers[tool];
-    }
+    // The same object, so the applier's writers follow: a connection that went loses its writer.
+    for (const name of Object.keys(writers)) if (!Object.hasOwn(setup.writers, name)) delete writers[name];
+    Object.assign(writers, setup.writers);
     sampleData = setup.mode === "fixtures";
     built = true;
-    const tools = [writers.jira ? "Jira" : undefined, writers["azure-devops"] ? "Azure DevOps" : undefined].filter(Boolean);
-    const lines = [...setup.notes, `Changes go to: ${sampleData ? "a pretend tool in memory" : tools.length > 0 ? tools.join(", ") : "nowhere: no tool is connected with a write token"}.`];
+    const lines = [...setup.notes, `Changes go to: ${sampleData ? "a pretend tool in memory" : setup.to.length > 0 ? setup.to.join(", ") : "nowhere: no tool is connected with a write token"}.`];
     // Said at start, and again only when a change of the settings changed it.
     if (lines.join("\n") !== said) for (const line of lines) say(line);
     said = lines.join("\n");

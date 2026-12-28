@@ -4,10 +4,11 @@
  * its own, which imports no writer.
  */
 import { createFakeTool, type FakeTool } from "@planner/connectors";
+import { SOURCE_SLOT } from "@planner/core";
 import { readAllBoards, readItemAttachments, readItemComments, readStoredItem, readTypeInfo, type Db } from "@planner/db";
 
-/** Pretend tools that start from what the database holds. Nothing leaves the process. */
-export function createFakeWriters(db: Db, now?: () => Date): { jira: FakeTool; "azure-devops": FakeTool } {
+/** Pretend tools that start from what the database holds, each under its tool's own connection (PLAN.md M40). Nothing leaves the process. */
+export function createFakeWriters(db: Db, now?: () => Date): { jira: FakeTool; azureDevOps: FakeTool } {
   const seed = (system: "jira" | "azure-devops") => ({
     load: async (itemId: string) => {
       const stored = await readStoredItem(db, itemId);
@@ -15,8 +16,8 @@ export function createFakeWriters(db: Db, now?: () => Date): { jira: FakeTool; "
       return { item: stored.item, relations: stored.relations, placements: stored.placements, comments: await readItemComments(db, itemId), attachments: await readItemAttachments(db, itemId) };
     },
     boards: () => readAllBoards(db),
-    typeInfo: (project: string, type: string) => readTypeInfo(db, system, project, type),
+    typeInfo: (project: string, type: string) => readTypeInfo(db, SOURCE_SLOT[system], project, type),
     ...(now ? { now } : {}),
   });
-  return { jira: createFakeTool("jira", seed("jira")), "azure-devops": createFakeTool("azure-devops", seed("azure-devops")) };
+  return { [SOURCE_SLOT.jira]: createFakeTool("jira", seed("jira")), [SOURCE_SLOT["azure-devops"]]: createFakeTool("azure-devops", seed("azure-devops")) } as { jira: FakeTool; azureDevOps: FakeTool };
 }

@@ -22,7 +22,7 @@ test("Activity says how many drafts wait for me, and follows a draft made elsewh
   await expect(activity.getByTestId("activity-count")).toHaveCount(before === 0 ? 0 : 1);
 
   // A draft made elsewhere, as the agent does: the live update brings it to the count.
-  const made = await request.post(`${API}/api/drafts`, { data: { drafts: [{ op: { kind: "update", itemId: "jira:SHOP-14", fields: { title: "Retitled in a draft" } }, reason: "Clearer." }] } });
+  const made = await request.post(`${API}/api/drafts`, { data: { drafts: [{ op: { kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "Retitled in a draft" } }, reason: "Clearer." }] } });
   expect(made.ok()).toBe(true);
   await expect(activity).toHaveAccessibleName(named(before + 1));
   await expect(activity.getByTestId("activity-count")).toHaveText(String(before + 1));

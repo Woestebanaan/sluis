@@ -7,7 +7,6 @@ import { z } from "zod";
 import { daysUntil, RUNS_OUT_SOON_DAYS } from "./dates";
 import {
   kindSchema,
-  SOURCE_SLOT,
   sourceSchema,
   statusCategorySchema,
   itemStatusSchema,
@@ -34,10 +33,11 @@ import type { ProjectToolFields } from "./tool-fields";
 export interface PersonSighting {
   id: string;
   name: string;
-  jiraAccountId?: string;
-  adoUniqueName?: string;
-  /** The login GitHub knows them by. */
-  githubLogin?: string;
+  /**
+   * What the connection that saw them knows them by: Jira's account id, Azure DevOps's unique
+   * name, GitHub's login. Kept by connection (PLAN.md M40): another site has another.
+   */
+  account?: string;
 }
 
 /**
@@ -222,9 +222,17 @@ export interface ToolCatalog {
 // ---------------------------------------------------------------------------
 
 export const metaSchema = z.object({
+  /**
+   * The tools in use, in the app's order (tools-in-use.ts): those connected on the settings page
+   * and those whose items are here. The app speaks only of these (PLAN.md M40, part 2). An api
+   * from before it says nothing, which is every tool, as the app showed then.
+   */
+  tools: z.array(sourceSchema).default(() => [...sourceSchema.options]),
   projects: z.array(
     z.object({
       source: sourceSchema,
+      /** The connection the project is read from, by its name (PLAN.md M40). */
+      connection: z.string(),
       key: z.string(),
       types: z.array(z.object({ name: z.string(), kind: kindSchema, states: z.array(workflowStateSchema) })),
       lastPollAt: z.string().nullable(),
@@ -257,15 +265,17 @@ export const metaSchema = z.object({
       email: z.string().optional(),
       /** The tools the sync has seen this person in. Only those can assign them. */
       tools: z.array(sourceSchema),
+      /** The connections that know them by an account, by name: where a tool has several, only those sites can assign them (PLAN.md M40). */
+      connections: z.array(z.string()).optional(),
     }),
   ),
   /**
-   * Dates like 2027-03-01, as I gave them with the tokens in Settings; null when I gave none.
-   * They drive the expiry banner. Each is the earlier of that tool's read and write token.
+   * The connections that are read (PLAN.md M40), by name, each with what it's called and its
+   * tool: whether the api holds a write token for it, so the app can make changes there, and the
+   * date its tokens run out, like 2027-03-01, as I gave it with them in Settings (the earlier of
+   * its read and write token; null when I gave none), which drives the expiry banner.
    */
-  tokenExpiry: z.object({ jira: z.string().nullable(), azureDevOps: z.string().nullable(), github: z.string().nullable().default(null) }),
-  /** Whether the api holds a write token for each tool, so the app can make changes there. */
-  writable: z.object({ jira: z.boolean(), azureDevOps: z.boolean(), github: z.boolean().default(false) }),
+  connections: z.array(z.object({ name: z.string(), tool: sourceSchema, title: z.string(), writable: z.boolean(), tokenExpiry: z.string().nullable() })).default([]),
   /** Whether duplicate detection is on in Settings. Off, the app shows no possible duplicates. */
   duplicates: z.boolean(),
   /**
@@ -293,6 +303,9 @@ export function peopleWhoAreMe(people: readonly { id: string }[], mine: readonly
 }
 
 export interface ExpiringToken {
+  /** The connection the token is of, by its name, and what it's called. */
+  connection: string;
+  title: string;
   tool: Source;
   /** The date as configured: 2027-03-01. */
   date: string;
@@ -301,12 +314,11 @@ export interface ExpiringToken {
 }
 
 /** The tokens to warn about, soonest first. A token is good through its expiry date. */
-export function expiringTokens(tokenExpiry: Partial<Meta["tokenExpiry"]>, now: Date, withinDays = RUNS_OUT_SOON_DAYS): ExpiringToken[] {
-  const entries = sourceSchema.options.map((tool): [Source, string | null] => [tool, tokenExpiry[SOURCE_SLOT[tool]] ?? null]);
+export function expiringTokens(connections: readonly Pick<Meta["connections"][number], "name" | "title" | "tool" | "tokenExpiry">[], now: Date, withinDays = RUNS_OUT_SOON_DAYS): ExpiringToken[] {
   const found: ExpiringToken[] = [];
-  for (const [tool, date] of entries) {
+  for (const { name, title, tool, tokenExpiry: date } of connections) {
     const daysLeft = date ? daysUntil(date, now) : undefined;
-    if (date && daysLeft !== undefined && daysLeft <= withinDays) found.push({ tool, date, daysLeft });
+    if (date && daysLeft !== undefined && daysLeft <= withinDays) found.push({ connection: name, title, tool, date, daysLeft });
   }
   return found.sort((a, b) => a.daysLeft - b.daysLeft);
 }

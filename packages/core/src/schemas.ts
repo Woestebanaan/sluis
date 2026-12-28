@@ -7,6 +7,7 @@
  * that doesn't exist is an error to fix, not something to drop silently.
  */
 import { z } from "zod";
+import { byTool } from "./tools";
 
 const timestamp = z.iso.datetime({ offset: true });
 /** A calendar day, "2026-11-19": a planning date has no time and no time zone (dates.ts). */
@@ -20,8 +21,8 @@ export const daySchema = z.iso.date();
 export const sourceSchema = z.enum(["jira", "azure-devops", "github"]);
 export type Source = z.infer<typeof sourceSchema>;
 
-/** How an item's id starts, by its tool: `jira:SHOP-14`, `ado:1207`, `gh:owner/repo#12`. A tool's own field's key starts the same (tool-fields.ts). */
-export const SOURCE_PREFIX: Record<Source, string> = { jira: "jira", "azure-devops": "ado", github: "gh" };
+/** How an id starts, by its tool: `jira:`, `ado:`, `gh:`. What follows, and the connection in it, is ids.ts's. */
+export const SOURCE_PREFIX: Record<Source, string> = byTool((tool) => tool.id.prefix);
 
 /** The tool an item's id names, by how it starts; undefined for anything else, such as a draft's new item or an address. */
 export const systemOfItemId = (id: string): Source | undefined => sourceSchema.options.find((source) => id.startsWith(`${SOURCE_PREFIX[source]}:`));
@@ -78,7 +79,7 @@ const toolFieldValueSchema = z.union([z.string(), z.number(), z.boolean(), toolF
 export type ToolFieldValue = z.infer<typeof toolFieldValueSchema>;
 
 export const workItemSchema = z.object({
-  /** Prefixed by tool: "jira:SHOP-14", "ado:1207", "gh:owner/repo#12". */
+  /** Its tool, its connection where the tool's ids are a site's, and the tool's own id: "jira:work/SHOP-14", "ado:azureDevOps/1207", "gh:owner/repo#12" (ids.ts). */
   id: z.string().min(1),
   kind: kindSchema,
   title: z.string(),
@@ -100,7 +101,7 @@ export const workItemSchema = z.object({
   endDate: daySchema.optional(),
   /**
    * The values of the tool's own fields, beyond these twelve (PLAN.md M35), by the field's key
-   * (`jira:customfield_10050`, `ado:Custom.Team`): each field of the item's type in the catalog
+   * (`jira:work/customfield_10050`, `ado:azureDevOps/Custom.Team`): each field of the item's type in the catalog
    * that has a value. Absent when the project's fields weren't read yet.
    */
   fields: z.record(z.string(), toolFieldValueSchema).optional(),
@@ -108,6 +109,12 @@ export const workItemSchema = z.object({
   updatedAt: timestamp,
   source: z.object({
     system: sourceSchema,
+    /**
+     * The connection that holds the item, by its name (PLAN.md M40): what's stored says it, and a
+     * drafted new item where its target does. Absent on what a reader hands over: the store
+     * knows whose read it was.
+     */
+    connection: z.string().optional(),
     project: z.string(),
     /** "SHOP-14" | "1207". */
     externalId: z.string(),
@@ -150,7 +157,7 @@ export type Relation = z.infer<typeof relationSchema>;
  * is an `add-comment` change. Newest last.
  */
 export const itemCommentSchema = z.object({
-  /** The item's id and the tool's own id for the comment: ado:1207/45, jira:SHOP-14/10001. */
+  /** The item's id and the tool's own id for the comment: ado:azureDevOps/1207/45, jira:work/SHOP-14/10001. */
   id: z.string().min(1),
   itemId: z.string().min(1),
   /** Who wrote it: a person id as the sync names people, and their name. */
@@ -171,7 +178,7 @@ export const COMMENT_LIMIT = 30_000;
  * here is an `add-attachment` change, or part of a new item's create draft.
  */
 export const itemAttachmentSchema = z.object({
-  /** The item's id and the tool's own id for the file: ado:1207/<guid>, jira:SHOP-14/10000. */
+  /** The item's id and the tool's own id for the file: ado:azureDevOps/1207/<guid>, jira:work/SHOP-14/10000. */
   id: z.string().min(1),
   itemId: z.string().min(1),
   /** The file's name, as it was attached. */
@@ -249,6 +256,13 @@ export type NewItemFields = z.infer<typeof newItemFieldsSchema>;
 
 export const draftTargetSchema = z.strictObject({
   system: sourceSchema,
+  /**
+   * The connection the project is of, by its name (PLAN.md M40): two connections of a tool can
+   * each have a project of one key. Filled in when the draft is stored, where the project is one
+   * connection's; a draft from before says none, and is of the first of its tool's connections
+   * that has the project (ids.ts, projectIn).
+   */
+  connection: z.string().min(1).optional(),
   project: z.string().min(1),
   type: z.string().min(1),
 });
@@ -404,8 +418,8 @@ const conditionSchema = z.union([
   z.strictObject({ field: z.literal("tool"), in: whereValues(sourceSchema) }),
   z.strictObject({ field: z.literal("kind"), in: whereValues(kindSchema) }),
   z.strictObject({ field: z.literal("status"), in: whereValues(itemStatusSchema) }),
-  /** People and sprints by id, tags as written, items by id; `parent` is the item's parent in its tool. */
-  z.strictObject({ field: z.enum(["project", "assignee", "sprint", "tag", "id", "parent"]), in: whereValues(z.string().min(1)) }),
+  /** A connection by its name, people and sprints by id, tags as written, items by id; `parent` is the item's parent in its tool. */
+  z.strictObject({ field: z.enum(["connection", "project", "assignee", "sprint", "tag", "id", "parent"]), in: whereValues(z.string().min(1)) }),
   /** Without one: no assignee, no sprint, no tags, no parent, no first or last day. */
   z.strictObject({ field: z.enum(["assignee", "sprint", "tag", "parent", "start", "end"]), empty: z.literal(true) }),
   /**
@@ -463,6 +477,11 @@ function whereDepth(where: Where): number {
  */
 export const flatQuerySchema = z.strictObject({
   sources: z.array(sourceSchema).optional(),
+  /**
+   * Connections by name (PLAN.md M40): one site, organization or account of a tool. Two of a tool
+   * can each have a project of one key, which `projects` alone takes together.
+   */
+  connections: z.array(z.string()).optional().describe("Connections by name, as the projects' list says them: only the items read through one of these."),
   projects: z.array(z.string()).optional(),
   kinds: z.array(kindSchema).optional(),
   status: z.array(itemStatusSchema).optional(),

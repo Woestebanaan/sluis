@@ -14,7 +14,7 @@
  * changes nothing in Jira or Azure DevOps. The internal port has none of these routes: the
  * agent can't see, save or remove a secret.
  */
-import { effectsOf, secretDayInputSchema, secretInputSchema, secretNameSchema, secretsOfKinds, secretsUsed, secretsView, SETTINGS, useMismatch, type SecretsView, type SettingEffect, type SettingsValues } from "@planner/core";
+import { effectsOf, secretDayInputSchema, secretInputSchema, secretNameSchema, secretsOfKinds, secretsUsed, secretsView, settingsOf, useMismatch, type SecretsView, type SettingEffect, type SettingsValues } from "@planner/core";
 import { listSecrets, notifyEvent, removeNamedSecret, safeErrorText, saveNamedSecret, saveSecretDay, SettingsError, type Db, type SettingsKeys } from "@planner/db";
 import { log } from "@planner/telemetry";
 import type { Context, Hono } from "hono";
@@ -35,7 +35,8 @@ export interface SecretRouteDeps {
 export function registerSecretRoutes(app: Hono, deps: SecretRouteDeps): void {
   const { db, keys } = deps;
   const now = deps.now ?? (() => new Date());
-  const uses = () => secretsUsed(SETTINGS, deps.values());
+  // By the settings there are with the connections in use: each one's tokens are settings of its own.
+  const uses = () => secretsUsed(settingsOf(deps.values()), deps.values());
   const view = async (): Promise<SecretsView> => ({
     canSave: { read: keys.settings !== undefined, write: keys.write !== undefined },
     secrets: secretsView(await listSecrets(db), uses(), secretsOfKinds(deps.values()["terminals.pods"])),
@@ -50,7 +51,7 @@ export function registerSecretRoutes(app: Hono, deps: SecretRouteDeps): void {
   const announce = () => tellPages(() => notifyEvent(db, { type: "settings.changed" }), "Couldn't announce the new settings");
   /** Whatever uses the secret follows its change, and every open window hears of it. Answers with the new list. */
   const followed = async (c: Context, name: string): Promise<Response> => {
-    const effects = effectsOf(SETTINGS, uses().filter((usage) => usage.name === name).map((usage) => usage.id));
+    const effects = effectsOf(settingsOf(deps.values()), uses().filter((usage) => usage.name === name).map((usage) => usage.id));
     if (effects.length > 0) await deps.changed?.(effects).catch((error: unknown) => log.warn(`A secret changed, but not everything follows yet: ${safeErrorText(error)}`));
     await announce();
     return c.json(await view());

@@ -40,7 +40,7 @@ const give = async (request: APIRequestContext, name: string, change: Record<str
   expect((await request.patch(`${API}/api/memories/${name}`, { data: change })).ok()).toBe(true);
 const mayAsk = async (request: APIRequestContext, name: string) => ((await (await request.get(`${API}/api/memories/${name}`)).json()) as { memory: { mayAsk: boolean } }).memory.mayAsk;
 const openNewItem = async (page: Page) => {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
   return page.getByRole("dialog", { name: "New item" });
 };
@@ -56,7 +56,7 @@ const draftDescription = async (page: Page, text: string) => {
 
 test("a field's agent asks in the sidebar: I answer there, and what the chat agent hands the field shows there for me to use", async ({ page, request }) => {
   await give(request, "points");
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await pressAt(page, "points", "Points");
 
   // Under the field: where it went. In the sidebar: a conversation of its own, which opens with the question.
@@ -90,7 +90,7 @@ test("a field's agent asks in the sidebar: I answer there, and what the chat age
 
 test("a value the field doesn't take goes back to the chat agent, and nothing shows at the field", async ({ page, request }) => {
   await give(request, "points");
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await pressAt(page, "points", "Points");
   await expect(agentPanel(page).locator('[data-field-question="points"]')).toBeVisible();
   await say(page, "a few");
@@ -129,7 +129,7 @@ test("May ask first is a switch on the side of a field I write, and off as sluis
 
 test("the title's agent, when it may ask first, asks in the sidebar, and the title the chat agent writes opens in the title's field", async ({ page, request }) => {
   await give(request, "title", { mayAsk: true });
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await draftDescription(page, "The delivery date is wrong somewhere.");
   const before = await waiting(request);
 
@@ -155,7 +155,7 @@ test("the title's agent, when it may ask first, asks in the sidebar, and the tit
 
 test("the description's agent asks in the sidebar too, and its wording opens in the description's editor", async ({ page, request }) => {
   await give(request, "description", { mayAsk: true });
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await draftDescription(page, "teh delivery date is wrong somewhere");
   const before = await waiting(request);
 
@@ -178,7 +178,7 @@ test("the description's agent asks in the sidebar too, and its wording opens in 
 
 test("with enough to go on, a field that may ask first writes as it did", async ({ page, request }) => {
   await give(request, "title", { mayAsk: true });
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   const title = field(page, "title");
   await title.hover();
   await title.getByRole("button", { name: "Write the title from the description" }).click();

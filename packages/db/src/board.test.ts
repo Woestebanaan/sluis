@@ -120,20 +120,20 @@ describe("the board a cell at a time, on the sample data", () => {
   it("says why it doesn't show an item: the filters, no board, or not in the tools any more", async () => {
     const jira = await readBoard(db, { query: { sources: ["jira"] } });
     const boardIds = jira.boards.map((b) => b.id);
-    expect(await revealOnBoard(db, { query: { sources: ["jira"] }, boards: boardIds, itemId: "ado:1207" })).toEqual({ found: false, reason: expect.stringMatching(/^The filters leave it out/) });
+    expect(await revealOnBoard(db, { query: { sources: ["jira"] }, boards: boardIds, itemId: "ado:azureDevOps/1207" })).toEqual({ found: false, reason: expect.stringMatching(/^The filters leave it out/) });
     // An epic is on no board: only stacks bring it in.
     const epic = (await runQuery(db, { kinds: ["epic"], sources: ["jira"], limit: 1 })).items[0]!;
     expect(await revealOnBoard(db, { boards: boardIds, itemId: epic.id })).toEqual({ found: false, reason: expect.stringContaining("Stack under parents brings in items on no board.") });
     expect(await revealOnBoard(db, { boards: boardIds, stacks: true, itemId: epic.id })).toMatchObject({ found: true, index: expect.any(Number) });
-    expect(await revealOnBoard(db, { boards: boardIds, itemId: "jira:SHOP-999" })).toEqual({ found: false, reason: expect.stringMatching(/^It isn't in Jira, Azure DevOps or GitHub any more/) });
+    expect(await revealOnBoard(db, { boards: boardIds, itemId: "jira:jira/SHOP-999" })).toEqual({ found: false, reason: expect.stringMatching(/^It isn't in Jira, Azure DevOps or GitHub any more/) });
   });
 
   it("finds a card a draft waits on first in its cell", async () => {
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
-    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-27", fields: { title: "Retitled" } }, state: "open" });
+    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-27", fields: { title: "Retitled" } }, state: "open" });
     const query = { sources: ["jira" as const], includeDrafts: true };
     const board = await readBoard(db, { query });
-    expect(await revealOnBoard(db, { query, boards: board.boards.map((b) => b.id), itemId: "jira:SHOP-27" })).toEqual({ found: true, lane: "all", column: "To Do", laneIndex: 0, index: 0 });
+    expect(await revealOnBoard(db, { query, boards: board.boards.map((b) => b.id), itemId: "jira:jira/SHOP-27" })).toEqual({ found: true, lane: "all", column: "To Do", laneIndex: 0, index: 0 });
   });
 
   it("keeps one board's own columns, and counts only what the filters let through", async () => {
@@ -146,7 +146,7 @@ describe("the board a cell at a time, on the sample data", () => {
 
   it("shows exceptions with what the filters let through, and reads a where as the query does", async () => {
     const queries: Query[] = [
-      { kinds: ["bug"], also: { ids: ["jira:SHOP-14"], childrenOf: ["ado:140"] } },
+      { kinds: ["bug"], also: { ids: ["jira:jira/SHOP-14"], childrenOf: ["ado:azureDevOps/140"] } },
       { where: { or: [{ field: "assignee", in: ["sanne@example.com"] }, { not: { field: "tool", in: ["jira"] } }] } },
       // What the links and the dates say: blocked cards, and what's past its last day.
       { where: { field: "blocked", is: true } },
@@ -163,7 +163,7 @@ describe("the board a cell at a time, on the sample data", () => {
       }
     }
     const cards = [...(await wholeBoard(db, { query: queries[0]! })).cells.values()].flat();
-    expect(cards).toEqual(expect.arrayContaining(["jira:SHOP-14", "ado:1230", "ado:1216"]));
+    expect(cards).toEqual(expect.arrayContaining(["jira:jira/SHOP-14", "ado:azureDevOps/1230", "ado:azureDevOps/1216"]));
   });
 
   it("counts items that aren't on any board", async () => {
@@ -175,23 +175,23 @@ describe("the board a cell at a time, on the sample data", () => {
   });
 
   it("names the cards whose column is no longer on their board", async () => {
-    await db.update(placements).set({ column: "Gone" }).where(eq(placements.itemId, "jira:SHOP-14"));
+    await db.update(placements).set({ column: "Gone" }).where(eq(placements.itemId, "jira:jira/SHOP-14"));
     try {
       const board = await readBoard(db, {});
-      expect(board.unmapped).toEqual({ count: 1, examples: [{ id: "jira:SHOP-14", label: "SHOP-14", column: "Gone" }] });
-      expect(board.cells.flatMap((cell) => cell.cards).some((card) => card.item.id === "jira:SHOP-14")).toBe(false);
+      expect(board.unmapped).toEqual({ count: 1, examples: [{ id: "jira:jira/SHOP-14", label: "SHOP-14", column: "Gone" }] });
+      expect(board.cells.flatMap((cell) => cell.cards).some((card) => card.item.id === "jira:jira/SHOP-14")).toBe(false);
     } finally {
-      await db.update(placements).set({ column: "To Do" }).where(eq(placements.itemId, "jira:SHOP-14"));
+      await db.update(placements).set({ column: "To Do" }).where(eq(placements.itemId, "jira:jira/SHOP-14"));
     }
   });
 
   it("puts cards a draft waits on first in their cell, and counts them where the tool has them", async () => {
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
-    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-27", fields: { title: "Retitled" } }, state: "open" });
+    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-27", fields: { title: "Retitled" } }, state: "open" });
     const plain = await readBoard(db, { query: { sources: ["jira"] } });
     const withDrafts = await readBoard(db, { query: { sources: ["jira"], includeDrafts: true } });
     const todo = (board: Board) => board.cells.find((cell) => cell.column === "To Do")!;
-    expect(todo(withDrafts).cards[0]?.item).toMatchObject({ id: "jira:SHOP-27", title: "Retitled", draft: { changed: ["title"] } });
+    expect(todo(withDrafts).cards[0]?.item).toMatchObject({ id: "jira:jira/SHOP-27", title: "Retitled", draft: { changed: ["title"] } });
     expect(todo(withDrafts).total).toBe(todo(plain).total);
     expect(withDrafts.totals).toEqual(plain.totals);
     expect(todo(withDrafts).cards.map((card) => card.item.id).sort()).toEqual(todo(plain).cards.map((card) => card.item.id).sort());
@@ -199,43 +199,43 @@ describe("the board a cell at a time, on the sample data", () => {
 
   it("drops a card a draft moves out of the filters, and takes in one a draft moves into them", async () => {
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
-    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-14", fields: { assigneeId: "person:nobody" } }, state: "open" });
+    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-14", fields: { assigneeId: "person:nobody" } }, state: "open" });
     const shop14 = (await runQuery(db, { text: "SHOP-14" })).items[0]!;
     const mine = await readBoard(db, { query: { assigneeIds: [shop14.assignee!.id], includeDrafts: true } });
-    expect(mine.cells.flatMap((cell) => cell.cards).some((card) => card.item.id === "jira:SHOP-14")).toBe(false);
+    expect(mine.cells.flatMap((cell) => cell.cards).some((card) => card.item.id === "jira:jira/SHOP-14")).toBe(false);
     const theirs = await readBoard(db, { query: { assigneeIds: ["person:nobody"], includeDrafts: true } });
-    expect(theirs.cells.flatMap((cell) => cell.cards).map((card) => card.item.id)).toEqual(["jira:SHOP-14"]);
+    expect(theirs.cells.flatMap((cell) => cell.cards).map((card) => card.item.id)).toEqual(["jira:jira/SHOP-14"]);
   });
 
   it("counts a card a draft moves to another parent under that parent", async () => {
     const before = await readBoard(db, { stacks: true });
     const cellOf = (board: Board, id: string) => board.cells.find((cell) => cell.cards.some((card) => card.item.id === id))!;
     const parentIn = (board: Board, id: string, parent: string) => cellOf(board, id).parents.find((p) => p.item.id === parent);
-    const shop14 = cellOf(before, "jira:SHOP-14").cards.find((card) => card.item.id === "jira:SHOP-14")!.item;
-    expect(shop14.parentId).toBe("jira:SHOP-1");
-    const under1 = parentIn(before, "jira:SHOP-14", "jira:SHOP-1")!.count;
+    const shop14 = cellOf(before, "jira:jira/SHOP-14").cards.find((card) => card.item.id === "jira:jira/SHOP-14")!.item;
+    expect(shop14.parentId).toBe("jira:jira/SHOP-1");
+    const under1 = parentIn(before, "jira:jira/SHOP-14", "jira:jira/SHOP-1")!.count;
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
-    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-14", fields: { parentId: "jira:SHOP-26" } }, state: "open" });
+    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-14", fields: { parentId: "jira:jira/SHOP-26" } }, state: "open" });
     const after = await readBoard(db, { stacks: true, query: { includeDrafts: true } });
-    expect(parentIn(after, "jira:SHOP-14", "jira:SHOP-26")).toMatchObject({ item: { title: expect.any(String) } });
-    expect(parentIn(after, "jira:SHOP-14", "jira:SHOP-26")!.count).toBe(cellOf(after, "jira:SHOP-14").cards.filter((card) => card.item.parentId === "jira:SHOP-26").length);
-    expect(parentIn(after, "jira:SHOP-14", "jira:SHOP-1")?.count ?? 0).toBe(under1 - 1);
+    expect(parentIn(after, "jira:jira/SHOP-14", "jira:jira/SHOP-26")).toMatchObject({ item: { title: expect.any(String) } });
+    expect(parentIn(after, "jira:jira/SHOP-14", "jira:jira/SHOP-26")!.count).toBe(cellOf(after, "jira:jira/SHOP-14").cards.filter((card) => card.item.parentId === "jira:jira/SHOP-26").length);
+    expect(parentIn(after, "jira:jira/SHOP-14", "jira:jira/SHOP-1")?.count ?? 0).toBe(under1 - 1);
   });
 
   it("leaves out a parent a draft takes out of the filters, and counts a card a draft hides", async () => {
     const query: Query = { kinds: ["epic", "story", "task"], includeDrafts: true };
     const cellOf = (board: Board, id: string) => board.cells.find((cell) => cell.cards.some((card) => card.item.id === id));
     const before = await readBoard(db, { stacks: true, query });
-    const shop1 = cellOf(before, "jira:SHOP-14")!.parents.find((p) => p.item.id === "jira:SHOP-1")!;
+    const shop1 = cellOf(before, "jira:jira/SHOP-14")!.parents.find((p) => p.item.id === "jira:jira/SHOP-1")!;
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
     // SHOP-23 becomes a bug, which the filters hide: one more of SHOP-1's cards that don't match.
-    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-23", fields: { type: "Bug" } }, state: "open" });
+    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-23", fields: { type: "Bug" } }, state: "open" });
     const hidden = await readBoard(db, { stacks: true, query });
-    expect(cellOf(hidden, "jira:SHOP-14")!.parents.find((p) => p.item.id === "jira:SHOP-1")).toMatchObject({ count: shop1.count - 1, hidden: shop1.hidden + 1 });
+    expect(cellOf(hidden, "jira:jira/SHOP-14")!.parents.find((p) => p.item.id === "jira:jira/SHOP-1")).toMatchObject({ count: shop1.count - 1, hidden: shop1.hidden + 1 });
     // SHOP-1 becomes a story: no longer an epic, but still in the filters. A feature, and it's out.
-    await db.insert(drafts).values({ id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-1", fields: { type: "Feature" } }, state: "open" });
+    await db.insert(drafts).values({ id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-1", fields: { type: "Feature" } }, state: "open" });
     const out = await readBoard(db, { stacks: true, query });
-    expect(cellOf(out, "jira:SHOP-14")!.parents.some((p) => p.item.id === "jira:SHOP-1")).toBe(false);
+    expect(cellOf(out, "jira:jira/SHOP-14")!.parents.some((p) => p.item.id === "jira:jira/SHOP-1")).toBe(false);
   });
 
   it("refuses a cursor or a lane it didn't make", async () => {
@@ -453,27 +453,27 @@ describe("each item's card, kept by triggers", () => {
   const card = async (id: string) => (await db.select({ boardId: workItems.boardId, column: workItems.boardColumn }).from(workItems).where(eq(workItems.id, id)))[0];
 
   it("is the item's placement once it has one", async () => {
-    expect(await card("jira:SHOP-14")).toEqual({ boardId: JIRA_BOARD, column: "To Do" });
-    expect(await card("jira:SHOP-1")).toEqual({ boardId: null, column: null });
+    expect(await card("jira:jira/SHOP-14")).toEqual({ boardId: JIRA_BOARD, column: "To Do" });
+    expect(await card("jira:jira/SHOP-1")).toEqual({ boardId: null, column: null });
   });
 
   it("is on the board that comes first, and follows a rename or a delete", async () => {
-    await db.insert(boards).values({ id: "jira:7", source: "jira", name: "A first board", config: { tool: "jira", type: "kanban", projects: ["SHOP"], columns: [{ name: "Doing", category: "in_progress", statusIds: [] }] } });
-    await db.insert(placements).values({ itemId: "jira:SHOP-14", boardId: "jira:7", column: "Doing" });
-    expect(await card("jira:SHOP-14")).toMatchObject({ boardId: "jira:7", column: "Doing" });
-    await db.update(boards).set({ name: "Z last board" }).where(eq(boards.id, "jira:7"));
-    expect(await card("jira:SHOP-14")).toMatchObject({ boardId: JIRA_BOARD, column: "To Do" });
-    await db.update(boards).set({ name: "A first board" }).where(eq(boards.id, "jira:7"));
-    expect(await card("jira:SHOP-14")).toMatchObject({ boardId: "jira:7" });
-    await db.delete(boards).where(eq(boards.id, "jira:7"));
-    expect(await card("jira:SHOP-14")).toMatchObject({ boardId: JIRA_BOARD, column: "To Do" });
+    await db.insert(boards).values({ id: "jira:jira/7", source: "jira", connection: "jira", name: "A first board", config: { tool: "jira", type: "kanban", projects: ["SHOP"], columns: [{ name: "Doing", category: "in_progress", statusIds: [] }] } });
+    await db.insert(placements).values({ itemId: "jira:jira/SHOP-14", boardId: "jira:jira/7", column: "Doing" });
+    expect(await card("jira:jira/SHOP-14")).toMatchObject({ boardId: "jira:jira/7", column: "Doing" });
+    await db.update(boards).set({ name: "Z last board" }).where(eq(boards.id, "jira:jira/7"));
+    expect(await card("jira:jira/SHOP-14")).toMatchObject({ boardId: JIRA_BOARD, column: "To Do" });
+    await db.update(boards).set({ name: "A first board" }).where(eq(boards.id, "jira:jira/7"));
+    expect(await card("jira:jira/SHOP-14")).toMatchObject({ boardId: "jira:jira/7" });
+    await db.delete(boards).where(eq(boards.id, "jira:jira/7"));
+    expect(await card("jira:jira/SHOP-14")).toMatchObject({ boardId: JIRA_BOARD, column: "To Do" });
   });
 
   it("follows a placement that moves or goes", async () => {
-    await db.update(placements).set({ column: "Done" }).where(eq(placements.itemId, "ado:1207"));
-    expect(await card("ado:1207")).toMatchObject({ boardId: ADO_BOARD, column: "Done" });
-    await db.delete(placements).where(eq(placements.itemId, "ado:1207"));
-    expect(await card("ado:1207")).toEqual({ boardId: null, column: null });
+    await db.update(placements).set({ column: "Done" }).where(eq(placements.itemId, "ado:azureDevOps/1207"));
+    expect(await card("ado:azureDevOps/1207")).toMatchObject({ boardId: ADO_BOARD, column: "Done" });
+    await db.delete(placements).where(eq(placements.itemId, "ado:azureDevOps/1207"));
+    expect(await card("ado:azureDevOps/1207")).toEqual({ boardId: null, column: null });
   });
 
   it("rewrites only the placements that changed when a board is rebuilt", async () => {
@@ -481,18 +481,18 @@ describe("each item's card, kept by triggers", () => {
     const rows = (await db.select().from(placements).where(eq(placements.boardId, JIRA_BOARD))).map((row) => ({
       itemId: row.itemId,
       boardId: row.boardId,
-      column: row.itemId === "jira:SHOP-14" ? "In Progress" : row.column,
+      column: row.itemId === "jira:jira/SHOP-14" ? "In Progress" : row.column,
     }));
-    await replacePlacements(db, JIRA_BOARD, rows.filter((row) => row.itemId !== "jira:SHOP-9"));
+    await replacePlacements(db, JIRA_BOARD, rows.filter((row) => row.itemId !== "jira:jira/SHOP-9"));
     const after = new Map((await db.select({ itemId: placements.itemId, xmin: sql<string>`xmin::text` }).from(placements).where(eq(placements.boardId, JIRA_BOARD))).map((row) => [row.itemId, row.xmin]));
-    expect(after.has("jira:SHOP-9")).toBe(false);
+    expect(after.has("jira:jira/SHOP-9")).toBe(false);
     for (const row of before) {
-      if (row.itemId === "jira:SHOP-9") continue;
-      if (row.itemId === "jira:SHOP-14") expect(after.get(row.itemId)).not.toBe(row.xmin);
+      if (row.itemId === "jira:jira/SHOP-9") continue;
+      if (row.itemId === "jira:jira/SHOP-14") expect(after.get(row.itemId)).not.toBe(row.xmin);
       else expect(after.get(row.itemId), row.itemId).toBe(row.xmin);
     }
-    expect(await card("jira:SHOP-14")).toMatchObject({ column: "In Progress" });
-    expect(await card("jira:SHOP-9")).toMatchObject({ boardId: null });
+    expect(await card("jira:jira/SHOP-14")).toMatchObject({ column: "In Progress" });
+    expect(await card("jira:jira/SHOP-9")).toMatchObject({ boardId: null });
   });
 
   it("finds the cards around a card in its column, by rank, among its own tool's", async () => {

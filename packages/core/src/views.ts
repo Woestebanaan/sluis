@@ -2,6 +2,7 @@
  * What POST /api/views/resolve returns: a view's items in one piece, for the command menu and
  * the parent picker. The board pages from board-pages.ts, the graph from tree-pages.ts.
  */
+import { PAIR_SCOPES } from "./candidates";
 import { z } from "zod";
 import type { DuplicateCandidate } from "./duplicates";
 import { changedBySchema, versionJobSchema } from "./jobs";
@@ -21,8 +22,8 @@ const candidateRefSchema = z.object({
    * in an item's details so I can still decide.
    */
   status: z.enum(["confirmed", "suggested", "unjudged", "compared"]),
-  /** Between the tools, within one tool, or within one project. */
-  scope: z.enum(["between-tools", "same-tool", "same-project"]).optional(),
+  /** Between the tools, between two connections of one tool, within one tool, or within one project. */
+  scope: z.enum(PAIR_SCOPES).optional(),
   /** Embedding similarity, when the nearest-neighbour search found the pair. */
   similarity: z.number().optional(),
   /** The AI judge's verdict, once it has looked at the pair. */

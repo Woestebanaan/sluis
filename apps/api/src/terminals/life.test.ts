@@ -170,9 +170,9 @@ describe("a start", () => {
     expect([kind.status, await kind.json()]).toEqual([404, { error: "There's no pod named Nothing. Settings, under Terminals, lists the pods." }]);
     const context = await start({ context: "pretend" });
     expect([context.status, await context.json()]).toEqual([409, { error: "pretend isn't a cluster you switched on. Switch it on in Settings, under Terminals." }]);
-    const item = await start({ itemId: "jira:NONE-1" });
+    const item = await start({ itemId: "jira:jira/NONE-1" });
     expect(item.status).toBe(404);
-    expect(((await item.json()) as { error: string }).error).toContain("There's no synced item with the id jira:NONE-1");
+    expect(((await item.json()) as { error: string }).error).toContain("There's no synced item with the id jira:jira/NONE-1");
     const shape = await start({ command: "rm -rf /" });
     expect(shape.status).toBe(400);
   });
@@ -307,8 +307,8 @@ describe("a start", () => {
     await seedSampleData(db);
     const { clusters, specs } = keeping();
     const { started, until, type, screenUntil, json } = world(clusters);
-    const terminal = await started({ itemId: "jira:SHOP-14" });
-    expect(terminal.item).toMatchObject({ id: "jira:SHOP-14", displayId: "SHOP-14", system: "jira" });
+    const terminal = await started({ itemId: "jira:jira/SHOP-14" });
+    expect(terminal.item).toMatchObject({ id: "jira:jira/SHOP-14", displayId: "SHOP-14", system: "jira" });
     expect(terminal.hasTask).toBe(true);
     expect(specs[0]?.command).toBe("bash");
     await until(terminal.id, (now) => now.state === "running");
@@ -326,7 +326,7 @@ describe("a start", () => {
   it("has my own words first in the task's file, and with nothing else they're its task", async () => {
     await seedSampleData(db);
     const { started, until, type, screenUntil, json } = world();
-    const onItem = await started({ itemId: "jira:SHOP-14", words: "  Start with the cart page.  " });
+    const onItem = await started({ itemId: "jira:jira/SHOP-14", words: "  Start with the cart page.  " });
     const both = ((await (await json("GET", `/api/terminals/${onItem.id}/task`)).json()) as { text: string }).text;
     expect(both.indexOf("## In their words\n\nStart with the cart page.")).toBeGreaterThan(0);
     expect(both.indexOf("# The task: SHOP-14")).toBeGreaterThan(both.indexOf("Start with the cart page."));
@@ -392,12 +392,12 @@ describe("a start", () => {
   it("from the agent's proposal: its text, read where it's kept, goes in before the item's, and it's started once", async () => {
     await seedSampleData(db);
     const { started, start, until, type, screenUntil, json } = world();
-    const made = await proposeTerminal(db, { task: "Find why the checkout rounds the total wrong.", kind: "Shell", itemId: "jira:SHOP-14" }, new Date());
+    const made = await proposeTerminal(db, { task: "Find why the checkout rounds the total wrong.", kind: "Shell", itemId: "jira:jira/SHOP-14" }, new Date());
     if (!("proposal" in made)) throw new Error(made.problem);
     const { id } = made.proposal;
     expect(await (await json("GET", `/api/terminals/proposals/${id}`)).json()).toMatchObject({ id, status: "waiting", item: { displayId: "SHOP-14" } });
 
-    const terminal = await started({ itemId: "jira:SHOP-14", proposal: id });
+    const terminal = await started({ itemId: "jira:jira/SHOP-14", proposal: id });
     const task = (await (await json("GET", `/api/terminals/${terminal.id}/task`)).json()) as { text: string };
     expect(task.text.indexOf("## What it's for\n\nFind why the checkout rounds the total wrong.")).toBeGreaterThan(0);
     expect(task.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(task.text.indexOf("What it's for"));

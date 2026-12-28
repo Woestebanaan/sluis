@@ -24,7 +24,7 @@ describe("sprint states", () => {
   });
 
   it("only lets the shared set through to the web app", () => {
-    const sprint = { id: "ado:x", source: "azure-devops", name: "S", start: null, end: null };
+    const sprint = { id: "ado:azureDevOps/x", source: "azure-devops", name: "S", start: null, end: null };
     const meta = { projects: [], boards: [], people: [], tokenExpiry: { jira: null, azureDevOps: null }, writable: { jira: false, azureDevOps: false }, duplicates: false, me: [] };
     expect(metaSchema.safeParse({ ...meta, sprints: [{ ...sprint, state: "active" }] }).success).toBe(true);
     expect(metaSchema.safeParse({ ...meta, sprints: [{ ...sprint, state: null }] }).success).toBe(true);
@@ -34,30 +34,40 @@ describe("sprint states", () => {
 
 describe("expiringTokens", () => {
   const now = new Date("2026-11-06T15:30:00.000Z");
+  const jira = (tokenExpiry: string | null) => ({ name: "jira", title: "Jira", tool: "jira" as const, tokenExpiry });
+  const ado = (tokenExpiry: string | null) => ({ name: "azureDevOps", title: "Azure DevOps", tool: "azure-devops" as const, tokenExpiry });
 
   it("warns from 14 days out, not 15", () => {
-    expect(expiringTokens({ jira: "2026-11-20", azureDevOps: "2026-11-21" }, now)).toEqual([{ tool: "jira", date: "2026-11-20", daysLeft: 14 }]);
+    expect(expiringTokens([jira("2026-11-20"), ado("2026-11-21")], now)).toEqual([{ connection: "jira", title: "Jira", tool: "jira", date: "2026-11-20", daysLeft: 14 }]);
   });
 
   it("includes tokens that have already expired, soonest first", () => {
-    expect(expiringTokens({ jira: "2026-11-10", azureDevOps: "2026-11-01" }, now)).toEqual([
-      { tool: "azure-devops", date: "2026-11-01", daysLeft: -5 },
-      { tool: "jira", date: "2026-11-10", daysLeft: 4 },
+    expect(expiringTokens([jira("2026-11-10"), ado("2026-11-01")], now)).toEqual([
+      { connection: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", date: "2026-11-01", daysLeft: -5 },
+      { connection: "jira", title: "Jira", tool: "jira", date: "2026-11-10", daysLeft: 4 },
+    ]);
+  });
+
+  it("warns for each connection of a tool, by what it's called", () => {
+    const work = { name: "work", title: "Work", tool: "jira" as const, tokenExpiry: "2026-11-08" };
+    expect(expiringTokens([jira("2026-11-10"), work], now).map((token) => [token.connection, token.title, token.daysLeft])).toEqual([
+      ["work", "Work", 2],
+      ["jira", "Jira", 4],
     ]);
   });
 
   it("counts by the calendar, so the hour doesn't change the answer", () => {
-    expect(expiringTokens({ jira: "2026-11-07", azureDevOps: null }, new Date("2026-11-06T23:59:00.000Z"))[0]?.daysLeft).toBe(1);
-    expect(expiringTokens({ jira: "2026-11-07", azureDevOps: null }, new Date("2026-11-06T00:01:00.000Z"))[0]?.daysLeft).toBe(1);
+    expect(expiringTokens([jira("2026-11-07"), ado(null)], new Date("2026-11-06T23:59:00.000Z"))[0]?.daysLeft).toBe(1);
+    expect(expiringTokens([jira("2026-11-07"), ado(null)], new Date("2026-11-06T00:01:00.000Z"))[0]?.daysLeft).toBe(1);
   });
 
   it("ignores tokens without a date, and dates it can't read", () => {
-    expect(expiringTokens({ jira: null, azureDevOps: "soon" }, now)).toEqual([]);
+    expect(expiringTokens([jira(null), ado("soon")], now)).toEqual([]);
   });
 });
 
 describe("lastSyncAt", () => {
-  const project = { source: "jira" as const, key: "A", types: [], lastError: null };
+  const project = { source: "jira" as const, connection: "jira", key: "A", types: [], lastError: null };
 
   it("takes the latest of any project's poll or full sync", () => {
     expect(
@@ -78,7 +88,7 @@ describe("lastSyncAt", () => {
 
 describe("unifiedConfigFor", () => {
   const jira: NativeBoard = {
-    id: "jira:1",
+    id: "jira:jira/1",
     system: "jira",
     name: "Jira board",
     columns: [
@@ -89,7 +99,7 @@ describe("unifiedConfigFor", () => {
     ],
   };
   const ado: NativeBoard = {
-    id: "ado:1",
+    id: "ado:azureDevOps/1",
     system: "azure-devops",
     name: "ADO board",
     columns: [
@@ -98,14 +108,14 @@ describe("unifiedConfigFor", () => {
       { name: "Closed", category: "done" },
     ],
   };
-  const inReview = { ...item, id: "jira:R", source: { ...item.source, system: "jira" as const } };
+  const inReview = { ...item, id: "jira:jira/R", source: { ...item.source, system: "jira" as const } };
   const placement = { itemId: inReview.id, boardId: jira.id, column: "In Review" };
 
   it("keeps one board's own columns, including two with the same category", () => {
     const config = unifiedConfigFor([jira]);
     expect(config.columns.map((c) => c.title)).toEqual(["To Do", "In Progress", "In Review", "Done"]);
     const view = buildBoard([inReview], [placement], config, { groupBy: "none" });
-    expect(view.lanes[0]?.cells["In Review"]?.map((card) => card.item.id)).toEqual(["jira:R"]);
+    expect(view.lanes[0]?.cells["In Review"]?.map((card) => card.item.id)).toEqual(["jira:jira/R"]);
     expect(view.lanes[0]?.cells["In Progress"]).toEqual([]);
     expect(view.unmapped).toEqual([]);
   });
@@ -114,7 +124,7 @@ describe("unifiedConfigFor", () => {
     const config = unifiedConfigFor([jira], { statusColumns: true });
     expect(config.columns.map((c) => c.title)).toEqual(["To do", "In progress", "Done"]);
     const view = buildBoard([inReview], [placement], config, { groupBy: "none" });
-    expect(view.lanes[0]?.cells.in_progress?.map((card) => card.item.id)).toEqual(["jira:R"]);
+    expect(view.lanes[0]?.cells.in_progress?.map((card) => card.item.id)).toEqual(["jira:jira/R"]);
   });
 
   it("uses the three status categories for several boards", () => {
@@ -126,7 +136,7 @@ describe("unifiedConfigFor", () => {
 
   it("shows a column the board no longer has as unmapped instead of losing the card", () => {
     const view = buildBoard([inReview], [{ ...placement, column: "Gone" }], unifiedConfigFor([jira]), { groupBy: "none" });
-    expect(view.unmapped.map((entry) => entry.item.id)).toEqual(["jira:R"]);
+    expect(view.unmapped.map((entry) => entry.item.id)).toEqual(["jira:jira/R"]);
   });
 
 });
@@ -188,23 +198,23 @@ describe("itemChanges", () => {
 
   describe("the tool's own fields (PLAN.md M35)", () => {
     const labels = new Map([
-      ["jira:customfield_10050", { name: "Team", longText: false }],
-      ["jira:customfield_10052", { name: "Acceptance notes", longText: true }],
-      ["jira:components", { name: "Components", longText: false }],
+      ["jira:jira/customfield_10050", { name: "Team", longText: false }],
+      ["jira:jira/customfield_10052", { name: "Acceptance notes", longText: true }],
+      ["jira:jira/components", { name: "Components", longText: false }],
     ]);
-    const owned: WorkItem = { ...before, fields: { "jira:customfield_10050": { id: "1", name: "Kassa" }, "jira:customfield_10052": "Old notes", "jira:components": [{ id: "7", name: "Checkout" }] } };
+    const owned: WorkItem = { ...before, fields: { "jira:jira/customfield_10050": { id: "1", name: "Kassa" }, "jira:jira/customfield_10052": "Old notes", "jira:jira/components": [{ id: "7", name: "Checkout" }] } };
 
     it("names each by its name in the catalog, with both values in words", () => {
       const after: WorkItem = {
         ...owned,
-        fields: { "jira:customfield_10050": { id: "2", name: "Platform" }, "jira:customfield_10052": "New notes", "jira:components": [{ id: "7", name: "Checkout" }, { id: "8", name: "Catalog" }], "jira:customfield_10070": true },
+        fields: { "jira:jira/customfield_10050": { id: "2", name: "Platform" }, "jira:jira/customfield_10052": "New notes", "jira:jira/components": [{ id: "7", name: "Checkout" }, { id: "8", name: "Catalog" }], "jira:jira/customfield_10070": true },
       };
       expect(itemChanges(owned, after, labels)).toEqual([
         { label: "Team", from: "Kassa", to: "Platform" },
         { label: "Acceptance notes" },
         { label: "Components", from: "Checkout", to: "Checkout, Catalog" },
         // Gone from the catalog: by its key, as the Memories page lists it (choice 5).
-        { label: "jira:customfield_10070", to: "Yes" },
+        { label: "jira:jira/customfield_10070", to: "Yes" },
       ]);
     });
 

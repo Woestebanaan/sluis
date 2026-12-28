@@ -1,4 +1,4 @@
-import { resolveSettings, SETTINGS } from "@planner/core";
+import { readSettings } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { nothingConnected, TOOLS_IN_SETTINGS } from "./tools-in-settings";
 
@@ -8,7 +8,7 @@ describe("the tools as Settings has them", () => {
   });
 
   it("says nothing is connected until one tool is", () => {
-    const { values } = resolveSettings(SETTINGS, {});
+    const { values } = readSettings({});
     expect(nothingConnected(values)).toBe(true);
     expect(nothingConnected({ ...values, "connections.github.projects": ["acme/1"] })).toBe(false);
   });

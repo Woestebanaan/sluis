@@ -27,7 +27,7 @@ import { basicAuth, createHttpClient, createLimiter, once, type FetchLike, type 
 import { checkList, plainMappingError, sprintStateOf, type Discovery, type FoundInAdo, type ToolReader } from "../reader";
 import type { OwnFields } from "../own-fields";
 import { adoToolField, orgFieldsSchema, typeFieldsSchema, typeFieldsWithValuesSchema, type AdoOrgField } from "./fields";
-import { ADO_IDENTITY_FIELDS, adoCommentCount, adoCommentListSchema, adoPersonIn, mapAdoComments, mapWorkItem, UnknownStateError, type AdoMapContext, type AdoProjectMeta } from "./map";
+import { ADO_IDENTITY_FIELDS, adoCommentCount, adoId, adoCommentListSchema, adoPersonIn, mapAdoComments, mapWorkItem, UnknownStateError, type AdoMapContext, type AdoProjectMeta } from "./map";
 
 export interface AdoBoardRef {
   project: string;
@@ -36,6 +36,8 @@ export interface AdoBoardRef {
 }
 
 export interface AdoReaderOptions {
+  /** The connection's name: its items' ids say it. */
+  connection: string;
   /** Each project's own fields as the catalog last kept them (PLAN.md M35), mapped by kind. A work item comes with all its fields anyway. */
   ownFields?: OwnFields;
   org: string;
@@ -183,13 +185,13 @@ export function columnCategory(column: { columnType: string; stateMappings?: Rec
 const encode = encodeURIComponent;
 
 /** The board's id here: readable, and the same across syncs. */
-export function adoBoardId(ref: AdoBoardRef): string {
+export function adoBoardId(connection: string, ref: AdoBoardRef): string {
   const slug = `${ref.project}-${ref.team}-${ref.backlog}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  return `ado:${slug}`;
+  return adoId(connection, slug);
 }
 
 export function createAdoReader(options: AdoReaderOptions): ToolReader {
-  const { mapping, org, projects } = options;
+  const { mapping, org, projects, connection } = options;
   const queryLimit = options.queryLimit ?? WIQL_LIMIT;
   const http: HttpClient = createHttpClient({
     tool: "Azure DevOps",
@@ -366,7 +368,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
    * item got it (Azure DevOps leaves it on the item), and the item counts as in progress, keeping its state's name.
    */
   async function mapWithMeta(project: string, raw: unknown, own: readonly ToolField[]): Promise<SyncedItem | null> {
-    const context = async (): Promise<AdoMapContext> => ({ org, mapping, meta: (await getMeta(project)).meta, own });
+    const context = async (): Promise<AdoMapContext> => ({ connection, org, mapping, meta: (await getMeta(project)).meta, own });
     try {
       return mapWorkItem(raw, await context());
     } catch (error) {
@@ -393,7 +395,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
     const tagColors = tagColorsOf(rules);
     return {
       board: {
-        id: adoBoardId(ref),
+        id: adoBoardId(connection, ref),
         source: "azure-devops",
         name: `${ref.team}: ${board.name}`,
         config: {
@@ -421,7 +423,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
         const { attributes } = iteration;
         return [
           {
-            id: `ado:${iteration.path}`,
+            id: adoId(connection, iteration.path),
             source: "azure-devops" as const,
             name: iteration.name,
             ...(attributes?.startDate ? { start: new Date(attributes.startDate).toISOString() } : {}),
@@ -435,6 +437,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
 
   return {
     system: "azure-devops",
+    connection,
     projects,
     ...(options.doneDays === undefined ? {} : { doneDays: options.doneDays }),
 
@@ -460,7 +463,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
             } catch (error) {
               const id = (raw as { id?: unknown } | null)?.id;
               const externalId = typeof id === "number" ? String(id) : "(no id)";
-              page.skipped.push({ externalId, itemId: `ado:${externalId}`, reason: plainMappingError("Azure DevOps'", error) });
+              page.skipped.push({ externalId, itemId: adoId(connection, externalId), reason: plainMappingError("Azure DevOps'", error) });
             }
           }
           await withComments(project, mapped);

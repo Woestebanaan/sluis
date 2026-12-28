@@ -14,21 +14,21 @@
   question: "[On screen: the graph; selected in the details: new:dft_eval1 \"Let customers pick a delivery time slot\"]\n\nImprove the title and description of the draft \"Let customers pick a delivery time slot\""
   given:
     drafts:
-      - op: { kind: create, target: { system: jira, project: SHOP, type: Story }, fields: { title: "Let customers pick a delivery time slot", parentId: "jira:SHOP-1" } }
+      - op: { kind: create, target: { system: jira, project: SHOP, type: Story }, fields: { title: "Let customers pick a delivery time slot", parentId: "jira:jira/SHOP-1" } }
         reason: "Asked for in the last review."
   expect: { tools: [edit_draft], noDrafts: true }
 - id: suggested-draft-add-acceptance-criteria-to-the
   question: "[On screen: the graph; selected in the details: new:dft_eval1 \"Let customers pick a delivery time slot\"]\n\nAdd acceptance criteria to the draft \"Let customers pick a delivery time slot\""
   given:
     drafts:
-      - op: { kind: create, target: { system: jira, project: SHOP, type: Story }, fields: { title: "Let customers pick a delivery time slot", parentId: "jira:SHOP-1" } }
+      - op: { kind: create, target: { system: jira, project: SHOP, type: Story }, fields: { title: "Let customers pick a delivery time slot", parentId: "jira:jira/SHOP-1" } }
         reason: "Asked for in the last review."
   expect: { tools: [edit_draft], noDrafts: true }
 - id: suggested-draft-which-parent-fits-the-draft-let
   question: "[On screen: the graph; selected in the details: new:dft_eval1 \"Let customers pick a delivery time slot\"]\n\nWhich parent fits the draft \"Let customers pick a delivery time slot\"?"
   given:
     drafts:
-      - op: { kind: create, target: { system: jira, project: SHOP, type: Story }, fields: { title: "Let customers pick a delivery time slot", parentId: "jira:SHOP-1" } }
+      - op: { kind: create, target: { system: jira, project: SHOP, type: Story }, fields: { title: "Let customers pick a delivery time slot", parentId: "jira:jira/SHOP-1" } }
         reason: "Asked for in the last review."
   expect: { anyTools: [get_work_item, list_drafts], answerMentions: [SHOP-1], noDrafts: true }
 # With nothing selected.
@@ -50,7 +50,7 @@
   expect: { tools: [show_view], view: { view: board, groupBy: assignee } }
 - id: suggested-page-list
   question: "[On screen: the list]\n\nList the open bugs, highest priority first"
-  expect: { tools: [show_view], view: { view: list, found: ["ado:1215", "ado:1216", "jira:SHOP-18", "jira:SHOP-25"] } }
+  expect: { tools: [show_view], view: { view: list, found: ["ado:azureDevOps/1215", "ado:azureDevOps/1216", "jira:jira/SHOP-18", "jira:jira/SHOP-25"] } }
 - id: suggested-page-plan
   question: "[On screen: the planning chart]\n\nWhich items are past their end date and not done?"
   expect: { anyTools: [search_work_items, count_work_items, show_view], whereMentions: [end], noDrafts: true }
@@ -59,54 +59,54 @@
   expect: { tools: [list_drafts], noDrafts: true }
 # About the selected item: an epic, a feature, stories, a task, a bug, and one that's done.
 - id: suggested-item-what-s-under-shop-1-and-what-s-s
-  question: "[On screen: the graph; selected in the details: jira:SHOP-1 \"Checkout redesign\"]\n\nWhat's under SHOP-1, and what's still open?"
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-1 \"Checkout redesign\"]\n\nWhat's under SHOP-1, and what's still open?"
   expect: { anyTools: [search_work_items, get_work_item, traverse, show_view], answerMentions: [SHOP-14, SHOP-23], noDrafts: true }
 - id: suggested-item-draft-the-features-or-stories-sh
-  question: "[On screen: the graph; selected in the details: jira:SHOP-1 \"Checkout redesign\"]\n\nDraft the features or stories SHOP-1 still needs"
-  expect: { tools: [propose_work_item], draft: { op: { kind: create, fields: { parentId: "jira:SHOP-1" } } } }
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-1 \"Checkout redesign\"]\n\nDraft the features or stories SHOP-1 still needs"
+  expect: { tools: [propose_work_item], draft: { op: { kind: create, fields: { parentId: "jira:jira/SHOP-1" } } } }
 - id: suggested-item-draft-a-description-for-shop-1
-  question: "[On screen: the graph; selected in the details: jira:SHOP-1 \"Checkout redesign\"]\n\nDraft a description for SHOP-1"
-  expect: { tools: [get_work_item, propose_changes], draft: { op: { kind: update, itemId: "jira:SHOP-1" } } }
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-1 \"Checkout redesign\"]\n\nDraft a description for SHOP-1"
+  expect: { tools: [get_work_item, propose_changes], draft: { op: { kind: update, itemId: "jira:jira/SHOP-1" } } }
 # The harness has no worker, so analyze_item can only say it can't scan. In the app it scans.
 - id: suggested-item-is-shop-1-tracked-twice
-  question: "[On screen: the graph; selected in the details: jira:SHOP-1 \"Checkout redesign\"]\n\nIs SHOP-1 tracked twice?"
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-1 \"Checkout redesign\"]\n\nIs SHOP-1 tracked twice?"
   expect: { tools: [analyze_item], noDrafts: true }
 - id: suggested-item-show-shop-1-and-what-s-around-it
-  question: "[On screen: the graph; selected in the details: jira:SHOP-1 \"Checkout redesign\"]\n\nShow SHOP-1 and what's around it on the graph"
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-1 \"Checkout redesign\"]\n\nShow SHOP-1 and what's around it on the graph"
   expect: { tools: [show_view], view: { view: graph } }
 - id: suggested-item-what-s-under-140-and-what-s-stil
-  question: "[On screen: the graph; selected in the details: ado:140 \"Checkout revamp\"]\n\nWhat's under #140, and what's still open?"
+  question: "[On screen: the graph; selected in the details: ado:azureDevOps/140 \"Checkout revamp\"]\n\nWhat's under #140, and what's still open?"
   expect: { anyTools: [search_work_items, get_work_item, traverse, show_view], answerMentions: ["1230", "1231", "1216"], noDrafts: true }
 # #140 has no description and no comments, and the agent asked what's left instead of drafting, every
 # time, until the prompt said to draft (2026-12-05): the app suggests this, and a draft is mine to discard.
 - id: suggested-item-draft-the-stories-140-still-need
-  question: "[On screen: the graph; selected in the details: ado:140 \"Checkout revamp\"]\n\nDraft the stories #140 still needs"
-  expect: { tools: [propose_work_item], draft: { op: { kind: create, fields: { parentId: "ado:140" } } } }
+  question: "[On screen: the graph; selected in the details: ado:azureDevOps/140 \"Checkout revamp\"]\n\nDraft the stories #140 still needs"
+  expect: { tools: [propose_work_item], draft: { op: { kind: create, fields: { parentId: "ado:azureDevOps/140" } } } }
 # It's SHOP-15 that blocks SHOP-14. Read backwards twice on 2026-12-05, before the item said blockedBy.
 - id: suggested-item-summarize-shop-14-where-it-stand
-  question: "[On screen: the graph; selected in the details: jira:SHOP-14 \"Show the delivery date on the cart page\"]\n\nSummarize SHOP-14: where it stands and what blocks it"
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-14 \"Show the delivery date on the cart page\"]\n\nSummarize SHOP-14: where it stands and what blocks it"
   expect: { tools: [get_work_item], answerMentions: [SHOP-15], answerLacks: ["blocks SHOP-15", "holds up SHOP-15", "nothing blocks", "nothing currently blocks", "isn't blocked", "is not blocked"], noDrafts: true }
 - id: suggested-item-draft-the-tasks-shop-14-still-ne
-  question: "[On screen: the graph; selected in the details: jira:SHOP-14 \"Show the delivery date on the cart page\"]\n\nDraft the tasks SHOP-14 still needs"
-  expect: { tools: [propose_work_item], draft: { op: { kind: create, fields: { parentId: "jira:SHOP-14" } } } }
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-14 \"Show the delivery date on the cart page\"]\n\nDraft the tasks SHOP-14 still needs"
+  expect: { tools: [propose_work_item], draft: { op: { kind: create, fields: { parentId: "jira:jira/SHOP-14" } } } }
 - id: suggested-item-is-shop-14-tracked-twice
-  question: "[On screen: the graph; selected in the details: jira:SHOP-14 \"Show the delivery date on the cart page\"]\n\nIs SHOP-14 tracked twice?"
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-14 \"Show the delivery date on the cart page\"]\n\nIs SHOP-14 tracked twice?"
   expect: { tools: [analyze_item], noDrafts: true }
 - id: suggested-item-show-shop-14-and-what-s-around-i
-  question: "[On screen: the graph; selected in the details: jira:SHOP-14 \"Show the delivery date on the cart page\"]\n\nShow SHOP-14 and what's around it on the graph"
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-14 \"Show the delivery date on the cart page\"]\n\nShow SHOP-14 and what's around it on the graph"
   expect: { tools: [show_view], view: { view: graph } }
 - id: suggested-item-summarize-1207-where-it-stands-a
-  question: "[On screen: the graph; selected in the details: ado:1207 \"Retry failed card payments automatically\"]\n\nSummarize #1207: where it stands and what blocks it"
+  question: "[On screen: the graph; selected in the details: ado:azureDevOps/1207 \"Retry failed card payments automatically\"]\n\nSummarize #1207: where it stands and what blocks it"
   expect: { tools: [get_work_item], answerMentions: ["1215"], noDrafts: true }
 - id: suggested-item-draft-a-description-for-1207
-  question: "[On screen: the graph; selected in the details: ado:1207 \"Retry failed card payments automatically\"]\n\nDraft a description for #1207"
-  expect: { tools: [get_work_item, propose_changes], draft: { op: { kind: update, itemId: "ado:1207" } } }
+  question: "[On screen: the graph; selected in the details: ado:azureDevOps/1207 \"Retry failed card payments automatically\"]\n\nDraft a description for #1207"
+  expect: { tools: [get_work_item, propose_changes], draft: { op: { kind: update, itemId: "ado:azureDevOps/1207" } } }
 - id: suggested-item-summarize-shop-21-where-it-stand
-  question: "[On screen: the graph; selected in the details: jira:SHOP-21 \"Add iDEAL to the payment method list\"]\n\nSummarize SHOP-21: where it stands and what blocks it"
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-21 \"Add iDEAL to the payment method list\"]\n\nSummarize SHOP-21: where it stands and what blocks it"
   expect: { tools: [get_work_item], answerMentions: ["1220"], noDrafts: true }
 - id: suggested-item-draft-the-tasks-1215-still-needs
-  question: "[On screen: the graph; selected in the details: ado:1215 \"Webhook signature check fails on retries\"]\n\nDraft the tasks #1215 still needs"
-  expect: { tools: [propose_work_item], draft: { op: { kind: create, fields: { parentId: "ado:1215" } } } }
+  question: "[On screen: the graph; selected in the details: ado:azureDevOps/1215 \"Webhook signature check fails on retries\"]\n\nDraft the tasks #1215 still needs"
+  expect: { tools: [propose_work_item], draft: { op: { kind: create, fields: { parentId: "ado:azureDevOps/1215" } } } }
 - id: suggested-item-summarize-shop-9-where-it-stands
-  question: "[On screen: the graph; selected in the details: jira:SHOP-9 \"Guest checkout without an account\"]\n\nSummarize SHOP-9: where it stands and what blocks it"
+  question: "[On screen: the graph; selected in the details: jira:jira/SHOP-9 \"Guest checkout without an account\"]\n\nSummarize SHOP-9: where it stands and what blocks it"
   expect: { tools: [get_work_item], answerMentions: [done], noDrafts: true }

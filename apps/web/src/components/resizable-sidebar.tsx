@@ -9,22 +9,24 @@
  * while nothing is selected.
  *
  * shadcn's Sidebar is made for one per page (docs/notes/shadcn-sidebar.md), so each sidebar
- * has its own SidebarProvider, and only the one with `shortcut` answers Ctrl/⌘+B: shadcn's
- * provider reaches the open state only through `onOpenChange` for its shortcut, and nothing
- * else here goes through it. Both use `collapsible="none"`, which never turns into a sheet
+ * has its own SidebarProvider, and only the one with `shortcut` has keys (Settings, Keyboard
+ * shortcuts: Ctrl/⌘+B to start with). shadcn's provider listens for Ctrl/⌘+B itself, whatever
+ * the settings say, and reaches the open state only through `onOpenChange`, so it gets none that
+ * does anything: nothing else here goes through it. Both use `collapsible="none"`, which never turns into a sheet
  * over the page on a small window; the collapsing is done here instead.
  *
  * Escape collapses them one press at a time, the one next to the page first
  * (CollapseOnEscape).
  */
+import { shortcutWords } from "@planner/core";
 import { cn } from "cn";
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Sidebar, SidebarProvider } from "@/components/ui/sidebar";
+import { isMac } from "@/lib/keys";
 import { remember, remembered } from "@/lib/remembered";
-
-const SHORTCUT = "Ctrl+B or ⌘B";
+import { useShortcut, useShortcuts } from "@/lib/shortcuts";
 
 /** How wide a sidebar can be, in pixels, since it can be dragged. Defined once per sidebar, outside its component. */
 export interface SidebarWidths {
@@ -50,7 +52,7 @@ interface ResizableSidebarState {
   /** Nothing to show: no room in the layout, and no strip. */
   hidden: boolean;
   setOpen: (open: boolean) => void;
-  /** Whether Ctrl/⌘+B collapses and expands it. */
+  /** Whether the details' shortcut collapses and expands it. */
   shortcut: boolean;
   widths: SidebarWidths;
   width: number;
@@ -69,6 +71,7 @@ export function useResizableSidebar(): ResizableSidebarState {
 }
 
 const ignore = () => {};
+const NO_SHORTCUT = [] as const;
 
 interface Collapsible {
   open: boolean;
@@ -115,7 +118,7 @@ export function CollapseOnEscape({ order, children }: { order: readonly string[]
 /**
  * Whether the sidebar is open, and how wide it is. `open` is the caller's, so it can be
  * remembered. `hidden` is for while there's nothing to show: it counts as not open, so Escape
- * passes it by and Ctrl/⌘+B changes nothing that shows. Wrap only what needs to reach it.
+ * passes it by and its shortcut changes nothing that shows. Wrap only what needs to reach it.
  */
 export function ResizableSidebarProvider({
   name,
@@ -161,8 +164,14 @@ export function ResizableSidebarProvider({
     [name, open, hidden, onOpenChange, shortcut, widths, width, resizing],
   );
 
+  useShortcut(shortcut ? "details" : NO_SHORTCUT, () => {
+    if (hidden) return false;
+    onOpenChange(!open);
+    return true;
+  });
+
   return (
-    <SidebarProvider open={open} onOpenChange={shortcut ? onOpenChange : ignore} style={{ "--sidebar-width": `${width}px` } as CSSProperties} className={className}>
+    <SidebarProvider open={open} onOpenChange={ignore} style={{ "--sidebar-width": `${width}px` } as CSSProperties} className={className}>
       <ResizableSidebarContext.Provider value={state}>{children}</ResizableSidebarContext.Provider>
     </SidebarProvider>
   );
@@ -242,11 +251,17 @@ function ResizeHandle() {
   );
 }
 
-const withShortcut = (text: string, shortcut: boolean) => (shortcut ? `${text} (${SHORTCUT})` : text);
+/** A button's tooltip, with the shortcut that does the same. */
+function useWithShortcut(text: string): string {
+  const { shortcut } = useResizableSidebar();
+  const { details } = useShortcuts();
+  return shortcut && details.length > 0 ? `${text} (${shortcutWords(details, isMac())})` : text;
+}
 
 /** The button at the left of a sidebar's header that collapses it to its strip. */
 export function CollapseButton() {
-  const { name, setOpen, shortcut } = useResizableSidebar();
+  const { name, setOpen } = useResizableSidebar();
+  const title = useWithShortcut(`Collapse the ${name}`);
   return (
     <Button
       type="button"
@@ -254,7 +269,7 @@ export function CollapseButton() {
       size="icon"
       className="-ml-1 size-7 shrink-0"
       aria-label={`Collapse the ${name}`}
-      title={withShortcut(`Collapse the ${name}`, shortcut)}
+      title={title}
       onClick={() => setOpen(false)}
     >
       <PanelRightClose />
@@ -269,13 +284,14 @@ export function CollapseButton() {
  * adds to its tooltip.
  */
 export function CollapsedRail({ label, more, icon, note }: { label: string; more?: string; icon?: ReactNode; note?: string }) {
-  const { name, setOpen, shortcut } = useResizableSidebar();
+  const { name, setOpen } = useResizableSidebar();
   const expand = `Expand the ${name}`;
+  const title = useWithShortcut(expand);
   return (
     <button
       type="button"
       aria-label={expand}
-      title={[withShortcut(expand, shortcut), note].filter(Boolean).join(". ")}
+      title={[title, note].filter(Boolean).join(". ")}
       className="flex h-full w-full flex-col items-center gap-3 py-2.5 text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
       onClick={() => setOpen(true)}
     >

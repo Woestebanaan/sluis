@@ -42,7 +42,10 @@ import {
   PLANNER_EVENTS_CHANNEL,
   plannerEventSchema,
   relationSchema,
+  SETTINGS_FILE_SHAPE,
+  settingsFileOf,
   SKILLS_FOLDER,
+  SOURCE_SLOT,
   versionJobSchema,
   type ItemScan,
   type JobKey,
@@ -129,14 +132,15 @@ async function prepareSettings(database: Db): Promise<void> {
   await saveNamedSecret(database, settingsKeys, { name: "jira.write", use: "write", value: "not-a-token" }, now);
   await saveNamedSecret(database, settingsKeys, { name: "azure-devops.read", use: "read", value: "not-a-token" }, now);
   await forgetModelEfforts(database, now);
-  await saveDetectedMe(database, "jira", "sanne@example.com", now);
-  await saveDetectedMe(database, "azure-devops", null, now);
+  await saveDetectedMe(database, SOURCE_SLOT.jira, "sanne@example.com", now);
+  await saveDetectedMe(database, SOURCE_SLOT["azure-devops"], null, now);
   // The mapping, as the worker leaves it after its first look in each tool: what the tools offer
   // to pick from, the first field of each kind in use, and no board switched on.
   await saveMappingFound(
     database,
     {
       jira: {
+        tool: "jira",
         at: now.toISOString(),
         problems: [],
         storyPoints: [
@@ -152,6 +156,7 @@ async function prepareSettings(database: Db): Promise<void> {
         ],
       },
       azureDevOps: {
+        tool: "azure-devops",
         at: now.toISOString(),
         problems: [],
         storyPoints: ["Microsoft.VSTS.Scheduling.StoryPoints"],
@@ -192,10 +197,10 @@ async function prepare(database: Db): Promise<void> {
   await database
     .update(workItems)
     .set({ description: "## Notes\n\nWrap the price in a <tag> first.\n\n<script>window.hacked = true</script>\n\n[A link](https://example.com/docs) and [a bad one](javascript:window.hacked=true)." })
-    .where(eq(workItems.id, "jira:SHOP-14"));
+    .where(eq(workItems.id, "jira:jira/SHOP-14"));
   const lastPollAt = new Date(Date.now() - 3 * 60_000);
-  await saveSyncState(database, "jira", "SHOP", { lastPollAt, lastError: null });
-  await saveSyncState(database, "azure-devops", "Phoenix", { lastPollAt, lastError: null });
+  await saveSyncState(database, { source: "jira", connection: SOURCE_SLOT.jira }, "SHOP", { lastPollAt, lastError: null });
+  await saveSyncState(database, { source: "azure-devops", connection: SOURCE_SLOT["azure-devops"] }, "Phoenix", { lastPollAt, lastError: null });
   // Runs as the worker records them: the last sync of changes, last night's full sync, this morning's check.
   const ran = async (queue: string, startedAt: Date, seconds: number, summary: string) => {
     const id = await startJobRun(database, queue, startedAt);
@@ -217,7 +222,7 @@ await listen(PLANNER_EVENTS_CHANNEL, (payload) => {
 const sync: SyncRequester = {
   requestSync: async () => {
     setTimeout(() => {
-      void saveSyncState(db, "jira", "SHOP", { lastPollAt: new Date() }).then(() => events.publish({ type: "sync.finished", changed: true }));
+      void saveSyncState(db, { source: "jira", connection: SOURCE_SLOT.jira }, "SHOP", { lastPollAt: new Date() }).then(() => events.publish({ type: "sync.finished", changed: true }));
     }, 300);
     return "queued";
   },
@@ -260,6 +265,8 @@ const JOB_START_MS = 300;
 /** Long enough for the settings page, which reads the jobs every second while one runs, to see it running. */
 const JOB_RUN_MS = 2_500;
 const waitingJobs = new Set<JobKey>();
+/** When a failed run is tried again, by queue: what /__test/failed-full-sync left. */
+const retries = new Map<string, Date>();
 /**
  * The scan of every open item, as the worker's steps record it: one run that says how far it got,
  * an item a second, until Stop or the last item. The run's id, its timer, and how far it got.
@@ -335,7 +342,13 @@ const jobs: JobControl = {
   schedule: async () => {
     if (!preparing) schedulesTaken += 1;
   },
-  queued: async (queues) => new Map(queues.map((queue) => [queue, [...waitingJobs].some((key) => JOB_QUEUES[key] === queue) ? 1 : 0])),
+  queued: async (queues) =>
+    new Map(
+      queues.map((queue) => {
+        const retryAt = retries.get(queue);
+        return [queue, { queued: [...waitingJobs].some((key) => JOB_QUEUES[key] === queue) ? 1 : 0, ...(retryAt ? { retryAt } : {}) }];
+      }),
+    ),
   // What pg-boss would work out from the crons: the next whole interval, or the next time of day in the zone.
   nextRuns: (schedules) => {
     const now = Date.now();
@@ -395,6 +408,7 @@ app.post("/__test/reset", async (c) => {
   await prepare(db);
   scanStates.clear();
   waitingJobs.clear();
+  retries.clear();
   if (scanningAll) clearInterval(scanningAll.timer);
   scanningAll = undefined;
   Object.assign(writers, createFakeWriters(db));
@@ -402,14 +416,14 @@ app.post("/__test/reset", async (c) => {
 });
 app.post("/__test/change-outside", async (c) => {
   const { itemId, title, state } = (await c.req.json()) as { itemId: string; title?: string; state?: string };
-  const tool = itemId.startsWith("jira:") ? writers.jira : writers["azure-devops"];
+  const tool = itemId.startsWith("jira:") ? writers.jira : writers.azureDevOps;
   const item = await tool.changeOutside(itemId, { ...(title !== undefined ? { title } : {}), ...(state !== undefined ? { state } : {}) });
   return item ? c.json({ revision: item.workItem.source.revision }) : c.json({ error: "No such item" }, 404);
 });
 app.post("/__test/synced-change", async (c) => {
   // A change someone made in the tool, stored as the sync that read it would: a new version, with the job and who.
   const body = (await c.req.json()) as { itemId: string; title?: string; state?: string; by?: string; job?: string; at?: string };
-  const tool = body.itemId.startsWith("jira:") ? writers.jira : writers["azure-devops"];
+  const tool = body.itemId.startsWith("jira:") ? writers.jira : writers.azureDevOps;
   const item = await tool.changeOutside(body.itemId, { ...(body.title !== undefined ? { title: body.title } : {}), ...(body.state !== undefined ? { state: body.state } : {}) });
   if (!item) return c.json({ error: "No such item" }, 404);
   const at = body.at ?? new Date().toISOString();
@@ -418,11 +432,20 @@ app.post("/__test/synced-change", async (c) => {
   events.publish({ type: "sync.finished", changed: true });
   return c.json({ revision: item.workItem.source.revision });
 });
+// A full sync that failed just now, and that pg-boss tries again in a few minutes.
+app.post("/__test/failed-full-sync", async (c) => {
+  const { problem } = (await c.req.json()) as { problem: string };
+  const id = await startJobRun(db, JOB_QUEUES.full, new Date(Date.now() - 2_000));
+  await finishJobRun(db, id, { outcome: "failed", problem, now: new Date() });
+  retries.set(JOB_QUEUES.full, new Date(Date.now() + 5 * 60_000));
+  return c.json({ ok: true });
+});
 app.get("/__test/schedules-taken", (c) => c.json({ count: schedulesTaken }));
 app.post("/__test/settings-file", async (c) => {
-  // settings.jsonc written as an editor outside the app would: the text as given, and the store reads it as it would any change of the file.
-  const { text } = (await c.req.json()) as { text: string };
-  writeFileSync(store.file, text);
+  // settings.jsonc written as an editor outside the app would: the text as given, or these lines each where the file has it (a connection's
+  // inside the list of connections), and the store reads it as it would any change of the file.
+  const { text, lines = {} } = (await c.req.json()) as { text?: string; lines?: Record<string, unknown> };
+  writeFileSync(store.file, text ?? `${JSON.stringify(settingsFileOf(lines), null, 2)}\n`);
   await store.reload();
   await settings.followed();
   return c.json({ ok: true });
@@ -434,8 +457,8 @@ app.get("/__test/settings-file", (c) => {
   } catch {
     // No file: nothing differs from the defaults.
   }
-  // The text, and its lines as the store reads them: the file has comments, so it isn't JSON to parse.
-  return c.json({ text, lines: readSettingsText(text).values });
+  // The text, and its lines as the store reads them, a connection's by its id though it's written in the list: the file has comments, so it isn't JSON to parse.
+  return c.json({ text, lines: readSettingsText(text, undefined, SETTINGS_FILE_SHAPE).values });
 });
 app.post("/__test/memories-file", async (c) => {
   // memories.jsonc written as an editor outside the app would: the text as given, read as any change of the file.

@@ -5,6 +5,7 @@
  * proposes go through saveDrafts (draft-store.ts), like mine.
  */
 import {
+  idConnectionsOf,
   AGENT_COMMENT_COUNT,
   AGENT_COMMENT_LIMIT,
   AGENT_DESCRIPTION_LIMIT,
@@ -247,6 +248,7 @@ export async function agentNames(db: Db, mine: readonly string[] = []): Promise<
     people: meta.people.map((person) => ({ id: person.id, name: person.name })),
     sprints: meta.sprints.map((sprint) => ({ id: sprint.id, name: sprint.name })),
     me: peopleWhoAreMe(meta.people, mine),
+    connections: idConnectionsOf(meta.projects),
   };
 }
 
@@ -378,11 +380,12 @@ export async function countView(db: Db, query: Query): Promise<ViewCount> {
 }
 
 /** GET /internal/meta: the catalog, compact, so drafts use real names. `mine`: my person ids from the settings, for who "me" is. */
-export async function agentMeta(db: Db, mine: readonly string[] = []): Promise<AgentMeta> {
+export async function agentMeta(db: Db, mine: readonly string[] = []): Promise<Omit<AgentMeta, "tools">> {
   const meta = await readMeta(db);
   return {
     projects: meta.projects.map((project) => ({
       source: project.source,
+      connection: project.connection,
       key: project.key,
       types: project.types.map((type) => ({ name: type.name, kind: type.kind, states: type.states.filter((s) => s.category !== "removed").map((s) => s.name) })),
     })),

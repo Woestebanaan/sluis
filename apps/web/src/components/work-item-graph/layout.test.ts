@@ -27,18 +27,18 @@ const at = (id: string) => layout.positions.get(id)!;
 describe("layoutTree", () => {
   it("places every card on the canvas, and an edge from each parent shown", () => {
     expect([...layout.positions.keys()].sort()).toEqual([...visible].sort());
-    expect(layout.edges.map((edge) => edge.id)).toContain("ado:100->ado:140");
-    expect(layout.edges.map((edge) => edge.id)).toContain("group:jira:bug->jira:SHOP-18");
-    expect(layout.edges.some((edge) => edge.target === "ado:1230")).toBe(false);
+    expect(layout.edges.map((edge) => edge.id)).toContain("ado:azureDevOps/100->ado:azureDevOps/140");
+    expect(layout.edges.map((edge) => edge.id)).toContain("group:jira:bug->jira:jira/SHOP-18");
+    expect(layout.edges.some((edge) => edge.target === "ado:azureDevOps/1230")).toBe(false);
   });
 
   it("keeps siblings in the tool's backlog order, top to bottom", () => {
-    const ys = tree.children.get("jira:SHOP-1")!.map((id) => at(id).y);
+    const ys = tree.children.get("jira:jira/SHOP-1")!.map((id) => at(id).y);
     expect(ys).toEqual([...ys].sort((a, b) => a - b));
   });
 
   it("puts children to the right of their parent", () => {
-    expect(at("ado:140").x).toBeGreaterThan(at("ado:100").x + NODE_WIDTH);
+    expect(at("ado:azureDevOps/140").x).toBeGreaterThan(at("ado:azureDevOps/100").x + NODE_WIDTH);
   });
 
   it("puts Azure DevOps' tree to the right of Jira's", () => {
@@ -48,9 +48,9 @@ describe("layoutTree", () => {
   });
 
   it("finds the card under a point, leaving out the one being dragged", () => {
-    const center = { x: at("ado:140").x + NODE_WIDTH / 2, y: at("ado:140").y + NODE_HEIGHT / 2 };
-    expect(findNodeAt(layout, visible, center, "ado:1224")).toBe("ado:140");
-    expect(findNodeAt(layout, visible, center, "ado:140")).toBeNull();
+    const center = { x: at("ado:azureDevOps/140").x + NODE_WIDTH / 2, y: at("ado:azureDevOps/140").y + NODE_HEIGHT / 2 };
+    expect(findNodeAt(layout, visible, center, "ado:azureDevOps/1224")).toBe("ado:azureDevOps/140");
+    expect(findNodeAt(layout, visible, center, "ado:azureDevOps/140")).toBeNull();
   });
 });
 

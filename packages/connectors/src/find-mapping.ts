@@ -9,7 +9,7 @@
  * part of the mapping, so a tool that has none yet gets a stand-in for the look (`withStandIns`
  * in config.ts); nothing is read with it but what `discover` reads.
  */
-import { errorText, mappingFoundSchema, NO_MAPPING, SOURCE_SLOT, sourceSchema, type MappingFound, type ToolAccess } from "@planner/core";
+import { errorText, mappingFoundSchema, SOURCE_SLOT, type MappingFound, type Source, type ToolAccess } from "@planner/core";
 import { withStandIns } from "./config";
 import type { FetchLike } from "./http";
 import { type Discovery } from "./reader";
@@ -23,39 +23,41 @@ function problemsOf(discovery: Discovery, standIn: boolean): string[] {
 }
 
 /**
- * What each connected tool with a read token offers, as of `now`. A tool that couldn't be asked
- * comes back with why in its `problems` and nothing found. On fixtures nothing is looked for:
- * the sample data has a mapping of its own.
+ * What each connection with a read token offers, as of `now`, by the connection's name. One that
+ * couldn't be asked comes back with why in its `problems` and nothing found. On fixtures nothing
+ * is looked for: the sample data has a mapping of its own.
  */
 export async function findMapping(access: ToolAccess, env: Record<string, string | undefined>, deps: { now: Date; fetch?: FetchLike }): Promise<MappingFound> {
   const at = deps.now.toISOString();
-  const saved = access.mapping ?? NO_MAPPING;
-  const asked = sourceSchema.options.filter((tool) => access[SOURCE_SLOT[tool]]?.token);
+  const asked = access.connections.filter((connection) => connection.token);
   if (asked.length === 0) return {};
-  // Each tool that was asked, with why and nothing found: the lists are empty unless they're given.
-  const nothing = (problem: string): MappingFound => mappingFoundSchema.parse(Object.fromEntries(asked.map((tool) => [SOURCE_SLOT[tool], { at, problems: [problem] }])));
+  // A connection that was asked, with why and nothing found: the lists are empty unless they're given.
+  const nothing = (connection: { name: string; tool: Source }, problem: string): MappingFound => mappingFoundSchema.parse({ [connection.name]: { tool: connection.tool, at, problems: [problem] } });
 
   let built;
   try {
-    built = createReaders({ ...access, mapping: withStandIns(saved) }, env, deps.fetch ? { fetch: deps.fetch } : {});
+    built = createReaders(withStandIns(access), env, deps.fetch ? { fetch: deps.fetch } : {});
   } catch (error) {
-    return nothing(errorText(error));
+    return Object.assign({}, ...asked.map((connection) => nothing(connection, errorText(error)))) as MappingFound;
   }
   if (built.mode === "fixtures") return {};
 
   const found: MappingFound = {};
   for (const reader of built.readers) {
+    const connection = { name: reader.connection, tool: reader.system };
     const part = SOURCE_SLOT[reader.system];
+    // Its own part of the mapping stood in for: a check of what the look is for isn't a problem then.
+    const standIn = !asked.find((one) => one.name === reader.connection)?.mapping[part];
     let discovery: Discovery;
     try {
       // Not each project's own fields: the mapping doesn't use them, and the full sync reads them.
       discovery = await reader.discover({ mappingOnly: true });
     } catch (error) {
-      Object.assign(found, { [part]: nothing(errorText(error))[part] });
+      Object.assign(found, nothing(connection, errorText(error)));
       continue;
     }
     const offered = discovery.found[part];
-    if (offered) Object.assign(found, { [part]: { at, problems: problemsOf(discovery, !saved[part]), ...offered } });
+    if (offered) Object.assign(found, mappingFoundSchema.parse({ [reader.connection]: { tool: reader.system, at, problems: problemsOf(discovery, standIn), ...offered } }));
   }
   return found;
 }

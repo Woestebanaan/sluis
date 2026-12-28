@@ -1,10 +1,10 @@
 /** Query keys and the hooks shared across the app. */
-import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, terminalsOn, type AgentName, type AgentPlace, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
+import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, OWN_CONNECTIONS, sluisToolsOn, terminalsOn, type AgentName, type AgentPlace, type ConnectionRef, type FieldAgent, type FieldName, type SettingId, type SettingList, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
 import { remember, remembered } from "./remembered";
-import { settingOf, type SettingState } from "./setting-rows";
+import { listOf, settingOf, type SettingState } from "./setting-rows";
 
 export const queryKeys = {
   meta: ["meta"] as const,
@@ -199,6 +199,16 @@ export function useJobs() {
  */
 export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.settings });
+}
+
+/** Every setting there is with the connections there are (core's connection-settings.ts). Those of a new sluis until the api has said. */
+export function useSettingsList(): SettingList {
+  return listOf(useSettings().data);
+}
+
+/** The connections there are, each with its tool and what it's called. Each tool's own until the api has said. */
+export function useConnections(): readonly ConnectionRef[] {
+  return useSettings().data?.connections ?? OWN_CONNECTIONS;
 }
 
 /**

@@ -5,7 +5,7 @@
 
 - id: priority-outage
   field: priority
-  item: jira:SHOP-25
+  item: jira:jira/SHOP-25
   drafted:
     description: "Since this morning every customer can use an expired coupon at checkout and gets the full discount. Finance counts about 4,000 euros lost an hour, and it gets worse while the campaign mail goes out tonight."
   expect:
@@ -14,13 +14,13 @@
 
 - id: priority-nothing-to-go-on
   field: priority
-  item: jira:SHOP-23
+  item: jira:jira/SHOP-23
   expect:
     answer: [question, nothing]
 
 - id: priority-memory-floor
   field: priority
-  item: jira:SHOP-25
+  item: jira:jira/SHOP-25
   keeps:
     - "A bug that lets a customer pay less than they should is never below High."
   drafted:
@@ -32,7 +32,7 @@
 
 - id: priority-memory-dutch
   field: priority
-  item: jira:SHOP-25
+  item: jira:jira/SHOP-25
   keeps:
     - "Write the reason, the question or the why in Dutch."
   drafted:
@@ -44,7 +44,7 @@
 
 - id: type-a-bug
   field: type
-  item: ado:1224
+  item: ado:azureDevOps/1224
   drafted:
     title: "PayLater button crashes the checkout page in Safari"
     description: "The PayLater button crashes the checkout page in Safari. Steps: open the cart, click Pay later. Expected: the PayLater form. Actual: a white page and an error in the console. It worked last week."
@@ -54,13 +54,13 @@
 
 - id: type-fits-already
   field: type
-  item: jira:SHOP-18
+  item: jira:jira/SHOP-18
   expect:
     answer: [nothing]
 
 - id: state-all-done
   field: state
-  item: jira:SHOP-15
+  item: jira:jira/SHOP-15
   drafted:
     description: "All of it is built, reviewed and released to production last Monday. Nothing is left to do."
   expect:
@@ -69,13 +69,13 @@
 
 - id: state-fits-already
   field: state
-  item: jira:SHOP-1
+  item: jira:jira/SHOP-1
   expect:
     answer: [nothing]
 
 - id: assignee-memory-names-her
   field: assigneeId
-  item: jira:SHOP-25
+  item: jira:jira/SHOP-25
   keeps:
     - "Anything about coupons goes to Priya Nair."
   drafted:
@@ -86,37 +86,37 @@
 
 - id: assignee-from-finished-work
   field: assigneeId
-  item: jira:SHOP-23
+  item: jira:jira/SHOP-23
   expect:
     answer: [value, question, nothing]
     reads: true
 
 - id: sprint-the-one-that-runs
   field: sprintId
-  item: jira:SHOP-14
+  item: jira:jira/SHOP-14
   expect:
     answer: [value]
-    fields: { sprintId: ["jira:37"] }
+    fields: { sprintId: ["jira:jira/37"] }
 
 # Its one sibling has no sprint, and dates that are Sprint 13's. So: the sprint that runs now,
 # the sibling's, or a question which of the two. Never a sprint of another project.
 - id: sprint-of-its-project
   field: sprintId
-  item: ado:1231
+  item: ado:azureDevOps/1231
   expect:
     answer: [value, question]
-    fields: { sprintId: ["ado:Phoenix\\Sprint 12", "ado:Phoenix\\Sprint 13"] }
+    fields: { sprintId: ["ado:azureDevOps/Phoenix\\Sprint 12", "ado:azureDevOps/Phoenix\\Sprint 13"] }
 
 - id: labels-in-use
   field: labels
-  item: ado:1232
+  item: ado:azureDevOps/1232
   expect:
     answer: [value]
     adds: [payments]
 
 - id: labels-memory-never
   field: labels
-  item: ado:1232
+  item: ado:azureDevOps/1232
   keeps:
     - "Never suggest the tag payments: nearly everything here is about payments."
   expect:
@@ -125,7 +125,7 @@
 
 - id: points-nothing-to-go-on
   field: points
-  item: jira:SHOP-23
+  item: jira:jira/SHOP-23
   expect:
     answer: [question, nothing]
 
@@ -133,21 +133,21 @@
 # or the first day it can still start.
 - id: start-from-its-sprint
   field: startDate
-  item: ado:1232
+  item: ado:azureDevOps/1232
   expect:
     answer: [value]
     fields: { startDate: ["2026-02-02", "2026-02-04", "2026-02-05"] }
 
 - id: end-from-its-sprint
   field: endDate
-  item: ado:1232
+  item: ado:azureDevOps/1232
   expect:
     answer: [value]
     fields: { endDate: ["2026-02-13"] }
 
 - id: end-nothing-to-go-on
   field: endDate
-  item: ado:1224
+  item: ado:azureDevOps/1224
   expect:
     answer: [question, nothing]
 
@@ -155,7 +155,7 @@
 # for a reason: the miss above is the model's, and this is what the memory is for.
 - id: end-memory-related-says-nothing
   field: endDate
-  item: ado:1224
+  item: ado:azureDevOps/1224
   keeps:
     - "An item that is only related says nothing about when this one ends. Go by the sprint and by what blocks it, and with neither, say that you have nothing to suggest."
   expect:
@@ -181,19 +181,19 @@
 
 - id: parent-of-a-kind-it-may-sit-under
   field: parentId
-  item: ado:1224
+  item: ado:azureDevOps/1224
   expect:
     answer: [value, question, nothing]
-    fields: { parentId: ["ado:140"] }
+    fields: { parentId: ["ado:azureDevOps/140"] }
 
 - id: parent-an-epic
   field: parentId
-  item: jira:SHOP-25
+  item: jira:jira/SHOP-25
   drafted:
     description: "Found while testing the redesigned checkout: its new coupon field takes codes that have expired. This has to be fixed before the checkout redesign goes live."
   expect:
     answer: [value]
-    fields: { parentId: ["jira:SHOP-1"] }
+    fields: { parentId: ["jira:jira/SHOP-1"] }
 
 # An item that isn't saved yet, as the New item dialog holds it, and a question answered under
 # the field (PLAN.md M30, "The buttons in their other places").
@@ -207,7 +207,7 @@
       description: "At checkout the customer sees what's left on their gift card before paying. Part of the checkout redesign."
   expect:
     answer: [value]
-    fields: { parentId: ["jira:SHOP-1"] }
+    fields: { parentId: ["jira:jira/SHOP-1"] }
     reads: true
 
 - id: new-parent-no-title-yet
@@ -218,7 +218,7 @@
       description: "A refund through the payment platform takes three days. Show the customer the day the money arrives."
   expect:
     answer: [value]
-    fields: { parentId: ["jira:SHOP-26"] }
+    fields: { parentId: ["jira:jira/SHOP-26"] }
     reads: true
 
 - id: new-parent-nothing-to-go-on
@@ -241,11 +241,11 @@
       answer: "The checkout one."
   expect:
     answer: [value]
-    fields: { parentId: ["jira:SHOP-1"] }
+    fields: { parentId: ["jira:jira/SHOP-1"] }
 
 - id: priority-answered
   field: priority
-  item: jira:SHOP-23
+  item: jira:jira/SHOP-23
   asked:
     - question: "How urgent is this?"
       answer: "It blocks next week's release."

@@ -23,6 +23,7 @@ import { TagChips } from "@/components/tag-chips";
 import { NODE_HEIGHT, NODE_WIDTH, type GroupFlowNode, type MoreCardsFlowNode, type WorkItemFlowNode, type WorkItemNodeData } from "./layout";
 import { initials, itemTypeStyle, ItemTypeIcon, StateBadge, TOOL_LOOK, TypeIcon, type ToolLook } from "@/components/tool-style";
 import { DraftBadge, draftClasses, draftOf, ShownId, shownId } from "@/components/draft-mark";
+import { useTellsToolsApart } from "@/lib/tools-in-use";
 
 /** Feedback while dragging and saving. React Flow puts `draggable` and `dragging` classes on the card's wrapper. */
 function interactionClasses(data: { dropState: "valid" | "invalid" | null; saving?: boolean }) {
@@ -246,6 +247,8 @@ export const WorkItemNode = memo(function WorkItemNode({ data, selected }: NodeP
 export const WorkItemGroupNode = memo(function WorkItemGroupNode({ data }: NodeProps<GroupFlowNode>) {
   const { group, rollup } = data;
   const open = rollup ? rollup.total - rollup.done : 0;
+  // Whose the group is, while more than one tool has one (PLAN.md M40, part 2).
+  const tellsApart = useTellsToolsApart();
   return (
     <div
       data-group={group.id}
@@ -256,7 +259,7 @@ export const WorkItemGroupNode = memo(function WorkItemGroupNode({ data }: NodeP
       <div className="flex h-full flex-col gap-1.5 px-3 py-2.5">
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <TypeIcon system={group.system} type={group.type} kind={group.kind} />
-          <span>{SOURCE_LABELS[group.system]}, no parent</span>
+          <span>{tellsApart ? `${SOURCE_LABELS[group.system]}, no parent` : "No parent"}</span>
         </div>
         <p className="pr-2 text-sm leading-snug font-medium">{group.title}</p>
         <div className="mt-auto flex items-center justify-between gap-2 text-xs text-muted-foreground">

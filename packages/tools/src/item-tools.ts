@@ -10,7 +10,7 @@
  * serverTools is what the MCP endpoint offers too, and fieldAgentTools what a field's agent may
  * read (PLAN.md M30). show_view is the browser's to run.
  */
-import { AGENT_COUNT_DEFAULT, AGENT_COUNT_LIMIT, agentDraftListSchema, ALL_TOOLS, ANY_TOOL, compactCandidateSchema, compactItemSchema, compactRowSchema, COUNT_GROUPS, COUNT_MEASURES, countGroupSchema, countResponseSchema, draftTargetSchema, edgeTypeSchema, editableFieldsSchema, FIELD_NAMES, meansNothing, modelQuery, modelQuerySchema, newItemFieldsSchema, relationTypeSchema, said, showViewInputSchema, showViewOutputSchema, sourceSchema, systemOfItemId, tagFinds, unlabeledFalseNote, WEB_LINK_TYPE, type AgentDraftsRequest, type Relation, type TagsInUse } from "@planner/core";
+import { acrossConnections, AGENT_COUNT_DEFAULT, AGENT_COUNT_LIMIT, agentDraftListSchema, ALL_TOOLS, ANY_TOOL, compactCandidateSchema, compactItemSchema, compactRowSchema, COUNT_GROUPS, COUNT_MEASURES, countGroupSchema, countResponseSchema, draftTargetSchema, edgeTypeSchema, editableFieldsSchema, FIELD_NAMES, meansNothing, modelQuery, modelQuerySchema, newItemFieldsSchema, relationTypeSchema, said, showViewInputSchema, showViewOutputSchema, sourceSchema, systemOfItemId, tagFinds, unlabeledFalseNote, WEB_LINK_TYPE, type AgentDraftsRequest, type Relation, type TagsInUse } from "@planner/core";
 import { toolDefinition } from "@tanstack/ai";
 import { z } from "zod";
 import type { ApiProblem, InternalApi } from "./internal-api";
@@ -56,11 +56,11 @@ const proposedOpSchema = z.discriminatedUnion("kind", [
 ]);
 export type ProposedOp = z.infer<typeof proposedOpSchema>;
 
-/** A link as stored. Between the two tools, or to an item drafted in this turn across tools, it lives in this app. */
+/** A link as stored. Between two tools, between two connections of one, or to an item drafted in this turn across tools, it lives in this app. */
 function relationOf(op: { from: string; to: string; type: Relation["type"]; comment?: string | undefined }): { relation: Relation; local: boolean } {
   const fromTool = systemOfItemId(op.from);
   const toTool = op.type === "link" ? fromTool : systemOfItemId(op.to);
-  const local = op.type !== "link" && fromTool !== undefined && toTool !== undefined && fromTool !== toTool;
+  const local = op.type !== "link" && fromTool !== undefined && toTool !== undefined && (fromTool !== toTool || acrossConnections(op.from, op.to));
   const system = local ? "app" : (fromTool ?? toTool ?? "app");
   return {
     relation: {
@@ -235,7 +235,7 @@ const proposeWorkItemDef = toolDefinition({
     "Drafts a new work item in a project. It waits for the person to review and create it in the app. Until then no other draft can name it: it can't be a parent or a link end. Give its parent in `fields`, or change it later with edit_draft; offer to draft links or children once it's created.",
   inputSchema: z.strictObject({
     reason: z.string().min(1).max(2_000),
-    target: draftTargetSchema.describe("The tool, the project key and a type name from that project."),
+    target: draftTargetSchema.describe("The tool, the project key and a type name from that project. Also the connection, when your instructions say one for the project."),
     fields: newItemFieldsSchema,
   }),
   outputSchema: orProblem(draftedSchema).or(z.object({ problems: z.array(z.object({ change: z.number(), message: z.string() })) })),

@@ -92,7 +92,7 @@ describe("adding a file", () => {
 describe("attaching the file", () => {
   it("to an item in its tool goes at once, and the item's details list it", async () => {
     const { file } = uploadedSchema.parse(await (await upload("flow.png", new Uint8Array([1, 2, 3]))).json());
-    const response = await json("POST", "/api/edits", { op: { kind: "add-attachment", itemId: "jira:SHOP-14", file } });
+    const response = await json("POST", "/api/edits", { op: { kind: "add-attachment", itemId: "jira:jira/SHOP-14", file } });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ result: { status: "applied" } });
     const detail = itemDetailSchema.parse(await (await app.request("/api/items/jira:SHOP-14")).json());

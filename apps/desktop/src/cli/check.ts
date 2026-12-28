@@ -9,8 +9,8 @@
  * and still finds the right ones. The worker does the same by itself before a tool's first read
  * (`findMapping` in packages/connectors).
  */
-import { createReaders, missingParts, withStandIns, type Discovery, type Readers } from "@planner/connectors";
-import { MAPPING_PART_TOOL, NO_MAPPING, SETTINGS_MAPPING, SOURCE_LABELS, SOURCE_SLOT, type MappingPart } from "@planner/core";
+import { createReaders, missingMappings, withStandIns, type Discovery, type Readers } from "@planner/connectors";
+import { listWords, SETTINGS_MAPPING, SOURCE_LABELS, SOURCE_SLOT, type MappingPart } from "@planner/core";
 import { readToolAccess, safeErrorText } from "@planner/db";
 import { openDataFolder } from "./data-folder";
 
@@ -37,21 +37,25 @@ const FOUND_LINES: { [Part in MappingPart]: (found: NonNullable<Found[Part]>) =>
   github: (found) => [`Status options: ${names(found.statuses)}`, `Issue types: ${names(found.types)}`],
 };
 
-function foundLines<Part extends MappingPart>(part: Part, found: Found): string[] {
+/** What was found in a connection, under what it's called. */
+function foundLines<Part extends MappingPart>(called: string, part: Part, found: Found): string[] {
   const offered = found[part];
-  return offered ? [`${MAPPING_PART_TOOL[part]}:`, ...FOUND_LINES[part](offered).map((line) => `  ${line}`)] : [];
+  return offered ? [`${called}:`, ...FOUND_LINES[part](offered).map((line) => `  ${line}`)] : [];
 }
 
 async function main(): Promise<boolean> {
   const { db, keys, values, close } = await openDataFolder();
   let connected: Readers;
+  /** What each connection is called, by its name: a reader on fixtures goes by its tool's. */
+  const titles = new Map<string, string>();
   try {
     const access = await readToolAccess(db, keys, values, "read");
-    const missing = missingParts(access);
+    for (const connection of access.connections) titles.set(connection.name, connection.title);
+    const missing = missingMappings(access);
     if (missing.length > 0) {
-      console.log(`The mapping has no part for ${missing.map((part) => MAPPING_PART_TOOL[part]).join(" and ")} yet, so this looks with stand-in values. It prints the right ones below.\n`);
+      console.log(`The mapping has no part for ${listWords(missing.map((connection) => connection.title), "and")} yet, so this looks with stand-in values. It prints the right ones below.\n`);
     }
-    connected = createReaders({ ...access, mapping: withStandIns(access.mapping ?? NO_MAPPING) }, process.env);
+    connected = createReaders(withStandIns(access), process.env);
     for (const problem of connected.problems) console.error(problem);
     if (connected.problems.length > 0) console.error();
   } finally {
@@ -64,7 +68,8 @@ async function main(): Promise<boolean> {
   let allOk = true;
   const offered: string[] = [];
   for (const reader of readers) {
-    console.log(`${SOURCE_LABELS[reader.system]}:`);
+    const called = titles.get(reader.connection) ?? SOURCE_LABELS[reader.system];
+    console.log(`${called}:`);
     const { checks, found } = await reader.discover();
     for (const check of checks) {
       const failed = !check.ok && check.needed !== false;
@@ -72,11 +77,11 @@ async function main(): Promise<boolean> {
       if (failed) allOk = false;
     }
     console.log();
-    offered.push(...foundLines(SOURCE_SLOT[reader.system], found));
+    offered.push(...foundLines(called, SOURCE_SLOT[reader.system], found));
   }
 
   if (offered.length > 0) {
-    console.log(`For the mapping, on ${SETTINGS_MAPPING}. The worker fills these in by itself at a tool's first read; the boards are yours to pick there:\n`);
+    console.log(`For the mapping, on ${SETTINGS_MAPPING}. The worker fills these in by itself at a connection's first read; the boards are yours to pick there:\n`);
     console.log(offered.map((line) => `  ${line}`).join("\n"));
     console.log();
   }
