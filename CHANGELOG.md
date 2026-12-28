@@ -10,15 +10,25 @@ shown beside it.
 
 ## Unreleased
 
-- **GitHub Projects, to read.** Under **Settings**, **Connections**, there's GitHub beside Jira and Azure
+- **GitHub Projects.** Under **Settings**, **Connections**, there's GitHub beside Jira and Azure
   DevOps: name a Project by its owner and number (`acme/1`) or paste its address, save a token to read it
   with, and its issues show in the list, the graph and the board, with the Project's Status as their column.
   An issue goes by its type, and its labels change nothing; **Mapping** has what a type or a Status means.
-  Any issue can go under any other, as on GitHub.
-  For now its issues are read only: a change you make stays a draft, and Apply says so. A scan for duplicates
-  looks among its issues by meaning, as among Jira's and Azure DevOps's, and the agent knows them: it finds one
-  by `owner/repo#12`, which is a link in its answer that opens the issue, and says that a draft for one can't be
-  applied yet.
+  Any issue can go under any other, as on GitHub. A scan for duplicates looks among its issues by meaning, as among
+  Jira's and Azure DevOps's, and the agent knows them: it finds one by `owner/repo#12`, which is a link in its
+  answer that opens the issue.
+- **Change a GitHub issue, in part.** With a second token, the write token, you can change an issue's title,
+  description, labels, assignee, type, Status and parent, comment on it, and make a new issue under a parent. Not yet:
+  a new issue without a parent, its priority, points, iteration and dates, links between issues, files, a card's place
+  in its column, and deleting. A draft for one of those waits, and Apply says why it can't be sent. This is new, so
+  try it on a test Project first.
+- **Several connections of one tool.** Two Jira sites, or two Azure DevOps organizations, are read side by side, each
+  with its own tokens and mapping. **Settings**, **Connections** lists the ones you set up, and **New connection**, its
+  last row, adds one. Where a tool has more than one, sluis says which an item is from, the filter has **Connection**,
+  and a scan for duplicates looks between them too.
+- **The first start after this update reads everything again.** Your items come back as each project is read, which
+  can take a while for a big one. Your drafts, your links between tools, what you decided about duplicates and what you
+  applied are kept. The changes sluis had seen others make in your tools are gone from **Activity**.
 - **How to get a token, where you need one.** Under **Settings**, **Connections**, each token of GitHub, Jira and Azure
   DevOps has **How to get it**: the tool's page to open, what to tick there, and what else it needs.
 - **A start page.** sluis opens on it, and it shows whenever no page is open: how to connect a tool while none is, and
