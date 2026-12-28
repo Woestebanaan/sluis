@@ -769,7 +769,7 @@ PLAN.md M27, step 7). Step 18 puts all three in a release.
 2. **The code**:
 
    ```bash
-   gh repo clone Woestebanaan/sluis && cd sluis
+   gh repo clone smeding-cloud/sluis && cd sluis
    pnpm install
    pnpm typecheck && pnpm lint && pnpm test
    ```
@@ -882,8 +882,8 @@ date the way VS Code's do: the app itself only says a new version is out.
   brings new versions. To add it by hand instead:
 
   ```bash
-  curl -fsSL https://woestebanaan.github.io/sluis/sluis.asc | sudo tee /usr/share/keyrings/sluis.asc > /dev/null
-  printf 'Types: deb\nURIs: https://woestebanaan.github.io/sluis/apt\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/sluis.asc\n' | sudo tee /etc/apt/sources.list.d/sluis.sources
+  curl -fsSL https://smeding-cloud.github.io/sluis/sluis.asc | sudo tee /usr/share/keyrings/sluis.asc > /dev/null
+  printf 'Types: deb\nURIs: https://smeding-cloud.github.io/sluis/apt\nSuites: stable\nComponents: main\nArchitectures: amd64\nSigned-By: /usr/share/keyrings/sluis.asc\n' | sudo tee /etc/apt/sources.list.d/sluis.sources
   sudo apt update && sudo apt install sluis
   ```
 
@@ -892,7 +892,7 @@ date the way VS Code's do: the app itself only says a new version is out.
   and install from it. dnf asks once whether to trust sluis's key, and shows it:
 
   ```bash
-  sudo curl -fsSL -o /etc/yum.repos.d/sluis.repo https://woestebanaan.github.io/sluis/rpm/sluis.repo
+  sudo curl -fsSL -o /etc/yum.repos.d/sluis.repo https://smeding-cloud.github.io/sluis/rpm/sluis.repo
   sudo dnf install sluis
   ```
 
@@ -978,7 +978,7 @@ neither.
 
 sluis's apt and dnf repositories are signed with a key of their own, which apt and dnf check every update against:
 an installed `.deb` gets its public half, and dnf asks to trust it once (PLAN.md M27, step 9e). They're served by
-GitHub Pages from this repository, at `https://woestebanaan.github.io/sluis/`. **If the key is lost**, a new one
+GitHub Pages from this repository, at `https://smeding-cloud.github.io/sluis/`. **If the key is lost**, a new one
 means every `.deb` installed so far needs the new key by hand, so keep a copy as with the update key.
 
 **It's made** (2026-12-11, key id `A72DFD21E9196FFF`, fingerprint `C2B6 98B7 8D67 35AF 4C79 8CFF A72D FD21 E919
@@ -1010,7 +1010,7 @@ Actions signs with it. Don't make another one: the steps below are what to do ag
    tag, so it would build the repositories and then be refused. Let the version tags deploy too (done 2026-12-11): **Settings**,
    **Environments**, **github-pages**, **Deployment branches and tags**, **Add deployment branch or tag rule**,
    type **Tag**, `v*`. Or from the clone:
-   `gh api -X POST repos/Woestebanaan/sluis/environments/github-pages/deployment-branch-policies -f name='v*' -f type=tag`
+   `gh api -X POST repos/smeding-cloud/sluis/environments/github-pages/deployment-branch-policies -f name='v*' -f type=tag`
 
 ### 18. Releasing a version
 

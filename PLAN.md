@@ -3647,7 +3647,7 @@ puts right the docs it makes untrue, and stops for my review.
     bundler leaves in each package's program, and for the AppImage `APPIMAGE` too; a `.deb` or
     `.rpm` only says a version is out, reading the AppImage's entry in `latest.json` for its
     version; a development build, a program not in a package, and an AppImage unpacked are off.
-    `tauri.conf.json` looks at `https://github.com/Woestebanaan/sluis/releases/latest/download/latest.json`,
+    `tauri.conf.json` looks at `https://github.com/smeding-cloud/sluis/releases/latest/download/latest.json`,
     takes only a signature made for the version announced (`requireSignedVersion`), and runs
     Windows' installer passive. The four commands are the shell's own, made permissions by
     `build.rs`, and `capabilities/default.json` grants them to the app's own address only; the

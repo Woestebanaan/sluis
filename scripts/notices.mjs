@@ -34,7 +34,7 @@ const shell = path.join(repo, "apps/desktop/shell");
 /** The apps the web build and the backend are made from; the backend imports the api's and the worker's code. */
 const BUNDLED = ["@planner/web", "@planner/desktop", "@planner/api", "@planner/worker", "@planner/agent"];
 /** Where sluis's issues are, for the offer of the AppImage's sources. */
-const ISSUES = "https://github.com/Woestebanaan/sluis/issues";
+const ISSUES = "https://github.com/smeding-cloud/sluis/issues";
 const LICENSE_FILE = /^(licen[cs]e|copying|notice|copyright|unlicense)([-._].*)?$/i;
 const RULE = "=".repeat(80);
 

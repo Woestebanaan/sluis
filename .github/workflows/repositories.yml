@@ -1,5 +1,5 @@
 # PLAN.md M27, step 9e: sluis's apt and dnf repositories on GitHub Pages, at
-# https://woestebanaan.github.io/sluis/, made again whole each time a release is published
+# https://smeding-cloud.github.io/sluis/, made again whole each time a release is published
 # (scripts/repositories.mjs): the .deb and .rpm of the last three published releases, signed with
 # the repository key (README step 17). It also runs by hand from the Actions tab, after the key
 # changed, say.

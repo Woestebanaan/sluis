@@ -11,7 +11,7 @@ set -e
 . /usr/share/debconf/confmodule
 db_x_loadtemplatefile "${DPKG_ROOT:-}/usr/share/sluis/debconf.templates" sluis
 
-REPOSITORY=https://woestebanaan.github.io/sluis/apt
+REPOSITORY=https://smeding-cloud.github.io/sluis/apt
 SOURCES="${DPKG_ROOT:-}/etc/apt/sources.list.d/sluis.sources"
 KEYRING=/usr/share/keyrings/sluis.asc
 

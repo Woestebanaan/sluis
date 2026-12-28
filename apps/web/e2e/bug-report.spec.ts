@@ -203,7 +203,7 @@ test("Open GitHub issue form opens sluis's form with the report, copies the scre
   const popup = page.waitForEvent("popup");
   await dialog(page).getByRole("link", { name: "Open GitHub issue form" }).click();
   const github = new URL((await popup).url());
-  expect(`${github.origin}${github.pathname}`).toBe("https://github.com/Woestebanaan/sluis/issues/new");
+  expect(`${github.origin}${github.pathname}`).toBe("https://github.com/smeding-cloud/sluis/issues/new");
   expect(github.searchParams.get("title")).toBe("The list stays empty");
   // Nothing that needs a permission on sluis's repository: GitHub would answer 404.
   expect([...github.searchParams.keys()]).toEqual(["title", "body"]);
