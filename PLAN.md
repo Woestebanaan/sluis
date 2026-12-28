@@ -1721,6 +1721,37 @@ its own does. A page's runs the command menu's command for it, so filters and th
 kept the same way; not while a dialog is open. In a terminal on Windows and Linux, Ctrl's keys are the
 terminal's. The tooltips, the command menu and the start page show them.
 
+### The product page
+
+Asked on 2026-12-24: "a prototype of a product page with Gifs / animations of Sluis features". It's
+`apps/website`, a page of its own beside the app: React with Vite, no part of the desktop app. It's on
+GitHub Pages since 2026-12-28 ("create a github page"), at `https://smeding-cloud.github.io/sluis/`,
+made with the apt and dnf repositories each time a release is published, or by hand
+(`.github/workflows/repositories.yml`). The icon's red and cream are its fields, with the start page's island at its
+top in those colours, drawn by the app's own `lib/island-background.ts`. Then the four views, a
+draft and Apply, duplicates beside the agent, terminals, the command menu, what stays on the
+machine, that it's open source, and a line for each system's download.
+
+**Open source, said casually** (asked on 2026-12-25: "brand Sluis (casually) as an opensource tool").
+"It's open source. Help yourself": the code, an issue and the licence as three things to do, and
+the README's first run on sample data as commands to copy. It promises only what's so: Apache 2.0, a
+public repository with its issues open, and no paid version. It doesn't ask for pull requests, as
+nothing says yet how those are handled.
+
+**The guides** (asked on 2026-12-25: "documentation with guides with gifs") are the website's second
+page, `guides.html`: twelve, each one thing to do, with a recording of it in the app and a few steps
+in the app's own names. Setting sluis up in full stays in README.md, which they link to.
+
+What it shows of the app is recorded in the app, never drawn: fourteen silent WebM videos of 8 to 16
+seconds, by `scripts/record.mjs`, on the browser tests' sample data and scripted model, so none
+shows a real item, person or token. A video plays while it's in view and has a button to stop it;
+under the system's reduced-motion setting it waits for that button, on its last frame. The page has
+the system's own letter: the open fonts are under the OFL, which hard rule 5's list doesn't have.
+
+It imports the island and the icon and nothing else of ours (`website-shows-the-app-only` in
+`.dependency-cruiser.cjs`). What it says has to be true of the version it links to:
+`apps/website/README.md` has what to look at before it's published, and how to record.
+
 ### Discussion
 
 A Discussion category in the details (`item-discussion.tsx`), after Description: the item's comments
@@ -3712,7 +3743,7 @@ puts right the docs it makes untrue, and stops for my review.
       2026-12-17) goes the same way as a pre-release, which is never GitHub's latest release, so
       no copy updates to it, nor do apt and dnf get it; it has no `latest.json`.
     - **The apt and dnf repositories** (`.github/workflows/repositories.yml`,
-      `scripts/repositories.mjs`): on GitHub Pages, made again whole for each published release
+      `scripts/repositories.mjs`): on GitHub Pages (beside the website since 2026-12-28), made again whole for each published release
       from the last three, signed with a repository key of their own (README step 17): apt's
       InRelease and Release.gpg, each `.rpm`, and dnf's `repomd.xml`. The `.deb` asks, as VS
       Code's does, whether to add the repository (debconf, `apps/desktop/shell/linux`), and adds

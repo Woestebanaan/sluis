@@ -978,7 +978,8 @@ neither.
 
 sluis's apt and dnf repositories are signed with a key of their own, which apt and dnf check every update against:
 an installed `.deb` gets its public half, and dnf asks to trust it once (PLAN.md M27, step 9e). They're served by
-GitHub Pages from this repository, at `https://smeding-cloud.github.io/sluis/`. **If the key is lost**, a new one
+GitHub Pages from this repository, at `https://smeding-cloud.github.io/sluis/`, beside the website
+(`apps/website/README.md`). **If the key is lost**, a new one
 means every `.deb` installed so far needs the new key by hand, so keep a copy as with the update key.
 
 **It's made** (2026-12-11, key id `A72DFD21E9196FFF`, fingerprint `C2B6 98B7 8D67 35AF 4C79 8CFF A72D FD21 E919
@@ -1004,7 +1005,7 @@ Actions signs with it. Don't make another one: the steps below are what to do ag
 4. **The private half goes in Actions' secrets**, for `repositories.yml` alone:
    `gh secret set SLUIS_REPOSITORY_KEY < sluis-repository.key`
 5. **Pages**: on GitHub, the repository's **Settings**, **Pages**, **Source**: **GitHub Actions**. The site appears with
-   the first published release (step 18), or by hand: **Actions**, **apt and dnf repositories**, **Run workflow**. Pages
+   the first published release (step 18), or by hand: **Actions**, **Website, apt and dnf**, **Run workflow**. Pages
    serves a public repository on GitHub's free plan.
    Pages' environment, `github-pages`, lets only `main` deploy at first, and a published release's run is on its
    tag, so it would build the repositories and then be refused. Let the version tags deploy too (done 2026-12-11): **Settings**,
@@ -1033,8 +1034,8 @@ finds the new version within six hours, or at once with **Check for updates** (P
    release has one.
 4. **Publish it**: look the draft over on GitHub (**Releases**) and publish it, or
    `gh release edit v<version> --draft=false`. Copies of sluis find it from then on. Publishing starts
-   **apt and dnf repositories**, which puts the `.deb` and `.rpm` in them (step 17); `apt update` sees it a few
-   minutes later.
+   **Website, apt and dnf**, which puts the `.deb` and `.rpm` in their repositories (step 17) and that version's
+   website beside them; `apt update` sees it a few minutes later.
 
 **A beta**, such as 0.67.0-beta.1, goes the same way from the branch it's on, with that version in `package.json`,
 `CHANGELOG.md` and the tag. Its draft is a pre-release, and has to stay one when you publish it

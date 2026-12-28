@@ -235,6 +235,21 @@ module.exports = {
       to: { path: "^(apps/(?!web/)|packages/(?!core/)|@planner/(?!core($|/)))" },
     },
     {
+      name: "website-shows-the-app-only",
+      comment:
+        "The product page (PLAN.md section 15) is a public page of its own: of ours it gets the start page's island and the icon, and nothing that knows an item, a setting or a token.",
+      severity: "error",
+      from: { path: "^apps/website/" },
+      to: { path: "^(apps/(?!website/)|packages/|@planner/)", pathNot: "^apps/web/src/lib/island-background\\.ts$" },
+    },
+    {
+      name: "website-is-a-leaf",
+      comment: "Nothing imports the product page.",
+      severity: "error",
+      from: { pathNot: "^apps/website/" },
+      to: { path: "^apps/website/" },
+    },
+    {
       name: "core-no-node-builtins",
       comment: "packages/core is pure TypeScript: no I/O, no clock, no env.",
       severity: "error",

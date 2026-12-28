@@ -1,12 +1,17 @@
-# PLAN.md M27, step 9e: sluis's apt and dnf repositories on GitHub Pages, at
-# https://smeding-cloud.github.io/sluis/, made again whole each time a release is published
-# (scripts/repositories.mjs): the .deb and .rpm of the last three published releases, signed with
-# the repository key (README step 17). It also runs by hand from the Actions tab, after the key
-# changed, say.
+# sluis's site on GitHub Pages, at https://smeding-cloud.github.io/sluis/, made again whole each time
+# a release is published. Pages has one site for a repository, so it's two things in one:
+#
+#   the website (PLAN.md section 15, "The product page"): apps/website, at the top
+#   apt/, rpm/ and sluis.asc (PLAN.md M27, step 9e): the apt and dnf repositories
+#   (scripts/repositories.mjs), with the .deb and .rpm of the last three published releases, signed
+#   with the repository key (README step 17)
+#
+# It also runs by hand from the Actions tab: after a change to the website, or to the key.
 #
 # Pages has to be on, with GitHub Actions as its source (README step 17). Only the deploy job can
-# write to Pages, and only the build job has the key.
-name: apt and dnf repositories
+# write to Pages, and only the build job has the key: the website, which runs npm's packages to
+# build, is made in a job without it.
+name: Website, apt and dnf
 
 on:
   release:
@@ -22,7 +27,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  website:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @planner/website build
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: website
+          path: apps/website/dist
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: website
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7.0.1
@@ -37,6 +60,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SLUIS_REPOSITORY_KEY: ${{ secrets.SLUIS_REPOSITORY_KEY }}
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: website
+          path: website
+      # Beside the repositories, never over them: apt and dnf read these on every Linux copy.
+      - name: The website, at the top of the site
+        run: |
+          for name in apt rpm sluis.asc; do
+            if [ -e "website/$name" ]; then echo "The website has $name, which is the repositories'. Rename it there."; exit 1; fi
+          done
+          cp -R website/. site/
+          test -f site/index.html && test -f site/apt/dists/stable/InRelease && test -f site/rpm/repodata/repomd.xml && test -f site/sluis.asc
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: site

@@ -3,7 +3,7 @@
  * sluis's apt and dnf repositories (PLAN.md M27, step 9e; README, "Releasing a version"), for
  * GitHub Pages: the system's own updater brings a new version to a .deb or an .rpm, as VS Code's
  * repositories do, and the app only says one is out. repositories.yml runs this when a release is
- * published, and Pages serves the folder it writes:
+ * published, and Pages serves the folder it writes, with the website (apps/website) at its top:
  *
  *   node scripts/repositories.mjs <folder>
  *
@@ -116,12 +116,6 @@ try {
   writeFileSync(
     path.join(rpm, "sluis.repo"),
     `[sluis]\nname=sluis\nbaseurl=${pages}/rpm\nenabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=${pages}/sluis.asc\n`,
-  );
-
-  writeFileSync(
-    path.join(out, "index.html"),
-    `<!doctype html>\n<meta charset="utf-8">\n<title>sluis's repositories</title>\n<p>sluis's apt and dnf repositories, with ${tags.join(", ")}. ` +
-      `How to add them, and sluis itself: <a href="https://github.com/${github}#readme">github.com/${github}</a>.</p>\n`,
   );
   console.log(`Wrote ${out}: apt and dnf repositories with ${debs.length} .deb and ${rpms.length} .rpm, from ${tags.join(", ")}, signed with ${fingerprint}.`);
 } finally {
