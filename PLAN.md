@@ -1740,7 +1740,7 @@ nothing says yet how those are handled.
 page, `guides.html`: twelve, each one thing to do, with a recording of it in the app and a few steps
 in the app's own names. Setting sluis up in full stays in README.md, which they link to.
 
-What it shows of the app is recorded in the app, never drawn: fourteen silent WebM videos of 6 to 14
+What it shows of the app is recorded in the app, never drawn: fourteen silent WebM videos of 8 to 16
 seconds, by `scripts/record.mjs`, on the browser tests' sample data and scripted model, so none
 shows a real item, person or token. A video plays while it's in view and has a button to stop it;
 under the system's reduced-motion setting it waits for that button, on its last frame. The page has

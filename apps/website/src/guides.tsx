@@ -44,16 +44,16 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         title: "Connect your first tool",
         short: "Connect a tool",
         about: "sluis shows nothing until it may read something. One tool is enough to begin with, and a token that only reads is all it needs.",
-        clips: [{ name: "connect", shows: "On the start page Connect Azure DevOps opens its settings. An organization, a project and a read token are filled in, and its badge says Read-only." }],
+        clips: [{ name: "connect", shows: "On the start page Connect Azure DevOps adds a connection and opens its settings. An organization, a project and a read token are filled in, and the connection says Read-only." }],
         steps: [
-          <>On the start page, choose the tool to connect. Later on it's under <b>Settings</b>, <b>Connections</b>.</>,
+          <>On the start page, choose the tool to connect. Later on, pick it at <b>New connection</b>, under <b>Settings</b>, <b>Connections</b>.</>,
           <>Fill in where your work is: the organization and projects for Azure DevOps, the address, email and projects for Jira, or the Project's address for GitHub.</>,
           <>Make a token that can only read. <b>How to get it</b>, at the token's row, has the steps for that tool.</>,
           <>Select <b>Add the token</b>, paste it, and select <b>Save in Secrets</b>. The first read starts by itself.</>,
         ],
         note: (
           <>
-            Tokens are kept encrypted and never shown again. To change Jira or Azure DevOps items from sluis, add a second token, the <b>write token</b>, in the same place. The full setup is in the <Readme at="getting-started">README</Readme>.
+            Tokens are kept encrypted and never shown again. To change items from sluis, add a second token, the <b>write token</b>, in the same place. Two Jiras, or two organizations? Add a connection for each, and give it a name of its own at <b>shown as</b>. The full setup is in the <Readme at="getting-started">README</Readme>.
           </>
         ),
       },
@@ -107,6 +107,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
                 <Code>{query}</Code>
               </span>
             ))}
+            <span className="mt-3 block">With more than one connection to a tool, the filter has <b>Connection</b> too.</span>
           </>
         ),
       },
@@ -153,7 +154,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
           <>Select <b>Save draft</b>. Its details open, where you fill in the rest and can change its type.</>,
           <>Select <b>Apply</b> to create it in the tool.</>,
         ],
-        note: <>To put it under a parent right away, use <b>Add a child</b> in the parent's details.</>,
+        note: <>To put it under a parent right away, use <b>Add a child</b> in the parent's details. A new GitHub issue always needs one: that says which repository it goes into.</>,
       },
       {
         id: "board",
@@ -162,16 +163,17 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         about: "Your boards from every tool, as one. This is the quick way: a card you drop is changed in its tool at once.",
         clips: [{ name: "board", shows: "A Jira bug is dragged from To do to In progress, and a message says it changed in Jira." }],
         steps: [
-          <>Switch on the boards you want under <b>Settings</b>, <b>Mapping</b>. They all start switched off.</>,
+          <>Switch on the boards you want from Jira and Azure DevOps under <b>Settings</b>, <b>Mapping</b>. A GitHub Project's board is there by itself.</>,
           <>Open <b>Board</b> and drag a card to another column. Its status changes in the tool it came from.</>,
           <>Drag it up or down within a column to change its place there.</>,
         ],
+        note: <>On GitHub a card can go to another column, but its place within one can't be changed from sluis yet.</>,
       },
       {
         id: "duplicates",
         title: "Clear up duplicates",
         short: "Clear up duplicates",
-        about: "The same work, written down twice? sluis finds the likely ones, and you decide.",
+        about: "The same work, written down twice? sluis finds the likely ones, within a tool and between them, and you decide.",
         clips: [{ name: "duplicates", shows: "A Jira story's links show an Azure DevOps story as a duplicate, with the reason, and a click on Same work links the two." }],
         steps: [
           <>Switch on <b>Duplicate detection</b> under <b>Settings</b>, <b>AI</b>. It works without a model too, and compares words then.</>,
@@ -228,12 +230,12 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "shortcuts",
         title: "Change the shortcuts",
         short: "Change shortcuts",
-        about: "Every page has a key, and every key can be another one.",
+        about: "Every page has keys, and so have search, the filter, going back and more. All of them can be others.",
         clips: [{ name: "shortcut", shows: "In the settings the board's shortcut is changed to Command, Shift and B, and pressing those opens the board." }],
         steps: [
-          <>Open <b>Settings</b>, <b>Keyboard shortcuts</b>, and select the keys of a page.</>,
+          <>Open <b>Settings</b>, <b>Keyboard shortcuts</b>, and select the keys you want to change. The pages come first, the rest is below them.</>,
           <>Press the new ones. They're saved at once, and sluis says so when they're taken.</>,
-          <>Backspace leaves the page without a shortcut, and Escape leaves it as it was.</>,
+          <>Backspace takes the shortcut away, and Escape leaves it as it was.</>,
         ],
       },
     ],

@@ -30,13 +30,16 @@ with a pointer drawn in. Record them again when what they show changes, and look
 
 ## Before it's published
 
-- Its words have to be true of the version it links to. GitHub's items and the pages' shortcuts
-  came after 0.71.0: they need the release that has them.
+- Its words have to be true of the version it links to. They're those of `main` on 2026-12-28, and the
+  latest release is 0.71.0, which has no GitHub, no New connection, no start page, no shortcuts to
+  change and no disk image for a Mac: publish it with the release after that one.
+- Changing a GitHub issue hasn't been tried on GitHub yet (`README.md`, step 21). The page says that
+  not every change works yet: say more, or less, once it's been tried.
 - The guides name the app's buttons and settings in bold. When one gets another name, or a step
   goes another way, change it in `src/guides.tsx`.
 - "Have a poke around first" has the commands of the README's step 2. Tried on 2026-12-25 on a
   fresh clone of `main`.
-- The lines under Get sluis say how each system's download stands: the Mac has none yet, and
-  Windows' installer isn't signed.
+- The lines under Get sluis say how each system's download stands: the Mac's disk image is signed
+  and notarized, and Windows' installer isn't signed.
 - `https://woestebanaan.github.io/sluis` serves the apt and dnf repositories
   (`.github/workflows/repositories.yml`): a page there must leave `apt/`, `rpm/` and `sluis.asc` be.

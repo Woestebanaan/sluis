@@ -167,7 +167,7 @@ const CLIPS = {
       // Along the canvas, from Jira's items to Azure DevOps's, over the links between them.
       await hand.drag({ x: 1010, y: 148 }, { x: 450, y: 148 }, { ms: 1900 });
       await wait(700);
-      await hand.click(page.locator('.react-flow__node[data-id="ado:1207"]'), { ms: 900 });
+      await hand.click(page.locator('.react-flow__node[data-id="ado:azureDevOps/1207"]'), { ms: 900 });
       await wait(2600);
     },
   },
@@ -200,7 +200,7 @@ const CLIPS = {
     width: 1600,
     from: { x: 860, y: 620 },
     play: async (page, hand) => {
-      const at = await box(bar(page, "ado:1220"));
+      const at = await box(bar(page, "ado:azureDevOps/1220"));
       const middle = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
       await wait(500);
       // Three weeks later: past the start of what it blocks, whose arrow turns red.
@@ -211,7 +211,7 @@ const CLIPS = {
     },
   },
   draft: {
-    start: "/views/list?focus=jira:SHOP-14",
+    start: "/views/list?focus=jira:jira/SHOP-14",
     width: 1600,
     from: { x: 640, y: 470 },
     play: async (page, hand) => {
@@ -225,20 +225,20 @@ const CLIPS = {
     },
   },
   duplicates: {
-    start: "/views/list?focus=jira:SHOP-14",
+    start: "/views/list?focus=jira:jira/SHOP-14",
     width: 896,
     only: details,
     from: { x: 1000, y: 720 },
     before: async (page) => {
       // The scripted judge has one reason for every pair: this is what a model's reads like.
-      const data = { pairId: "ado:1231~jira:SHOP-14", verdict: "duplicate", confidence: 0.93, reason: "Both show the expected delivery date in the cart." };
+      const data = { pairId: "ado:azureDevOps/1231~jira:jira/SHOP-14", verdict: "duplicate", confidence: 0.93, reason: "Both show the expected delivery date in the cart." };
       await page.request.post(`${API}/__test/verdict`, { data });
     },
     play: async (page, hand) => {
       await wait(900);
       await hand.click(details(page).getByRole("tab", { name: "Links" }), { ms: 900 });
       await wait(1900);
-      await hand.click(details(page).locator('[data-pair="ado:1231~jira:SHOP-14"]').getByRole("button", { name: "Same work" }), { ms: 900 });
+      await hand.click(details(page).locator('[data-pair="ado:azureDevOps/1231~jira:jira/SHOP-14"]').getByRole("button", { name: "Same work" }), { ms: 900 });
       await wait(3000);
     },
   },
@@ -272,7 +272,7 @@ const CLIPS = {
     before: terminalsOn,
     from: { x: 760, y: 560 },
     ready: async (page) => {
-      await page.goto(`${WEB}/views/list?focus=jira%3ASHOP-18`);
+      await page.goto(`${WEB}/views/list?focus=jira%3Ajira%2FSHOP-18`);
       await details(page).getByRole("link", { name: "Open a terminal" }).click();
       await page.getByRole("dialog", { name: "New terminal" }).waitFor();
     },

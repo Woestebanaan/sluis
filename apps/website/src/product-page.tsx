@@ -10,7 +10,6 @@ import { Bar, BottomLinks, Key, REPOSITORY, WIDTH } from "./parts.tsx";
 import { Views } from "./views.tsx";
 
 const RELEASE = `${REPOSITORY}/releases/latest`;
-const BUILD_ON_A_MAC = `${REPOSITORY}#15-build-the-desktop-app-on-a-mac-windows-installer-and-linuxs-packages`;
 
 const BAND = "px-[max(5vw,1rem)] py-[clamp(4rem,9vw,8rem)]";
 const TITLE = "text-[clamp(2rem,4.4vw,3.25rem)]";
@@ -70,7 +69,7 @@ const FIRST_RUN = [`git clone ${REPOSITORY}`, "cd sluis", "pnpm install", "cp .e
 const SYSTEMS = [
   { name: "Windows", what: "An installer for 64-bit Windows 10 and 11. It isn't signed yet, so Windows asks before it runs.", action: "Get the installer", href: RELEASE },
   { name: "Linux", what: "A .deb, an .rpm and an AppImage, for 64-bit Intel and AMD, on Ubuntu 24.04, Debian 13, Fedora 40 or newer.", action: "Get the package", href: RELEASE },
-  { name: "macOS", what: "There's no ready-made download yet. The guide builds the app on your own Mac, step by step.", action: "Build it", href: BUILD_ON_A_MAC },
+  { name: "macOS", what: "A disk image, for a Mac with Apple's own chip. It's signed, and checked by Apple.", action: "Get the disk image", href: RELEASE },
 ] as const;
 
 export function ProductPage() {
@@ -116,7 +115,7 @@ export function ProductPage() {
             <div className="flex flex-col">
               <h2 className={TITLE}>Finds what's written down twice</h2>
               <p className={`${LEAD} mb-10 text-soft`}>
-                The same work often stands in two tools under two names. sluis compares the words, and with a model the meaning too, and says why it thinks two items are one. You decide.
+                The same work often stands in two tools, or in two Jiras, under two names. sluis compares the words, and with a model the meaning too, and says why it thinks two items are one. You decide.
               </p>
               <Clip name="duplicates" className="mt-auto" shows="A Jira story's links show an Azure DevOps story as a duplicate, with the reason, and a click on Same work links the two." />
             </div>
@@ -160,7 +159,7 @@ export function ProductPage() {
                 </dt>
                 <dd>Go to a page</dd>
               </dl>
-              <p className="mt-4 text-sm text-soft">On Windows and Linux it's Ctrl. You can change the pages' keys.</p>
+              <p className="mt-4 text-sm text-soft">On Windows and Linux it's Ctrl. Every shortcut can be changed.</p>
             </div>
           </div>
         </section>
@@ -212,7 +211,7 @@ export function ProductPage() {
       <footer id="download" className="bg-red px-[max(5vw,1rem)] pt-[clamp(4rem,9vw,8rem)] pb-10 text-cream">
         <div className={WIDTH}>
           <h2 className={TITLE}>Get sluis</h2>
-          <p className={LEAD}>Connect one tool with a token that can read, and the map draws itself. GitHub Projects can only be read for now.</p>
+          <p className={LEAD}>Connect one tool with a token that can read, and the map draws itself. Add the others later, or a second Jira. GitHub is the newest of the three: not every change to an issue works from sluis yet, and it tells you when one doesn't.</p>
           <ul className="mt-10">
             {SYSTEMS.map(({ name, what, action, href }) => (
               <li key={name} className="grid gap-x-10 gap-y-3 border-t border-cream/35 py-6 md:grid-cols-[10rem_minmax(0,1fr)_auto] md:items-center">
