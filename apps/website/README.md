@@ -1,8 +1,8 @@
 # The product page
 
 What sluis is and where to get it, on one page, and twelve guides to using it on another
-(`guides.html`), with recordings of the app itself. A prototype: it's published nowhere yet
-(`PLAN.md`, section 15, "The product page").
+(`guides.html`), with recordings of the app itself (`PLAN.md`, section 15, "The product page"). It's at
+<https://smeding-cloud.github.io/sluis/>, on GitHub Pages, beside the apt and dnf repositories.
 
 ```bash
 pnpm --filter @planner/website dev       # at localhost:5174
@@ -28,11 +28,23 @@ with a pointer drawn in. Record them again when what they show changes, and look
    `FFMPEG` names ffmpeg when it isn't on the path, and `CHROMIUM` a browser other than
    Playwright's own.
 
-## Before it's published
+## Publishing it
+
+`.github/workflows/repositories.yml` builds it and puts it on Pages with the apt and dnf repositories, as one site:
+Pages has one for each repository. It runs when a release is published, from that release's tag, so the pages say
+what that version does. To publish a change before then: on GitHub, **Actions**, **Website, apt and dnf**, **Run
+workflow**, on `main`. A push alone publishes nothing.
+
+The repositories have `apt/`, `rpm/` and `sluis.asc` there, which every Linux copy reads: the workflow stops when the
+website has a file by one of those names.
+
+## Before it's published again
 
 - Its words have to be true of the version it links to. They're those of `main` on 2026-12-28, and the
-  latest release is 0.71.0, which has no GitHub, no New connection, no start page, no shortcuts to
-  change and no disk image for a Mac: publish it with the release after that one.
+  latest release was 0.71.0 then, which has no GitHub, no New connection, no start page, no shortcuts to
+  change and no disk image for a Mac. So while `package.json` says 0.71.0 both pages say what comes with
+  the next release (`Ahead` in `src/parts.tsx`), and from the next version on that's gone by itself.
+  Take `Ahead` out then.
 - Changing a GitHub issue hasn't been tried on GitHub yet (`README.md`, step 21). The page says that
   not every change works yet: say more, or less, once it's been tried.
 - The guides name the app's buttons and settings in bold. When one gets another name, or a step
@@ -41,5 +53,3 @@ with a pointer drawn in. Record them again when what they show changes, and look
   fresh clone of `main`.
 - The lines under Get sluis say how each system's download stands: the Mac's disk image is signed
   and notarized, and Windows' installer isn't signed.
-- `https://woestebanaan.github.io/sluis` serves the apt and dnf repositories
-  (`.github/workflows/repositories.yml`): a page there must leave `apt/`, `rpm/` and `sluis.asc` be.

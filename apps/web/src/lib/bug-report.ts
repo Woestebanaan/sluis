@@ -11,7 +11,7 @@ import type { RecentError } from "./recent-errors";
 import type { TitleBar } from "./title-bar";
 
 /** sluis's issues on GitHub, where a report goes. */
-export const NEW_ISSUE_URL = "https://github.com/Woestebanaan/sluis/issues/new";
+export const NEW_ISSUE_URL = "https://github.com/smeding-cloud/sluis/issues/new";
 
 /**
  * GitHub refuses an address longer than its server's limit (414), which its docs don't give, so

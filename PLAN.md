@@ -1724,8 +1724,10 @@ terminal's. The tooltips, the command menu and the start page show them.
 ### The product page
 
 Asked on 2026-12-24: "a prototype of a product page with Gifs / animations of Sluis features". It's
-`apps/website`, a page of its own beside the app: React with Vite, no part of the desktop app, and
-published nowhere yet. The icon's red and cream are its fields, with the start page's island at its
+`apps/website`, a page of its own beside the app: React with Vite, no part of the desktop app. It's on
+GitHub Pages since 2026-12-28 ("create a github page"), at `https://smeding-cloud.github.io/sluis/`,
+made with the apt and dnf repositories each time a release is published, or by hand
+(`.github/workflows/repositories.yml`). The icon's red and cream are its fields, with the start page's island at its
 top in those colours, drawn by the app's own `lib/island-background.ts`. Then the four views, a
 draft and Apply, duplicates beside the agent, terminals, the command menu, what stays on the
 machine, that it's open source, and a line for each system's download.
@@ -3676,7 +3678,7 @@ puts right the docs it makes untrue, and stops for my review.
     bundler leaves in each package's program, and for the AppImage `APPIMAGE` too; a `.deb` or
     `.rpm` only says a version is out, reading the AppImage's entry in `latest.json` for its
     version; a development build, a program not in a package, and an AppImage unpacked are off.
-    `tauri.conf.json` looks at `https://github.com/Woestebanaan/sluis/releases/latest/download/latest.json`,
+    `tauri.conf.json` looks at `https://github.com/smeding-cloud/sluis/releases/latest/download/latest.json`,
     takes only a signature made for the version announced (`requireSignedVersion`), and runs
     Windows' installer passive. The four commands are the shell's own, made permissions by
     `build.rs`, and `capabilities/default.json` grants them to the app's own address only; the
@@ -3741,7 +3743,7 @@ puts right the docs it makes untrue, and stops for my review.
       2026-12-17) goes the same way as a pre-release, which is never GitHub's latest release, so
       no copy updates to it, nor do apt and dnf get it; it has no `latest.json`.
     - **The apt and dnf repositories** (`.github/workflows/repositories.yml`,
-      `scripts/repositories.mjs`): on GitHub Pages, made again whole for each published release
+      `scripts/repositories.mjs`): on GitHub Pages (beside the website since 2026-12-28), made again whole for each published release
       from the last three, signed with a repository key of their own (README step 17): apt's
       InRelease and Release.gpg, each `.rpm`, and dnf's `repomd.xml`. The `.deb` asks, as VS
       Code's does, whether to add the repository (debconf, `apps/desktop/shell/linux`), and adds

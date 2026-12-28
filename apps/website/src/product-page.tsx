@@ -1,12 +1,12 @@
 /**
  * The product page (PLAN.md section 15, "The product page"): what sluis is, shown with recordings
- * of the app itself, and where to get it. A prototype, published nowhere yet. What it says has to
- * be true of the version it's published with: README.md in this folder lists what to look at.
+ * of the app itself, and where to get it. On GitHub Pages (repositories.yml). What it says has to be
+ * true of the version it's published with: README.md in this folder lists what to look at.
  */
 import { ArrowDown, ArrowUpRight } from "lucide-react";
 import { Clip } from "./clip.tsx";
 import { Island } from "./island.tsx";
-import { Bar, BottomLinks, Key, REPOSITORY, WIDTH } from "./parts.tsx";
+import { AHEAD, Ahead, Bar, BottomLinks, Key, REPOSITORY, WIDTH } from "./parts.tsx";
 import { Views } from "./views.tsx";
 
 const RELEASE = `${REPOSITORY}/releases/latest`;
@@ -69,7 +69,9 @@ const FIRST_RUN = [`git clone ${REPOSITORY}`, "cd sluis", "pnpm install", "cp .e
 const SYSTEMS = [
   { name: "Windows", what: "An installer for 64-bit Windows 10 and 11. It isn't signed yet, so Windows asks before it runs.", action: "Get the installer", href: RELEASE },
   { name: "Linux", what: "A .deb, an .rpm and an AppImage, for 64-bit Intel and AMD, on Ubuntu 24.04, Debian 13, Fedora 40 or newer.", action: "Get the package", href: RELEASE },
-  { name: "macOS", what: "A disk image, for a Mac with Apple's own chip. It's signed, and checked by Apple.", action: "Get the disk image", href: RELEASE },
+  AHEAD
+    ? { name: "macOS", what: "A disk image, for a Mac with Apple's own chip, signed and checked by Apple. It comes with the next release.", action: "See the releases", href: `${REPOSITORY}/releases` }
+    : { name: "macOS", what: "A disk image, for a Mac with Apple's own chip. It's signed, and checked by Apple.", action: "Get the disk image", href: RELEASE },
 ] as const;
 
 export function ProductPage() {
@@ -212,6 +214,7 @@ export function ProductPage() {
         <div className={WIDTH}>
           <h2 className={TITLE}>Get sluis</h2>
           <p className={LEAD}>Connect one tool with a token that can read, and the map draws itself. Add the others later, or a second Jira. GitHub is the newest of the three: not every change to an issue works from sluis yet, and it tells you when one doesn't.</p>
+          <Ahead className="mt-8" />
           <ul className="mt-10">
             {SYSTEMS.map(({ name, what, action, href }) => (
               <li key={name} className="grid gap-x-10 gap-y-3 border-t border-cream/35 py-6 md:grid-cols-[10rem_minmax(0,1fr)_auto] md:items-center">

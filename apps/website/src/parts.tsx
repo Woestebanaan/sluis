@@ -4,9 +4,25 @@
  */
 import type { ReactNode } from "react";
 import logo from "../../../docs/logo.svg";
+import { version } from "../../../package.json";
 
-export const REPOSITORY = "https://github.com/Woestebanaan/sluis";
+export const REPOSITORY = "https://github.com/smeding-cloud/sluis";
 export const WIDTH = "mx-auto w-full max-w-[1240px]";
+/**
+ * Whether the pages say more than the latest release can do: they were first published while that
+ * was 0.71.0. The next version ends it, as publishing a release builds the pages from its tag.
+ */
+export const AHEAD = version === "0.71.0";
+
+/** What the latest release doesn't have yet, while there's something. */
+export function Ahead({ className = "" }: { className?: string }) {
+  if (!AHEAD) return null;
+  return (
+    <p className={`max-w-[60ch] border-l-[3px] border-cream/60 pl-5 ${className}`}>
+      These pages run a little ahead of the download. GitHub, a second connection to the same tool, the start page, changing the shortcuts and the Mac's disk image come with the next release. The latest one now is {version}.
+    </p>
+  );
+}
 
 /** `home` is the product page's address, seen from the page this is on: nothing on that page itself. */
 export function Bar({ home }: { home: "" | "index.html" }) {
