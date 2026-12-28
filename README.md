@@ -770,9 +770,8 @@ PLAN.md M27, step 7). Step 18 puts all three in a release.
    That shape updates itself, so it also makes the update, `sluis.app.tar.gz` beside the app with its `.sig`, and
    needs the update key (step 16). The App Store's shape doesn't, and needs no key.
 
-   The signature is ad hoc, so the app runs on this Mac only. Set `SIGN_IDENTITY` to a certificate's name to sign
-   it for others; the store and a notarized cask need the Apple Developer Program ($99 a year), and enrolling
-   takes a while.
+   The signature is ad hoc, so the app runs on this Mac only. For other people's Macs there's a disk image, signed
+   and notarized: "A disk image for other Macs", below.
 
 4. **Open it**: `open apps/desktop/shell/src-tauri/target/release/bundle/macos/sluis.app`. It starts its own
    backend and opens one window on it; quitting stops everything it started. If the backend can't start, the
@@ -788,6 +787,40 @@ PLAN.md M27, step 7). Step 18 puts all three in a release.
 5. **Connect a tool**: in the app's **Settings**, **Connections**, as in step 5. A read token alone reads; with a
    write token (step 11) the app changes items too. Enter tokens yourself: nobody else needs to see them. For a
    first try use a test project of your own, not work's.
+
+**A disk image for other Macs** (`.dmg`) is the cask's shape signed with a certificate of yours and notarized: Apple
+scans it by machine and gives it a ticket, without which macOS refuses it on any Mac but this one
+(`docs/notes/desktop.md`, "A disk image, signed and notarized"). It needs the Apple Developer Program ($99 a year), and
+no Xcode. Once, on the Mac that builds:
+
+1. **The certificate.** Open Keychain Access (`open -a "Keychain Access"`), and in the menu bar choose **Keychain
+   Access**, **Certificate Assistant**, **Request a Certificate from a Certificate Authority**: your email and name, the
+   CA's email empty, **Saved to disk**. At <https://developer.apple.com/account/resources/certificates/add> choose
+   **Developer ID**, then **Developer ID Application**, with **G2 Sub-CA** if it asks, and give it that file. Download
+   the certificate, double-click it, and add it to the **login** keychain: with iCloud it fails with error -25294.
+   Your name is in the certificate, and anyone who has the app can read it there.
+2. **Apple's intermediate certificate**, which Xcode would have brought. `security find-identity -v -p codesigning` should
+   now name your certificate. If it says `0 valid identities found`, download
+   <https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer> and add it to the **login** keychain too.
+3. **The notarizing password.** At <https://account.apple.com>, **Sign-In and Security**, **App-Specific Passwords**,
+   generate one, then save it in the Keychain under the name the build looks for. It asks for the password; your
+   Team ID is at <https://developer.apple.com/account>, under **Membership details**:
+
+   ```bash
+   xcrun notarytool store-credentials sluis-notary --team-id <Team ID> --apple-id <your Apple Account's email>
+   ```
+
+Then, each time:
+
+```bash
+pnpm desktop:app cask --dmg
+```
+
+The first time, macOS asks whether `codesign` may use your key: give your Mac's password and choose **Always Allow**.
+It sends the app and then the disk image to Apple and waits for each answer, usually minutes. The disk image is
+`apps/desktop/shell/src-tauri/target/release/bundle/dmg/sluis_<version>_aarch64.dmg`; open it and drag sluis to
+Applications. It's for Macs with Apple's own chip. The certificate lasts a limited time, which Keychain Access shows:
+what was signed before it ran out keeps working, and a new version needs a new one.
 
 **Windows' installer** is built by GitHub Actions on GitHub's own runners, by cross-compiling on Linux
 (`.github/workflows/windows.yml`; `docs/notes/desktop.md`, "Windows, built on Linux"). It builds for a version's tag
@@ -974,7 +1007,8 @@ finds the new version within six hours, or at once with **Check for updates** (P
    draft release `v<version>` with them, with each update's signature. It stops when the tag isn't `package.json`'s
    version or `CHANGELOG.md` has no entry for it.
 3. **The Mac**, once the draft is there: `git pull`, then with the update key (step 16)
-   `pnpm desktop:app cask && pnpm release mac v<version>`. That adds the Mac's update to the draft and writes
+   `pnpm desktop:app cask --dmg && pnpm release mac v<version>` (step 15, "A disk image for other Macs"). That adds
+   the Mac's update and its disk image to the draft and writes
    `latest.json`, the manifest, with all three systems in it. Without a Mac build this time,
    `pnpm release manifest v<version> --without-mac` writes it anyway, and every Mac copy's look fails until the next
    release has one.

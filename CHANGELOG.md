@@ -10,6 +10,10 @@ shown beside it.
 
 ## Unreleased
 
+- **On a Mac, sluis comes as a disk image.** Download the `.dmg` from the release, open it and drag sluis to
+  Applications. It's signed and checked by Apple, so it opens on any Mac with Apple's own chip. A sluis you have already
+  updates itself as before.
+
 ## 0.71.0 — 2026-12-19
 
 - **Kinds of terminal are called Pods.** What a terminal starts from is a pod, in Settings › Terminals and in

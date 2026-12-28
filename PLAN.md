@@ -3386,7 +3386,7 @@ puts right the docs it makes untrue, and stops for my review.
   |---|---|---|---|---|
   | Downloaded | `sluis.app.tar.gz` | the `-setup.exe` | the AppImage | by the system's own updater, not by the app (below) |
   | Put in place | the `.app` swapped in place, then started again | the installer, passive, for me alone without an administrator, as now; Windows has to end sluis first | the file replaced | apt or dnf, from sluis's own repository, as VS Code's are; the app only says a new version is out |
-  | Needs | the cask's shape, signed ad hoc for now (below) | nothing new; unsigned, so SmartScreen may ask, to see | that I can write where the file is | an apt and a dnf repository with a signing key (9e) |
+  | Needs | the cask's shape, signed with a Developer ID and notarized since 2026-12-28 (below) | nothing new; unsigned, so SmartScreen may ask, to see | that I can write where the file is | an apt and a dnf repository with a signing key (9e) |
 
   **The data folder across versions**, which VS Code doesn't have to think about: a new version
   migrates the database on its first start, and there's no way back.
@@ -3418,8 +3418,8 @@ puts right the docs it makes untrue, and stops for my review.
      when I say.
   2. `windows.yml` and `linux.yml` build with `bundle.createUpdaterArtifacts`, sign with the
      update key from Actions' secrets, and put their files in a draft release.
-  3. On my Mac, `pnpm desktop:app cask` with the same key: `sluis.app.tar.gz` and its `.sig`,
-     added to the draft.
+  3. On my Mac, `pnpm desktop:app cask --dmg` with the same key: `sluis.app.tar.gz` and its
+     `.sig`, and the disk image, added to the draft.
   4. `scripts/release-manifest.mjs` writes `latest.json` from the `.sig` files and the
      changelog's entry, under `darwin-aarch64-app`, `windows-x86_64-nsis` and
      `linux-x86_64-appimage` (never a bare `linux-x86_64`, which a `.deb` would take too), refuses
@@ -3580,7 +3580,7 @@ puts right the docs it makes untrue, and stops for my review.
       `CHANGELOG.md` entry as its notes; it stops when the tag isn't `package.json`'s version or
       the entry is missing. Only that last job can write releases, not the builds that hold the
       update key. On the Mac, `pnpm release mac vX.Y.Z` adds the Mac's update (checked to be that
-      version) and writes `latest.json` with the three systems' entries, and refuses to leave
+      version) and, since 2026-12-28, its disk image (checked to have Apple's ticket), and writes `latest.json` with the three systems' entries, and refuses to leave
       the Mac out unless told to. Publishing the draft is mine. A beta (`0.67.0-beta.1`, since
       2026-12-17) goes the same way as a pre-release, which is never GitHub's latest release, so
       no copy updates to it, nor do apt and dnf get it; it has no `latest.json`.
@@ -3660,6 +3660,11 @@ puts right the docs it makes untrue, and stops for my review.
     (`docs/notes/updates.md`). **Decided: the cask's shape updates itself, signed ad hoc for
     now**, so on my Mac only; 9f tries whether an update signed ad hoc opens there. A Developer
     ID and notarizing come when others use it.
+    **Since 2026-12-28** ("I want to create a dmg file for sluis"): I'm in the developer program,
+    and `pnpm desktop:app cask --dmg` signs the app with my Developer ID, has Apple notarize it,
+    and makes a disk image of it, signed and notarized too (`disk-image.mjs`; README step 15).
+    A release is built with it, so the update is the notarized app as well. Without `--dmg` the
+    cask's build stays ad hoc and sends nothing, for a quick try here.
   - **Linux's `.deb` and `.rpm`.** Three ways: tell me and link to it (the table above); or
     Tauri's own install, which asks for an administrator's password (the plugin's 2.10, to check
     first); or an apt and a dnf repository with a signing key, VS Code's way, together with the
@@ -3696,8 +3701,8 @@ puts right the docs it makes untrue, and stops for my review.
 Windows' Credential Manager, Linux's Secret Service), which comes first (said 2026-12-09); a
 backup of the data folder, since PGlite's `fsync` is off and drafts can't be read again from a
 tool; a duplicate scan on PGlite with an embeddings server; whether the night's sync catches up
-when the app wasn't open; and release builds: signed and notarized for the Mac, signed for
-Windows, in the stores (Homebrew, the Mac App Store, Scoop, the Microsoft Store). sluis's
+when the app wasn't open; and release builds: signed for Windows (the Mac's are signed and
+notarized since 2026-12-28), in the stores (Homebrew, the Mac App Store, Scoop, the Microsoft Store). sluis's
 license (Apache-2.0) and the repository going public moved into step 9e. In the cluster's repository, and mine: sluis's application, its database, its Vault
 paths, its sign-in application and its old address, switched off once
 I've moved to the app.
@@ -7564,7 +7569,7 @@ For M27's updates (step 9), answered on 2026-12-09 in a questionnaire; the step 
 under its question: the code goes public under Apache-2.0, in a new repository that starts from
 one commit with no history, the old one deleted by me and its history kept in a bundle, and
 the releases are the new repository's; the Mac's cask updates itself, signed
-ad hoc for now; Linux's `.deb` and `.rpm` update from an apt and a dnf repository of sluis's own;
+ad hoc until 2026-12-28 and with a Developer ID since; Linux's `.deb` and `.rpm` update from an apt and a dnf repository of sluis's own;
 updates are automatic by default. The same day: the keychain comes first after M27, and I'll
 connect a Jira site for M19 and M20.
 

@@ -7,8 +7,9 @@
  *   node scripts/release.mjs draft vX.Y.Z <folder>   in release.yml: Windows' and Linux's files from
  *                                                      <folder> into the tag's draft release, made
  *                                                      if it isn't there, with CHANGELOG.md's entry
- *   pnpm release mac vX.Y.Z                           on the Mac, after `pnpm desktop:app cask`: the
- *                                                      Mac's update into the draft, then the manifest
+ *   pnpm release mac vX.Y.Z                           on the Mac, after `pnpm desktop:app cask --dmg`:
+ *                                                      the Mac's update and its disk image into the
+ *                                                      draft, then the manifest
  *   pnpm release manifest vX.Y.Z [--without-mac]      the manifest alone, from what the draft has
  *
  * Publishing the draft stays mine, on GitHub. Every copy reads the latest published release's
@@ -125,23 +126,32 @@ function draft(tag, folder) {
     tag,
     files.map((name) => path.join(folder, name)),
   );
-  console.log(`\nThe draft ${tag} has Windows' and Linux's files. On the Mac: pnpm desktop:app cask, then pnpm release mac ${tag}.`);
+  console.log(`\nThe draft ${tag} has Windows' and Linux's files. On the Mac: pnpm desktop:app cask --dmg, then pnpm release mac ${tag}.`);
 }
 
 function mac(tag) {
   const version = versionOf(tag);
   const built = path.join(repo, "apps/desktop/shell/src-tauri/target/release/bundle/macos/sluis.app.tar.gz");
-  if (!existsSync(built) || !existsSync(`${built}.sig`)) fail(`There's no ${path.relative(repo, built)} with its signature. Build the cask's shape first: pnpm desktop:app cask.`);
+  if (!existsSync(built) || !existsSync(`${built}.sig`)) fail(`There's no ${path.relative(repo, built)} with its signature. Build the cask's shape first: pnpm desktop:app cask --dmg.`);
   // The archive's name says nothing of its version; the app inside it has to be this one.
   const inside = execFileSync("tar", ["-xzOf", built, "sluis.app/Contents/Info.plist"], { encoding: "utf8" });
   const shown = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(inside)?.[1];
-  if (shown !== version) fail(`The Mac's update that's built is sluis ${shown ?? "of an unknown version"}, not ${version}. Build it again from ${tag}: pnpm desktop:app cask.`);
+  if (shown !== version) fail(`The Mac's update that's built is sluis ${shown ?? "of an unknown version"}, not ${version}. Build it again from ${tag}: pnpm desktop:app cask --dmg.`);
+  // Every Mac build takes away an earlier one's disk image, so one that's here means the update is
+  // from the same build: signed with the Developer ID and notarized.
+  const image = path.join(repo, `apps/desktop/shell/src-tauri/target/release/bundle/dmg/sluis_${version}_aarch64.dmg`);
+  if (!existsSync(image)) fail(`There's no ${path.relative(repo, image)}: the last build was for this Mac only. Build it for others: pnpm desktop:app cask --dmg (README step 15).`);
+  try {
+    execFileSync("xcrun", ["stapler", "validate", image], { encoding: "utf8", stdio: "pipe" });
+  } catch (error) {
+    fail(`${path.relative(repo, image)} doesn't have Apple's ticket, so other Macs would refuse it:\n${`${error.stdout ?? ""}${error.stderr ?? ""}`.trim()}\nBuild it again: pnpm desktop:app cask --dmg.`);
+  }
   const scratch = mkdtempSync(path.join(tmpdir(), "sluis-release-"));
   try {
     const name = path.join(scratch, `sluis_${version}${SYSTEMS[0].ending}`);
     copyFileSync(built, name);
     copyFileSync(`${built}.sig`, `${name}.sig`);
-    upload(tag, [name, `${name}.sig`]);
+    upload(tag, [name, `${name}.sig`, image]);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

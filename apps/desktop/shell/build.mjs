@@ -16,6 +16,9 @@
  *
  *   pnpm desktop:app          on a Mac: the Mac App Store's shape, sandboxed
  *   pnpm desktop:app cask     on a Mac: a Homebrew cask's shape, the hardened runtime, not sandboxed
+ *   pnpm desktop:app cask --dmg  the same for other people's Macs, which a release needs: signed
+ *                             with a Developer ID, notarized by Apple, and in a disk image too
+ *                             (disk-image.mjs)
  *   pnpm desktop:app windows  on Linux (or a Mac with the same tools): Windows' installer, by
  *                             cross-compiling with cargo-xwin, as CI does on the ARC runners
  *   pnpm desktop:app linux    on Linux, x86_64: a .deb, an .rpm and an AppImage, as CI does on
@@ -27,9 +30,10 @@
  *   version's tag finds Rust's compiled dependencies in Actions' cache.
  *
  * A Mac's signature is ad hoc, which runs on that Mac only, unless SIGN_IDENTITY names a
- * certificate; Windows' installer and Linux's packages aren't signed. Every shape needs Rust and
- * Tauri's command line at the version below: README step 15 says how to get them, and which
- * other tools Windows and Linux need. Nothing here is uploaded, notarized or published.
+ * certificate or --dmg finds the Developer ID in the Keychain; Windows' installer and Linux's
+ * packages aren't signed. Every shape needs Rust and Tauri's command line at the version below:
+ * README step 15 says how to get them, and which other tools Windows and Linux need. Only --dmg
+ * sends anything anywhere, the app and its disk image to Apple to notarize; nothing is published.
  *
  * The shapes that update themselves carry Tauri's updater (the shell's `updater` feature) and
  * need the update key (README step 16): its public half in tauri.conf.json, which the app checks
@@ -45,6 +49,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { arch, homedir, platform, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { developerId, diskImage, notarizedApp } from "./disk-image.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../../..");
@@ -209,7 +214,9 @@ const windows = shape === "windows";
 const linux = shape === "linux";
 const options = process.argv.slice(3);
 const compileOnly = options.includes("--compile-only");
-if (options.some((option) => option !== "--compile-only")) fail(`"${options.join(" ")}" isn't something this takes. After the shape, only --compile-only.`);
+const dmg = options.includes("--dmg");
+if (options.some((option) => option !== "--compile-only" && option !== "--dmg")) fail(`"${options.join(" ")}" isn't something this takes. After the shape, only --compile-only or --dmg.`);
+if (dmg && shape !== "cask") fail("--dmg is for the Mac's app outside the App Store: pnpm desktop:app cask --dmg.");
 if (compileOnly && !windows && !linux) fail("--compile-only is for Windows' and Linux's builds, which CI keeps compiled on main: pnpm desktop:app windows --compile-only, or linux.");
 if (windows) {
   if (platform() === "win32") fail("Windows' installer is built on Linux here (or on a Mac), by cross-compiling: building on Windows itself isn't set up. Use the CI job, or a Linux machine (README step 15).");
@@ -299,6 +306,9 @@ if (updates && !compileOnly) {
     );
   }
 }
+/** The certificate the Mac's app is signed with; none is an ad hoc signature. */
+const identity = dmg ? developerId(withoutKey, fail) : process.env.SIGN_IDENTITY;
+
 step("The web build and the backend");
 run("pnpm", ["--filter", "@planner/web", "build"], { cwd: repo, env: withoutKey });
 run("pnpm", ["--filter", "@planner/desktop", "build"], { cwd: repo, env: withoutKey });
@@ -392,19 +402,33 @@ if (compileOnly) {
       "They aren't signed for a package manager. Nothing here has tried them on a Linux desktop.",
   );
 } else {
+  // An earlier build's disk image goes: one that's there is this build's, which `pnpm release mac` counts on.
+  const images = path.join(tauri, "target/release/bundle/dmg");
+  rmSync(images, { recursive: true, force: true });
   // The cask's update is made after sign.sh (macUpdate), so Tauri isn't asked for one.
   run("cargo", ["tauri", "build", "--bundles", "app", ...features], { cwd: tauri });
   const app = path.join(tauri, "target/release/bundle/macos", `${productName}.app`);
   if (!existsSync(app)) fail(`Tauri finished, but there's no app at ${app}. Its output above says what it built.`);
 
   step(`Signing it for the ${shape}`);
-  run(path.join(here, "sign.sh"), [shape, app], { env: withoutKey });
+  run(path.join(here, "sign.sh"), [shape, app], { env: identity ? { ...withoutKey, SIGN_IDENTITY: identity } : withoutKey });
+
+  if (dmg) {
+    // Before the update is made, so that carries Apple's ticket too.
+    step("Apple's notarizing, the app");
+    notarizedApp(app, withoutKey, fail);
+  }
 
   if (updates) {
     step("The update, from the app as signed");
     console.log(`Made: ${macUpdate(app, version)}, with its signature (.sig)`);
   }
 
+  if (dmg) {
+    step("The disk image, and Apple's notarizing of it");
+    console.log(`Made: ${diskImage({ app, folder: images, name: productName, version, id: config.identifier, identity, env: withoutKey, fail })}`);
+  }
+
   console.log(`\nBuilt: ${app}\nOpen it with:\n  open "${app}"`);
-  if (!process.env.SIGN_IDENTITY) console.log("Its signature is ad hoc: it runs on this Mac only. Set SIGN_IDENTITY to a certificate's name to sign it for others.");
+  if (!identity) console.log(`Its signature is ad hoc: it runs on this Mac only.${shape === "cask" ? " For other Macs: pnpm desktop:app cask --dmg." : " Set SIGN_IDENTITY to a certificate's name to sign it for others."}`);
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "includeEntryExports": true,
-  "ignoreBinaries": ["dpkg-query"],
+  "ignoreBinaries": ["dpkg-query", "hdiutil", "spctl"],
   "ignoreIssues": {
     "apps/web/src/components/ui/**": ["exports", "types"],
     "apps/web/src/lib/highlighter.tsx": ["exports"],

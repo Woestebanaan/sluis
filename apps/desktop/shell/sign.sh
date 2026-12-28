@@ -10,7 +10,7 @@
 #                                         on both, and Node with allow-jit, which it needs there.
 #
 # SIGN_IDENTITY names the certificate; without it the signature is ad hoc ("-"), which runs on
-# this Mac only.
+# this Mac only. `pnpm desktop:app cask --dmg` sets it to the Developer ID in the Keychain.
 set -euo pipefail
 
 shape="${1:-}"
@@ -21,6 +21,9 @@ if [[ "$shape" != "store" && "$shape" != "cask" ]] || [[ ! -d "$app" ]]; then
 fi
 here="$(cd "$(dirname "$0")" && pwd)/src-tauri"
 identity="${SIGN_IDENTITY:--}"
+# Notarizing asks for Apple's own timestamp in each signature; an ad hoc one can't have it.
+timestamp="--timestamp"
+if [[ "$identity" == "-" ]]; then timestamp="--timestamp=none"; fi
 id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")"
 node="$app/Contents/MacOS/sluis-node"
 if [[ ! -x "$node" ]]; then
@@ -30,11 +33,11 @@ fi
 
 # Inside out: the app's signature covers Node's, so Node is signed first.
 if [[ "$shape" == "store" ]]; then
-  codesign --force --sign "$identity" --identifier "$id.node" --entitlements "$here/Node.entitlements" "$node"
-  codesign --force --sign "$identity" --entitlements "$here/Entitlements.plist" "$app"
+  codesign --force --sign "$identity" "$timestamp" --identifier "$id.node" --entitlements "$here/Node.entitlements" "$node"
+  codesign --force --sign "$identity" "$timestamp" --entitlements "$here/Entitlements.plist" "$app"
 else
-  codesign --force --sign "$identity" --options runtime --identifier "$id.node" --entitlements "$here/Node-jit.entitlements" "$node"
-  codesign --force --sign "$identity" --options runtime "$app"
+  codesign --force --sign "$identity" "$timestamp" --options runtime --identifier "$id.node" --entitlements "$here/Node-jit.entitlements" "$node"
+  codesign --force --sign "$identity" "$timestamp" --options runtime "$app"
 fi
 
 codesign --verify --strict --verbose=2 "$app"
