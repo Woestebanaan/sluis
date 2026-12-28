@@ -126,7 +126,9 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.connections,
     icon: Plug,
     title: "Connections",
-    description: "Where sluis reads your work. A token is kept in Secrets: its row here says which secret it is, and takes the token.",
+    description: "Where sluis reads your work.",
+    // The page has the list itself, so the menu doesn't repeat it.
+    parts: () => [],
     action: () => <AddConnectionButton />,
     content: () => <ConnectionSettings />,
   },

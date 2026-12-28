@@ -1,11 +1,13 @@
 /**
  * The connections on the settings page (PLAN.md milestones 24 and 28; GitHub: M34; by name:
- * M40): a box for each connection, with what it's shown as, where it is, which projects to
- * read, which secrets hold its tokens, and who I am in it. GitHub is github.com, so it has
- * Projects and no address. Every one is a setting, a row that saves by itself
- * (setting-row.tsx); a tool is connected once its address (or organization), the account's
- * email for Jira, and a project are set, and it's read once the secret its read token names
- * is saved.
+ * M40): a list of the ones that are configured, a row each with what it's shown as, its tool
+ * where the title doesn't say, where it is, its projects and how it's doing. A connection is
+ * configured once settings.jsonc has a line of it: a tool that has none isn't here, and Add
+ * connection, beside the section's title, is the way to one (add-connection.tsx).
+ *
+ * A row unfolds in place, as an MCP server's does: its settings, each a row that saves by itself
+ * (setting-row.tsx), and Remove connection. It's folded until I click it, or until the address
+ * names it or one of its settings, as a search result, a message and Add connection do.
  *
  * No token is here: a row names a secret, and the token itself goes in under Secrets, never to
  * be shown again. Setting a connection changes nothing in Jira, Azure DevOps or GitHub; it only
@@ -13,12 +15,12 @@
  * asking: the connection's and its part of the mapping, since field ids chosen for one site
  * are wrong for another. Its secrets stay saved.
  *
- * A box is one connection, under its name: each tool has one under the tool's own name until
- * the file has one of my own, which says its tool beside its title where the title doesn't.
  * One written outside the app waits for my yes. Several of a tool are read side by side
  * (PLAN.md M40); one of a site another connection is of already shows here as not read.
  */
 import {
+  connectedOf,
+  connectionNameOf,
   connectionNeeds,
   connectionsIn,
   placeOfConnection,
@@ -29,23 +31,26 @@ import {
   tokenSecretOf,
   TOOLS,
   unfinishedConnections,
+  type Connected,
   type ConnectionRef,
   type SecretView,
   type SettingList,
   type SettingsValues,
 } from "@planner/core";
-import { useState } from "react";
+import { useSearch } from "@tanstack/react-router";
+import { cn } from "cn";
+import { ChevronRight } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
 import { SecretsLink } from "@/components/setting-row";
-import { Note, SettingsPart } from "@/components/settings-part";
-import { Badge } from "@/components/ui/badge";
+import { Note } from "@/components/settings-part";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/format";
 import { useChangeSettings, useSecrets, useSettings } from "@/lib/queries";
 import { connectionSettings, everyLineOf, listOf, valuesOf } from "@/lib/setting-rows";
-import { nothingConnected } from "@/lib/tools-in-settings";
+import { partAnchor } from "@/lib/settings-sections";
 
 /** "Connected", "Read-only", or what's still missing, also when only a token was given. The secrets are left out of it until they're read. */
 function stateWords(ref: ConnectionRef, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
@@ -94,45 +99,82 @@ function notRead(connection: ConnectionRef, values: SettingsValues): { label: st
   return twice ? { label: "Not read", detail: twice.refusal, connected: false } : undefined;
 }
 
-function Connection({ connection, values, list, changed }: { connection: ConnectionRef; values: SettingsValues; list: SettingList; changed: (id: string) => boolean }) {
+/** Where a connection is, in the few words that tell one site from another. */
+function siteOf(one: Connected): string {
+  switch (one.tool) {
+    case "jira":
+      return one.baseUrl.replace(/^https?:\/\//, "");
+    case "azure-devops":
+      return `dev.azure.com/${one.org}`;
+    case "github":
+      return "github.com";
+  }
+}
+
+/** A row's second line: where it is and what's read there, or what it still needs before anything is. */
+function placeWords(ref: ConnectionRef, values: SettingsValues): string {
+  const one = connectedOf(values).find((connected) => connected.name === ref.name);
+  if (one) return `${siteOf(one)} · ${one.projects.join(", ")}`;
+  const needs = connectionNeeds(values, ref);
+  return needs.length > 0 ? `Still needs ${listWords(needs)}` : "";
+}
+
+function Connection({ connection, values, list, changed, named }: { connection: ConnectionRef; values: SettingsValues; list: SettingList; changed: (id: string) => boolean; named: boolean }) {
   const { tool, name, title } = connection;
   const ids = connectionSettings(name, list);
   const secrets = useSecrets().data?.secrets;
   const state = notRead(connection, values) ?? stateWords(connection, values, secrets);
+  const [open, setOpen] = useState(named);
+  // The address names it, or a setting of it: it unfolds, and stays as I leave it after that.
+  useEffect(() => {
+    if (named) setOpen(true);
+  }, [named]);
   const [confirming, setConfirming] = useState(false);
   const remove = useChangeSettings();
   // What goes with the connection: its own settings, and its part of the mapping.
   const all = everyLineOf(name, list);
   // Something to take out: a line of the file that's this connection's.
   const removable = all.some(changed);
-  // Which tool it's of, where its title doesn't say.
-  const of = title === SOURCE_LABELS[tool] ? null : <Badge variant="outline">{SOURCE_LABELS[tool]}</Badge>;
+  const panel = useId();
 
   return (
-    <SettingsPart
-      section="connections"
-      part={name}
-      title={title}
-      badge={
-        <>
-          {of}
-          <Badge variant={state.connected ? "secondary" : "outline"}>{state.label}</Badge>
-        </>
-      }
-      detail={state.detail}
-    >
-      {ids.map((id) => (
-        <Setting key={id} id={id} />
-      ))}
+    <li id={partAnchor("connections", name)} aria-label={title} className="border-b last:border-b-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panel}
+        className={cn("flex w-full items-center gap-2 py-2.5 pr-4 pl-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset", open && "bg-muted/50")}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-baseline gap-2">
+            <span className="truncate text-sm font-medium">{title}</span>
+            {/* Which tool it's of, where its title doesn't say. */}
+            {title !== SOURCE_LABELS[tool] && <span className="shrink-0 text-xs text-muted-foreground">{SOURCE_LABELS[tool]}</span>}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">{placeWords(connection, values)}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 text-sm">
+          <span aria-hidden className={cn("size-2 rounded-full", state.connected ? "bg-emerald-500" : "bg-amber-500")} />
+          {state.label}
+        </span>
+      </button>
+      {open && (
+        <div id={panel} className="flex flex-col gap-4 border-t py-4 pr-4 pl-4">
+          <p className="pl-4 text-sm text-muted-foreground">{state.detail}</p>
+          {ids.map((id) => (
+            <Setting key={id} id={id} />
+          ))}
       {removable && !confirming && (
-        <div>
+        <div className="pl-1">
           <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirming(true)}>
             Remove connection
           </Button>
         </div>
       )}
       {removable && confirming && (
-        <div role="group" aria-label="Remove this connection?" className="flex flex-col gap-2 text-sm">
+        <div role="group" aria-label="Remove this connection?" className="flex flex-col gap-2 pl-4 text-sm">
           <p>
             Remove {title}? Its settings and its mapping go back to how they were at the start, and what was read from it stays until the next full sync. Its tokens stay saved: take those away
             under <SecretsLink>Secrets</SecretsLink>.
@@ -147,12 +189,15 @@ function Connection({ connection, values, list, changed }: { connection: Connect
           </div>
         </div>
       )}
-      <Problem text={remove.isError ? errorMessage(remove.error) : null} />
-    </SettingsPart>
+          <Problem text={remove.isError ? errorMessage(remove.error) : null} />
+        </div>
+      )}
+    </li>
   );
 }
 
 export function ConnectionSettings() {
+  const search = useSearch({ from: "/_site/settings" });
   const settings = useSettings();
   const view = settings.data;
   if (!view) {
@@ -162,13 +207,21 @@ export function ConnectionSettings() {
   const values = valuesOf(view);
   const list = listOf(view);
   const changed = (id: string) => view.from[id] === "file";
+  // The configured ones: settings.jsonc has a line of it, also one that waits for my yes. The api gives a tool that has none one with nothing set, to fill in.
+  const configured = view.connections.filter((connection) => everyLineOf(connection.name, list).some((id) => changed(id) || Object.hasOwn(view.held, id)));
+  const names = (name: string) => search.part === name || (search.setting?.startsWith("connections.") === true && connectionNameOf(search.setting) === name);
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       {view.sampleData && <Note>This sluis runs on sample data, so nothing here is read from or sent to a real tool. Connections you set are kept, and used once it runs on your own.</Note>}
-      {!view.sampleData && nothingConnected(values) && <Note>Nothing is connected yet. Connect Jira, Azure DevOps, GitHub or several of them, and the first read starts by itself.</Note>}
-      {view.connections.map((connection) => (
-        <Connection key={connection.name} connection={connection} values={values} list={list} changed={changed} />
-      ))}
+      {configured.length === 0 ? (
+        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No connections yet. Add one to see its work here.</p>
+      ) : (
+        <ul aria-label="Your connections" className="overflow-hidden rounded-lg border">
+          {configured.map((connection) => (
+            <Connection key={connection.name} connection={connection} values={values} list={list} changed={changed} named={names(connection.name)} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
