@@ -24,6 +24,7 @@ import {
   settingsFor,
   settingsJsonSchema,
   SYNC_EVERY_MINUTES,
+  type ConnectionRef,
   type DayCount,
   type SecretUse,
   type Setting,
@@ -367,6 +368,23 @@ export function fileProblems(view: SettingsView): { line?: number; message: stri
 
 /** A connection's own settings, by its name: its rows under Connections. */
 export const connectionSettings = (name: string, list: SettingList): SettingId[] => rowsOf(list).filter((id) => settingSection(id) === "connections" && connectionNameOf(id) === name);
+
+/**
+ * The connections I set up: the ones settings.jsonc has a line of, also one that waits for my
+ * yes. The api gives a tool that has none one under its own name with nothing set, so its
+ * settings are there to fill in; that one isn't a connection of mine until it has a line.
+ */
+export const configuredConnections = (view: SettingsView): ConnectionRef[] =>
+  view.connections.filter((connection) => {
+    const own = (id: string) => settingSection(id) === "connections" && connectionNameOf(id) === connection.name;
+    return Object.entries(view.from).some(([id, from]) => from === "file" && own(id)) || Object.keys(view.held).some(own);
+  });
+
+/** Whether a setting is of a connection I haven't set up: it has no row on the page, so nothing leads to it. */
+export function isOfNoConnection(id: string, view: SettingsView | undefined): boolean {
+  const name = connectionNameOf(id);
+  return name !== undefined && view !== undefined && !configuredConnections(view).some((one) => one.name === name);
+}
 
 /** A connection's part of the mapping: its rows under Mapping. */
 export const mappingSettings = (name: string, list: SettingList): SettingId[] => rowsOf(list).filter((id) => settingSection(id) === "mapping" && connectionNameOf(id) === name);

@@ -203,11 +203,19 @@ sluis makes lists every setting with what it does and its default, each as a com
 [docs/settings.new.jsonc](docs/settings.new.jsonc) is what a new one looks like. Only the lines without `//` are set.
 No token is ever in that file: a token's setting holds the name of its secret, such as `${secret:jira.read}`.
 
-Each tool has a connection under its own name: `jira`, `azureDevOps`, `github`. A connection can go by a name of
-your own, and a tool can have several, each to another site, organization or account: **Add connection**, beside the Connections title, asks which tool, the name and what it's shown
-as, and then shows its box to fill in. The name is lower-case letters, digits and hyphens, such as `work` or
-`client-acme`, and stays as you give it; what it's **shown as** can change. Its tokens are the secrets `work.read`
-and `work.write`. You can also write one in the file: `"connections": { "work": { "tool": "jira", "title": "Work", … } }`.
+**Connections**, which is first, lists the connections you set up, each with where it is, its projects and how it's
+doing. Select one to unfold its settings. The list's last row, **New connection**, adds one: pick its tool there, and
+its settings unfold to fill in:
+
+- **Azure DevOps:** the organization and the projects.
+- **GitHub:** the Projects, each by its owner and number or its address (step 21).
+- **Jira:** the address, the account's email and the projects.
+
+A tool can have several connections, each to another site, organization or account. What one is **shown as** is its
+first setting. Its name in the file is made for it and stays: the first of a tool has the tool's own, `jira`,
+`azureDevOps` or `github`, and the next ones a number, such as `jira-2`, with the secrets `jira-2.read` and
+`jira-2.write`. For a name of your own, write the connection in the file:
+`"connections": { "work": { "tool": "jira", "title": "Work", … } }`. The name is lower-case letters, digits and hyphens.
 Its `"tool"` line says which tool it's of. Because that line decides where a token is sent, sluis asks before it
 uses a connection you wrote in the file, at the top of Settings. Every connection is read, each with its own
 tokens and mapping, and an item is changed with the write token of the connection it was read from. One site or
@@ -220,12 +228,6 @@ A text that isn't secret can have a name too. **Variables** lists what sluis kno
 Any setting can name one, as `${variable:machine.clusterAddress}`; **Copy** beside it copies that text. The setting
 follows when the variable changes. Yours are kept in `variables.jsonc`, beside `settings.jsonc`.
 
-**Connections**, which is first, has one part per tool. Not using all of the tools? Leave the others'
-parts as they are.
-
-- **Azure DevOps:** the organization and the projects.
-- **GitHub:** the Projects, each by its owner and number or its address (step 21).
-- **Jira:** the address, the account's email and the projects.
 - **The tokens** aren't settings: sluis keeps them in **Secrets**, each under a name (`jira.read`, `jira.write`,
   `azure-devops.read`, `azure-devops.write`, `github.read` and `github.write` to start with). A connection's read token and write token rows are a
   frame marked **Kept in Secrets**, which shows the secret's name and whether a token is saved under it. Select
@@ -479,7 +481,7 @@ never destroys an item for good.
 
 **c. Paste them into Settings**, as the start of this step says: at the tool's **write token** row, or under
 **Settings**, **Secrets**, with **Add** beside `jira.write` or `azure-devops.write`. This works the same in
-`pnpm dev` and in the app, and needs no restart: the writers follow at once. Under **Connections** the block's badge changes from
+`pnpm dev` and in the app, and needs no restart: the writers follow at once. Under **Connections** its entry changes from
 Read-only to Connected.
 
 Without a tool's write token, editing an item of that tool says so, and everything else keeps working.
@@ -1197,10 +1199,10 @@ This is on the branch `github`, and not in a release.
    ([GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)),
    and hasn't been tried on an organization's, so use a classic one for now. An organization can refuse classic
    tokens, and then GitHub answers 403.
-2. **Name the Project.** In sluis: **Settings**, **Connections**, **GitHub**. Under **GitHub Projects**, paste
+2. **Name the Project.** In sluis: **Settings**, **Connections**, at **New connection**, select **GitHub**. Under **GitHub Projects**, paste
    the Project's address from your browser, or type its owner and number, such as `acme/1`. Several go in
    with commas between them. The address is kept as the owner and number.
-3. **Save the token.** In the same box, at **GitHub: read token**, select **Add the token**, paste it, give
+3. **Save the token.** In the same entry, at **GitHub: read token**, select **Add the token**, paste it, give
    the day it runs out if you want a warning before then, and select **Save in Secrets**. It's kept
    encrypted, never shown again, and never written in `settings.jsonc`.
 4. **The first read starts by itself.** The box says **Read-only** with the Project's name, and the top bar

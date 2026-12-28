@@ -56,7 +56,7 @@ import { useFocusId, useSelectItem } from "@/lib/details";
 import { errorMessage } from "@/lib/format";
 import { api } from "@/lib/api";
 import { useAiOn, useConnections, useMemories, useMeta, useSettings, useSettingsList, useTerminalsOn } from "@/lib/queries";
-import { isRow, settingOfId } from "@/lib/setting-rows";
+import { isOfNoConnection, isRow, settingOfId } from "@/lib/setting-rows";
 import { useShortcut, useShortcuts } from "@/lib/shortcuts";
 import { startSync, useSyncing } from "@/lib/sync-now";
 import { canLook, useUpdates } from "@/lib/updates";
@@ -98,7 +98,8 @@ export function CommandMenu() {
   const updates = useUpdates();
   const report = updates?.report;
   // Whether this sluis can hand a file to the computer's editor: the desktop app can.
-  const canOpenFile = useSettings().data?.canOpen ?? false;
+  const settingsView = useSettings().data;
+  const canOpenFile = settingsView?.canOpen ?? false;
   // The settings there are follow from the connections there are, and a connection's part is called what it is.
   const connections = useConnections();
   const settingsList = useSettingsList();
@@ -320,7 +321,7 @@ export function CommandMenu() {
   const results = search.items;
   // From two letters on, as the items are.
   // What's for a model isn't found while AI is off.
-  const settings = words.length >= 2 ? (searchSettings(settingsList, words) as SettingId[]).filter((id) => isRow(id) && (ai || !isAiOnlySetting(id))).slice(0, SETTING_RESULTS) : [];
+  const settings = words.length >= 2 ? (searchSettings(settingsList, words) as SettingId[]).filter((id) => isRow(id) && !isOfNoConnection(id, settingsView) && (ai || !isAiOnlySetting(id))).slice(0, SETTING_RESULTS) : [];
 
   return (
     <>

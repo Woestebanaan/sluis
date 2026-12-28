@@ -175,7 +175,7 @@ export function registerSettingsRoutes(app: Hono, deps: SettingsRouteDeps): void
       if (items === 0) continue;
       refused[id] =
         `sluis holds ${items} work items read from the organization "${was}". Azure DevOps numbers work items per organization, so those of "${after}" would take their place. ` +
-        `To read "${after}" as well, add a connection for it, with Add connection. To switch this one, reset the work items first, in Settings, under About.`;
+        `To read "${after}" as well, add a connection for it, in Settings, under Connections. To switch this one, reset the work items first, in Settings, under About.`;
     }
     return refused;
   };

@@ -34,8 +34,9 @@
  * that decide where a token is sent, what a change of mine writes, or what the agent may save without asking, which aren't used until I
  * say so here; and what's wrong in the file, each with its line.
  *
- * - Connections: Jira, Azure DevOps and GitHub with their projects, and which secrets hold their tokens
- *   (connection-settings.tsx).
+ * - Connections: a list of the ones I set up, each unfolding to its settings: where it is, its
+ *   projects, and which secrets hold its tokens; and, last in it, New connection, which adds one
+ *   (connection-settings.tsx, add-connection.tsx).
  * - Mapping: which of each tool's fields mean what, and which boards are read
  *   (mapping-settings.tsx). The worker finds most of it; this is where it's changed.
  * - AI: whether it's on (off until I turn it on, and then with a chat model), the chat and
@@ -69,7 +70,6 @@ import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AddConnectionButton } from "@/components/add-connection";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
 import { Problem } from "@/components/item-actions";
@@ -93,7 +93,7 @@ import { Toggle } from "@/components/ui/toggle";
 import { dateTime, errorMessage } from "@/lib/format";
 import { useAiOn, useConnections, useRenameSettingLines, useSecrets, useSettings, useSettingsList } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
-import { changedBySection, changedCount, fileProblems, isRow, listOf, settingOfId, valuesOf } from "@/lib/setting-rows";
+import { changedBySection, changedCount, fileProblems, isOfNoConnection, isRow, listOf, settingOfId, valuesOf } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, partsOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
 
 /** A part of a section: a heading in it that the menu lists under the section. A tool's settings, a model's, the skills. */
@@ -129,7 +129,6 @@ const SECTIONS: Record<SettingsSection, Section> = {
     description: "Where sluis reads your work.",
     // The page has the list itself, so the menu doesn't repeat it.
     parts: () => [],
-    action: () => <AddConnectionButton />,
     content: () => <ConnectionSettings />,
   },
   mapping: {
@@ -695,8 +694,9 @@ function SearchResults({ query, onOpen }: { query: string; onOpen: () => void })
   const ai = useAiOn();
   const sections = SETTINGS_SECTIONS.filter((key) => matchesSearch(`${SECTIONS[key].label} ${SECTIONS[key].title} ${SECTIONS[key].description ?? ""} ${SECTIONS[key].words ?? ""} ${ai ? (SECTIONS[key].aiWords ?? "") : ""}`, query));
   const list = useSettingsList();
-  // Only what shows as a row; and what's for a model isn't found while AI is off (hard rule 10).
-  const settings = (searchSettings(list, query) as SettingId[]).filter((id) => isRow(id) && (ai || !isAiOnlySetting(id)));
+  const view = useSettings().data;
+  // Only what shows as a row, so nothing of a tool without a connection; and what's for a model isn't found while AI is off (hard rule 10).
+  const settings = (searchSettings(list, query) as SettingId[]).filter((id) => isRow(id) && !isOfNoConnection(id, view) && (ai || !isAiOnlySetting(id)));
   const count = sections.length + settings.length;
   // The section before the setting in the address, whichever was there before; an item that's open stays open.
   const to =

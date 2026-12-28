@@ -2,12 +2,14 @@
  * The connections on the settings page (PLAN.md milestones 24 and 28; GitHub: M34; by name:
  * M40): a list of the ones that are configured, a row each with what it's shown as, its tool
  * where the title doesn't say, where it is, its projects and how it's doing. A connection is
- * configured once settings.jsonc has a line of it: a tool that has none isn't here, and Add
- * connection, beside the section's title, is the way to one (add-connection.tsx).
+ * configured once settings.jsonc has a line of it: a tool that has none isn't here. The list's
+ * last row is always New connection, which makes one of the tool I pick (add-connection.tsx).
+ * What it made is above it, unfolded, while the list shows, and takes its place among the
+ * others the next time.
  *
  * A row unfolds in place, as an MCP server's does: its settings, each a row that saves by itself
  * (setting-row.tsx), and Remove connection. It's folded until I click it, or until the address
- * names it or one of its settings, as a search result, a message and Add connection do.
+ * names it or one of its settings, as a search result and a message do.
  *
  * No token is here: a row names a secret, and the token itself goes in under Secrets, never to
  * be shown again. Setting a connection changes nothing in Jira, Azure DevOps or GitHub; it only
@@ -40,7 +42,8 @@ import {
 import { useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { NewConnectionRow } from "@/components/add-connection";
 import { Problem } from "@/components/item-actions";
 import { Setting } from "@/components/setting";
 import { SecretsLink } from "@/components/setting-row";
@@ -49,8 +52,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/format";
 import { useChangeSettings, useSecrets, useSettings } from "@/lib/queries";
-import { connectionSettings, everyLineOf, listOf, valuesOf } from "@/lib/setting-rows";
-import { partAnchor } from "@/lib/settings-sections";
+import { configuredConnections, connectionSettings, everyLineOf, listOf, valuesOf } from "@/lib/setting-rows";
+import { ANCHOR, partAnchor } from "@/lib/settings-sections";
 
 /** "Connected", "Read-only", or what's still missing, also when only a token was given. The secrets are left out of it until they're read. */
 function stateWords(ref: ConnectionRef, values: SettingsValues, secrets: SecretView[] | undefined): { label: string; detail: string; connected: boolean } {
@@ -119,16 +122,21 @@ function placeWords(ref: ConnectionRef, values: SettingsValues): string {
   return needs.length > 0 ? `Still needs ${listWords(needs)}` : "";
 }
 
-function Connection({ connection, values, list, changed, named }: { connection: ConnectionRef; values: SettingsValues; list: SettingList; changed: (id: string) => boolean; named: boolean }) {
+function Connection({ connection, values, list, changed, named, added }: { connection: ConnectionRef; values: SettingsValues; list: SettingList; changed: (id: string) => boolean; named: boolean; added: boolean }) {
   const { tool, name, title } = connection;
   const ids = connectionSettings(name, list);
   const secrets = useSecrets().data?.secrets;
   const state = notRead(connection, values) ?? stateWords(connection, values, secrets);
-  const [open, setOpen] = useState(named);
+  const [open, setOpen] = useState(named || added);
   // The address names it, or a setting of it: it unfolds, and stays as I leave it after that.
   useEffect(() => {
     if (named) setOpen(true);
   }, [named]);
+  // One I just added has the focus, which was on the tool I picked for it.
+  const head = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (added) head.current?.focus({ preventScroll: true });
+  }, [added]);
   const [confirming, setConfirming] = useState(false);
   const remove = useChangeSettings();
   // What goes with the connection: its own settings, and its part of the mapping.
@@ -138,66 +146,70 @@ function Connection({ connection, values, list, changed, named }: { connection: 
   const panel = useId();
 
   return (
-    <li id={partAnchor("connections", name)} aria-label={title} className="border-b last:border-b-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panel}
-        className={cn("flex w-full items-center gap-2 py-2.5 pr-4 pl-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset", open && "bg-muted/50")}
-        onClick={() => setOpen(!open)}
-      >
-        <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-baseline gap-2">
-            <span className="truncate text-sm font-medium">{title}</span>
-            {/* Which tool it's of, where its title doesn't say. */}
-            {title !== SOURCE_LABELS[tool] && <span className="shrink-0 text-xs text-muted-foreground">{SOURCE_LABELS[tool]}</span>}
+    <li className="border-b">
+      <section id={partAnchor("connections", name)} {...{ [ANCHOR]: "" }} aria-label={title}>
+        <button
+          ref={head}
+          type="button"
+          aria-expanded={open}
+          aria-controls={panel}
+          className={cn("flex w-full items-center gap-2 py-2.5 pr-4 pl-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset", open && "bg-muted/50")}
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex items-baseline gap-2">
+              <span className="truncate text-sm font-medium">{title}</span>
+              {/* Which tool it's of, where its title doesn't say. */}
+              {title !== SOURCE_LABELS[tool] && <span className="shrink-0 text-xs text-muted-foreground">{SOURCE_LABELS[tool]}</span>}
+            </span>
+            <span className="truncate text-xs text-muted-foreground">{placeWords(connection, values)}</span>
           </span>
-          <span className="truncate text-xs text-muted-foreground">{placeWords(connection, values)}</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5 text-sm">
-          <span aria-hidden className={cn("size-2 rounded-full", state.connected ? "bg-emerald-500" : "bg-amber-500")} />
-          {state.label}
-        </span>
-      </button>
-      {open && (
-        <div id={panel} className="flex flex-col gap-4 border-t py-4 pr-4 pl-4">
-          <p className="pl-4 text-sm text-muted-foreground">{state.detail}</p>
-          {ids.map((id) => (
-            <Setting key={id} id={id} />
-          ))}
-      {removable && !confirming && (
-        <div className="pl-1">
-          <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirming(true)}>
-            Remove connection
-          </Button>
-        </div>
-      )}
-      {removable && confirming && (
-        <div role="group" aria-label="Remove this connection?" className="flex flex-col gap-2 pl-4 text-sm">
-          <p>
-            Remove {title}? Its settings and its mapping go back to how they were at the start, and what was read from it stays until the next full sync. Its tokens stay saved: take those away
-            under <SecretsLink>Secrets</SecretsLink>.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate({ reset: all }, { onSuccess: () => setConfirming(false) })}>
-              {remove.isPending ? "Removing…" : "Remove"}
-            </Button>
-            <Button type="button" size="sm" variant="ghost" disabled={remove.isPending} onClick={() => setConfirming(false)}>
-              Keep
-            </Button>
+          <span className="flex shrink-0 items-center gap-1.5 text-sm">
+            <span aria-hidden className={cn("size-2 rounded-full", state.connected ? "bg-emerald-500" : "bg-amber-500")} />
+            {state.label}
+          </span>
+        </button>
+        {open && (
+          <div id={panel} className="flex flex-col gap-4 border-t py-4 pr-4 pl-4">
+            <p className="pl-4 text-sm text-muted-foreground">{state.detail}</p>
+            {ids.map((id) => (
+              <Setting key={id} id={id} />
+            ))}
+            {removable && !confirming && (
+              <div className="pl-1">
+                <Button type="button" size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setConfirming(true)}>
+                  Remove connection
+                </Button>
+              </div>
+            )}
+            {removable && confirming && (
+              <div role="group" aria-label="Remove this connection?" className="flex flex-col gap-2 pl-4 text-sm">
+                <p>
+                  Remove {title}? Its settings and its mapping go with it, and what was read from it stays until the next full sync. Its tokens stay saved: take those away
+                  under <SecretsLink>Secrets</SecretsLink>.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" size="sm" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate({ reset: all }, { onSuccess: () => setConfirming(false) })}>
+                    {remove.isPending ? "Removing…" : "Remove"}
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={remove.isPending} onClick={() => setConfirming(false)}>
+                    Keep
+                  </Button>
+                </div>
+              </div>
+            )}
+            <Problem text={remove.isError ? errorMessage(remove.error) : null} />
           </div>
-        </div>
-      )}
-          <Problem text={remove.isError ? errorMessage(remove.error) : null} />
-        </div>
-      )}
+        )}
+      </section>
     </li>
   );
 }
 
 export function ConnectionSettings() {
   const search = useSearch({ from: "/_site/settings" });
+  const [added, setAdded] = useState<readonly string[]>([]);
   const settings = useSettings();
   const view = settings.data;
   if (!view) {
@@ -207,21 +219,20 @@ export function ConnectionSettings() {
   const values = valuesOf(view);
   const list = listOf(view);
   const changed = (id: string) => view.from[id] === "file";
-  // The configured ones: settings.jsonc has a line of it, also one that waits for my yes. The api gives a tool that has none one with nothing set, to fill in.
-  const configured = view.connections.filter((connection) => everyLineOf(connection.name, list).some((id) => changed(id) || Object.hasOwn(view.held, id)));
+  const configured = configuredConnections(view);
+  // One I just added is last, right above the row I added it with, and doesn't jump to its place among the others.
+  const last = (name: string) => added.indexOf(name);
+  const shown = [...configured].sort((a, b) => last(a.name) - last(b.name));
   const names = (name: string) => search.part === name || (search.setting?.startsWith("connections.") === true && connectionNameOf(search.setting) === name);
   return (
     <div className="flex flex-col gap-4">
       {view.sampleData && <Note>This sluis runs on sample data, so nothing here is read from or sent to a real tool. Connections you set are kept, and used once it runs on your own.</Note>}
-      {configured.length === 0 ? (
-        <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No connections yet. Add one to see its work here.</p>
-      ) : (
-        <ul aria-label="Your connections" className="overflow-hidden rounded-lg border">
-          {configured.map((connection) => (
-            <Connection key={connection.name} connection={connection} values={values} list={list} changed={changed} named={names(connection.name)} />
-          ))}
-        </ul>
-      )}
+      <ul aria-label="Your connections" className="overflow-hidden rounded-lg border">
+        {shown.map((connection) => (
+          <Connection key={connection.name} connection={connection} values={values} list={list} changed={changed} named={names(connection.name)} added={added.includes(connection.name)} />
+        ))}
+        <NewConnectionRow onAdding={(name) => setAdded([...added.filter((one) => one !== name), name])} />
+      </ul>
     </div>
   );
 }

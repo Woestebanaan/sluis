@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, OWN_CONNECTIONS, SETTINGS_TO_START as SETTINGS, type SettingId, type SettingsView } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { briefOf, changedBySection, changedCount, CHOICE_LABELS, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, settingOf, textOf, valuesOf, valueWords, waitingSettings, whyAsked, everyLineOf, isRow, listOf, settingOfId } from "./setting-rows";
+import { briefOf, changedBySection, changedCount, CHOICE_LABELS, configuredConnections, connectionSettings, controlOf, fileProblems, jsonLineOf, titleParts, listOfText, mappingSettings, putBack, resetWords, settingOf, textOf, valuesOf, valueWords, waitingSettings, whyAsked, everyLineOf, isOfNoConnection, isRow, listOf, settingOfId } from "./setting-rows";
 
 
 /** Every setting of a new sluis: each tool's connection under its own name. */
@@ -256,6 +256,22 @@ describe("what the page lists", () => {
     expect(mappingSettings("github", SETTINGS)).toEqual(["mapping.github.kinds", "mapping.github.statuses"]);
     // None has another's, and every mapping setting is one tool's.
     expect([...mappingSettings("azureDevOps", SETTINGS), ...mappingSettings("github", SETTINGS), ...mappingSettings("jira", SETTINGS)]).toEqual(SETTING_IDS.filter((id) => id.startsWith("mapping.")));
+  });
+
+  it("knows the connections I set up from the ones a tool only has to fill in: by a line in the file, also one that waits", () => {
+    const set = (from: SettingsView["from"], held: SettingsView["held"] = {}) => configuredConnections(viewOf({ connections: [...OWN_CONNECTIONS], from, held })).map((one) => one.name);
+    expect(set({})).toEqual([]);
+    expect(set({ "connections.github.projects": "file", "connections.jira.me": "found", "connections.azureDevOps.readToken": "default" })).toEqual(["github"]);
+    // Just added: only the line that says its tool.
+    expect(set({ "connections.jira.tool": "file" })).toEqual(["jira"]);
+    expect(set({}, { "connections.azureDevOps.organization": "example" })).toEqual(["azureDevOps"]);
+    // A line of a mapping alone is no connection.
+    expect(set({ "mapping.jira.rankField": "file" })).toEqual([]);
+
+    // Nothing leads to a setting of one that isn't there: it has no row. A setting that's no connection's always has one.
+    const view = viewOf({ connections: [...OWN_CONNECTIONS], from: { "connections.github.projects": "file" } });
+    expect(["connections.github.readToken", "mapping.github.kinds", "planning.days", "connections.jira.readToken", "mapping.jira.rankField"].filter((id) => isOfNoConnection(id, view))).toEqual(["connections.jira.readToken", "mapping.jira.rankField"]);
+    expect(isOfNoConnection("connections.jira.readToken", undefined)).toBe(false);
   });
 
   it("has a connection under a name of my own with its tool's settings, called what the connection is (M40)", () => {

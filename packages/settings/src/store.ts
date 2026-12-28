@@ -496,6 +496,13 @@ export async function openSettingsStore(options: SettingsStoreOptions): Promise<
     for (const id of [...Object.keys(toSet), ...toRemove]) {
       for (const old of (isIn(list, id) ? list[id]?.was : undefined) ?? []) toRemove.add(old);
     }
+    // A connection stays until it's removed, which takes its `tool` line out too: one under its tool's own name whose last line goes
+    // otherwise, a field emptied to type something else, keeps that line, which says it's there. A line of its mapping alone is none.
+    for (const { name, tool } of now.written) {
+      const [own, id] = [connectionSettingId(name, ""), connectionSettingId(name, "tool")];
+      const [had, set] = [Object.keys(lines), Object.keys(toSet)].map((ids) => ids.filter((one) => one.startsWith(own)));
+      if (had?.length && !set?.length && had.every((one) => toRemove.has(one)) && !toRemove.has(id)) [toSet[id], yesTo[id]] = [tool, tool];
+    }
     // Nor does the file need the line of a setting there no longer is, which sluis wrote itself
     // and passes over now. One that's said as a problem stays, for me to see and take out.
     for (const [id, wrongWith] of Object.entries(GONE_SETTINGS)) {

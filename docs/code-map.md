@@ -748,14 +748,16 @@ in mind. Where the memories are kept, `memories.jsonc` in the data folder, is th
   Reading the layers with them: `readSettings` in `settings-values.ts`. The store
   keeps the list and the connections of the file it read (`state().list`,
   `state().connections`) and refuses a connection changing
-  tool; the page draws a box for each (`components/connection-settings.tsx`,
-  `mapping-settings.tsx`) with the rows its list has (`lib/setting-rows.ts`, `listOf`,
+  tool, and keeps one under its tool's own name whose last line is emptied. The page lists the
+  ones that are set up, each unfolding to its rows (`components/connection-settings.tsx`), and
+  has a part of Mapping for each (`mapping-settings.tsx`), with the rows its list has
+  (`lib/setting-rows.ts`, `listOf`, `configuredConnections`, `isOfNoConnection`,
   `connectionSettings`, `everyLineOf`).
-- **Add connection** (M40): `apps/web/src/components/add-connection.tsx`, beside
-  Connections' title, offering every tool; what a
-  name of my own may be and what's wrong with one, `isConnectionName` and
-  `newConnectionNameProblem` in `connection-settings.ts`, where `noSettingWords` says why a
-  line the api is sent is no setting's.
+- **Adding a connection** (M40): `apps/web/src/components/add-connection.tsx`: New connection,
+  the last row of Connections' list, with a button for each tool, and `useAddConnection`, which the start page's "Connect …" uses too. The name it gets,
+  `nameForConnection` in `connection-settings.ts`; there too what a name of my own may be
+  (`isConnectionName`), and `noSettingWords`, which says why a line the api is sent is no
+  setting's.
 - **The connections handed past the settings** (M40): `ToolAccess.connections` in
   `packages/core/src/settings.ts` (`Connected`, `ConnectionAccess`), made by `connectedOf`
   in `settings-values.ts` and given each one's own token by `readToolAccess` in

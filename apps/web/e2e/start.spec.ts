@@ -37,9 +37,13 @@ test.describe("the start page", () => {
     await expect(row(page, /^Connect /)).toHaveText([/Azure DevOps.*Organization/, /GitHub.*Project, token/, /Jira.*Address/]);
     await expect(goTo(page)).toHaveText([/Search or run a command$/]);
     await expect(page.getByRole("alert").filter({ hasText: "Nothing is connected yet" })).toHaveCount(0);
+    // One click makes the connection, as New connection does, and goes to its rows.
     await row(page, /^Connect GitHub/).click();
     await expect(page).toHaveURL(/\/settings\?part=github$/);
-    // On any other page the banner says it.
+    await expect(main(page).locator('[data-setting="connections.github.projects"]')).toBeInViewport();
+    expect(await lineOf(page, "connections.github.tool")).toBe("github");
+    // On any other page the banner says it: nothing is read until it has a Project.
+    await page.reload();
     await expect(page.getByRole("alert").filter({ hasText: "Nothing is connected yet" })).toBeVisible();
   });
 

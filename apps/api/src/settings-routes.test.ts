@@ -279,7 +279,7 @@ describe("PATCH /api/settings", () => {
     const response = await change({ set: { "connections.azureDevOps.organization": "other", "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } });
     expect(response.status).toBe(409);
     const { error, fields } = await refusal(response);
-    expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To read "other" as well, add a connection for it, with Add connection\. To switch this one, reset the work items first, in Settings, under About\. Nothing was saved\.$/);
+    expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To read "other" as well, add a connection for it, in Settings, under Connections\. To switch this one, reset the work items first, in Settings, under About\. Nothing was saved\.$/);
     expect(Object.keys(fields ?? {})).toEqual(["connections.azureDevOps.organization"]);
     expect(lines()).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] });
     // The same organization written another way is no other one, and its projects are mine to change.
@@ -346,7 +346,7 @@ describe("PATCH /api/settings", () => {
     expect(response.status).toBe(409);
     const { error, fields } = await refusal(response);
     expect(Object.keys(fields ?? {})).toEqual(["connections.ops.organization"]);
-    expect(error).toMatch(/^sluis holds 1 work items read from the organization "elsewhere"\..*To read "other" as well, add a connection for it, with Add connection\./);
+    expect(error).toMatch(/^sluis holds 1 work items read from the organization "elsewhere"\..*To read "other" as well, add a connection for it, in Settings, under Connections\./);
     expect(lines()["connections.ops.organization"]).toBe("elsewhere");
   });
 

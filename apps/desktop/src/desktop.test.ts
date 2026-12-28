@@ -316,10 +316,10 @@ describe("sluis as one process, connected to nothing yet", () => {
     expect(forJobs.connections.map((one) => one.token)).toEqual([undefined]);
     expect(forJobs.problems[0]).toMatch(/Azure DevOps's write token is saved, but this part of sluis has no key to open it/);
 
-    // The secret taken away again, and so is the writer; then the connection's lines.
+    // The secret taken away again, and so is the writer; then every line of the connection, the one that says its tool too, as Remove connection does.
     expect((await ask(desktop, "/api/secrets/azure-devops.write", { method: "DELETE" })).status).toBe(200);
     expect(await writable(desktop)).toEqual([]);
-    expect((await change(desktop, { reset: ["connections.azureDevOps.organization", "connections.azureDevOps.projects", "mapping.azureDevOps.storyPointsField"] })).status).toBe(200);
+    expect((await change(desktop, { reset: ["connections.azureDevOps.tool", "connections.azureDevOps.organization", "connections.azureDevOps.projects", "mapping.azureDevOps.storyPointsField"] })).status).toBe(200);
     expect(linesIn(folder)).toEqual({});
   });
 

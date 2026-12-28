@@ -47,15 +47,20 @@ export const isConnectionName = (name: string): boolean => toolNamed(name) !== u
 const CONNECTION_NAME_WORDS = "A connection's name is lower-case letters, digits and hyphens, starting with a letter, 40 at most, and no tool's name: work, client-acme.";
 
 /**
- * What's wrong with a name for a connection I add, in words, or nothing: the rule above, a
- * tool's own name, which is that tool's connection already, and a name another connection has.
+ * The name a connection added in the window gets, which isn't asked for (2026-12-28: "just
+ * creates an extra entry"): the tool's own while no connection has it (`jira`), and after that
+ * the tool with a number (`jira-2`). What it's called in the app is its title, which can change.
+ * A number whose secrets are still saved is passed over: a connection that was removed keeps
+ * its tokens under its name, and they'd go to whatever site the new one is given. Under a tool's
+ * own name they're used again, as they always were, and its row says that a token is saved.
  */
-export function newConnectionNameProblem(name: string, connections: readonly Pick<ConnectionRef, "name">[]): string | undefined {
-  if (name === "") return "Give the connection a name, such as work.";
-  if (isToolsWord(name)) return `${name} is a tool's own name. Give this connection a name of your own, such as work.`;
-  if (!NAME_OF_MY_OWN.test(name)) return CONNECTION_NAME_WORDS;
-  if (connections.some((one) => one.name === name)) return `There's a connection named ${name} already. Give this one another name.`;
-  return undefined;
+export function nameForConnection(tool: Source, connections: readonly Pick<ConnectionRef, "name">[], secrets: readonly string[]): string {
+  const taken = (name: string) => connections.some((one) => one.name === name);
+  if (!taken(SOURCE_SLOT[tool])) return SOURCE_SLOT[tool];
+  for (let number = 2; ; number++) {
+    const name = `${tool}-${number}`;
+    if (!taken(name) && !secrets.some((secret) => secret.startsWith(`${name}.`))) return name;
+  }
 }
 /** Whether a connection goes by its tool's own name. */
 export const hasToolsName = (ref: Pick<ConnectionRef, "name" | "tool">): boolean => SOURCE_SLOT[ref.tool] === ref.name;
@@ -479,11 +484,11 @@ export const settingsOf = (values: Readonly<Record<string, unknown>>): SettingLi
 /**
  * Whether a line stays in the file though it says what counts without it: a connection's `tool`,
  * which is what says the connection is there and of which tool. One under its tool's own name
- * needs none.
+ * needs none to be read, and has one when nothing else of it is written: just added, or emptied.
  */
 export function staysWritten(id: string): boolean {
   const name = connectionNameOf(id);
-  return name !== undefined && id === connectionSettingId(name, "tool") && toolNamed(name) === undefined;
+  return name !== undefined && id === connectionSettingId(name, "tool");
 }
 
 /** A tool's connection under its own name, for each tool: what a new sluis offers to fill in. */

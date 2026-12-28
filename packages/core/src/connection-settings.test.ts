@@ -11,7 +11,7 @@ import {
   hasToolsName,
   isConnectionName,
   MAPPING_LINE_NAMES,
-  newConnectionNameProblem,
+  nameForConnection,
   mappingLines,
   mappingSettingsOf,
   OWN_CONNECTIONS,
@@ -44,14 +44,14 @@ describe("a connection's name", () => {
     expect(connectionRefsIn({ "connections.azure-devops.tool": "jira" })).toMatchObject({ written: [], toolless: [{ name: "azure-devops" }] });
   });
 
-  it("is checked for a connection I add: the rule, a tool's own name, and one that's taken", () => {
-    const there = [{ name: "work" }];
-    expect(newConnectionNameProblem("home", there)).toBeUndefined();
-    expect(newConnectionNameProblem("", there)).toBe("Give the connection a name, such as work.");
-    expect(newConnectionNameProblem("Home", there)).toBe("A connection's name is lower-case letters, digits and hyphens, starting with a letter, 40 at most, and no tool's name: work, client-acme.");
-    expect(newConnectionNameProblem("jira", there)).toBe("jira is a tool's own name. Give this connection a name of your own, such as work.");
-    expect(newConnectionNameProblem("azure-devops", there)).toMatch(/^azure-devops is a tool's own name\./);
-    expect(newConnectionNameProblem("work", there)).toBe("There's a connection named work already. Give this one another name.");
+  it("is made for a connection I add: the tool's own while it's free, and then the tool with a number", () => {
+    const there = (...taken: string[]) => taken.map((name) => ({ name }));
+    expect([nameForConnection("jira", [], []), nameForConnection("azure-devops", there("jira"), []), nameForConnection("jira", there("work"), [])]).toEqual(["jira", "azureDevOps", "jira"]);
+    expect([nameForConnection("azure-devops", there("azureDevOps"), []), nameForConnection("github", there("github", "github-2"), [])]).toEqual(["azure-devops-2", "github-3"]);
+    expect(["azure-devops-2", "github-2", "jira-2"].every(isConnectionName)).toBe(true);
+    // Not a number whose tokens a removed connection left behind: they'd go to the new one's site. A tool's own are used again.
+    expect(nameForConnection("jira", there("jira"), ["jira-2.read", "jira-20.write"])).toBe("jira-3");
+    expect(nameForConnection("jira", [], ["jira.read"])).toBe("jira");
   });
 
   it("is its tool's own for the three every sluis starts with, which need no line to say which tool they're of", () => {
@@ -91,7 +91,7 @@ describe("a connection's settings", () => {
     const own = SETTINGS_TO_START["connections.jira.tool"];
     expect([own?.schema.safeParse(undefined).data, own?.schema.safeParse("github").success]).toEqual(["jira", false]);
     expect(own?.schema.safeParse("github").error?.issues[0]?.message).toBe('The connection jira is one of Jira: its "tool" is "jira". A connection of another tool needs another name.');
-    expect([staysWritten("connections.work.tool"), staysWritten("connections.jira.tool"), staysWritten("connections.work.address")]).toEqual([true, false, false]);
+    expect([staysWritten("connections.work.tool"), staysWritten("connections.jira.tool"), staysWritten("connections.work.address")]).toEqual([true, true, false]);
   });
 
   it("keep the ids a tool's own had before the settings were in sections, and no others", () => {

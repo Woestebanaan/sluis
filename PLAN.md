@@ -1667,8 +1667,8 @@ is connected". `/` (`components/start-page.tsx`) has at its bottom, in the middl
 yet, a button each with an icon and a word or two on what it takes, and under them one line of places
 to go, each with its keys:
 
-- **Nothing connected:** Connect Azure DevOps, GitHub and Jira, each with what it takes, opening its
-  part of Settings. The banner "Nothing is connected yet" isn't shown there, as the page says it.
+- **Nothing connected:** Connect Azure DevOps, GitHub and Jira, each with what it takes: a click makes
+  the connection, as New connection does, and goes to its settings. The banner "Nothing is connected yet" isn't shown there, as the page says it.
 - **Connected, and no read token saved:** that tool's token to save.
 - **Connected:** the line has Graph, Board, List and Planning, with the filters I left, and Search or
   run a command. To set up: Switch on a board, while none is and no GitHub Project is connected, and
@@ -2336,7 +2336,7 @@ Still open:
       speaks only of the tools that are connected. A tool is one description and its reader and
       writer, added and removed as one. All six choices are answered (2026-12-26). Built: a
       tool in one place, only what's connected shows, settings.jsonc's one list of
-      connections, a connection under a name of my own in the settings, Add connection on
+      connections, a connection under a name of my own in the settings, New connection on
       the page, and a reader and a writer for each connection. Open: the connection in the
       database and the ids, which changes stored data, and with it several of one tool.
 
@@ -4124,7 +4124,8 @@ and there's no editor for the file in the app: Open settings.jsonc, a command in
   - **Settings is one list to scroll**, as VS Code's is: Connections, Mapping, AI, Planning,
     Notifications and Background jobs, section under section. The menu brings a section into
     view and follows the list as it scrolls (`usePlaces`); under the section in view it lists
-    that section's parts (the tools under Connections and Mapping; Chat model, Memories,
+    that section's parts (the connections under Mapping, and not under Connections, which is
+    a list of them itself since 2026-12-28; Chat model, Memories,
     Skills, MCP servers and Duplicate detection under AI; `components/settings-part.tsx`).
     Only the page's own list scrolls, never the window. The section is in the address when
     it's picked, and a part too since 2026-12-18 (`?section=ai&part=skills`), so a link from
@@ -7952,9 +7953,14 @@ one or several connections; an item belongs to one connection, and through it to
   are `work.read` and `work.write` to start with). The list of settings holds each tool's
   lines once, as a pattern; the page, the schema and the new file's text are made from it for
   each connection (*to check first: what M28's list and M36's structure need for a pattern*).
-- *On the page.* Connections is a list of connections with **Add connection**: pick the tool,
-  name it, fill its rows. Each has its badge, its tokens' help and Remove connection, as a
-  tool's box has now. Mapping has a part for each connection.
+- *On the page.* Connections is a list of the connections I set up, with **New connection** as
+  its last row, and nothing else (asked on 2026-12-28; until then a box each, open, and one for a tool without
+  any). A row has what it's called, its tool where that doesn't say, where it is with its
+  projects, or what it still needs, and how it's doing; it unfolds in place to its settings
+  and Remove connection, as an MCP server's row does, and by itself when the address names it
+  or a setting of it. New connection is always there and opens no dialog: it has a button for
+  each tool, and a click on one makes the connection. Its name is made for it.
+  Mapping has a part for each connection.
 - *In the ids.* An item's id carries its connection where the tool's own ids are a site's:
   `jira:work/SHOP-14`, `ado:client-acme/1207`. A Jira key and an Azure DevOps number have no
   `/`, so it reads one way. GitHub's ids are whole already (`gh:acme/shop#12` is one issue
@@ -8205,24 +8211,30 @@ a second rewrite.
   `connectedTools`, `tokenSecretOf` and `mappingOf` and doesn't know its name.
   The store keeps the list of settings that goes with the file it read and hands it on
   (`state().list`, `state().connections`); the api's view has the connections, and the page
-  draws a box for each, with its tool beside its title where the title doesn't say, and
-  Remove connection, which takes every line of it out. The agent reads and proposes by the
+  has an entry for each that has a line in the file (`configuredConnections`,
+  `apps/web/src/lib/setting-rows.ts`), with its tool beside its title where the title doesn't
+  say, and Remove connection, which takes every line of it out. The agent reads and proposes by the
   same list, and can't propose a connection into being: a setting of one that isn't there is
   no setting. The JSON Schema takes a connection under any other name as one of a tool, by
   its `tool` line.
-- [x] **Connections by name in the code**: the page's Add connection, the list of
+- [x] **Connections by name in the code**: the page's New connection, the list of
   connections handed to the worker and the apply path, and a reader and a writer for each.
-  *Built 2026-12-26.* **Add connection**, beside Connections' title, asks which tool, the
-  name and what it's shown as, and writes the connection's `tool` line and its title as any
-  change in the window is written, so nothing waits for a yes: adding it there is my yes.
-  Its box then shows with its tool's rows to fill in. Only a tool with no connection in the
-  file is offered, since one of a tool is read for now, and the form says so. **A name of my
+  *Built 2026-12-26; adding one as it is now, 2026-12-28.* **New connection**, the last row of
+  Connections' list, asks only which tool, and writes the connection's `tool` line as any
+  change in the window is written, so nothing waits for a yes: adding it there is my yes. It's
+  then in the list right above that row, unfolded to its tool's rows to fill in. **Its name is made for it** (`nameForConnection`): the tool's own while no connection
+  has it (`jira`), and after that the tool with a number (`jira-2`), passing over a number
+  whose tokens a removed connection left saved, since they'd be sent to the new one's site.
+  A connection stays until Remove connection: one under its tool's own name whose last field
+  is emptied keeps its `tool` line, which otherwise only one just added has. The start page's
+  "Connect …" makes one the same way, and no search result or link leads to a setting of a
+  tool without a connection. Until 2026-12-28 a button, Add connection, opened a
+  dialog that asked the name and the title too; a name of my own is given in the file now. **A name of my
   own is lower-case letters, digits and hyphens, starting with a letter, 40 at most**
   (lower case, since it goes into its items' ids, where two that differ by a capital would
   read as one), and never what a tool is called in an id and in its secrets' names
-  (`azure-devops`): that tool's own tokens would be this connection's to start with. The
-  form says what's wrong with a name as it's typed (`newConnectionNameProblem`), and the api
-  says the same of a line it's sent for a name that can't be one, and "There's no connection
+  (`azure-devops`): that tool's own tokens would be this connection's to start with. The api
+  says so of a line it's sent for a name that can't be one, and "There's no connection
   side. Add it first" for a line of one that isn't there.
   **What's handed past the settings is a list of connections** (`ToolAccess.connections`,
   made by `connectedOf` in core and given its tokens by `readToolAccess`): each with its
@@ -8274,7 +8286,7 @@ a second rewrite.
   for each tool. What sluis found in a tool (its mapping, who I am) kept by connection. The
   applier's writers and the readers' mapping by connection: the applier takes the writer of
   the item's connection. What's looked up by tool and project (a project's types and fields
-  for a form, the sprints a project offers) by connection and project. Add connection offers
+  for a form, the sprints a project offers) by connection and project. New connection offers
   every tool, two connections to the same site are refused (choice 4), a GitHub issue two
   connections read is one item (choice 5), a short id finds its item in whichever connection
   holds it, and a connection's title shows where its tool has more than one.
@@ -8282,7 +8294,7 @@ a second rewrite.
   as settings.jsonc names (`connectedOf`, `packages/core/src/settings-values.ts`). Their
   order, wherever one is needed, is tool by tool, and within a tool the connection under the
   tool's own name first, then by name (`byConnectionOrder`, `packages/core/src/ids.ts`). The
-  settings store no longer refuses a second connection of a tool, and Add connection offers
+  settings store no longer refuses a second connection of a tool, and New connection offers
   every tool.
   **Each connection has its own mapping, token and what was found in it.** `mappingOf(values,
   connection)` gives the mapping its own lines make; what sluis found is kept under the

@@ -7,17 +7,18 @@
  * and the agent. Under them, once connected, a line with the pages and the command menu, each
  * with its keys.
  */
-import { shortcutAria, SOURCE_LABELS, SOURCE_SLOT, tokenSecretOf, TOOLS, type SettingsValues, type Shortcut, type Source, mappingLinesOf, connectedOf } from "@planner/core";
+import { shortcutAria, SOURCE_LABELS, tokenSecretOf, TOOLS, type SettingsValues, type Shortcut, type Source, mappingLinesOf, connectedOf } from "@planner/core";
 import { useNavigate } from "@tanstack/react-router";
 import { Bot, KeyRound, Plug, Shuffle, type LucideIcon } from "lucide-react";
 import { useState } from "react";
+import { useAddConnection } from "@/components/add-connection";
 import { openCommandMenu } from "@/components/command-menu";
 import { IslandBackground } from "@/components/island-background";
 import { KeyCaps } from "@/components/key-caps";
 import { Logo } from "@/components/logo";
 import { isMac } from "@/lib/keys";
 import { useAiOn, useMeta, useSecrets, useSettings } from "@/lib/queries";
-import { valuesOf } from "@/lib/setting-rows";
+import { configuredConnections, valuesOf } from "@/lib/setting-rows";
 import { partSearch, settingsSearch } from "@/lib/settings-sections";
 import { useShortcuts } from "@/lib/shortcuts";
 import { TOOLS_IN_SETTINGS } from "@/lib/tools-in-settings";
@@ -55,14 +56,20 @@ function useNextSteps(): { words: string; setup: Setup[]; hints: Hint[] } | unde
   const secrets = useSecrets().data?.secrets;
   const shortcuts = useShortcuts();
   const ai = useAiOn();
+  const { add } = useAddConnection();
   if (!settings || !meta || !secrets) return undefined;
 
   const values = valuesOf(settings);
   // The connections that are read, each of them: several can be of one tool (PLAN.md M40).
   const connected = connectedOf(values);
-  // A connection is the part of Connections under its name. A tool's, before it has one, is the one under the tool's own.
+  // A connection is the entry of Connections under its name. A tool that has none gets one, as New connection makes it; when that's refused, the
+  // page it goes to says what's wrong with the file.
   const toPart = (name: string) => void navigate({ to: "/settings", search: partSearch("connections", name) });
-  const toConnection = (tool: Source) => toPart(settings.connections.find((one) => one.tool === tool)?.name ?? SOURCE_SLOT[tool]);
+  const toConnection = (tool: Source) => {
+    const begun = configuredConnections(settings).find((one) => one.tool === tool);
+    if (begun) toPart(begun.name);
+    else add(tool, { onSuccess: toPart, onError: () => void navigate({ to: "/settings" }) });
+  };
   const commands: Hint = { id: "commands", label: "Search or run a command", shortcuts: shortcuts.search, run: openCommandMenu };
 
   if (!settings.sampleData && connected.length === 0) {

@@ -677,7 +677,8 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
     const store = await open({ confirmed: yes });
     await store.change({ set: { "connections.jira.address": SITE } });
     await store.change({ reset: ["connections.jira.address"] });
-    expect(yes.kept()).toEqual({});
+    // The connection is still there, by the line that says its tool, which the app wrote.
+    expect(yes.kept()).toEqual({ "connections.jira.tool": "jira" });
 
     await save(`{ "connections": { "jira": { "address": "${SITE}" } } }`);
     await store.reload();
@@ -900,7 +901,7 @@ describe("a connection's lines written as lines of their own, as they were befor
     expect(await fileText()).toContain(`  "connections": {\n    "jira": {\n      "address": "${SITE}",\n      "mapping": {\n        "rankField": "customfield_10100"\n      }\n    }\n  },\n`);
     await store.change({ reset: ["mapping.jira.rankField"] });
     expect(await fileText()).toContain(`  "connections": {\n    "jira": {\n      "address": "${SITE}"\n    }\n  },\n`);
-    await store.change({ reset: ["connections.jira.address"] });
+    await store.change({ reset: ["connections.jira.address", "connections.jira.tool"] });
     // As sluis made it: the list waits again.
     expect(await fileText()).toBe(NEW_SETTINGS_FILE);
   });
@@ -963,6 +964,24 @@ describe("a connection under a name of my own (M40)", () => {
     expect(parseJsonc(await fileText())).not.toHaveProperty("connections");
     expect(names(store)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "jira: jira (Jira)"]);
     expect(placeOf(store.state().values, "jira")).toBeNull();
+  });
+
+  it("under its tool's own name is added with its tool alone, and stays while its fields are emptied, until it's removed", async () => {
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    await store.change({ set: { "connections.github.tool": "github" } });
+    expect(parseJsonc(await fileText())).toMatchObject({ connections: { github: { tool: "github" } } });
+    // Adding it in the window is my yes to it: nothing waits.
+    expect([store.state().from["connections.github.tool"], store.state().held, yes.kept()]).toEqual(["file", {}, { "connections.github.tool": "github" }]);
+
+    // One from before, with its Projects alone: emptied it's still there, by the line that says its tool.
+    await save('{\n  "connections": {\n    "github": {\n      "projects": ["acme/1"]\n    }\n  }\n}\n');
+    await store.reload();
+    await store.change({ reset: ["connections.github.projects"] });
+    expect(parseJsonc(await fileText())).toEqual({ connections: { github: { tool: "github" } } });
+    // Removed, every line of it goes, that one too.
+    await store.change({ reset: Object.keys(store.state().list).filter((id) => id.startsWith("connections.github.") || id.startsWith("mapping.github.")) });
+    expect(parseJsonc(await fileText())).not.toHaveProperty("connections");
   });
 
   it("takes a second connection of a tool beside the first, each with its own lines, secrets and mapping (several of one tool)", async () => {
