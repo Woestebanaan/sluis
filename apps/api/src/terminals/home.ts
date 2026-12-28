@@ -10,6 +10,7 @@
  * written beside its place first and then put in it whole, so a write cut short leaves mine as
  * it was. Nothing of mine is deleted, and nothing is kept of what's replaced (decided 2026-12-15).
  */
+import { errorText } from "@planner/core";
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, open, realpath, rename, rm, type FileHandle } from "node:fs/promises";
 import path from "node:path";
@@ -179,5 +180,5 @@ function writeWhy(error: unknown): string {
   if (code === "EACCES" || code === "EPERM") return "sluis may not write there.";
   if (code === "ENOSPC") return "The disk is full.";
   if (code === "ENOTDIR") return "A file is in the way of its folder.";
-  return `It couldn't be written: ${error instanceof Error ? error.message : String(error)}`;
+  return `It couldn't be written: ${errorText(error)}`;
 }

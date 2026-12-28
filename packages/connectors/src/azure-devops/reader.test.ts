@@ -2,19 +2,21 @@ import type { ItemPage, SyncedItem } from "@planner/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createReplayFetch, loadFixtureFile } from "../fixtures";
 import type { FetchLike } from "../http";
+import type { OwnFields } from "../own-fields";
 import type { ToolReader } from "../reader";
 import { mappingSection } from "../config";
-import { loadFixtureMapping } from "../readers";
+import { FIXTURE_MAPPING } from "../readers";
 import { htmlToMarkdown } from "./html";
 import { mapWorkItem, rankString } from "./map";
 import { adoBoardId, columnCategory, createAdoReader } from "./reader";
 
 const BASE = "https://dev.azure.com/example";
-const fixtureMapping = loadFixtureMapping();
-const mapping = { ...fixtureMapping, azureDevOps: mappingSection(fixtureMapping, "azureDevOps") };
+const mapping = { ...FIXTURE_MAPPING, azureDevOps: mappingSection(FIXTURE_MAPPING, "azureDevOps") };
 const fixture = loadFixtureFile("azure-devops.json");
 
-function setup(overrides: { fetch?: FetchLike; queryLimit?: number; resolvedStatus?: "in_progress" | "done"; boards?: typeof mapping.azureDevOps.boards; doneDays?: number } = {}) {
+function setup(
+  overrides: { fetch?: FetchLike; queryLimit?: number; resolvedStatus?: "in_progress" | "done"; boards?: typeof mapping.azureDevOps.boards; doneDays?: number; ownFields?: OwnFields } = {},
+) {
   const sent: { url: string; method: string; authorization: string; body: { query?: string; ids?: number[]; $expand?: string; errorPolicy?: string } }[] = [];
   const replay = createReplayFetch(fixture.exchanges, BASE);
   const fetch: FetchLike = (url, init) => {
@@ -26,7 +28,7 @@ function setup(overrides: { fetch?: FetchLike; queryLimit?: number; resolvedStat
     });
     return (overrides.fetch ?? replay)(url, init);
   };
-  const reader = createAdoReader({
+  const reader = createAdoReader({ connection: "azureDevOps",
     org: "example",
     pat: "not-a-token",
     projects: ["Phoenix"],
@@ -37,6 +39,7 @@ function setup(overrides: { fetch?: FetchLike; queryLimit?: number; resolvedStat
     },
     fetch,
     sleep: async () => {},
+    ...(overrides.ownFields ? { ownFields: overrides.ownFields } : {}),
     ...(overrides.queryLimit ? { queryLimit: overrides.queryLimit } : {}),
     ...(overrides.doneDays === undefined ? {} : { doneDays: overrides.doneDays }),
   });
@@ -99,11 +102,11 @@ describe("reading all work items", () => {
   it("maps the common fields", () => {
     const { workItem } = item("1207");
     expect(workItem).toMatchObject({
-      id: "ado:1207",
+      id: "ado:azureDevOps/1207",
       kind: "story",
       title: "Show expected delivery date in the cart",
       status: "in_progress",
-      parentId: "ado:101",
+      parentId: "ado:azureDevOps/101",
       priority: 1,
       labels: ["checkout", "q4"],
       estimate: { points: 5, remainingHours: 3.5 },
@@ -111,7 +114,7 @@ describe("reading all work items", () => {
       startDate: "2026-11-01",
       // The Target Date, though the item has a Due Date too.
       endDate: "2026-07-15",
-      sprint: { id: "ado:Phoenix\\Sprint 12", name: "Sprint 12" },
+      sprint: { id: "ado:azureDevOps/Phoenix\\Sprint 12", name: "Sprint 12" },
       createdAt: "2026-09-02T07:00:00.000Z",
       updatedAt: "2026-11-02T09:00:00.000Z",
       source: {
@@ -164,7 +167,7 @@ describe("reading all work items", () => {
   it("uses the lowercased email as the person's id", () => {
     const { workItem, people } = item("1207");
     expect(workItem.assignee).toEqual({ id: "sanne@example.com", name: "Sanne de Vries", email: "sanne@example.com" });
-    expect(people).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries", adoUniqueName: "SANNE@example.com" }]);
+    expect(people).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries", account: "SANNE@example.com" }]);
   });
 
   it("says who made the last change, by the same id, without adding them to the people", () => {
@@ -194,7 +197,7 @@ describe("reading all work items", () => {
     const find = (id: string, rawType: string) => item(id).relations.find((relation) => relation.source.rawType === rawType);
 
     it("takes the parent from the hierarchy link, not as a relation", () => {
-      expect(item("1207").workItem.parentId).toBe("ado:101");
+      expect(item("1207").workItem.parentId).toBe("ado:azureDevOps/101");
       expect(item("1207").relations.some((r) => r.source.rawType.startsWith("System.LinkTypes.Hierarchy"))).toBe(false);
     });
 
@@ -204,36 +207,36 @@ describe("reading all work items", () => {
     });
 
     it("reads Successor as this item blocking the target", () => {
-      expect(find("1207", "System.LinkTypes.Dependency-Forward")).toMatchObject({ from: "ado:1207", to: "ado:1208", type: "blocks" });
+      expect(find("1207", "System.LinkTypes.Dependency-Forward")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1208", type: "blocks" });
     });
 
     it("reads Predecessor as the target blocking this item, so both ends agree", () => {
-      expect(find("1208", "System.LinkTypes.Dependency-Reverse")).toMatchObject({ from: "ado:1207", to: "ado:1208", type: "blocks" });
+      expect(find("1208", "System.LinkTypes.Dependency-Reverse")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1208", type: "blocks" });
     });
 
     it("reads Duplicate Of as this item duplicating the target, so both ends agree", () => {
-      expect(find("1207", "System.LinkTypes.Duplicate-Reverse")).toMatchObject({ from: "ado:1207", to: "ado:1301", type: "duplicates" });
-      expect(find("1301", "System.LinkTypes.Duplicate-Forward")).toMatchObject({ from: "ado:1207", to: "ado:1301", type: "duplicates" });
+      expect(find("1207", "System.LinkTypes.Duplicate-Reverse")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1301", type: "duplicates" });
+      expect(find("1301", "System.LinkTypes.Duplicate-Forward")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1301", type: "duplicates" });
     });
 
     it("reads Tested By as the target testing this item", () => {
-      expect(find("1208", "Microsoft.VSTS.Common.TestedBy-Forward")).toMatchObject({ from: "ado:1400", to: "ado:1208", type: "tests" });
+      expect(find("1208", "Microsoft.VSTS.Common.TestedBy-Forward")).toMatchObject({ from: "ado:azureDevOps/1400", to: "ado:azureDevOps/1208", type: "tests" });
     });
 
     it("stores Related with sorted ends and its comment", () => {
       expect(find("1207", "System.LinkTypes.Related")).toEqual({
-        from: "ado:1207",
-        to: "ado:1300",
+        from: "ado:azureDevOps/1207",
+        to: "ado:azureDevOps/1300",
         type: "relates",
         comment: "same area",
         source: { system: "azure-devops", rawType: "System.LinkTypes.Related" },
       });
-      expect(find("1300", "System.LinkTypes.Related")).toMatchObject({ from: "ado:1207", to: "ado:1300" });
+      expect(find("1300", "System.LinkTypes.Related")).toMatchObject({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1300" });
     });
 
     it("stores hyperlinks and artifact links as links to a URL", () => {
       expect(find("1207", "Hyperlink")).toEqual({
-        from: "ado:1207",
+        from: "ado:azureDevOps/1207",
         to: "https://example.atlassian.net/browse/SHOP-14",
         type: "link",
         comment: "Same work in Jira",
@@ -248,7 +251,7 @@ describe("reading all work items", () => {
     });
 
     it("maps other work item links to relates, keeping the raw name", () => {
-      expect(find("1207", "Microsoft.VSTS.Common.Affects-Forward")).toMatchObject({ type: "relates", from: "ado:1207", to: "ado:1402" });
+      expect(find("1207", "Microsoft.VSTS.Common.Affects-Forward")).toMatchObject({ type: "relates", from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1402" });
     });
   });
 });
@@ -269,7 +272,7 @@ describe("projects on different processes", () => {
   });
 
   it.each(["Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.StoryPoints"])("reads points from %s when the mapping lists both", (field) => {
-    const item = mapWorkItem(rawItem(field), {
+    const item = mapWorkItem(rawItem(field), { connection: "azureDevOps",
       org: "example",
       mapping: { ...mapping.azureDevOps, storyPointsField: ["Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.StoryPoints"] },
       meta: { kinds: new Map([["Task", "task"]]), states: new Map([["Task", new Map([["New", "todo"]])]]) },
@@ -295,7 +298,7 @@ describe("a bug with both a description and repro steps", () => {
           "Microsoft.VSTS.TCM.ReproSteps": "<p>What people see</p>",
         },
       },
-      { org: "example", mapping: mapping.azureDevOps, meta: { kinds: new Map([["Bug", "bug"]]), states: new Map([["Bug", new Map([["New", "todo"]])]]) } },
+      { connection: "azureDevOps", org: "example", mapping: mapping.azureDevOps, meta: { kinds: new Map([["Bug", "bug"]]), states: new Map([["Bug", new Map([["New", "todo"]])]]) } },
     )?.workItem;
     expect(item?.description).toBe("What people see");
   });
@@ -305,7 +308,7 @@ describe("Resolved", () => {
   it("counts as in progress by default, and the mapping can make it done", async () => {
     const asDone = setup({ resolvedStatus: "done" });
     const pages = await collect(asDone.reader, null);
-    const bug = pages.flatMap((page) => page.items).find((item) => item.workItem.id === "ado:1208");
+    const bug = pages.flatMap((page) => page.items).find((item) => item.workItem.id === "ado:azureDevOps/1208");
     expect(bug?.workItem.status).toBe("done");
   });
 });
@@ -467,8 +470,8 @@ describe("an item it can't read", () => {
     };
     const { reader } = setup({ fetch });
     const [page] = await collect(reader, null);
-    expect(page?.items.map((item) => item.workItem.id)).toEqual(["ado:2"]);
-    expect(page?.skipped).toEqual([{ externalId: "1", itemId: "ado:1", reason: expect.stringContaining("System.TeamProject") }]);
+    expect(page?.items.map((item) => item.workItem.id)).toEqual(["ado:azureDevOps/2"]);
+    expect(page?.skipped).toEqual([{ externalId: "1", itemId: "ado:azureDevOps/1", reason: expect.stringContaining("System.TeamProject") }]);
     expect(page?.skipped[0]?.reason).not.toContain("private customer text");
   });
 
@@ -538,9 +541,9 @@ describe("an item it can't read", () => {
     const [page] = await collect(reader, null);
     expect(page?.skipped).toEqual([]);
     expect(page?.items.map((item) => [item.workItem.id, item.workItem.status, item.workItem.source.state])).toEqual([
-      ["ado:1", "in_progress", "Removed long ago"],
-      ["ado:2", "in_progress", "Removed long ago"],
-      ["ado:3", "in_progress", "Removed long ago"],
+      ["ado:azureDevOps/1", "in_progress", "Removed long ago"],
+      ["ado:azureDevOps/2", "in_progress", "Removed long ago"],
+      ["ado:azureDevOps/3", "in_progress", "Removed long ago"],
     ]);
     // Loaded once, then reloaded once for the missing state, not once per item.
     expect(stateCalls).toBe(2);
@@ -550,7 +553,7 @@ describe("an item it can't read", () => {
 describe("reading one item", () => {
   it("returns the item", async () => {
     const { reader } = setup();
-    expect((await reader.readItem("1300"))?.workItem.id).toBe("ado:1300");
+    expect((await reader.readItem("1300"))?.workItem.id).toBe("ado:azureDevOps/1300");
   });
 
   it("gives null when it no longer exists", async () => {
@@ -589,7 +592,7 @@ describe("the catalog", () => {
     const { reader } = setup();
     const { boards } = await reader.readCatalog();
     expect(boards).toHaveLength(1);
-    expect(boards[0]).toMatchObject({ id: "ado:phoenix-phoenix-team-stories", name: "Phoenix Team: Stories", source: "azure-devops" });
+    expect(boards[0]).toMatchObject({ id: "ado:azureDevOps/phoenix-phoenix-team-stories", name: "Phoenix Team: Stories", source: "azure-devops" });
     expect(boards[0]?.config).toEqual({
       tool: "azure-devops",
       project: "Phoenix",
@@ -611,8 +614,8 @@ describe("the catalog", () => {
     const { reader } = setup();
     const { sprints } = await reader.readCatalog();
     expect(sprints).toEqual([
-      { id: "ado:Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", start: "2026-10-19T00:00:00.000Z", end: "2026-11-13T00:00:00.000Z", state: "active" },
-      { id: "ado:Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
+      { id: "ado:azureDevOps/Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", start: "2026-10-19T00:00:00.000Z", end: "2026-11-13T00:00:00.000Z", state: "active" },
+      { id: "ado:azureDevOps/Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
     ]);
   });
 
@@ -622,6 +625,106 @@ describe("the catalog", () => {
     expect(boards).toHaveLength(1);
     expect(types.length).toBeGreaterThan(0);
     expect(errors).toEqual([expect.stringContaining("Phoenix/Ghost")]);
+  });
+});
+
+describe("a project's own fields (PLAN.md M35)", () => {
+  const fieldsOf = async (reader: ToolReader, type: string) => {
+    const { fields } = await reader.readCatalog();
+    return (fields[0]?.fields ?? []).filter((field) => field.type === type);
+  };
+
+  it("reads each type's fields, without sluis's twelve, what it reads for itself, or Azure DevOps' bookkeeping", async () => {
+    const { reader } = setup();
+    const { fields, errors } = await reader.readCatalog();
+    expect(errors).toEqual([]);
+    expect(fields.map(({ source, project }) => [source, project])).toEqual([["azure-devops", "Phoenix"]]);
+    const story = (await fieldsOf(reader, "User Story")).map((field) => field.id);
+    expect(story).toEqual(["System.Reason", "System.AreaPath", "System.CreatedBy", "Custom.Team", "Microsoft.VSTS.Common.AcceptanceCriteria", "Microsoft.VSTS.Common.Risk", "Custom.CustomerImpact", "Custom.Reviewer", "Custom.Blocked"]);
+    // The mapping's start and end, and what Task and Bug keep for sluis's own.
+    const epic = (await fieldsOf(reader, "Epic")).map((field) => field.id);
+    expect(epic).not.toContain("Microsoft.VSTS.Scheduling.StartDate");
+    expect(epic).not.toContain("Microsoft.VSTS.Scheduling.TargetDate");
+    expect((await fieldsOf(reader, "Task")).map((field) => field.id)).not.toContain("Microsoft.VSTS.Scheduling.RemainingWork");
+    expect((await fieldsOf(reader, "Bug")).map((field) => field.id)).not.toContain("Microsoft.VSTS.TCM.ReproSteps");
+  });
+
+  it("types each by the organization's list, with the values each type allows", async () => {
+    const { reader } = setup();
+    const story = await fieldsOf(reader, "User Story");
+    const field = (id: string) => story.find((one) => one.id === id);
+    expect(field("Custom.Team")).toEqual({
+      source: "azure-devops",
+      project: "Phoenix",
+      type: "User Story",
+      id: "Custom.Team",
+      name: "Team",
+      fieldType: "oneOf",
+      toolType: "picklistString",
+      options: [
+        { id: "Kassa", name: "Kassa" },
+        { id: "Catalogus", name: "Catalogus" },
+        { id: "Platform", name: "Platform" },
+      ],
+      writable: true,
+      required: false,
+    });
+    // A string field with a list is a choice of it.
+    expect(field("System.Reason")).toMatchObject({ fieldType: "oneOf", toolType: "string" });
+    expect(field("Microsoft.VSTS.Common.AcceptanceCriteria")).toMatchObject({ fieldType: "longText", options: null });
+    expect(field("Custom.Blocked")).toMatchObject({ fieldType: "yesNo" });
+    // A person: its allowed values are people, not options.
+    expect(field("Custom.Reviewer")).toMatchObject({ fieldType: "person", options: null, writable: true });
+    expect(field("System.CreatedBy")).toMatchObject({ fieldType: "person", writable: false });
+    // An area path has no form here: shown, not drafted.
+    expect(field("System.AreaPath")).toMatchObject({ fieldType: "other", writable: false });
+
+    const feature = await fieldsOf(reader, "Feature");
+    // A suggested picklist takes other values too: text, with what it suggests.
+    expect(feature.find((one) => one.id === "Custom.ReleaseTrain")).toMatchObject({ fieldType: "text", options: [{ name: "2026.12" }, { name: "2027.01" }] });
+    expect(feature.find((one) => one.id === "Microsoft.VSTS.Common.ValueArea")).toMatchObject({ fieldType: "oneOf", required: true });
+    expect((await fieldsOf(reader, "Task")).find((one) => one.id === "Microsoft.VSTS.Scheduling.OriginalEstimate")).toMatchObject({ fieldType: "number" });
+  });
+
+  it("asks for the organization's fields once, and each type's with their allowed values", async () => {
+    const { reader, sent } = setup();
+    await reader.readCatalog();
+    expect(sent.filter((request) => request.url.includes("/_apis/wit/fields?"))).toHaveLength(1);
+    const types = sent.filter((request) => request.url.includes("/fields?$expand=allowedValues")).map((request) => decodeURIComponent(request.url.split("/workitemtypes/")[1]?.split("/")[0] ?? ""));
+    expect(types.sort()).toEqual(["Bug", "Epic", "Feature", "Task", "User Story"]);
+  });
+
+  it("keeps the fields as they were when the organization's list can't be read, and says why", async () => {
+    const { reader, replay } = setup({
+      fetch: async (url, init) => (url.includes("/_apis/wit/fields?") ? new Response(JSON.stringify({ message: "Access denied" }), { status: 401 }) : replay(url, init)),
+    });
+    const { fields, types, errors } = await reader.readCatalog();
+    expect(fields).toEqual([]);
+    expect(types.length).toBe(5);
+    expect(errors).toEqual([expect.stringContaining("Couldn't read the organization's fields in Azure DevOps")]);
+  });
+});
+
+describe("a project's own fields' values (PLAN.md M35)", () => {
+  it("maps each by its kind: a picklist's choice, yes or no, HTML as Markdown, an area path as it is", async () => {
+    const { fields } = await setup().reader.readCatalog();
+    const lookups: string[] = [];
+    const ownFields: OwnFields = async (project) => {
+      lookups.push(project);
+      return fields.find((read) => read.project === project)?.fields ?? [];
+    };
+    const { reader } = setup({ ownFields });
+    const items: SyncedItem[] = [];
+    for await (const page of reader.readItems("Phoenix", null)) items.push(...page.items);
+    expect(items.find((item) => item.workItem.id === "ado:azureDevOps/1207")?.workItem.fields).toEqual({
+      "ado:azureDevOps/Custom.Team": { id: "Kassa", name: "Kassa" },
+      "ado:azureDevOps/Custom.CustomerImpact": { id: "High", name: "High" },
+      "ado:azureDevOps/Custom.Blocked": false,
+      "ado:azureDevOps/Microsoft.VSTS.Common.AcceptanceCriteria": "The cart shows the **day** it arrives.",
+      "ado:azureDevOps/System.AreaPath": "Phoenix\\Checkout",
+    });
+    // Looked up once for the whole read, not once a work item.
+    expect(lookups).toEqual(["Phoenix"]);
   });
 });
 
@@ -668,16 +771,22 @@ describe("counting", () => {
 });
 
 describe("discover", () => {
-  it("checks access and suggests the values the mapping needs", async () => {
+  it("checks access, and says how many fields of its own a project has and where its stories keep their points", async () => {
     const { reader } = setup();
-    const { checks, mappingHints } = await reader.discover();
+    const { checks } = await reader.discover();
     expect(checks.filter((check) => !check.ok)).toEqual([]);
-    const text = mappingHints.join("\n");
-    expect(text).toContain("storyPointsField: Microsoft.VSTS.Scheduling.StoryPoints");
-    expect(text).toContain('{ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" }');
+    expect(checks).toContainEqual(expect.objectContaining({ label: "Read the fields of User Story", ok: true, detail: expect.stringMatching(/^\d+ fields, with its story points in Microsoft\.VSTS\.Scheduling\.StoryPoints$/) }));
+    expect(checks).toContainEqual(expect.objectContaining({ label: "Read the fields of Phoenix", ok: true, detail: expect.stringMatching(/^\d+ fields of its own on 5 work item types$/) }));
   });
 
-  it("hands what it found over as values too, for the settings page and a first mapping", async () => {
+  it("leaves the fields out when only the mapping's values are wanted", async () => {
+    const { reader, sent } = setup();
+    const { checks } = await reader.discover({ mappingOnly: true });
+    expect(checks.map((check) => check.label)).not.toContain("Read the fields of Phoenix");
+    expect(sent.some((request) => request.url.includes("$expand=allowedValues") || request.url.includes("/_apis/wit/fields?"))).toBe(false);
+  });
+
+  it("hands over what the mapping needs, for the settings page and a first mapping", async () => {
     const { reader } = setup();
     const { found } = await reader.discover();
     expect(found.azureDevOps?.storyPoints).toEqual(["Microsoft.VSTS.Scheduling.StoryPoints"]);
@@ -716,7 +825,7 @@ describe("discover", () => {
 
 describe("adoBoardId", () => {
   it("is readable and stable", () => {
-    expect(adoBoardId({ project: "Phoenix", team: "Phoenix Team", backlog: "Stories" })).toBe("ado:phoenix-phoenix-team-stories");
+    expect(adoBoardId("azureDevOps", { project: "Phoenix", team: "Phoenix Team", backlog: "Stories" })).toBe("ado:azureDevOps/phoenix-phoenix-team-stories");
   });
 });
 

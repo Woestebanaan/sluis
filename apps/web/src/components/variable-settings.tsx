@@ -18,6 +18,7 @@ import { cn } from "cn";
 import { Check, Copy, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Problem } from "@/components/item-actions";
+import { HEAD, titles } from "@/components/secret-settings";
 import { draftKeys, useDraftText } from "@/components/setting-row";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -28,8 +29,6 @@ import { errorMessage } from "@/lib/format";
 import { useChangeVariable, useVariables } from "@/lib/queries";
 
 const COLUMNS = 3;
-const HEAD = "bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]";
-const usedIn = (variable: VariableView): string => new Intl.ListFormat("en", { type: "conjunction" }).format(variable.usedBy.map((by) => by.title));
 
 /** Copies the text a setting takes. Says so in its own place for a moment. */
 function CopyReference({ name }: { name: string }) {
@@ -124,11 +123,11 @@ function MineRows({ variable }: { variable: VariableView }) {
         <TableRow>
           <TableCell colSpan={COLUMNS} className="px-3 pt-0 whitespace-normal">
             <div className="flex flex-col gap-2">
-              {missing && !change.isError && <p className="text-xs text-amber-700 dark:text-amber-400">No value yet, so what needs it isn&apos;t used. Named by {usedIn(variable)}.</p>}
+              {missing && !change.isError && <p className="text-xs text-amber-700 dark:text-amber-400">No value yet, so what needs it isn&apos;t used. Named by {titles(variable)}.</p>}
               {sure && (
                 <div role="group" aria-label={`Remove ${variable.name}?`} className="flex flex-wrap items-center gap-2 text-sm">
                   <span>
-                    Remove {variable.name}? {usedIn(variable)} {variable.usedBy.length === 1 ? "names" : "name"} it.
+                    Remove {variable.name}? {titles(variable)} {variable.usedBy.length === 1 ? "names" : "name"} it.
                   </span>
                   <Button type="button" size="sm" variant="destructive" disabled={change.isPending} onClick={remove}>
                     Remove

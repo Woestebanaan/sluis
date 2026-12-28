@@ -25,20 +25,8 @@
  * dialog's first description is "## What to do", then the title and the notes, each as such a
  * sentence.
  */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, details, expect, field, openItem, test } from "./support";
 
 const memories = (page: Page) => page.getByRole("region", { name: "Memories", exact: true });
 /** A field in the Memories page's own menu, and the memory picked there beside it. */
@@ -52,9 +40,6 @@ const addFieldAgent = async (page: Page, label: string) => {
   await pageMenu(page).getByRole("button", { name: "Add a field agent" }).click();
   await page.getByRole("option", { name: new RegExp(`^${label}`) }).click();
 };
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
-const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
-const field = (page: Page, name: string) => details(page).locator(`[data-field="${name}"]`);
 /** What a press gave, under its field. */
 const answer = (page: Page, name: string) => details(page).locator(`[data-field-suggestion="${name}"]`);
 /** The agent's button at a field, which shows with the pointer there. */
@@ -71,7 +56,7 @@ const memoryOf = async (request: APIRequestContext, name: string) =>
 const give = async (request: APIRequestContext, name: string, change: Record<string, unknown> = { task: "Suggest what fits the item." }) =>
   expect((await request.patch(`${API}/api/memories/${name}`, { data: change })).ok()).toBe(true);
 const openNewItem = async (page: Page) => {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
   return page.getByRole("dialog", { name: "New item" });
 };
@@ -100,7 +85,7 @@ test("Add its agent, at Priority found in Add a field agent, gives Priority its 
   expect(await memoryOf(request, "priority")).toMatchObject({ task: "Say how urgent the item is, from what the description says is at stake.", on: true, entries: [] });
 
   // In an item's details Priority has its agent's button now, and Points, without a memory, hasn't.
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await field(page, "points").hover();
   await expect(field(page, "points").getByRole("button", { name: "Give Points an agent" })).toBeVisible();
   await expect(details(page).getByRole("button", { name: "Ask Points's agent" })).toHaveCount(0);
@@ -123,7 +108,7 @@ test("Add its agent, at Priority found in Add a field agent, gives Priority its 
 
 test("For next time adds to what the field's agent keeps in mind at once, and the next press goes by it", async ({ page, request }) => {
   await give(request, "priority");
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await pressAt(page, "priority", "Priority");
   const suggestion = answer(page, "priority");
   await expect(suggestion).toContainText("Critical");
@@ -159,7 +144,7 @@ test("a question, nothing to suggest, and a value the field has already are said
   await give(request, "points");
   await give(request, "endDate");
   await give(request, "startDate");
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
 
   await pressAt(page, "points", "Points");
   // In the details its question goes to the sidebar (field-questions.spec.ts); what I'd say for next time stays here.
@@ -188,7 +173,7 @@ test("a question, nothing to suggest, and a value the field has already are said
 test("Parent's agent reads other items before it answers, and a parent the item can't have goes back to it once", async ({ page, request }) => {
   await give(request, "parentId");
   // A Feature in Azure DevOps, under the epic Online store. The scripted model searches for epics and takes the first: Jira's.
-  await openItem(page, "ado:140");
+  await openItem(page, "ado:azureDevOps/140");
   await details(page).getByRole("tab", { name: "Parent and children" }).click();
   const panel = details(page).getByRole("tabpanel", { name: "Parent and children" });
   const pressed = page.waitForResponse((response) => response.url().endsWith("/agent/field"));
@@ -201,7 +186,7 @@ test("Parent's agent reads other items before it answers, and a parent the item 
   await expect(suggestion).toContainText("The first epic there is.");
   expect(await waiting(request)).toEqual([]);
   await suggestion.getByRole("button", { name: "Use", exact: true }).click();
-  await expect.poll(async () => (await waiting(request)).map((draft) => draft.op.fields.parentId)).toEqual(["ado:101"]);
+  await expect.poll(async () => (await waiting(request)).map((draft) => draft.op.fields.parentId)).toEqual(["ado:azureDevOps/101"]);
 });
 
 test("Model calls at a field, under AI's Memories: with two, a field's agent answers without reading", async ({ page, request }) => {
@@ -224,7 +209,7 @@ test("Model calls at a field, under AI's Memories: with two, a field's agent ans
   await expect(calls.getByRole("status")).toHaveText("Saved.");
 
   // Parent's agent can't search for an epic now, so it has none to suggest.
-  await openItem(page, "jira:SHOP-25");
+  await openItem(page, "jira:jira/SHOP-25");
   await details(page).getByRole("tab", { name: "Parent and children" }).click();
   await details(page).getByRole("tabpanel", { name: "Parent and children" }).getByRole("button", { name: "Ask Parent's agent" }).click();
   await expect(answer(page, "parentId")).toContainText("Nothing to suggest. No item was found to put it under.");
@@ -232,7 +217,7 @@ test("Model calls at a field, under AI's Memories: with two, a field's agent ans
 
 test("Remove, on a field's side of Memories, takes the field's memory and its agent's button away", async ({ page, request }) => {
   await give(request, "priority", { task: "Say how urgent it is.", entries: [{ text: "A security bug is at least High." }] });
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await field(page, "priority").hover();
   await expect(field(page, "priority").getByRole("button", { name: "Ask Priority's agent" })).toBeVisible();
 
@@ -257,7 +242,7 @@ test("Remove, on a field's side of Memories, takes the field's memory and its ag
   await expect(entry(page, "Priority")).toHaveCount(0);
 
   // The field has the + again, and no agent's button.
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await field(page, "priority").hover();
   await expect(field(page, "priority").getByRole("button", { name: "Give Priority an agent" })).toBeVisible();
   await expect(details(page).getByRole("button", { name: "Ask Priority's agent" })).toHaveCount(0);
@@ -266,7 +251,7 @@ test("Remove, on a field's side of Memories, takes the field's memory and its ag
 test("a field's agent that's switched off, or all of them under AI, has no button at the field", async ({ page, request }) => {
   await give(request, "priority");
   await give(request, "priority", { on: false });
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await expect(field(page, "priority").getByText("Priority", { exact: true })).toBeVisible();
   await field(page, "priority").hover();
   // The balloon stays, to talk about the memory that waits.
@@ -281,7 +266,7 @@ test("a field's agent that's switched off, or all of them under AI, has no butto
 });
 
 test("the title has its agent's button in the details: its title opens in the title's field, and only keeping it drafts it", async ({ page, request }) => {
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   const title = field(page, "title");
   await title.hover();
   await title.getByRole("button", { name: "Write the title from the description" }).click();
@@ -308,7 +293,7 @@ test("the title has its agent's button in the details: its title opens in the ti
 
 test("the title's agent says so when there's no description to write from", async ({ page, request }) => {
   // SHOP-14 with its description drafted away.
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await details(page).getByRole("tab", { name: "Description", exact: true }).click();
   await field(page, "description").hover();
   await field(page, "description").getByRole("button", { name: "Edit the description" }).click();
@@ -411,8 +396,8 @@ test("Parent's agent in the New item dialog suggests for an item that isn't save
   await dialog.getByRole("textbox", { name: "Title" }).fill("Gift cards at checkout");
   const pressed = page.waitForRequest((sent) => sent.url().endsWith("/agent/field"));
   await ask.click();
-  // The item goes as it stands in the dialog: where it would be made, and what's typed.
-  expect((await pressed).postDataJSON()).toEqual({ field: "parentId", newItem: { target: { system: "azure-devops", project: "Phoenix", type: "User Story" }, fields: { title: "Gift cards at checkout" } } });
+  // The item goes as it stands in the dialog: where it would be made, its connection too (M40), and what's typed.
+  expect((await pressed).postDataJSON()).toEqual({ field: "parentId", newItem: { target: { system: "azure-devops", connection: "azureDevOps", project: "Phoenix", type: "User Story" }, fields: { title: "Gift cards at checkout" } } });
   await expect(suggestion).toContainText("#140 Checkout revamp");
   await expect(suggestion).toContainText("The first feature there is.");
   await expect(dialog.getByRole("combobox", { name: "Parent" })).toHaveText("No parent");
@@ -430,7 +415,7 @@ test("Parent's agent in the New item dialog suggests for an item that isn't save
   await dialog.getByRole("textbox", { name: "Description" }).fill("Customers can pay with a gift card.");
   await dialog.getByRole("button", { name: "Save draft" }).click();
   await expect(dialog).toHaveCount(0);
-  expect((await stored(request)).map((draft) => draft.op.fields)).toEqual([{ title: "Gift cards at checkout", description: "Customers can pay with a gift card.", parentId: "ado:140" }]);
+  expect((await stored(request)).map((draft) => draft.op.fields)).toEqual([{ title: "Gift cards at checkout", description: "Customers can pay with a gift card.", parentId: "ado:azureDevOps/140" }]);
 });
 
 test("the New item dialog's Parent has an agent of its own once I give it one on Memories: its switch is the dialog's, and For next time keeps there", async ({ page, request }) => {
@@ -452,7 +437,7 @@ test("the New item dialog's Parent has an agent of its own once I give it one on
   // Off, the dialog's Parent has no button, and an item's details keep theirs.
   await dialogPlace.getByRole("switch", { name: "On" }).click();
   await expect.poll(async () => (await memoryOf(request, "newParent"))?.on).toBe(false);
-  await openItem(page, "jira:SHOP-14");
+  await openItem(page, "jira:jira/SHOP-14");
   await details(page).getByRole("tab", { name: "Parent and children" }).click();
   await field(page, "parentId").hover();
   await expect(details(page).getByRole("button", { name: "Ask Parent's agent" })).toBeVisible();
@@ -540,7 +525,7 @@ test("a draft item's fields have their agents: Use changes the draft that makes 
   // The first type of its project that it isn't. No state comes with it: a new item has none that has to follow.
   await expect(answer(page, "type")).toHaveText(/^BugIt reads like one, from its title\./);
   await answer(page, "type").getByRole("button", { name: "Use", exact: true }).click();
-  await expect.poll(async () => (await stored(request))[0]?.op.target).toEqual({ system: "jira", project: "SHOP", type: "Bug" });
+  await expect.poll(async () => (await stored(request))[0]?.op.target).toEqual({ system: "jira", connection: "jira", project: "SHOP", type: "Bug" });
   await expect(details(page).getByRole("combobox", { name: "Type" })).toHaveText("Bug");
   // What it had stays with it there.
   expect((await stored(request))[0]?.op.fields).toEqual({ title: "Gift cards at checkout", description: "Customers can pay with a gift card.", priority: 1 });

@@ -28,7 +28,8 @@
  * memory says they may ask first, the question they ask goes to the agent's sidebar, and what
  * the chat agent writes from my answer opens in the same places (lib/ask-agent.tsx).
  */
-import { END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
+import { projectChoices, projectChoiceOf } from "@/lib/new-item";
+import { displayIdOf, END_DATE_LABELS, FIELD_AGENTS, PRIORITY_LABELS, SOURCE_LABELS, START_DATE_LABEL, stateForNewType, TOOLS, type FieldName, type Priority, type Source, type WorkItem } from "@planner/core";
 import { cn } from "cn";
 import { Loader2, Pencil, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -45,13 +46,16 @@ import { toast } from "@/components/ui/toast";
 import { improveDescription, suggestTitle } from "@/lib/agent-writing";
 import { hasFiles, imagesOf, imagesRefusal, useDescriptionImages } from "@/lib/description-images";
 import { TagEditor } from "@/components/tag-editor";
-import { assignablePeople, itemRefText, sprintsFor, statesOf, typesOf } from "@/lib/editing";
+import { assignablePeople, sprintsFor, statesOf, typesOf } from "@/lib/editing";
 import type { ItemDraftRow, ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, dayDate, errorMessage, shortDate } from "@/lib/format";
 import { useMe } from "@/lib/me";
 import { useAskAgent, useHandedSuggestion } from "@/lib/ask-agent";
 import { useFieldAgent, useFieldAgentOn, useMeta } from "@/lib/queries";
+import { useSendKeys } from "@/lib/shortcuts";
 import { useFilterByTag } from "@/lib/tags";
+import { labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
+import { useConnectionTitle, useTellsToolsApart } from "@/lib/tools-in-use";
 
 /** Radix's Select can't hold an empty value, so "none" gets a name of its own. */
 const NONE = "__none";
@@ -84,7 +88,7 @@ function toolText(item: WorkItem, field: FieldName): string {
     case "points":
       return item.estimate?.points !== undefined ? String(item.estimate.points) : "None";
     case "parentId":
-      return item.parentId ? itemRefText(item.parentId) : "No parent";
+      return item.parentId ? displayIdOf(item.parentId) : "No parent";
     case "startDate":
       return item.startDate ? dayDate(item.startDate) : "None";
     case "endDate":
@@ -234,23 +238,19 @@ function TextField({
   label,
   value,
   numeric,
-  placeholder = "None",
   check,
   onSave,
   offer,
-  className,
   inputClassName,
   children,
 }: {
   label: string;
   value: string;
   numeric?: boolean;
-  placeholder?: string;
   check?: (text: string) => string | null;
   onSave: (text: string) => Promise<boolean>;
   /** A text the field opens with, such as its agent's: changed, kept or dropped as one I typed. */
   offer?: TextOffer | null;
-  className?: string;
   inputClassName?: string;
   /** What shows while it isn't edited. Default: the value. */
   children?: ReactNode;
@@ -340,16 +340,15 @@ function TextField({
   return (
     <button
       type="button"
-      aria-label={`${label}: ${current || placeholder}`}
+      aria-label={`${label}: ${current || "None"}`}
       title={`Click to change ${label.toLowerCase()}`}
       onClick={begin}
       className={cn(
         "-mx-1 block w-[calc(100%+0.5rem)] min-w-0 rounded-sm px-1 py-0.5 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
         saving !== null && "opacity-60",
-        className,
       )}
     >
-      {saving !== null ? saving || placeholder : (children ?? (current || placeholder))}
+      {saving !== null ? saving || "None" : (children ?? (current || "None"))}
     </button>
   );
 }
@@ -418,7 +417,7 @@ function useWrittenQuestion(field: "title" | "description", fields: ItemDrafts):
 }
 
 /** The title in the header, in place, with Keep at its end while a draft changes it. */
-export function TitleField({ fields, heading: H = "h2", id, className }: { fields: ItemDrafts; heading?: "h1" | "h2"; id?: string; className?: string }) {
+export function TitleField({ fields }: { fields: ItemDrafts }) {
   const drafted = fields.byField.has("title");
   // The title's agent: AI is on, and so is its memory (PLAN.md M30).
   const ai = useFieldAgentOn("title");
@@ -474,17 +473,16 @@ export function TitleField({ fields, heading: H = "h2", id, className }: { field
 
   return (
     <div data-field="title" data-drafted={drafted ? "" : undefined} className="group/field flex items-start gap-1">
-      <H id={id} className={cn("min-w-0 flex-1 rounded-sm text-base leading-snug font-semibold text-balance", className, drafted && DRAFT_OUTLINE)} title={draftedTitle(fields, "title")}>
+      <h2 className={cn("min-w-0 flex-1 rounded-sm text-base leading-snug font-semibold text-balance", drafted && DRAFT_OUTLINE)} title={draftedTitle(fields, "title")}>
         <TextField
           label="Title"
           value={fields.drafted.title}
           check={(text) => (text ? null : "An item needs a title.")}
           onSave={(title) => fields.set({ title })}
           offer={offer}
-          className={className}
-          inputClassName={cn("h-auto py-0.5 text-base leading-snug font-semibold", className)}
+          inputClassName="h-auto py-0.5 text-base leading-snug font-semibold"
         />
-      </H>
+      </h2>
       {drafted && <KeepButton fields={fields} field="title" label="Title" className="my-0.5 ml-1" />}
       {/* Its agent's button, and right of it the + or the balloon, as a field in Fields has them. */}
       <span className="my-0.5 flex shrink-0 items-center">
@@ -521,19 +519,18 @@ export function PlanningDates({ item }: { item: WorkItem }) {
 }
 
 /** The Fields category: every field in place. */
-export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; className?: string }) {
+export function FieldsInPlace({ fields }: { fields: ItemDrafts }) {
   const { data: meta } = useMeta();
   const me = useMe();
   const { item, drafted } = fields;
   const system = item.source.system;
-  const jira = system === "jira";
   const filterByTag = useFilterByTag();
   const tool = SOURCE_LABELS[system];
   // A drafted type brings its own states; the tool's state stays a choice only while the type does.
   const retyped = drafted.source.type !== item.source.type;
-  const states = statesOf(meta, system, item.source.project, drafted.source.type);
-  const people = assignablePeople(meta, system);
-  const sprints = sprintsFor(meta, system, item.source.project);
+  const states = statesOf(meta, item.source, drafted.source.type);
+  const people = assignablePeople(meta, item.source);
+  const sprints = sprintsFor(meta, item.source);
   // The values the item has now, in the tool and in its drafts, stay in each list even when the sync doesn't offer them.
   const stateNames = [...new Set([drafted.source.state, ...(retyped ? [] : [item.source.state]), ...states.map((s) => s.name)].filter(Boolean))];
   const known = (list: { id: string; name: string }[], ...extra: ({ id: string; name: string } | undefined)[]) => {
@@ -559,33 +556,46 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
   );
   // A draft item moves to another tool, project or type until it's applied; a synced item can't.
   const { setTarget } = fields;
+  // Whose the item is goes unsaid, and unasked of a new one, while one tool is in use (PLAN.md M40, part 2).
+  const tellsApart = useTellsToolsApart();
+  // And which connection of its tool, while the tool has more than one: two sites each have a SHOP-14.
+  const connection = useConnectionTitle(item);
   const tools = [...new Set((meta?.projects ?? []).map((project) => project.source))];
-  const projects = (meta?.projects ?? []).filter((project) => project.source === system).map((project) => project.key);
-  const types = typesOf(meta, system, item.source.project).map((type) => type.name);
+  // A project is one connection's: two of a tool can each have one of a key, so a choice says both.
+  const projects = projectChoices(meta, system);
+  const projectNow = projectChoiceOf(meta, item.source);
+  const projectsShown = projects.some((one) => one.value === projectNow) ? projects : [{ value: projectNow, label: item.source.project }, ...projects];
+  const chooseProject = async (value: string) => {
+    const chosen = projects.find((one) => one.value === value);
+    return chosen && setTarget ? setTarget({ project: chosen.project, connection: chosen.connection }) : false;
+  };
+  const types = typesOf(meta, item.source).map((type) => type.name);
   const withCurrent = (list: string[], current: string) => (list.includes(current) ? list : [current, ...list]);
   // A new type for an item in its tool goes with a state of that type: the one it has, when the type has it too.
   const retype = (type: string) => {
-    const state = stateForNewType(statesOf(meta, system, item.source.project, type), { state: drafted.source.state, status: drafted.status });
+    const state = stateForNewType(statesOf(meta, item.source, type), { state: drafted.source.state, status: drafted.status });
     return fields.set({ type, ...(state ? { state } : {}) });
   };
   // Keep on the type: the drafted state goes too when the tool's type doesn't have it.
-  const toolStates = statesOf(meta, system, item.source.project, item.source.type);
+  const toolStates = statesOf(meta, item.source, item.source.type);
   const keepWithType: FieldName[] = fields.byField.has("state") && toolStates.length > 0 && !toolStates.some((s) => s.name === drafted.source.state) ? ["state"] : [];
 
   return (
-    <dl className={cn("grid grid-cols-2 gap-x-3 gap-y-2.5", className)}>
+    <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5">
       {setTarget ? (
         <>
-          <Field label="Tool">
-            <ChoiceField
-              label="Tool"
-              value={system}
-              options={withCurrent(tools, system).map((one) => ({ value: one, label: SOURCE_LABELS[one as Source] }))}
-              onChoose={(next) => setTarget({ system: next as Source })}
-            />
-          </Field>
+          {(tellsApart || tools.length > 1) && (
+            <Field label="Tool">
+              <ChoiceField
+                label="Tool"
+                value={system}
+                options={withCurrent(tools, system).map((one) => ({ value: one, label: SOURCE_LABELS[one as Source] }))}
+                onChoose={(next) => setTarget({ system: next as Source })}
+              />
+            </Field>
+          )}
           <Field label="Project">
-            <ChoiceField label="Project" value={item.source.project} options={withCurrent(projects, item.source.project).map((key) => ({ value: key, label: key }))} onChoose={(project) => setTarget({ project })} />
+            <ChoiceField label="Project" value={projectNow} options={projectsShown.map(({ value, label }) => ({ value, label }))} onChoose={chooseProject} />
           </Field>
           {/* A draft item's type has its agent too: Use moves the draft to that type, as choosing it does. */}
           <Field label="Type" field="type" fields={fields}>
@@ -594,7 +604,8 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
         </>
       ) : (
         <>
-          <Field label="Tool">{tool}</Field>
+          {tellsApart && <Field label="Tool">{tool}</Field>}
+          {connection && <Field label="Connection">{connection}</Field>}
           <Field label="Project">{item.source.project}</Field>
           <Field label="Type" field="type" fields={fields} keepAlso={keepWithType}>
             <ChoiceField
@@ -607,9 +618,9 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
           </Field>
         </>
       )}
-      <Field label={jira ? "Status" : "State"} field="state" fields={fields}>
+      <Field label={stateLabel(system)} field="state" fields={fields}>
         <ChoiceField
-          label={jira ? "Status" : "State"}
+          label={stateLabel(system)}
           value={drafted.source.state || NONE}
           // A new item starts in the state its tool gives it, unless one is chosen.
           options={[...(fields.newItem ? [{ value: NONE, label: `Set by ${tool}` }] : []), ...stateNames.map((name) => ({ value: name, label: name }))]}
@@ -636,12 +647,12 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
           onChoose={(value) => (value === NONE ? Promise.resolve(true) : fields.set({ priority: Number(value) as Priority }))}
         />
       </Field>
-      <Field label={jira ? "Sprint" : "Iteration"} field="sprintId" fields={fields}>
+      <Field label={sprintLabel(system)} field="sprintId" fields={fields}>
         <ChoiceField
-          label={jira ? "Sprint" : "Iteration"}
+          label={sprintLabel(system)}
           value={drafted.sprint?.id ?? NONE}
           options={[
-            { value: NONE, label: jira ? "No sprint" : "No iteration" },
+            { value: NONE, label: noSprintLabel(system) },
             ...sprintsShown.map((sprint) => {
               const state = sprints.find((s) => s.id === sprint.id)?.state;
               return { value: sprint.id, label: `${sprint.name}${state === "active" ? " (current)" : state === "closed" ? " (finished)" : ""}` };
@@ -660,7 +671,7 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
       <Field label={END_DATE_LABELS[system]} field="endDate" fields={fields}>
         <DateField label={END_DATE_LABELS[system]} value={drafted.endDate} openOn={drafted.startDate} onSave={(endDate) => fields.set({ endDate })} />
       </Field>
-      <Field label={jira ? "Labels" : "Tags"} field="labels" fields={fields} className="col-span-2">
+      <Field label={labelsLabel(system)} field="labels" fields={fields} className="col-span-2">
         <TagEditor
           source={system}
           project={drafted.source.project}
@@ -685,7 +696,7 @@ export function FieldsInPlace({ fields, className }: { fields: ItemDrafts; class
 /**
  * The description, in place: its Markdown, rendered, which a click turns into a text area with the
  * text as written, in the details' own type (a link in it still opens, and selecting text to copy
- * doesn't start an edit). Ctrl+Enter, Save draft or
+ * doesn't start an edit). Save or send's shortcut (⌘Enter or Ctrl+Enter), Save draft or
  * leaving it keeps the text in the draft; Escape and Cancel put it back. Escape is marked
  * handled, so the details stay. Going to another window (to copy a screenshot, say) isn't leaving it.
  *
@@ -824,12 +835,13 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
     if (editing) finish(true);
   };
   useEffect(() => () => leave.current(), []);
+  const send = useSendKeys();
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
       finish(false);
     }
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    if (send.pressed(event)) {
       event.preventDefault();
       finish(true);
     }
@@ -864,7 +876,7 @@ export function DescriptionField({ fields }: { fields: ItemDrafts }) {
           </Button>
           <p className="text-xs text-muted-foreground">
             {improved ? "The agent's version: Save draft keeps it, Cancel keeps yours. " : ""}
-            Markdown{system === "jira" ? "" : ", and paste or drop an image to put it in"}. {SOURCE_LABELS[system]} gets it as {system === "jira" ? "its own document format" : "HTML"}.
+            Markdown{imagesRefusal(system) ? "" : ", and paste or drop an image to put it in"}. {SOURCE_LABELS[system]} gets it as {TOOLS[system].words.descriptionFormat}.
           </p>
         </div>
         {images.problem && (

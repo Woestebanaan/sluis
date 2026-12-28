@@ -68,7 +68,6 @@ import { openFolderDatabase } from "./database";
 import type { DesktopEnv } from "./env";
 import { copiesBeside, emptyFolder, folderKeys, forgetKeys, lockFolder } from "./folder";
 import { addressWithKey, makeKey, requireKey } from "./key";
-import { moveMemoriesToFile } from "./memories-move";
 import { createOutbox, notificationRoutes, type Outbox } from "./notifications";
 import { openInSystem } from "./open-file";
 import { PACKAGED, resources } from "./resources";
@@ -240,10 +239,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     }
     // A copy beside the folder first when this version is about to change the database, and no
     // database a newer sluis changed (M27, step 9a).
-    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources, {
-      // The memories a database from 0.64 or before held go to memories.jsonc, before the migration that takes their table away.
-      beforeMigrating: (old) => moveMemoriesToFile(old, options.folder),
-    });
+    const { database, lastOpenedBy: found } = await openFolderDatabase(options.folder, resources);
     opened.push(() => database.close());
     const lastOpenedBy = start.reset ? start.lastOpenedBy : found;
     if (!start.reset && found && found !== resources.version) log.info(`This is sluis ${resources.version}. The data folder was last opened by sluis ${found}.`);
@@ -309,7 +305,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     // The job queue on the same database: pg-boss neither opens nor closes it.
     const boss = new PgBoss({ db: fromPglite(client), backend: "pglite", schema: "pgboss" });
     // The api's side of the queue is the worker's queue, which the worker starts and stops.
-    const jobs = jobsOn(boss, { start: async () => {}, stop: async () => {} });
+    const jobs = jobsOn(boss);
 
     // The applier keeps these writers, and the tools in them change with the settings: when I
     // change a connection or the mapping, in the window or in the file, when a secret one of them
@@ -400,7 +396,7 @@ async function startRun(options: DesktopOptions, start: RunStart): Promise<Run> 
     const terminalReads = createTerminalReads({ life: terminals, values, changed: () => events.publish({ type: "terminals.changed" }) });
     opened.push(() => terminalReads.close());
     const app = new Hono();
-    app.use("*", requireOwnHost(() => port, options.hosts));
+    app.use("*", requireOwnHost(() => port));
     // Before anything else answers: any program on this machine can call the port, and only this app's window has the key.
     app.use("*", requireKey(key));
     // The cookie that carries the key goes along from this app's own page only, and so does this check.

@@ -13,6 +13,7 @@
 import { SOURCE_LABELS, type Placement } from "../board";
 import { labelsDone } from "../labels";
 import type { Draft, EditableFields, Relation, Source, WorkItem } from "../schemas";
+import { listWords } from "../words";
 import { isLocalOp, systemOfOp } from "./apply";
 import { openDrafts, relationKey } from "./overlay";
 
@@ -114,10 +115,6 @@ const FIELD_WORDS: Record<FieldName, string> = {
   endDate: "end date",
 };
 
-function joinWords(words: string[]): string {
-  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
-}
-
 /** The item as it was when the draft was made, when the snapshot or a stored version has it. */
 function baseOf(draft: Draft, item: WorkItem, facts: ReconcileFacts): WorkItem | undefined {
   if (!draft.baseRevision) return undefined;
@@ -175,7 +172,7 @@ function judge(draft: Draft, facts: ReconcileFacts): ReconcileUpdate | null {
       const pending = names.filter((name) => !fieldMatches(name, op.fields, item, base));
       const changed = changedSince(draft, item, pending, facts);
       if (changed && changed.length > 0) {
-        return update("out_of_date", `Someone changed the ${joinWords(changed.map((name) => FIELD_WORDS[name]))} in ${tool} since this was drafted.`);
+        return update("out_of_date", `Someone changed the ${listWords(changed.map((name) => FIELD_WORDS[name]))} in ${tool} since this was drafted.`);
       }
       return null;
     }

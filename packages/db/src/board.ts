@@ -19,6 +19,7 @@
  * cards and lanes come before it, and a page can be as long as it takes to reach it (`size`).
  */
 import {
+  ANY_TOOL,
   BOARD_CELL_LIMIT,
   BOARD_FIRST_LANES,
   BOARD_PAGE,
@@ -26,8 +27,7 @@ import {
   boardRequestSchema,
   boardRevealRequestSchema,
   compareItems,
-  compileQuery,
-  draftEdgeChanges,
+  displayIdOf,
   draftedItemIds,
   ghostPlacements,
   isGroupId,
@@ -69,11 +69,11 @@ import { and, asc, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { fromKey, isKey, ORDER, ORDER_TUPLE, type Key } from "./card-order";
 import type { Db } from "./client";
-import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
+import { encodeCursor, readCursor, StaleRequestError } from "./cursor";
 import { rowToItem, withoutDescription } from "./mapping";
-import { factsAmong, filtersOf, isFiltered, itemColumns, loadOpenDrafts, neighborhood, overlayContext, possibleDuplicateIds } from "./query";
+import { factsAmong, filtersOf, overlayContext, selectItems, viewFiltersOf } from "./query";
 import { rowsOf } from "./raw";
-import { boards, people, placements, sprints, workItems as w } from "./schema";
+import { boards, people, placements, workItems as w } from "./schema";
 import { readAllBoards } from "./apply-reads";
 
 /** Thrown for a cursor or lane this api didn't make. The route answers 400. */
@@ -91,11 +91,7 @@ type LaneCursor = z.infer<typeof laneCursorSchema>;
 
 const encode = encodeCursor;
 
-function decode<T>(schema: z.ZodType<T>, text: string): T {
-  const cursor = decodeCursor(schema, text);
-  if (cursor === null) throw new BoardCursorError("That link to more cards doesn't work any more. Load the board again.");
-  return cursor;
-}
+const decode = <T>(schema: z.ZodType<T>, text: string): T => readCursor(schema, text, () => new BoardCursorError("That link to more cards doesn't work any more. Load the board again."));
 
 // ---------------------------------------------------------------------------
 // The view: filters and drafts
@@ -134,8 +130,6 @@ interface View {
 const NO_DRAFTS: Drafted = { ids: [], cards: [], ghosts: [], unplaced: 0, shownIds: new Set(), hidden: [], paths: new Map() };
 
 
-const cardRowColumns = { ...itemColumns, boardId: w.boardId, boardColumn: w.boardColumn, treeParent: w.treeParent, path: w.path };
-
 /** Where an item's card is: on its board, or with stacks, on no board in the first column of its status. */
 const placementOf = (row: { id: string; boardId: string | null; boardColumn: string | null; status: string }, loose = false): Placement | undefined =>
   row.boardId && row.boardColumn
@@ -160,12 +154,7 @@ const hasCard = (view: View) => (view.stacks ? sql`true` : sql`${w.boardId} is n
 /** Stored, live items by id: the items above a page's cards, for its stacks. */
 async function readParents(db: Db, ids: readonly string[]): Promise<Map<string, WorkItem>> {
   if (ids.length === 0) return new Map();
-  const rows = await db
-    .select({ ...itemColumns, description: sql<string | null>`NULL` })
-    .from(w)
-    .leftJoin(people, eq(people.id, w.assigneeId))
-    .leftJoin(sprints, eq(sprints.id, w.sprintId))
-    .where(and(inArray(w.id, [...ids]), sql`${w.status} <> 'removed'`));
+  const rows = await selectItems(db, { omitDescription: true }).where(and(inArray(w.id, [...ids]), sql`${w.status} <> 'removed'`));
   return new Map(rows.map((row) => [row.id, rowToItem(row)]));
 }
 
@@ -175,7 +164,7 @@ async function draftedOf(db: Db, plan: CompiledQuery, open: readonly Draft[], ar
   const rows =
     ids.length === 0
       ? []
-      : await db.select(cardRowColumns).from(w).leftJoin(people, eq(people.id, w.assigneeId)).leftJoin(sprints, eq(sprints.id, w.sprintId)).where(inArray(w.id, ids));
+      : await selectItems(db, {}, { boardId: w.boardId, boardColumn: w.boardColumn, treeParent: w.treeParent, path: w.path }).where(inArray(w.id, ids));
   const live = rows.filter((row) => row.status !== "removed");
   const liveItems = live.map(rowToItem);
   const overlay = overlayDrafts({ items: liveItems, relations: [] }, open, await overlayContext(db, { items: liveItems, drafts: open }));
@@ -186,15 +175,7 @@ async function draftedOf(db: Db, plan: CompiledQuery, open: readonly Draft[], ar
   const stored = new Map(live.map((row) => [row.id, placementOf(row, loose)]));
 
   // Where move drafts take cards, and every placement of the drafted items: ghosts come from those.
-  const itemPlacements =
-    ids.length === 0
-      ? []
-      : (await db.select().from(placements).where(inArray(placements.itemId, ids))).map((row) => ({
-          itemId: row.itemId,
-          boardId: row.boardId,
-          column: row.column,
-          ...(row.doneHalf !== null ? { doneHalf: row.doneHalf } : {}),
-        }));
+  const itemPlacements = ids.length === 0 ? [] : await db.select().from(placements).where(inArray(placements.itemId, ids));
   const moves = new Map<string, OverlaidPlacement>();
   for (const draft of open) {
     const { op } = draft;
@@ -249,13 +230,10 @@ async function draftedOf(db: Db, plan: CompiledQuery, open: readonly Draft[], ar
 }
 
 async function viewOf(db: Db, query: unknown, groupBy: GroupBy, stacks: boolean): Promise<View> {
-  const plan = compileQuery(query as Parameters<typeof compileQuery>[0]);
-  const open = plan.includeDrafts ? await loadOpenDrafts(db) : [];
-  const aroundIds = plan.around ? await neighborhood(db, plan.around, draftEdgeChanges(open)) : undefined;
-  const drafted = await draftedOf(db, plan, open, aroundIds, stacks);
-  const filtered = isFiltered(plan);
+  const { plan, open, ids, filtered } = await viewFiltersOf(db, query);
+  const drafted = await draftedOf(db, plan, open, ids.around, stacks);
   // Without filters, "todo, in progress or done" is "not removed", which the partial indexes answer alone.
-  const filter = filtered ? filtersOf(plan, { around: aroundIds, drafted: draftedItemIds(open), duplicates: await possibleDuplicateIds(db, plan) }) : undefined;
+  const filter = filtered ? filtersOf(plan, ids) : undefined;
   const match = and(sql`${w.status} <> 'removed'`, filter, drafted.ids.length > 0 ? notInArray(w.id, drafted.ids) : undefined)!;
   return { plan, groupBy, filtered, match, filter, drafted, stacks };
 }
@@ -539,12 +517,10 @@ async function pagedLanes(db: Db, view: View, config: UnifiedBoardConfig, after:
 // Cells
 // ---------------------------------------------------------------------------
 
-const cardColumns = { ...itemColumns, description: sql<string | null>`NULL`, boardId: w.boardId, boardColumn: w.boardColumn, path: w.path };
-
 /** A page's cards, in the order asked, with each one's ancestors in the tree for the stacks. */
 async function readCards(db: Db, ids: readonly string[], loose: boolean): Promise<{ cards: BoardCardData[]; paths: Map<string, readonly string[]> }> {
   if (ids.length === 0) return { cards: [], paths: new Map() };
-  const rows = await db.select(cardColumns).from(w).leftJoin(people, eq(people.id, w.assigneeId)).leftJoin(sprints, eq(sprints.id, w.sprintId)).where(inArray(w.id, [...ids]));
+  const rows = await selectItems(db, { omitDescription: true }, { boardId: w.boardId, boardColumn: w.boardColumn, path: w.path }).where(inArray(w.id, [...ids]));
   const byId = new Map(rows.map((row) => [row.id, row]));
   const cards = ids.flatMap((id) => {
     const row = byId.get(id);
@@ -616,7 +592,7 @@ async function readCell(db: Db, view: View, config: UnifiedBoardConfig, args: Ce
   const rows =
     branches.length === 0 || room === 0
       ? []
-      : await rowsOf<{ id: string; k0: boolean; k1: string; k2: number; k3: string; k4: string }>(
+      : await rowsOf<{ id: string; k0: number; k1: string; k2: number; k3: string; k4: string }>(
           db,
           sql`select id, k0, k1, k2, k3, k4 from (${sql.join(branches, sql` union all `)}) c order by k0, k1, k2, k3, k4 limit ${room + 1}`,
         );
@@ -811,7 +787,7 @@ export async function readBoard(db: Db, input: BoardRequest): Promise<Board> {
     unplaced: unshown + view.drafted.unplaced,
     unmapped: {
       count: unmappedCount,
-      examples: examples.map((row) => ({ id: row.id, label: row.source === "azure-devops" ? `#${row.externalId}` : row.externalId, column: row.column })),
+      examples: examples.map((row) => ({ id: row.id, label: displayIdOf(row.id), column: row.column })),
     },
     lanes,
     cells,
@@ -912,7 +888,7 @@ export async function revealOnBoard(db: Db, input: BoardRevealRequest): Promise<
   if (!row) {
     if (isTempId(itemId)) return missing("It's a draft item that isn't on this board.");
     const [stored] = await db.select({ status: w.status }).from(w).where(eq(w.id, itemId));
-    return missing(!stored || stored.status === "removed" ? "It isn't in Jira or Azure DevOps any more, as of the last sync." : filtered);
+    return missing(!stored || stored.status === "removed" ? `It isn't in ${ANY_TOOL} any more, as of the last sync.` : filtered);
   }
   const placement = placementOf(row, view.stacks);
   if (!placement) return missing(onNoBoard);

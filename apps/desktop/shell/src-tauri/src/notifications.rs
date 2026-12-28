@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn reads_the_notifications_and_leaves_out_what_it_cant() {
         let body = br#"{"notifications":[
-            {"seq":4,"title":"Priya Shah assigned you #7","body":"Show the delivery date","open":{"to":"item","id":"ado:7"}},
+            {"seq":4,"title":"Priya Shah assigned you #7","body":"Show the delivery date","open":{"to":"item","id":"ado:azureDevOps/7"}},
             {"seq":5,"title":"The agent drafted 2 changes","body":"","open":{"to":"drafts"}},
             {"seq":6,"title":"Syncing keeps failing","body":"","open":{"to":"app"}},
             {"seq":7,"title":"Elsewhere","body":"","open":{"to":"https://example.com"}},
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(
             shown,
             vec![
-                Shown { title: "Priya Shah assigned you #7".into(), body: "Show the delivery date".into(), open: Target::Item { id: "ado:7".into() } },
+                Shown { title: "Priya Shah assigned you #7".into(), body: "Show the delivery date".into(), open: Target::Item { id: "ado:azureDevOps/7".into() } },
                 Shown { title: "The agent drafted 2 changes".into(), body: String::new(), open: Target::Drafts },
                 Shown { title: "Syncing keeps failing".into(), body: String::new(), open: Target::App },
             ]
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn hands_the_page_where_a_click_goes_and_nothing_else() {
-        assert_eq!(open_script(&Target::Item { id: "jira:SHOP-14".into() }).unwrap(), r#"window.dispatchEvent(new CustomEvent('sluis:open', { detail: {"to":"item","id":"jira:SHOP-14"} }));"#);
+        assert_eq!(open_script(&Target::Item { id: "jira:jira/SHOP-14".into() }).unwrap(), r#"window.dispatchEvent(new CustomEvent('sluis:open', { detail: {"to":"item","id":"jira:jira/SHOP-14"} }));"#);
         assert_eq!(open_script(&Target::Drafts).unwrap(), r#"window.dispatchEvent(new CustomEvent('sluis:open', { detail: {"to":"drafts"} }));"#);
         assert_eq!(open_script(&Target::App), None);
         assert_eq!(open_script(&Target::Terminal { id: "ab12cd34ef".into() }).unwrap(), r#"window.dispatchEvent(new CustomEvent('sluis:open', { detail: {"to":"terminal","id":"ab12cd34ef"} }));"#);
@@ -260,8 +260,8 @@ mod tests {
 
     #[test]
     fn keeps_where_a_click_goes_the_way_the_plugin_hands_it_back() {
-        let open = serde_json::to_value(Target::Item { id: "ado:7".into() }).unwrap();
-        assert_eq!(open, serde_json::json!({ "to": "item", "id": "ado:7" }));
-        assert_eq!(serde_json::from_value::<Target>(open).unwrap(), Target::Item { id: "ado:7".into() });
+        let open = serde_json::to_value(Target::Item { id: "ado:azureDevOps/7".into() }).unwrap();
+        assert_eq!(open, serde_json::json!({ "to": "item", "id": "ado:azureDevOps/7" }));
+        assert_eq!(serde_json::from_value::<Target>(open).unwrap(), Target::Item { id: "ado:azureDevOps/7".into() });
     }
 }

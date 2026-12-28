@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { answerErrors } from "./errors";
 import { registerSkillRoutes } from "./skills-routes";
 
 const NOW = new Date("2026-12-17T09:00:00.000Z");
@@ -33,7 +34,7 @@ beforeEach(async () => {
   values = { ...DEFAULT_SETTINGS };
   events = [];
   opened = [];
-  app = new Hono();
+  app = new Hono().onError(answerErrors);
   registerSkillRoutes(app, { db, skills, values: () => values, now: () => NOW, announce: async (event) => void events.push(event), open: async (file) => void opened.push(file) });
 });
 afterEach(async () => {
@@ -103,7 +104,7 @@ describe("the skills folder on the page", () => {
     expect((await send("POST", "/api/skills/web/open")).status).toBe(200);
     expect(opened.at(-1)).toMatch(/skills[/\\]web[/\\]SKILL\.md$/);
     expect((await send("POST", "/api/skills/none/open")).status).toBe(404);
-    const bare = new Hono();
+    const bare = new Hono().onError(answerErrors);
     registerSkillRoutes(bare, { db, skills });
     expect((await bare.request("/api/skills/open", { method: "POST" })).status).toBe(404);
   });

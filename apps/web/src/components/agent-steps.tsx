@@ -2,50 +2,52 @@
  * The agent's tool calls as short steps in its answer ("Searched 12 items", "Drafted 3
  * changes" with a link to the item): what it did, not how (PLAN.md section 15). A change it
  * proposed to a field's memory is a step too, and shows whole under the answer
- * (memoryChangeIdsOf; memory-change.tsx). What it handed a field in a conversation that field's
+ * (proposalIdsOf; memory-change.tsx). What it handed a field in a conversation that field's
  * agent started with a question is one as well, with the way to the item (suggest_field). A run
  * of a field's agent at many items says how far it got while it runs, and then what it drafted,
  * with the way to the drafts (run_field_agent). A terminal it proposed is a step too, and shows
- * whole under the answer with Start… and Don't start (terminalProposalIdsOf; PLAN.md M31), and a
- * change to the settings with Apply and Don't apply (settingsProposalIdsOf; M33). A read of a
+ * whole under the answer with Start… and Don't start (PLAN.md M31), and a
+ * change to the settings with Apply and Don't apply (M33). A read of a
  * terminal's screen it asked for says how it went, and its card under the answer has my Allow
  * this once (read_terminal; M33). A
- * skill it read is a step, and one it wrote too, shown whole under the answer (skillChangeIdsOf; M29). A
+ * skill it read is a step, and one it wrote too, shown whole under the answer (M29). A
  * call of a tool of an MCP server I added is a step that says whose tool it was and whether it
  * failed, with what was sent on a click (PLAN.md M32): what came back is the model's to read.
  */
 import {
+  displayIdOf,
   FIELD_AGENTS,
   fieldNameSchema,
   fieldRunSchema,
   fieldSuggestionSchema,
-  isSettingId,
   isTempId,
   newItemId,
   readMcpAnswer,
   SETTING_SECTION_LABELS,
-  SETTINGS,
   showViewInputSchema,
   SLUIS_TOOL_NAMES,
   viewSpecFromInput,
   type FieldRunProgress,
   type QueryNames,
+  SETTINGS_TO_START,
+  settingSection,
+  type SettingId,
 } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { Link } from "@tanstack/react-router";
 import { BookMarked, Check, CircleDashed, Eye, Hash, NotebookPen, Plug, Search, Settings, Sparkles, SquareTerminal, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { AGENT_LINK } from "@/components/link-style";
 import { FocusLink } from "@/lib/details";
-import { shortId as shortItemId } from "@/lib/format";
 import { isListSection, partSearch, sectionOf, settingsSearch, type SettingsSection } from "@/lib/settings-sections";
-import { toSearch, VIEW_LABELS } from "@/lib/view-spec";
+import { toSearch, VIEWS } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
 
 export type Part = UIMessage["parts"][number];
 export type ToolCall = Extract<Part, { type: "tool-call" }>;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const shortId = (id: unknown) => (typeof id === "string" ? shortItemId(id) : "an item");
+const shortId = (id: unknown) => (typeof id === "string" ? displayIdOf(id) : "an item");
 
 function parsedArgs(call: ToolCall): Record<string, unknown> {
   if (call.input && typeof call.input === "object") return call.input as Record<string, unknown>;
@@ -124,7 +126,7 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       } catch {
         spec = undefined;
       }
-      const label = spec ? VIEW_LABELS[spec.view].toLowerCase() : "view";
+      const label = spec ? VIEWS[spec.view].label.toLowerCase() : "view";
       return {
         icon: <Eye />,
         text: running ? `Opening the ${label}…` : `Opened the ${label}`,
@@ -178,8 +180,9 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       return { icon: <Settings />, text: title ? `Read the settings: ${title}` : "Read the settings", link: { to: "/settings", search: section ? settingsSearch(section) : {}, label: "Open" } };
     }
     case "show_setting": {
-      const id = typeof args.id === "string" && isSettingId(args.id) ? args.id : undefined;
-      const title = id ? SETTINGS[id].title : "a setting";
+      // A setting of a connection under a name of my own isn't one a new sluis has: its id then says which it is.
+      const id = typeof args.id === "string" && settingSection(args.id) !== undefined ? (args.id as SettingId) : undefined;
+      const title = id ? (SETTINGS_TO_START[id]?.title ?? id) : "a setting";
       if (running) return { icon: <Settings />, text: `Opening ${title} in Settings…` };
       if (!id || output.error) return { icon: <Settings />, text: "Couldn't open that setting", tone: "problem" };
       return { icon: <Settings />, text: `Opened ${title} in Settings`, link: { to: "/settings", search: settingsSearch(sectionOf(id), id), label: "Open again" } };
@@ -196,7 +199,7 @@ export function stepOf(call: ToolCall, names?: QueryNames, progress?: FieldRunPr
       if (!handed.success) return { icon: <Sparkles />, text: "Handed a field its value" };
       const { field, itemId } = handed.data;
       const { label } = FIELD_AGENTS[field];
-      const at = isTempId(itemId) ? "the new item" : shortItemId(itemId);
+      const at = isTempId(itemId) ? "the new item" : displayIdOf(itemId);
       const link = { link: { focusId: itemId, label: "Open the item" } };
       if (handed.data.kind === "same") return { icon: <Sparkles />, text: `${label} of ${at} is ${handed.data.shown} already`, ...link };
       if (handed.data.kind === "text") return { icon: <Sparkles />, text: `Wrote ${field === "title" ? "a title" : "a description"} for ${at}: it's open at the field`, ...link };
@@ -253,35 +256,23 @@ function firstLine(text: string): string {
   return line.length > 160 ? `${line.slice(0, 159)}…` : line || "it said nothing more";
 }
 
-/** The changes to a memory these calls proposed, by the ids the api gave them, in the order they were made. */
-export function memoryChangeIdsOf(calls: readonly ToolCall[]): string[] {
-  return calls.flatMap((call) => {
-    const output = call.name === "remember" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
-    return typeof output.id === "string" && typeof output.waits === "boolean" ? [output.id] : [];
-  });
-}
+/**
+ * The tools that propose what shows whole under the answer: a change to a memory, a skill written or changed, a
+ * change to the settings (PLAN.md M33) and a terminal. Each says how its answer reads when the proposal was made
+ * and the api kept it, which a refusal's doesn't.
+ */
+const PROPOSED = {
+  remember: (_id: string, output: Record<string, unknown>) => typeof output.waits === "boolean",
+  propose_skill: (_id: string, output: Record<string, unknown>) => typeof output.waits === "boolean",
+  propose_settings: (id: string) => id.startsWith("spr_"),
+  propose_terminal: (id: string) => id.startsWith("tpr_"),
+};
 
-/** The skills these calls wrote or changed, by the ids the api gave the changes, in the order they were made. */
-export function skillChangeIdsOf(calls: readonly ToolCall[]): string[] {
+/** What these calls of `tool` proposed, by the ids the api gave them, in the order they were made. */
+export function proposalIdsOf(calls: readonly ToolCall[], tool: keyof typeof PROPOSED): string[] {
   return calls.flatMap((call) => {
-    const output = call.name === "propose_skill" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
-    return typeof output.id === "string" && typeof output.waits === "boolean" ? [output.id] : [];
-  });
-}
-
-/** The terminals these calls proposed, by the ids the api gave them, in the order they were made. */
-/** The changes to the settings the agent proposed in these steps (PLAN.md M33), by the ids the tool answered with. */
-export function settingsProposalIdsOf(calls: readonly ToolCall[]): string[] {
-  return calls.flatMap((call) => {
-    const output = call.name === "propose_settings" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
-    return typeof output.id === "string" && output.id.startsWith("spr_") ? [output.id] : [];
-  });
-}
-
-export function terminalProposalIdsOf(calls: readonly ToolCall[]): string[] {
-  return calls.flatMap((call) => {
-    const output = call.name === "propose_terminal" && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
-    return typeof output.id === "string" && output.id.startsWith("tpr_") ? [output.id] : [];
+    const output = call.name === tool && call.output && typeof call.output === "object" ? (call.output as Record<string, unknown>) : {};
+    return typeof output.id === "string" && PROPOSED[tool](output.id, output) ? [output.id] : [];
   });
 }
 
@@ -296,8 +287,6 @@ function oneItemOf(args: Record<string, unknown>): string | undefined {
   return ids.size === 1 && only ? only : undefined;
 }
 
-const STEP_LINK = "font-medium text-foreground underline underline-offset-2 hover:no-underline";
-
 export function StepLine({ step }: { step: Step }) {
   return (
     <li className={cn("flex items-start gap-1.5 text-xs text-muted-foreground [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0", step.tone === "problem" && "text-amber-700 dark:text-amber-400")}>
@@ -308,11 +297,11 @@ export function StepLine({ step }: { step: Step }) {
           <>
             {" "}
             {"focusId" in step.link ? (
-              <FocusLink id={step.link.focusId} className={STEP_LINK}>
+              <FocusLink id={step.link.focusId} className={AGENT_LINK}>
                 {step.link.label}
               </FocusLink>
             ) : (
-              <Link to={step.link.to} search={step.link.search} className={STEP_LINK}>
+              <Link to={step.link.to} search={step.link.search} className={AGENT_LINK}>
                 {step.link.label}
               </Link>
             )}

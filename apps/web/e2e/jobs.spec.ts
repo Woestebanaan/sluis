@@ -5,24 +5,11 @@
  * found a change in the tool and who made it, and the activity page's search. The e2e api fakes the
  * job queue the way the worker records runs (apps/api/src/e2e-server.ts).
  */
-import { expect, test, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { Page } from "@playwright/test";
+import { API, details, expect, test } from "./support";
 
 const jobsCard = (page: Page) => page.getByRole("region", { name: "Background jobs" });
 const job = (page: Page, key: string) => jobsCard(page).locator(`[data-job="${key}"]`);
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 
 test.describe("the background jobs on the Settings page", () => {
   test("lists every job with its icon, what it does, when it runs and how its last run went", async ({ page }) => {
@@ -81,6 +68,18 @@ test.describe("the background jobs on the Settings page", () => {
     await expect(full.getByRole("button", { name: "Run Nightly full sync now" })).toBeEnabled();
   });
 
+  test("a run that failed says why and when it's tried again, and Run now doesn't wait for that", async ({ page, request }) => {
+    expect((await request.post(`${API}/__test/failed-full-sync`, { data: { problem: "The issue types of acme/1 couldn't be read." } })).ok()).toBe(true);
+    await page.goto("/settings?section=jobs");
+    const full = job(page, "full");
+    await expect(full).toContainText("Last run failed just now: The issue types of acme/1 couldn't be read.");
+    await expect(full).toContainText(/Tries again by itself in [45] min\./);
+    await expect(full.getByText("Waiting", { exact: true })).toHaveCount(0);
+    await full.getByRole("button", { name: "Run Nightly full sync now" }).click();
+    await expect(full.getByText("Running", { exact: true })).toBeVisible();
+    await expect(full).toContainText(/Last run just now, took [23] s: Read 3, changed 0\./);
+  });
+
   test("a schedule is changed in place, saved as it's changed, and goes to the job queue", async ({ page, request }) => {
     const taken = async () => ((await (await request.get(`${API}/__test/schedules-taken`)).json()) as { count: number }).count;
     const file = async () => JSON.parse(((await (await request.get(`${API}/__test/settings-file`)).json()) as { text: string }).text) as Record<string, unknown>;
@@ -129,7 +128,7 @@ test.describe("the background jobs on the Settings page", () => {
 
 test.describe("the activity", () => {
   test("says which job found a change in the tool, and who made it", async ({ page, request }) => {
-    expect((await request.post(`${API}/__test/synced-change`, { data: { itemId: "ado:1207", title: "Retry failed card payments twice", by: "Jan de Vries", job: "poll" } })).ok()).toBe(true);
+    expect((await request.post(`${API}/__test/synced-change`, { data: { itemId: "ado:azureDevOps/1207", title: "Retry failed card payments twice", by: "Jan de Vries", job: "poll" } })).ok()).toBe(true);
     await page.goto("/activity");
     const newest = page.getByRole("listitem").filter({ hasText: "Retry failed card payments twice" }).first();
     await expect(newest).toContainText("Changed in Azure DevOps by Jan de Vries");

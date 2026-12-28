@@ -14,6 +14,7 @@
  * (ItemFacts), also for the check in memory.
  */
 import { dayCompares, isPlanned, planSpan } from "./dates";
+import { connectionOfItem, idNow, type IdConnection } from "./ids";
 import { conditionsOf, edgeTypeSchema, querySchema, type Condition, type EdgeType, type Kind, type Query, type Source, type ItemStatus, type Where, type WorkItem } from "./schemas";
 import { treeParentOf } from "./tree";
 
@@ -27,6 +28,8 @@ const DEFAULT_STATUS: ItemStatus[] = ["todo", "in_progress", "done"];
 
 export interface CompiledQuery {
   sources?: Source[];
+  /** Connections by name: only the items read through one of these (PLAN.md M40). */
+  connections?: string[];
   projects?: string[];
   kinds?: Kind[];
   status: ItemStatus[];
@@ -69,9 +72,45 @@ function labelsMatch(labels: readonly string[], plan: Pick<CompiledQuery, "label
   return plan.labelsMatch === "all" ? plan.labels.every((label) => labels.includes(label)) : plan.labels.some((label) => labels.includes(label));
 }
 
+/** Whether an item was read through one of these connections. A draft's new item is of the connection its target says. */
+function inConnections(item: Pick<WorkItem, "id" | "source">, connections: readonly string[]): boolean {
+  const connection = connectionOfItem(item);
+  return connection !== undefined && connections.includes(connection);
+}
+
 /** An empty list means nothing was picked, so it doesn't filter. Duplicates are dropped. */
 function list<T>(values: T[] | undefined): T[] | undefined {
   return values && values.length > 0 ? [...new Set(values)] : undefined;
+}
+
+/** The fields of `where` whose values are ids a tool's connection is written in. */
+const ID_FIELDS: ReadonlySet<string> = new Set(["id", "parent", "sprint"]);
+
+function whereWithIdsNow(where: Where, connections: readonly IdConnection[]): Where {
+  if ("and" in where) return { and: where.and.map((one) => whereWithIdsNow(one, connections)) };
+  if ("or" in where) return { or: where.or.map((one) => whereWithIdsNow(one, connections)) };
+  if ("not" in where) return { not: whereWithIdsNow(where.not, connections) };
+  if (!("in" in where) || !ID_FIELDS.has(where.field)) return where;
+  const now = (id: string) => idNow(id, connections);
+  return { ...where, in: (where.in as string[]).map(now) } as Where;
+}
+
+/**
+ * A query with its ids as they're written now (ids.ts's idNow): a view saved, an address kept or
+ * an agent's call from before ids said their connection still finds its items. A value that is no
+ * tool's short id (a sprint's "current", a draft's new item) stays.
+ */
+export function queryWithIdsNow<Q extends Query>(query: Q, connections: readonly IdConnection[] = []): Q {
+  const now = (id: string) => idNow(id, connections);
+  const each = (ids: string | readonly string[] | undefined) => (ids === undefined ? undefined : typeof ids === "string" ? now(ids) : ids.map(now));
+  return {
+    ...query,
+    ...(query.sprintIds !== undefined ? { sprintIds: each(query.sprintIds) } : {}),
+    ...(query.parentId !== undefined ? { parentId: now(query.parentId) } : {}),
+    ...(query.around ? { around: { ...query.around, id: now(query.around.id) } } : {}),
+    ...(query.also ? { also: { ...query.also, ...(query.also.ids !== undefined ? { ids: each(query.also.ids) } : {}), ...(query.also.childrenOf !== undefined ? { childrenOf: each(query.also.childrenOf) } : {}) } } : {}),
+    ...(query.where ? { where: whereWithIdsNow(query.where, connections) } : {}),
+  };
 }
 
 /**
@@ -82,13 +121,14 @@ function list<T>(values: T[] | undefined): T[] | undefined {
  * the item the traversal started from.
  */
 export function compileQuery(input: Query): CompiledQuery {
-  const query = querySchema.parse(input);
+  const query = queryWithIdsNow(querySchema.parse(input));
   const text = query.text?.trim();
   const conditions = query.where === undefined ? [] : conditionsOf(query.where);
   const usesDrafted = query.drafted === true || conditions.some((condition) => condition.field === "drafted");
   const also = { ids: list(query.also?.ids) ?? [], childrenOf: list(query.also?.childrenOf) ?? [] };
   return {
     sources: list(query.sources),
+    connections: list(query.connections),
     projects: list(query.projects),
     kinds: list(query.kinds),
     status: list(query.status) ?? DEFAULT_STATUS,
@@ -159,14 +199,15 @@ export function titleSearchTerms(text: string): { include: string[]; exclude: st
 }
 
 /**
- * The external id a search could mean, lowercased: "SHOP-14" or "#1207". Full-text
- * search doesn't cover ids, and an id is what people paste into a search box. Only
- * something shaped like a key counts (a Jira key, an Azure DevOps number): a plain word
- * can't be one, and treating it as one kept the list from walking an index in order.
+ * The external id a search could mean, lowercased: "SHOP-14", "#1207" or "acme/shop#12".
+ * Full-text search doesn't cover ids, and an id is what people paste into a search box. Only
+ * something shaped like a key counts (a Jira key, an Azure DevOps number, a GitHub issue with
+ * its repository): a plain word can't be one, and treating it as one kept the list from walking
+ * an index in order.
  */
 export function externalIdInText(text: string): string | undefined {
   const term = text.trim().replace(/^#/, "").toLowerCase();
-  return /^([a-z][a-z0-9_]*-[0-9]+|[0-9]+)$/.test(term) ? term : undefined;
+  return /^([a-z][a-z0-9_]*-[0-9]+|[0-9]+|[a-z0-9][a-z0-9-]*\/[a-z0-9._-]+#[0-9]+)$/.test(term) ? term : undefined;
 }
 
 /** An item as the checks read it: with the overlay's mark, when drafts were laid over it. */
@@ -220,6 +261,8 @@ function conditionMatches(item: Checked, condition: Condition, facts?: ItemFacts
   switch (condition.field) {
     case "tool":
       return values.includes(item.source.system);
+    case "connection":
+      return inConnections(item, values);
     case "project":
       return values.includes(item.source.project);
     case "kind":
@@ -262,6 +305,7 @@ export function passesFilters(item: Checked, plan: CompiledQuery, aroundIds?: Re
   if (plan.planned && !isPlanned(item)) return false;
   if (plan.duplicates !== undefined && (facts?.duplicates.has(item.id) ?? false) !== plan.duplicates) return false;
   if (plan.sources && !plan.sources.includes(item.source.system)) return false;
+  if (plan.connections && !inConnections(item, plan.connections)) return false;
   if (plan.projects && !plan.projects.includes(item.source.project)) return false;
   if (plan.kinds && !plan.kinds.includes(item.kind)) return false;
   if (!plan.status.includes(item.status)) return false;

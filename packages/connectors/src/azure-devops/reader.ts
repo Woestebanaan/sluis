@@ -1,27 +1,33 @@
 /**
- * Reads from Azure DevOps Services (PLAN.md section 8). Used by the worker. Only
+ * Reads from Azure DevOps Services (PLAN.md section 8), and each project's own fields for the
+ * catalog (M35, docs/notes/tool-fields.md). Used by the worker. Only
  * reads: see readOnlyPosts below, and http.ts.
  *
  * Details checked against Microsoft's reference are in docs/notes/ado-read-api.md.
  */
+import { errorText } from "@planner/core";
 import type {
   BoardSnapshot,
   ItemComment,
   ItemPage,
   Kind,
   PersonSighting,
+  ProjectToolFields,
   SprintSighting,
   StatusCategory,
   SyncedItem,
   ToolCatalog,
+  ToolField,
   TypeSnapshot,
   ItemStatus,
 } from "@planner/core";
 import { z } from "zod";
 import type { AdoMapping } from "../config";
-import { basicAuth, createHttpClient, type FetchLike, type HttpClient } from "../http";
-import { checkList, errorText, plainMappingError, sprintStateOf, type Discovery, type FoundInAdo, type ToolReader } from "../reader";
-import { ADO_IDENTITY_FIELDS, adoCommentCount, adoCommentListSchema, adoPersonIn, mapAdoComments, mapWorkItem, UnknownStateError, type AdoMapContext, type AdoProjectMeta } from "./map";
+import { basicAuth, createHttpClient, createLimiter, once, type FetchLike, type HttpClient } from "../http";
+import { checkList, plainMappingError, sprintStateOf, type Discovery, type FoundInAdo, type ToolReader } from "../reader";
+import type { OwnFields } from "../own-fields";
+import { adoToolField, orgFieldsSchema, typeFieldsSchema, typeFieldsWithValuesSchema, type AdoOrgField } from "./fields";
+import { ADO_IDENTITY_FIELDS, adoCommentCount, adoId, adoCommentListSchema, adoPersonIn, mapAdoComments, mapWorkItem, UnknownStateError, type AdoMapContext, type AdoProjectMeta } from "./map";
 
 export interface AdoBoardRef {
   project: string;
@@ -30,6 +36,10 @@ export interface AdoBoardRef {
 }
 
 export interface AdoReaderOptions {
+  /** The connection's name: its items' ids say it. */
+  connection: string;
+  /** Each project's own fields as the catalog last kept them (PLAN.md M35), mapped by kind. A work item comes with all its fields anyway. */
+  ownFields?: OwnFields;
   org: string;
   pat: string;
   projects: readonly string[];
@@ -139,8 +149,6 @@ const iterationsSchema = z.looseObject({
 
 const namedListSchema = z.looseObject({ value: z.array(z.looseObject({ name: z.string() })) });
 
-const typeFieldsSchema = z.looseObject({ value: z.array(z.looseObject({ referenceName: z.string() })) });
-
 const CATEGORY_KINDS: Record<string, Kind> = {
   "Microsoft.EpicCategory": "epic",
   "Microsoft.FeatureCategory": "feature",
@@ -177,13 +185,13 @@ export function columnCategory(column: { columnType: string; stateMappings?: Rec
 const encode = encodeURIComponent;
 
 /** The board's id here: readable, and the same across syncs. */
-export function adoBoardId(ref: AdoBoardRef): string {
+export function adoBoardId(connection: string, ref: AdoBoardRef): string {
   const slug = `${ref.project}-${ref.team}-${ref.backlog}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  return `ado:${slug}`;
+  return adoId(connection, slug);
 }
 
 export function createAdoReader(options: AdoReaderOptions): ToolReader {
-  const { mapping, org, projects } = options;
+  const { mapping, org, projects, connection } = options;
   const queryLimit = options.queryLimit ?? WIQL_LIMIT;
   const http: HttpClient = createHttpClient({
     tool: "Azure DevOps",
@@ -213,8 +221,6 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
         return "in_progress";
     }
   };
-
-  const metaCache = new Map<string, Promise<{ meta: AdoProjectMeta; types: TypeSnapshot[] }>>();
 
   async function loadMeta(project: string): Promise<{ meta: AdoProjectMeta; types: TypeSnapshot[] }> {
     const categories = await http.get(`/${encode(project)}/_apis/wit/workitemtypecategories?${API}`, categoriesSchema);
@@ -254,15 +260,25 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
     return { meta: { kinds, states }, types };
   }
 
-  const getMeta = (project: string) => {
-    let cached = metaCache.get(project);
-    if (!cached) {
-      cached = loadMeta(project);
-      cached.catch(() => metaCache.delete(project));
-      metaCache.set(project, cached);
-    }
-    return cached;
-  };
+  /**
+   * A project's own fields (PLAN.md M35): each of its types' fields with their allowed values,
+   * typed by the organization's field list `org` (docs/notes/tool-fields.md), without sluis's twelve.
+   */
+  async function readFields(project: string, org: ReadonlyMap<string, AdoOrgField>): Promise<{ fields: ToolField[]; types: number }> {
+    const { types } = await getMeta(project);
+    const perType = await Promise.all(
+      types.map(async (type) => {
+        const list = await http.get(`/${encode(project)}/_apis/wit/workitemtypes/${encode(type.name)}/fields?$expand=allowedValues&${API}`, typeFieldsWithValuesSchema);
+        return list.value.flatMap((field) => adoToolField(field, org.get(field.referenceName), { project, type: type.name }, mapping) ?? []);
+      }),
+    );
+    return { fields: perType.flat(), types: types.length };
+  }
+
+  /** The organization's fields by reference name, read once for every project's. */
+  const readOrgFields = async () => new Map((await http.get(`/_apis/wit/fields?${API}`, orgFieldsSchema)).value.map((field) => [field.referenceName, field]));
+
+  const getMeta = once(loadMeta);
 
   /**
    * Leaves out work items finished more than `doneDays` ago: in a state of the Completed or
@@ -333,14 +349,14 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
    * none. When the fields don't say how many there are, the item keeps what the sync stored.
    */
   async function withComments(project: string, pairs: readonly { raw: unknown; item: SyncedItem }[]): Promise<void> {
-    const queue = pairs.filter(({ raw }) => adoCommentCount(raw) !== undefined);
-    const work = async () => {
-      for (let next = queue.shift(); next; next = queue.shift()) {
-        const { raw, item } = next;
-        item.comments = (adoCommentCount(raw) ?? 0) > 0 ? await readComments(project, Number(item.workItem.source.externalId), item.workItem.id) : [];
-      }
-    };
-    await Promise.all(Array.from({ length: COMMENT_READS }, work));
+    const limit = createLimiter(COMMENT_READS);
+    await Promise.all(
+      pairs.map(async ({ raw, item }) => {
+        const count = adoCommentCount(raw);
+        if (count === undefined) return;
+        item.comments = count > 0 ? await limit(() => readComments(project, Number(item.workItem.source.externalId), item.workItem.id)) : [];
+      }),
+    );
   }
 
   /** Type and state pairs a freshly loaded process still didn't list, so they aren't reloaded for again. */
@@ -351,8 +367,8 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
    * someone may have just added that state. If it's still missing, the state was removed from the process after the
    * item got it (Azure DevOps leaves it on the item), and the item counts as in progress, keeping its state's name.
    */
-  async function mapWithMeta(project: string, raw: unknown): Promise<SyncedItem | null> {
-    const context = async (): Promise<AdoMapContext> => ({ org, mapping, meta: (await getMeta(project)).meta });
+  async function mapWithMeta(project: string, raw: unknown, own: readonly ToolField[]): Promise<SyncedItem | null> {
+    const context = async (): Promise<AdoMapContext> => ({ connection, org, mapping, meta: (await getMeta(project)).meta, own });
     try {
       return mapWorkItem(raw, await context());
     } catch (error) {
@@ -360,7 +376,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
       const fields = (raw as { fields: Record<string, unknown> }).fields;
       const key = JSON.stringify([project, fields["System.WorkItemType"], fields["System.State"]]);
       if (!unlisted.has(key)) {
-        metaCache.delete(project);
+        getMeta.forget(project);
         unlisted.add(key);
       }
       return mapWorkItem(raw, { ...(await context()), unlistedState: "in_progress" });
@@ -379,7 +395,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
     const tagColors = tagColorsOf(rules);
     return {
       board: {
-        id: adoBoardId(ref),
+        id: adoBoardId(connection, ref),
         source: "azure-devops",
         name: `${ref.team}: ${board.name}`,
         config: {
@@ -407,7 +423,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
         const { attributes } = iteration;
         return [
           {
-            id: `ado:${iteration.path}`,
+            id: adoId(connection, iteration.path),
             source: "azure-devops" as const,
             name: iteration.name,
             ...(attributes?.startDate ? { start: new Date(attributes.startDate).toISOString() } : {}),
@@ -421,11 +437,14 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
 
   return {
     system: "azure-devops",
+    connection,
     projects,
     ...(options.doneDays === undefined ? {} : { doneDays: options.doneDays }),
 
     async *readItems(project: string, since: Date | null): AsyncIterable<ItemPage> {
       const condition = (since ? ` AND [System.ChangedDate] > '${since.toISOString()}'` : "") + (await doneWindow(project));
+      // Read once for the whole read: the catalog changes at the full sync, not between pages.
+      const own = (await options.ownFields?.(project)) ?? [];
       let asOf: string | undefined;
       for await (const result of queryIds(project, condition)) {
         // The first query's time is the safe one: anything that changed after it is newer than the cursor.
@@ -436,7 +455,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           const mapped: { raw: unknown; item: SyncedItem }[] = [];
           for (const raw of raws) {
             try {
-              const item = await mapWithMeta(project, raw);
+              const item = await mapWithMeta(project, raw, own);
               if (item) {
                 page.items.push(item);
                 mapped.push({ raw, item });
@@ -444,7 +463,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
             } catch (error) {
               const id = (raw as { id?: unknown } | null)?.id;
               const externalId = typeof id === "number" ? String(id) : "(no id)";
-              page.skipped.push({ externalId, itemId: `ado:${externalId}`, reason: plainMappingError("Azure DevOps'", error) });
+              page.skipped.push({ externalId, itemId: adoId(connection, externalId), reason: plainMappingError("Azure DevOps'", error) });
             }
           }
           await withComments(project, mapped);
@@ -461,7 +480,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
       const project = (raw as { fields?: Record<string, unknown> }).fields?.["System.TeamProject"];
       // Moved to a project we don't read. As far as this app goes, it's gone.
       if (typeof project !== "string" || !projects.includes(project)) return null;
-      const item = await mapWithMeta(project, raw);
+      const item = await mapWithMeta(project, raw, (await options.ownFields?.(project)) ?? []);
       if (item) await withComments(project, [{ raw, item }]);
       return item;
     },
@@ -473,7 +492,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           projects.map(async (project) => {
             try {
               // Fresh on every catalog read, so renamed states and new types are picked up.
-              metaCache.delete(project);
+              getMeta.forget(project);
               return (await getMeta(project)).types;
             } catch (error) {
               errors.push(`Couldn't read the types of Azure DevOps project ${project}: ${errorText(error)}`);
@@ -482,6 +501,21 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           }),
         )
       ).flat();
+
+      // Each project's own fields, read whole or not kept: a project that fails keeps what it had.
+      const fields: ProjectToolFields[] = [];
+      try {
+        const org = await readOrgFields();
+        for (const project of projects) {
+          try {
+            fields.push({ source: "azure-devops", project, fields: (await readFields(project, org)).fields });
+          } catch (error) {
+            errors.push(`Couldn't read the fields of Azure DevOps project ${project}: ${errorText(error)}`);
+          }
+        }
+      } catch (error) {
+        errors.push(`Couldn't read the organization's fields in Azure DevOps: ${errorText(error)}`);
+      }
 
       const boards: BoardSnapshot[] = [];
       const sprints: SprintSighting[] = [];
@@ -496,7 +530,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           errors.push(`Couldn't read the ${ref.backlog} board of ${ref.project}/${ref.team}: ${errorText(error)}`);
         }
       }
-      return { types, boards, sprints, boardsComplete, errors };
+      return { types, fields, boards, sprints, boardsComplete, errors };
     },
 
     // The read token may read work items and nothing about its owner, but a query knows "@Me":
@@ -535,18 +569,18 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
       return counts;
     },
 
-    async discover(): Promise<Discovery> {
+    async discover({ mappingOnly = false } = {}): Promise<Discovery> {
       const { checks, check } = checkList();
-      const mappingHints: string[] = [];
       const found: FoundInAdo = { storyPoints: [], boards: [] };
+      /** The estimate field a type has, by the process its project is on. */
+      const estimateOf = (list: z.infer<typeof typeFieldsSchema>) =>
+        ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.Size"].find((name) => list.value.some((field) => field.referenceName === name));
 
-      const boardHints: string[] = [];
-      const pointFields = new Map<string, string[]>();
       for (const project of projects) {
         const meta = await check(
           `Read project ${project}`,
           async () => {
-            metaCache.delete(project);
+            getMeta.forget(project);
             return getMeta(project);
           },
           ({ types }) => `${types.length} work item types`,
@@ -557,16 +591,24 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
           (result) => (result.workItems.length > 0 ? "OK" : "OK, but the project looks empty"),
         );
 
+        if (!mappingOnly) {
+          await check(
+            `Read the fields of ${project}`,
+            async () => readFields(project, await readOrgFields()),
+            ({ fields: found, types }) => `${new Set(found.map((field) => field.id)).size} fields of its own on ${types} work item types`,
+            "Without it, the project's own fields don't show in sluis.",
+          );
+        }
+
         const requirement = meta?.types.find((type) => type.kind === "story");
         if (requirement) {
           const fields = await check(
             `Read the fields of ${requirement.name}`,
             () => http.get(`/${encode(project)}/_apis/wit/workitemtypes/${encode(requirement.name)}/fields?${API}`, typeFieldsSchema),
-            (list) => `${list.value.length} fields`,
+            (list) => `${list.value.length} fields${estimateOf(list) ? `, with its story points in ${estimateOf(list)}` : ""}`,
           );
-          const names = new Set(fields?.value.map((field) => field.referenceName));
-          const pointsField = ["Microsoft.VSTS.Scheduling.StoryPoints", "Microsoft.VSTS.Scheduling.Effort", "Microsoft.VSTS.Scheduling.Size"].find((name) => names.has(name));
-          if (pointsField) pointFields.set(pointsField, [...(pointFields.get(pointsField) ?? []), `${requirement.name} in ${project}`]);
+          const pointsField = fields && estimateOf(fields);
+          if (pointsField && !found.storyPoints.includes(pointsField)) found.storyPoints.push(pointsField);
         }
 
         const teams = await check(
@@ -583,21 +625,9 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
             (list) => `${list.value.length} boards`,
             used ? undefined : "No board of this team is in the mapping, so the sync isn't affected.",
           );
-          for (const board of boards?.value ?? []) {
-            boardHints.push(`    # - { project: ${JSON.stringify(project)}, team: ${JSON.stringify(team.name)}, backlog: ${JSON.stringify(board.name)} }`);
-            found.boards.push({ project, team: team.name, backlog: board.name });
-          }
+          for (const board of boards?.value ?? []) found.boards.push({ project, team: team.name, backlog: board.name });
         }
       }
-      if (pointFields.size > 0) {
-        const names = [...pointFields.keys()];
-        found.storyPoints = names;
-        const used = [...pointFields.values()].flat().join(", ");
-        mappingHints.push(`  storyPointsField: ${names.length === 1 ? names[0] : `[${names.join(", ")}]`}   # used by ${used}`);
-      }
-      if (boardHints.length > 0) mappingHints.push("  boards:   # pick from these:", ...boardHints);
-      if (mappingHints.length > 0) mappingHints.unshift("azureDevOps:");
-
       for (const ref of mapping.boards) {
         await check(
           `Read the ${ref.backlog} board of ${ref.team}`,
@@ -606,7 +636,7 @@ export function createAdoReader(options: AdoReaderOptions): ToolReader {
         );
       }
 
-      return { checks, mappingHints, found: { azureDevOps: found } };
+      return { checks, found: { azureDevOps: found } };
     },
   };
 }

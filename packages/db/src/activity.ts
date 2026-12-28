@@ -32,14 +32,16 @@ import {
   type SprintRef,
   type VersionJob,
   type WorkItem,
+  personById,
 } from "@planner/core";
 import { and, desc, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
 import { decodeCursor, encodeCursor } from "./cursor";
 import { readAppliedChangesById, readDrafts, type StoredChange } from "./drafts";
-import { personFromRow, rowToDraft, rowToItem } from "./mapping";
+import { rowToDraft, rowToItem } from "./mapping";
 import { anywhere, likeText, selectItems } from "./query";
+import { readToolFieldLabels } from "./sync";
 import { rowsOf } from "./raw";
 import { drafts, people, sprints, workItems } from "./schema";
 
@@ -56,7 +58,7 @@ export async function readLookups(db: Db): Promise<Lookups> {
     db.select({ id: sprints.id, name: sprints.name }).from(sprints),
   ]);
   return {
-    people: new Map<string, Person>(peopleRows.map((p) => [p.id, personFromRow(p.id, p.name)])),
+    people: new Map<string, Person>(peopleRows.map((p) => [p.id, personById(p.id, p.name)])),
     sprints: new Map<string, SprintRef>(sprintRows.map((s) => [s.id, s])),
   };
 }
@@ -235,12 +237,10 @@ interface VersionInfo {
 
 const versionKey = ({ itemId, revision }: VersionKey) => `${itemId}\n${revision}`;
 
-/** JSON columns come back parsed from both drivers; this covers one that doesn't. */
-const json = (value: unknown): unknown => (typeof value === "string" ? JSON.parse(value) : value);
-
 /** Each version with the one before it, compared the way an item's details do. */
 async function readVersions(db: Db, keys: readonly VersionKey[]): Promise<Map<string, VersionInfo>> {
   if (keys.length === 0) return new Map();
+  const labels = await readToolFieldLabels(db);
   const rows = await rowsOf<{ item_id: string; revision: string; data: unknown; previous: unknown; synced_by: VersionJob | null; changed_by: unknown }>(
     db,
     sql`
@@ -261,10 +261,10 @@ async function readVersions(db: Db, keys: readonly VersionKey[]): Promise<Map<st
   return new Map(
     rows.map((row) => {
       // A version stored in an older shape can't be compared, but it still happened.
-      const current = workItemSchema.safeParse(json(row.data));
-      const previous = row.previous === null ? undefined : workItemSchema.safeParse(json(row.previous));
-      const fields = current.success && previous?.success ? itemChanges(previous.data, current.data) : [];
-      const by = changedBySchema.safeParse(json(row.changed_by));
+      const current = workItemSchema.safeParse(row.data);
+      const previous = row.previous === null ? undefined : workItemSchema.safeParse(row.previous);
+      const fields = current.success && previous?.success ? itemChanges(previous.data, current.data, labels) : [];
+      const by = changedBySchema.safeParse(row.changed_by);
       const info: VersionInfo = { first: row.previous === null, fields, ...(row.synced_by ? { job: row.synced_by } : {}), ...(by.success ? { by: by.data } : {}) };
       return [versionKey({ itemId: row.item_id, revision: row.revision }), info];
     }),

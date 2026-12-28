@@ -1,12 +1,12 @@
 /**
- * "Sync now" and "Scan for duplicates" queue the same read-only work the worker does on its
- * own. The worker runs it; the api only drops a row in the queue, and holds no tool token for this.
- * The settings page's jobs go through here too: Run now queues a job, Stop cancels the scan of
- * every open item, the schedules I set go into pg-boss, and it says what waits and when each
- * scheduled job runs next.
+ * The job queue as the routes use it (PLAN.md section 12). "Sync now" and "Scan for duplicates"
+ * queue the same read-only work the background jobs (apps/worker) do on their own schedule: a
+ * route only drops a row in the queue, and holds no tool token for this. The settings page's
+ * jobs go through here too: Run now queues a job, Stop cancels the scan of every open item, the
+ * schedules I set go into pg-boss, and it says what waits and when each scheduled job runs next.
  *
- * jobsOn sends through a queue someone else runs: the desktop app's one process, where the
- * worker's queue is the only one there is (apps/desktop, PLAN.md milestone 25).
+ * jobsOn sends through the one queue there is: the jobs run in this same process, which starts
+ * the queue (apps/desktop, PLAN.md milestone 25).
  */
 import { JOB_QUEUES, jobCrons, type ItemScan, type JobSchedules, type JobStopStatus, type NotifyJob, type RunnableJob, type StoppableJob } from "@planner/core";
 import { safeErrorText, scheduleJobs } from "@planner/db";
@@ -18,7 +18,6 @@ type SyncRequest = "queued" | "already-queued";
 
 export interface SyncRequester {
   requestSync(): Promise<SyncRequest>;
-  stop(): Promise<void>;
 }
 
 /** One item's duplicates, scanned because I asked (PLAN.md section 13). */
@@ -33,6 +32,12 @@ export interface NotificationQueue {
   queueNotification(job: NotifyJob, key?: string): Promise<SyncRequest>;
 }
 
+/** What waits in one queue: runs for the worker, and when a run that failed is tried again. */
+export interface Waiting {
+  queued: number;
+  retryAt?: Date;
+}
+
 /** The settings page's jobs (PLAN.md section 12): start one now, put my schedules in place, and what waits. */
 export interface JobControl {
   runJob(key: RunnableJob): Promise<SyncRequest>;
@@ -40,8 +45,8 @@ export interface JobControl {
   stopJob(key: StoppableJob): Promise<JobStopStatus>;
   /** Puts the schedules in pg-boss, in the time zone. The worker reads them from the settings when it starts. */
   schedule(schedules: JobSchedules, timeZone: string): Promise<void>;
-  /** How many runs of each queue wait for the worker. */
-  queued(queues: readonly string[]): Promise<Map<string, number>>;
+  /** What waits in each queue. */
+  queued(queues: readonly string[]): Promise<Map<string, Waiting>>;
   /** When each scheduled job runs next, by queue. Pure arithmetic on the schedules: no query. */
   nextRuns(schedules: JobSchedules, timeZone: string): Map<string, Date>;
 }
@@ -49,7 +54,7 @@ export interface JobControl {
 /** Thrown when the queue can't take the job. The message is for the person who clicked. */
 export class SyncUnavailableError extends Error {}
 
-const NOT_SET_UP = "The worker hasn't set up the job queue yet. Start the worker, then try again.";
+const NOT_ANSWERING = "The job queue isn't answering. Try again in a moment. If it stays this way, quit sluis and open it again; its log says why.";
 
 /** What the worker's scan job returns, as pg-boss keeps it. */
 const scanOutputSchema = z.object({ found: z.number().int(), judged: z.number().int() }).partial();
@@ -91,41 +96,43 @@ export function latestScan(job: ItemScan, recorded: { scannedAt: Date; found: nu
   return { state: "done", finishedAt: recorded.scannedAt.toISOString(), found: recorded.found };
 }
 
+/**
+ * What waits, from a queue's jobs that haven't started. One that failed waits minutes for its next
+ * try: it isn't about to run, and pg-boss takes another run beside it, so it doesn't count.
+ */
+function waitingOf(jobs: readonly Pick<JobWithMetadata, "state" | "startAfter">[], now: Date): Waiting {
+  const later = jobs.filter((job) => job.state === "retry" && job.startAfter > now).map((job) => job.startAfter.getTime());
+  return { queued: jobs.length - later.length, ...(later.length > 0 ? { retryAt: new Date(Math.min(...later)) } : {}) };
+}
+
 /** The most runs of one queue counted as waiting. A stately queue holds one; notifications can pile up. */
 const QUEUED_COUNTED = 100;
 
 export type Jobs = SyncRequester & ScanRequester & NotificationQueue & JobControl;
 
-/**
- * The jobs, through `boss`. `start` is called before every use and has to be cheap once the queue
- * runs; `stop` ends what this side opened, which is nothing when the queue is someone else's.
- */
-export function jobsOn(boss: PgBoss, { start, stop }: { start(): Promise<unknown>; stop(): Promise<void> }): Jobs {
+/** The jobs, through `boss`: the queue the worker's part of this process started and will stop. */
+export function jobsOn(boss: PgBoss): Jobs {
 
   /** Sends one job, or says plainly why it couldn't. */
   const send = async (queue: string, what: string, data: object, options: { singletonKey?: string; singletonSeconds?: number } = {}): Promise<SyncRequest> => {
     try {
-      await start();
-      if (!(await boss.getQueue(queue))) throw new SyncUnavailableError(NOT_SET_UP);
       // A stately queue holds one waiting job (per key), and returns null for any more.
       return (await boss.send(queue, data, options)) ? "queued" : "already-queued";
     } catch (error) {
-      if (error instanceof SyncUnavailableError) throw error;
       const message = safeErrorText(error);
       log.error(`Couldn't queue ${what}: ${message}`, exceptionAttributes(error, message));
-      throw new SyncUnavailableError(`${NOT_SET_UP} If it's running, check the api's logs.`);
+      throw new SyncUnavailableError(NOT_ANSWERING);
     }
   };
 
   /** Runs a read on the queue, or says plainly why it couldn't. */
   const reading = async <T>(what: string, read: () => Promise<T>): Promise<T> => {
     try {
-      await start();
       return await read();
     } catch (error) {
       const message = safeErrorText(error);
       log.error(`Couldn't ${what}: ${message}`, exceptionAttributes(error, message));
-      throw new SyncUnavailableError(`${NOT_SET_UP} If it's running, check the api's logs.`);
+      throw new SyncUnavailableError(NOT_ANSWERING);
     }
   };
 
@@ -147,9 +154,9 @@ export function jobsOn(boss: PgBoss, { start, stop }: { start(): Promise<unknown
     schedule: (schedules, timeZone) => reading("change the jobs' schedules", () => scheduleJobs(boss, schedules, timeZone)),
     queued: (queues) =>
       reading("read which jobs wait", async () => {
-        const counts = new Map<string, number>();
-        for (const queue of queues) counts.set(queue, (await boss.findJobs(queue, { queued: true, limit: QUEUED_COUNTED })).length);
-        return counts;
+        const waiting = new Map<string, Waiting>();
+        for (const queue of queues) waiting.set(queue, waitingOf(await boss.findJobs(queue, { queued: true, limit: QUEUED_COUNTED }), new Date()));
+        return waiting;
       }),
     nextRuns(schedules, timeZone) {
       const next = new Map<string, Date>();
@@ -164,15 +171,13 @@ export function jobsOn(boss: PgBoss, { start, stop }: { start(): Promise<unknown
     queueNotification: (job, key) => send(JOB_QUEUES.notify, "a notification", { job }, key ? { singletonKey: key, singletonSeconds: 60 * 60 } : {}),
     async scanStatus(itemId) {
       try {
-        await start();
         // Oldest first: the last is the latest.
         return scanOf((await boss.findJobs(JOB_QUEUES.scanItem, { key: itemId })).at(-1));
       } catch (error) {
         const message = safeErrorText(error);
         log.error(`Couldn't read the duplicate scan of ${itemId}: ${message}`, exceptionAttributes(error, message));
-        throw new SyncUnavailableError(`${NOT_SET_UP} If it's running, check the api's logs.`);
+        throw new SyncUnavailableError(NOT_ANSWERING);
       }
     },
-    stop,
   };
 }

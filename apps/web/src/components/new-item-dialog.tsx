@@ -10,7 +10,7 @@
  * (the type itself, the state, assignee, sprint…) is filled in afterwards in
  * the draft item's details, which open once it's saved, and nothing reaches the tool until
  * Apply there. Both fields are needed. Enter in the title goes on to the description while
- * that's empty; Ctrl+Enter or ⌘Enter saves from either field.
+ * that's empty; Save or send's shortcut (⌘Enter or Ctrl+Enter) saves from either field.
  *
  * The fields' agents (PLAN.md M30): each field whose agent is on has the agent's button inside
  * it, at its right end, and nothing else of the agent's, since the dialog lies over the sidebar.
@@ -38,7 +38,9 @@ import {
   canHaveParent,
   displayId,
   newItemId,
+  PARENT_RULES,
   SOURCE_LABELS,
+  withArticle,
   type AttachmentFile,
   type FieldAsked,
   type HierarchyOptions,
@@ -61,13 +63,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
 import { useSelectItem } from "@/lib/details";
-import { isMac } from "@/lib/keys";
 import { hierarchyOptions } from "@/lib/editing";
 import { childChoice, newItemSubject, readLastChoice, startingChoice } from "@/lib/new-item";
 import { useFieldAgentOn, useMeta } from "@/lib/queries";
 import { suggestNewTitle, writeNewDescription } from "@/lib/agent-writing";
 import { errorMessage, fileSize } from "@/lib/format";
 import { imagesRefusal, STILL_ADDING, useDescriptionImages } from "@/lib/description-images";
+import { useSendKeys } from "@/lib/shortcuts";
 
 type FieldName = "title" | "description";
 
@@ -164,18 +166,15 @@ function ParentField({
 /**
  * `parent`: the item it goes under to start with (a graph card's +). It's drafted in that item's
  * tool and project, as a type that can sit under it.
- * `onSaved`: opens the draft item, in place of closing the dialog and selecting it.
  */
 export function NewItemDialog({
   open,
   onOpenChange: setOpen,
   parent: startParent,
-  onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   parent?: WorkItem | undefined;
-  onSaved?: (id: string) => void;
 }) {
   const { data: meta } = useMeta();
   // The agent writes the title only while AI is on (Settings, under AI) and this dialog's title agent is (PLAN.md M30).
@@ -215,7 +214,11 @@ export function NewItemDialog({
   const [parent, setParent] = useState<WorkItem | null>(null);
   // The card's item, when the new item can sit under it.
   const fitsUnder = (item: WorkItem | undefined): item is WorkItem =>
-    !!item && !!parentField && item.source.system === parentField.source.system && item.source.project === parentField.source.project && allowedParentKinds(parentField, hierarchy).includes(item.kind);
+    !!item &&
+    !!parentField &&
+    item.source.system === parentField.source.system &&
+    (!PARENT_RULES[item.source.system].sameProject || item.source.project === parentField.source.project) &&
+    allowedParentKinds(parentField, hierarchy).includes(item.kind);
 
   const filled = (name: FieldName) => setMissing((was) => (was.has(name) ? new Set([...was].filter((other) => other !== name)) : was));
 
@@ -241,7 +244,7 @@ export function NewItemDialog({
       }
       const outcome = await saveDraft({
         kind: "create",
-        target: { system: target.system, project: target.project, type: target.type },
+        target: { system: target.system, ...(target.connection !== undefined ? { connection: target.connection } : {}), project: target.project, type: target.type },
         fields: { title, description: value.description.trimEnd(), ...(parentField && parent ? { parentId: parent.id } : {}) },
         ...(files.length > 0 ? { attachments: [...files] } : {}),
       });
@@ -252,7 +255,6 @@ export function NewItemDialog({
       }
       const draftId = outcome.draftIds[0];
       const id = draftId ? newItemId(draftId) : undefined;
-      if (id && onSaved) return onSaved(id);
       setOpen(false);
       if (id) select(id);
     },
@@ -281,15 +283,15 @@ export function NewItemDialog({
 
   // Parent's agent (field-suggestion.tsx): pressed at the item as it stands here, which isn't saved yet.
   const parentPlace = useMemo<PressPlace | undefined>(() => {
-    const { system, project, type } = target;
+    const { system, connection, project, type } = target;
     if (!open || !parentField || !system || !project || !type) return undefined;
     return {
-      key: `${system}:${project}:${type}`,
+      key: `${system}:${connection ?? ""}:${project}:${type}`,
       subject: () => {
         const title = form.state.values.title.trim();
         const description = form.state.values.description.trim();
         if (!title && !description) return { problem: "Write the title or the description first: Parent's agent goes by them." };
-        return { newItem: { target: { system, project, type }, fields: { ...(title ? { title } : {}), ...(description ? { description } : {}), ...(parent ? { parentId: parent.id } : {}) } } };
+        return { newItem: { target: { system, ...(connection !== undefined ? { connection } : {}), project, type }, fields: { ...(title ? { title } : {}), ...(description ? { description } : {}), ...(parent ? { parentId: parent.id } : {}) } } };
       },
       use: async ({ fields: suggested }) => {
         if (suggested.parentId === undefined) return false;
@@ -396,7 +398,7 @@ export function NewItemDialog({
         continue;
       }
       if (file.size === 0) {
-        setProblem(`${file.name} is empty, and neither tool takes an empty file.`);
+        setProblem(`${file.name} is empty, and an empty file can't be attached.`);
         continue;
       }
       if (room <= 0) {
@@ -421,7 +423,7 @@ export function NewItemDialog({
     onOtherFiles: (dropped) => void addFiles(dropped),
   });
 
-  const where = target.type ? `a ${target.type} in ${tool} · ${target.project}` : "";
+  const where = target.type ? `${withArticle(target.type)} in ${tool} · ${target.project}` : "";
   const description = !where
     ? "There's no project to draft it in yet: the app hasn't synced one."
     : `Saved as a draft: ${where}. Its details open next, to fill in the rest and change the type; Apply there creates it in ${tool}.`;
@@ -430,7 +432,7 @@ export function NewItemDialog({
     event.preventDefault();
     titleRef.current?.focus();
   };
-  const shortcut = `${isMac() ? "⌘" : "Ctrl+"}Enter`;
+  const send = useSendKeys();
 
   const fields = (
     <>
@@ -449,7 +451,7 @@ export function NewItemDialog({
                 onBlur={field.handleBlur}
                 onKeyDown={(event) => {
                   // On to the description while it's empty; saving needs both.
-                  if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !form.state.values.description.trim()) {
+                  if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !send.pressed(event) && !form.state.values.description.trim()) {
                     event.preventDefault();
                     descriptionRef.current?.focus();
                   }
@@ -603,7 +605,7 @@ export function NewItemDialog({
   const save = (
     <form.Subscribe selector={(state) => state.isSubmitting}>
       {(saving) => (
-        <Button type="submit" form="new-item" disabled={saving || !where} title={shortcut}>
+        <Button type="submit" form="new-item" disabled={saving || !where} title={send.words || undefined}>
           {saving ? "Saving the draft…" : "Save draft"}
         </Button>
       )}
@@ -614,14 +616,15 @@ export function NewItemDialog({
     <form
       id="new-item"
       aria-label="New item"
-      className="flex flex-col gap-4"
+      // No wider than the dialog, a grid that would grow with a long parent's title or file name: those are cut off instead.
+      className="flex min-w-0 flex-col gap-4"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
         void form.handleSubmit();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        if (send.pressed(event)) {
           event.preventDefault();
           void form.handleSubmit();
         }

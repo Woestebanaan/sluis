@@ -84,7 +84,6 @@ catalog:
   modern-screenshot: 4.7.0
   # 12.38.1 was published on 2026-11-05, inside pnpm's minimumReleaseAge window. Don't exclude it; move up once it's old enough.
   pg-boss: 12.38.0
-  # 4.x is newer than this drizzle-orm release, which was only tested against 3.x.
   radix-ui: 1.8.1
   react: 19.3.1
   react-day-picker: 10.0.2

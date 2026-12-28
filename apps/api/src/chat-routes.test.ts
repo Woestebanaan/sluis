@@ -1,4 +1,4 @@
-import { CHAT_LIMITS, chatListSchema, chatSummarySchema, chatThreadSchema, type PlannerEvent } from "@planner/core";
+import { CHAT_LIMITS, chatListSchema, DEFAULT_SETTINGS, chatSummarySchema, chatThreadSchema, type PlannerEvent } from "@planner/core";
 import type { Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
@@ -7,10 +7,7 @@ import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
 import { registerChatRoutes } from "./chat-routes";
 import { createFakeWriters } from "./apply/writers";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
-
-const env: ApiEnv = {};
+import { AI_ON, testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -19,7 +16,7 @@ let app: ReturnType<typeof createPublicApp>;
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier });
+  app = createPublicApp({ ...testAppDeps(db), applier, values: () => ({ ...DEFAULT_SETTINGS, ...AI_ON }) });
 });
 
 afterEach(async () => {
@@ -30,7 +27,7 @@ const send = (method: string, path: string, body?: unknown) =>
   app.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
 
 const messages = [
-  { id: "u1", role: "user", parts: [{ type: "text", content: "Which items are blocked?" }], metadata: { screen: { page: "board", focus: { id: "jira:SHOP-14" } } } },
+  { id: "u1", role: "user", parts: [{ type: "text", content: "Which items are blocked?" }], metadata: { screen: { page: "board", focus: { id: "jira:jira/SHOP-14" } } } },
   { id: "a1", role: "assistant", parts: [{ type: "tool-call", id: "c1", name: "search_work_items", output: { rows: [] } }, { type: "text", content: "None." }] },
 ];
 

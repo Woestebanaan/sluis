@@ -5,10 +5,14 @@ it's put together). Tokens never go in chat, a commit or a log: paste them into 
 
 ## Where things are
 
-| | `pnpm dev` | `pnpm desktop` | The Mac's app |
-|---|---|---|---|
-| The data folder | `.sluis-dev` in the repository | `~/.local/share/sluis` | `~/Library/Containers/cloud.smeding.sluis/Data/Library/Application Support/cloud.smeding.sluis/data` |
-| The log | the terminal | the terminal | `backend.log`, beside the data folder |
+| How sluis runs | The data folder | The log |
+|---|---|---|
+| `pnpm dev` | `.sluis-dev` in the repository | the terminal |
+| `pnpm desktop` | `~/.local/share/sluis`, on every system (under `XDG_DATA_HOME` when that's set) | the terminal |
+| The Mac's app, as a release has it (the cask's shape) | `~/Library/Application Support/cloud.smeding.sluis/data` | `backend.log`, beside the data folder |
+| The Mac's app in the App Store's shape (`pnpm desktop:app`) | `~/Library/Containers/cloud.smeding.sluis/Data/Library/Application Support/cloud.smeding.sluis/data` | `backend.log`, beside the data folder |
+| Windows' app | `%APPDATA%\cloud.smeding.sluis\data` | `backend.log`, beside the data folder |
+| Linux's app (the `.deb`, the `.rpm` and the AppImage) | `~/.local/share/cloud.smeding.sluis/data` | `backend.log`, beside the data folder |
 
 `SLUIS_DATA_DIR` names another data folder for the first two. In the folder: `db/`, the database;
 `settings.jsonc`, every setting that differs from its default (no token is in it), with
@@ -23,7 +27,7 @@ beside `pnpm dev` (`pnpm sync:check`, `pnpm sync:verify`, `pnpm fixtures:record`
 ## Read the log
 
 `LOG_FORMAT=json` makes each line one JSON object (`time`, `level`, `msg`, and the trace's ids when
-there is one); `text` makes it plain text. In the Mac's app, when the backend can't start, the window shows the
+there is one); `text` makes it plain text. In the app, when the backend can't start, the window shows the
 log's last lines; the whole of it is in `backend.log`, which starts again at each start.
 
 - A sync that failed: **Settings**, **Background jobs** shows each job's last run and why it
@@ -37,11 +41,11 @@ log's last lines; the whole of it is in `backend.log`, which starts again at eac
 
 Your tools' tokens and the models' keys live in the database, sealed with the keys in the data
 folder, each under a name (`jira.read`, `jira.write`, `azure-devops.read`, `azure-devops.write`,
-`chat.key`, `embeddings.key`, or one of your own that a setting names). You change them on the
+`github.read`, `chat.key`, `embeddings.key`, or one of your own that a setting names). You change them on the
 Settings page. Nothing restarts.
 
 1. Make the new token the way the README describes (Jira: step 3 or 11; Azure DevOps: step 4 or
-   11). Keep the old one until step 4.
+   11; GitHub: step 21). Keep the old one until step 4.
 2. Open **Settings** (the gear at the bottom of the menu), then **Secrets**. Select **Replace**
    beside the token's name, paste the new one, set the day it runs out, and save. A saved token
    is never shown again, so the field is empty: typing in it replaces the old one.
@@ -52,7 +56,7 @@ Settings page. Nothing restarts.
    - the chat model's key: the chat answers a question;
    - the embeddings model's key: **AI** shows no failure under **Embeddings model**, and **Background jobs** shows the embeddings job without one
      after the next sync.
-4. Revoke the old token in Jira or Azure DevOps.
+4. Revoke the old token in Jira, Azure DevOps or GitHub.
 
 The agent's token on the internal port needs nothing: the backend makes a new one at each start.
 
@@ -134,8 +138,8 @@ exist only here and aren't touched by it.
 ## Reset
 
 **Settings**, **About**, **Reset…** opens a dialog that clears what sluis keeps on this computer,
-the parts you switch on or all of it, and sluis starts again without them. Nothing in Jira or
-Azure DevOps changes. It goes on only once you typed the word, since nothing of it comes back.
+the parts you switch on or all of it, and sluis starts again without them. Nothing in Jira,
+Azure DevOps or GitHub changes. It goes on only once you typed the word, since nothing of it comes back.
 
 In the database:
 
@@ -199,6 +203,31 @@ sluis (0.56.0) doesn't know" (in the app's window, with the log's last lines). E
 An older version that knows every migration the database ran opens it without any of this: going
 back across a release that changed nothing in the database just works.
 
+**The update that puts a connection in every id (PLAN.md M40) reads the tools again.** After it
+the app is empty until its first full sync is done: the items, their links, the boards and the
+sprints were emptied and are read again, under ids that say their connection
+(`jira:jira/SHOP-14` where it was `jira:SHOP-14`). My drafts, the applied changes, this app's own
+links, my decisions on duplicates, the chats and the memories are kept. Gone for good are the
+versions kept of each item, which the tools can't give back: what changed in the tools shows in
+the activity from that sync on, and what I applied from here stays. The embeddings are made again
+while AI is on. To have the versions, keep the copy
+(`data-before-…`) and the version before.
+
+**A connection shows "Not read"** (PLAN.md M40). It's to the same Jira site or Azure DevOps
+organization as another connection, and one site is read once: the first of the two is read,
+the one under its tool's own name before one of my own, then by name. Give it another site, add
+its projects to the other connection, or take it out of settings.jsonc. Its lines are kept
+meanwhile.
+
+**"… each have a Jira project "SHOP". Say which connection the new item goes to".** Two
+connections of one tool each read a project of that key, and a draft for a new item didn't say
+which. Made in the New item dialog it says so by itself: pick the project with the connection's
+name beside it. A draft of the agent's needs `connection` in its target.
+
+**"This app can't change the Jira items of the connection work".** That connection has no write
+token, though another connection of its tool has one: an item is changed with the token of the
+connection it was read from. Add a write token under that connection in Settings.
+
 **"Couldn't keep a copy … so nothing in it was changed".** The copy needs as much room as the data
 folder takes, beside it. Make room, or check that sluis may write in the folder that holds the
 data folder, and start sluis again. Nothing was migrated, so the version before still opens it.
@@ -257,26 +286,43 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
 - **sluis restarted while terminals ran.** It looks at each terminal's cluster when it starts,
   and takes hold of the running ones again, to type in; what a screen showed before the restart
   isn't kept. One that ended meanwhile shows as ended, and one whose container went as gone.
-- **A cluster says "Doesn't answer" on a Mac, while kubectl reaches it.** macOS keeps sluis off
-  the local network (Minikube's address among it) until sluis is switched on under System
-  Settings › Privacy & Security › Local Network; the link under the cluster in Settings ›
-  Terminals opens it. Then switch the context on again. The system log doesn't always say so.
-- **A cluster "doesn't hold a terminal to its network".** A test container that sluis starts
-  when the cluster is switched on, or a terminal's own check, reached the cluster's API, so the
-  cluster takes NetworkPolicies and enforces none: a list can't be chosen there. Give it
-  a network plugin that does (Minikube: `--cni=calico`, which makes it again), then **Test
+- **A cluster says "Doesn't answer".** Two causes. The cluster isn't running (`minikube status`;
+  `minikube start` again), or kubectl's file now has another address for it: switch it on
+  again. Or, on a Mac, while kubectl does reach it: macOS keeps sluis off the local network
+  (Minikube's address among it) until sluis is switched on under System Settings › Privacy &
+  Security › Local Network; the link under the cluster in Settings › Terminals opens it. Then
+  switch the context on again. The system log doesn't always say so.
+- **A cluster "isn't made ready for terminals".** Make it ready's first command wasn't run on
+  that cluster, or ran on another one: README step 19, part 3.
+- **A cluster "doesn't hold a terminal to its network"**, said at a terminal or at the cluster's
+  line in Settings. A test container that sluis starts when the cluster is switched on, or a
+  terminal's own check, reached the cluster's API, which no pod's network allows, the internet
+  included. So the cluster takes NetworkPolicies and enforces none: a list can't be chosen
+  there, and a terminal can only have the internet. Give it a network plugin that does
+  (Minikube: make it again with `--cni=calico`, which removes what's on it), then **Test
   again** under it in Settings › Terminals. "Couldn't test its network" is the test container
-  not running or not finishing (`kubectl -n sluis get jobs -l sluis/network-test`, and its
-  events); what was known before stays.
+  not running or not finishing: the cluster couldn't fetch `busybox`'s image, or had no room
+  (`kubectl -n sluis get jobs -l sluis/network-test`, and its events). What was known before
+  stays; **Test again** once the cluster is ready.
+- **A terminal doesn't start: "has no room for it".** The namespace's quota is given out. Remove
+  a terminal you're done with, also one that ended, give its pod less memory, or raise the
+  quota: README step 19, part 4.
+- **A terminal stays at "Fetching the image".** The cluster is pulling the image, which can take
+  minutes the first time. A wrong name ends it as failed, in the cluster's words.
 - **A terminal's program can't reach its model server, or anything else it needs.** Open New
   terminal with its pod and cluster: under **Network**, what its config files and list name that
   the network chosen won't let through is said in amber (a private address with the internet;
   localhost, which is the container itself). Choose another network there, or in its pod in
   Settings › Terminals. A server that answers but refuses the key, a 401, is on the terminal's screen.
 - **A command in a terminal was ended, with "Killed", code 137 or signal 9.** Close to the terminal's memory limit the
-  guard in its container ends the command that uses the most (`packages/clusters/src/memory-guard.ts`). The page says
-  which; in the container, `/sluis/ended-for-memory` has them all, each with when, in seconds since 1970, and how many MB.
-- **A terminal ran out of memory.** The guard above couldn't keep up, or isn't there: one that 0.70.5 or an earlier
+  guard in its container ends the command that uses the most (`packages/clusters/src/memory-guard.ts`), and the
+  terminal goes on. The page says which ("sluis ended …, since this terminal was close to its … of memory"); in the
+  container, `/sluis/ended-for-memory` has them all, each with when, in seconds since 1970, and how many MB. If the
+  command needs that much, give the pod more under **Memory** in Settings › Terminals and start a new terminal; or
+  have it do less at once, such as a test run with fewer workers.
+- **A terminal "ran out of memory, and the cluster ended it".** Its programs needed more than its pod may use:
+  give the pod more under **Memory** in Settings › Terminals and start it again, since one that runs keeps what it
+  started with. The guard above couldn't keep up, or isn't there: one that 0.70.5 or an earlier
   version started has none, nor has a machine with cgroup v1. The cluster ends a container at the most it may use (its pod's Memory, 4 GB when
   empty), and its files go with it. `kubectl -n sluis describe pod -l sluis/terminal` says `OOMKilled` for a minute
   after; then the Job is tidied up. "The cluster ended it, since its machine ran short" is another thing: the
@@ -310,7 +356,7 @@ The cluster keeps it; sluis keeps only its row, its task and what went in.
 ## Check that the agent is shut in
 
 The agent drafts and never changes a work item. What it wants to keep, a memory or a skill, waits for
-your Save unless you switched asking off. It holds no Jira or Azure DevOps token and no key, and reaches
+your Save unless you switched asking off. It holds no Jira, Azure DevOps or GitHub token and no key, and reaches
 the api only through the internal port, which reads and drafts.
 
 1. **What it may do is read and draft.** `apps/api/src/internal.test.ts` lists the internal port's

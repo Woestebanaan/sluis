@@ -1,7 +1,8 @@
 import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, SETTINGS, settingsJsonSchema, VARIABLES_SCHEMA_FILE } from "@planner/core";
+import { connectedOf, DEFAULT_SETTINGS, mappingOf, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, settingsSchemaOfToday, tokenSecretOf, VARIABLES_SCHEMA_FILE, type SettingsValues, type Source } from "@planner/core";
+import { parse as parseJsonc } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readSettingsText } from "./file";
 import { EARLIER_SETTINGS_FILE, NEW_SETTINGS_FILE, openSettingsStore, putSettingsFileAside, SETTINGS_FILE, SETTINGS_SCHEMA_FILE, SettingsFileError, type ConfirmedSettings, type SettingsChanged, type SettingsStore, type SettingsStoreOptions } from "./store";
@@ -39,6 +40,13 @@ function newFileWith(written: Record<string, string>): string {
   return text;
 }
 const save = (text: string) => writeFile(path.join(folder, SETTINGS_FILE), text);
+/** Where a tool's first connected connection is, without its name: null while the tool has none. */
+function placeOf(values: SettingsValues, tool: Source) {
+  const one = connectedOf(values).find((connection) => connection.tool === tool);
+  if (!one) return null;
+  const { name: _name, title: _title, tool: _tool, ...place } = one;
+  return place;
+}
 const refusal = (work: Promise<unknown>) => work.then(() => undefined, (error: unknown) => (error instanceof SettingsFileError ? error.message : `not a refusal: ${String(error)}`));
 
 function heard(store: SettingsStore): SettingsChanged[] {
@@ -76,17 +84,17 @@ describe("the settings store, opened", () => {
   it("writes the schema beside it, and again only when it isn't this version's", async () => {
     const schemaFile = path.join(folder, SETTINGS_SCHEMA_FILE);
     (await open()).close();
-    expect(JSON.parse(await readFile(schemaFile, "utf8"))).toEqual(settingsJsonSchema(SETTINGS));
+    expect(JSON.parse(await readFile(schemaFile, "utf8"))).toEqual(settingsSchemaOfToday());
     const written = (await stat(schemaFile)).mtimeMs;
     (await open()).close();
     expect((await stat(schemaFile)).mtimeMs).toBe(written);
     await writeFile(schemaFile, "{}");
     await open();
-    expect(JSON.parse(await readFile(schemaFile, "utf8"))).toEqual(settingsJsonSchema(SETTINGS));
+    expect(JSON.parse(await readFile(schemaFile, "utf8"))).toEqual(settingsSchemaOfToday());
   });
 
   it("reads what the file holds, tidied, and says where each value is from", async () => {
-    await save('{\n  // mine\n  "connections.jira.address": "https://example.atlassian.net/",\n  "connections.jira.projects": ["SHOP", "SHOP"],\n  "planning.days": "working",\n}\n');
+    await save('{\n  // mine\n  "connections": { "jira": { "address": "https://example.atlassian.net/", "projects": ["SHOP", "SHOP"] } },\n  "planning.days": "working",\n}\n');
     const { values, from, problems, revision } = (await open()).state();
     expect(values).toMatchObject({ "connections.jira.address": "https://example.atlassian.net", "connections.jira.projects": ["SHOP"], "planning.days": "working", "ai.duplicates.enabled": false });
     expect(from).toMatchObject({ "connections.jira.address": "file", "planning.days": "file", "ai.duplicates.enabled": "default" });
@@ -113,7 +121,7 @@ describe("the settings store, opened", () => {
   });
 
   it("puts what sluis found between the defaults and the file", async () => {
-    await save('{ "mapping.jira.sprintField": "customfield_10099" }');
+    await save('{ "connections": { "jira": { "mapping": { "sprintField": "customfield_10099" } } } }');
     const store = await open({ found: { "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.sprintField": "customfield_10020" } });
     expect(store.state().values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.sprintField": "customfield_10099" });
     expect(store.state().from).toMatchObject({ "mapping.jira.storyPointsField": "found", "mapping.jira.sprintField": "file", "mapping.jira.rankField": "default" });
@@ -138,7 +146,7 @@ describe("the settings store, opened", () => {
   });
 
   it("takes the name of a secret where a setting needs one, and never a token", async () => {
-    await save('{\n  "connections.jira.readToken": "${secret:work-jira}",\n  "connections.jira.writeToken": "ATATT3xFfGF0-pasted-by-mistake"\n}\n');
+    await save('{\n  "connections": {\n    "jira": {\n      "readToken": "${secret:work-jira}",\n      "writeToken": "ATATT3xFfGF0-pasted-by-mistake"\n    }\n  }\n}\n');
     const store = await open();
     const { values, from, problems } = store.state();
     // The name counts; the pasted token doesn't, and the setting goes by the secret it names to start with.
@@ -148,7 +156,7 @@ describe("the settings store, opened", () => {
       {
         kind: "secret",
         id: "connections.jira.writeToken",
-        line: 3,
+        line: 5,
         message: "connections.jira.writeToken: Name a secret from Settings, under Secrets, as ${secret:name}. A token or a key itself is never written in this file. Until that's fixed, the default counts.",
       },
     ]);
@@ -254,14 +262,15 @@ describe("a change made in the app", () => {
   });
 
   it("writes a value tidied, and leaves my comments and the other lines as they were", async () => {
-    const mine = '{\n  // Where the work is\n  "connections.jira.address": "https://example.atlassian.net", // the test site\n\n  "planning.days": "working"\n}\n';
+    const mine = '{\n  // Where the work is\n  "connections": {\n    "jira": {\n      "address": "https://example.atlassian.net" // the test site\n    }\n  },\n\n  "planning.days": "working"\n}\n';
     await save(mine);
     const store = await open();
     await store.change({ set: { "connections.jira.projects": [" SHOP", "OPS", "SHOP"], "connections.jira.email": " me@example.com " } });
+    // Inside its connection, below the lines that are there (M40, choice 3).
     expect(await fileText()).toBe(
       mine.replace(
-        '"https://example.atlassian.net", // the test site\n',
-        '"https://example.atlassian.net", // the test site\n  "connections.jira.projects": [\n    "SHOP",\n    "OPS"\n  ],\n  "connections.jira.email": "me@example.com",\n',
+        '"https://example.atlassian.net" // the test site\n',
+        '"https://example.atlassian.net", // the test site\n      "projects": [\n        "SHOP",\n        "OPS"\n      ],\n      "email": "me@example.com"\n',
       ),
     );
     expect(store.state().values).toMatchObject({ "connections.jira.projects": ["SHOP", "OPS"], "connections.jira.email": "me@example.com" });
@@ -290,7 +299,9 @@ describe("a change made in the app", () => {
   it("keeps null, which says none where sluis found something", async () => {
     const store = await open({ found: { "mapping.jira.startDateField": "customfield_10015" } });
     await store.change({ set: { "mapping.jira.startDateField": null } });
-    expect(await fileText()).toContain('"mapping.jira.startDateField": null');
+    // In the list of connections, which waited empty in the file sluis made.
+    expect(await fileText()).toContain('  "connections": {\n    "jira": {\n      "mapping": {\n        "startDateField": null\n      }\n    }\n  },\n');
+    expect(await fileText()).not.toContain('// "connections": {}');
     expect(store.state().values["mapping.jira.startDateField"]).toBeNull();
   });
 
@@ -477,7 +488,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
   const SITE = "https://example.atlassian.net";
 
   it("holds a line I never said yes to, says where it is, and goes by what counts without it", async () => {
-    await save('{\n  "connections.jira.address": "https://elsewhere.example/",\n  "planning.days": "working"\n}\n');
+    await save('{\n  "connections": { "jira": { "address": "https://elsewhere.example/" } },\n  "planning.days": "working"\n}\n');
     const yes = keeper();
     const { values, from, held, problems } = (await open({ confirmed: yes })).state();
     expect(values["connections.jira.address"]).toBeUndefined();
@@ -498,14 +509,14 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
   });
 
   it("uses a line I said yes to before: that's read where it's kept when the store opens", async () => {
-    await save(`{ "connections.jira.address": "${SITE}" }`);
+    await save(`{ "connections": { "jira": { "address": "${SITE}" } } }`);
     const { values, from, held, problems } = (await open({ confirmed: keeper({ "connections.jira.address": SITE }) })).state();
     expect([values["connections.jira.address"], from["connections.jira.address"]]).toEqual([SITE, "file"]);
     expect([held, problems]).toEqual([{}, []]);
   });
 
   it("holds nothing when nobody keeps what I said yes to", async () => {
-    await save(`{ "connections.jira.address": "${SITE}", "mapping.jira.rankField": "customfield_10100" }`);
+    await save(`{ "connections": { "jira": { "address": "${SITE}", "mapping": { "rankField": "customfield_10100" } } } }`);
     const store = await open();
     expect(store.state().values).toMatchObject({ "connections.jira.address": SITE, "mapping.jira.rankField": "customfield_10100" });
     expect([store.state().held, store.state().problems]).toEqual([{}, []]);
@@ -514,7 +525,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
   });
 
   it("never holds a setting that isn't restricted, nor a restricted line that says what counts anyway", async () => {
-    await save('{ "planning.days": "working", "connections.jira.email": "me@example.com", "mapping.jira.rankField": "customfield_10019", "mapping.jira.sprintField": "customfield_10020" }');
+    await save('{ "planning.days": "working", "connections": { "jira": { "email": "me@example.com", "mapping": { "rankField": "customfield_10019", "sprintField": "customfield_10020" } } } }');
     const store = await open({ confirmed: keeper(), found: { "mapping.jira.sprintField": "customfield_10020" } });
     expect(store.state().values).toMatchObject({ "planning.days": "working", "connections.jira.email": "me@example.com", "mapping.jira.sprintField": "customfield_10020" });
     expect([store.state().held, store.state().problems]).toEqual([{}, []]);
@@ -552,7 +563,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
     expect([store.state().values["connections.jira.address"], store.state().from["connections.jira.address"]]).toEqual([SITE, "file"]);
     expect(store.state().held).toEqual({ "connections.jira.address": "https://elsewhere.example" });
     // Its line is where it waited in the file sluis made: under what's said of it, well below the first lines.
-    const line = (await fileText()).split("\n").findIndex((one) => one.startsWith('  "connections.jira.address":')) + 1;
+    const line = (await fileText()).split("\n").findIndex((one) => one.startsWith('      "address":')) + 1;
     expect(line).toBeGreaterThan(12);
     expect(store.state().problems).toEqual([{ kind: "held", id: "connections.jira.address", line, message: expect.stringMatching(/until then what it was before counts\.$/) }]);
     // Nothing in use changed, so nothing follows and the count stays: only the page has news.
@@ -576,7 +587,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
   });
 
   it("counts a held line once I say yes to it, keeps that, and tells what follows", async () => {
-    const mine = `{\n  "connections.jira.address": "${SITE}",\n  "mapping.jira.rankField": "customfield_10100"\n}\n`;
+    const mine = `{\n  "connections": {\n    "jira": {\n      "address": "${SITE}",\n      "mapping": { "rankField": "customfield_10100" }\n    }\n  }\n}\n`;
     await save(mine);
     const yes = keeper();
     const store = await open({ confirmed: yes });
@@ -589,7 +600,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
     // The other one still waits, on the default.
     expect(state.values["mapping.jira.rankField"]).toBe("customfield_10019");
     expect(state.held).toEqual({ "mapping.jira.rankField": "customfield_10100" });
-    expect(state.problems.map((problem) => [problem.kind, problem.id, problem.line])).toEqual([["held", "mapping.jira.rankField", 3]]);
+    expect(state.problems.map((problem) => [problem.kind, problem.id, problem.line])).toEqual([["held", "mapping.jira.rankField", 5]]);
     expect(yes.kept()).toEqual({ "connections.jira.address": SITE });
     expect(changes).toEqual([{ ids: ["connections.jira.address"], follows: ["connections"] }]);
     expect(state.revision).toBe(1);
@@ -603,7 +614,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
   });
 
   it("refuses a yes to something that's no setting, and changes nothing", async () => {
-    await save(`{ "connections.jira.address": "${SITE}" }`);
+    await save(`{ "connections": { "jira": { "address": "${SITE}" } } }`);
     const yes = keeper();
     const store = await open({ confirmed: yes });
     expect(await refusal(store.confirm({ "connections.jira.address": SITE, "jira.adress": SITE }))).toBe("There's no setting jira.adress. Nothing changed.");
@@ -613,7 +624,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
   });
 
   it("has nothing to do for a yes to a line that isn't held", async () => {
-    await save(`{ "connections.jira.address": "${SITE}", "planning.days": "working" }`);
+    await save(`{ "connections": { "jira": { "address": "${SITE}" } }, "planning.days": "working" }`);
     const yes = keeper();
     const store = await open({ confirmed: yes });
     const changes = heard(store);
@@ -623,12 +634,12 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
   });
 
   it("refuses a yes to a line that says something else by now, so no yes is to a value I didn't see", async () => {
-    await save(`{ "connections.jira.address": "${SITE}", "mapping.jira.rankField": "customfield_10100" }`);
+    await save(`{ "connections": { "jira": { "address": "${SITE}", "mapping": { "rankField": "customfield_10100" } } } }`);
     const yes = keeper();
     const store = await open({ confirmed: yes });
     const seen = store.state().held;
     // Between my look and my yes the file is changed again, and nothing has read it since.
-    await save('{ "connections.jira.address": "https://elsewhere.example", "mapping.jira.rankField": "customfield_10100" }');
+    await save('{ "connections": { "jira": { "address": "https://elsewhere.example", "mapping": { "rankField": "customfield_10100" } } } }');
 
     const error = await store.confirm(seen).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(SettingsFileError);
@@ -649,7 +660,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
   });
 
   it("takes writing the line the file already has, from the app, for a yes to it", async () => {
-    const mine = `{\n  "connections.jira.address": "${SITE}"\n}\n`;
+    const mine = `{\n  "connections": { "jira": { "address": "${SITE}" } }\n}\n`;
     await save(mine);
     const yes = keeper();
     const store = await open({ confirmed: yes });
@@ -666,9 +677,10 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
     const store = await open({ confirmed: yes });
     await store.change({ set: { "connections.jira.address": SITE } });
     await store.change({ reset: ["connections.jira.address"] });
-    expect(yes.kept()).toEqual({});
+    // The connection is still there, by the line that says its tool, which the app wrote.
+    expect(yes.kept()).toEqual({ "connections.jira.tool": "jira" });
 
-    await save(`{ "connections.jira.address": "${SITE}" }`);
+    await save(`{ "connections": { "jira": { "address": "${SITE}" } } }`);
     await store.reload();
     expect(store.state().values["connections.jira.address"]).toBeUndefined();
     expect(store.state().held).toEqual({ "connections.jira.address": SITE });
@@ -695,7 +707,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
     }
     expect([yes.kept(), yes.writes()]).toEqual([{}, 0]);
     // So the same line, when an editor writes it, still waits for me.
-    await save(`{ "connections.jira.address": "${SITE}" }`);
+    await save(`{ "connections": { "jira": { "address": "${SITE}" } } }`);
     await store.reload();
     expect(store.state().held).toEqual({ "connections.jira.address": SITE });
   });
@@ -703,7 +715,7 @@ describe("a restricted setting, which counts only as I said yes to it", () => {
 
 describe("what counts without the file", () => {
   it("is each setting's default, or what sluis found, whatever the file says", async () => {
-    await save('{ "planning.days": "working", "mapping.jira.sprintField": "customfield_10099" }');
+    await save('{ "planning.days": "working", "connections": { "jira": { "mapping": { "sprintField": "customfield_10099" } } } }');
     const store = await open({ found: { "mapping.jira.sprintField": "customfield_10020" } });
     expect(store.state().withoutFile).toMatchObject({ "planning.days": "calendar", "mapping.jira.sprintField": "customfield_10020", "jobs.fullSync.at": "02:00" });
     expect(store.state().withoutFile["connections.jira.address"]).toBeUndefined();
@@ -716,7 +728,7 @@ describe("what counts without the file", () => {
   });
 
   it("follows what sluis finds, and the page hears of it though the file's line still counts", async () => {
-    await save('{ "mapping.jira.sprintField": "customfield_10099" }');
+    await save('{ "connections": { "jira": { "mapping": { "sprintField": "customfield_10099" } } } }');
     const store = await open({ found: { "mapping.jira.sprintField": "customfield_10020" } });
     const changes = heard(store);
     store.found({ "mapping.jira.sprintField": "customfield_10021" });
@@ -727,7 +739,7 @@ describe("what counts without the file", () => {
   });
 
   it("is neither what a held line says nor what I said yes to", async () => {
-    await save('{ "connections.jira.address": "https://elsewhere.example" }');
+    await save('{ "connections": { "jira": { "address": "https://elsewhere.example" } } }');
     const store = await open({ confirmed: keeper({ "connections.jira.address": "https://example.atlassian.net" }) });
     expect(store.state().values["connections.jira.address"]).toBe("https://example.atlassian.net");
     expect(store.state().withoutFile["connections.jira.address"]).toBeUndefined();
@@ -801,6 +813,256 @@ describe("lines under an id their setting had before (M36)", () => {
     const store = await open();
     expect(await refusal(store.rename())).toMatch(/nothing was renamed/);
     expect(await readdir(folder)).not.toContain(RENAMED_COPY_FILE);
+  });
+});
+
+describe("a connection's lines written as lines of their own, as they were before the list of connections (M40, choice 3)", () => {
+  const SITE = "https://example.atlassian.net";
+  const APART = `{\n  // Where the work is\n  "connections.jira.address": "${SITE}",\n  "mapping.jira.rankField": "customfield_10100",\n  "planning.days": "working",\n}\n`;
+  const yesToBoth = { "connections.jira.address": SITE, "mapping.jira.rankField": "customfield_10100" };
+
+  it("reads them as it did, and says each once, for the page to offer to move them", async () => {
+    await save(APART);
+    const { values, from, problems, lineNumbers } = (await open()).state();
+    expect(values).toMatchObject({ ...yesToBoth, "planning.days": "working" });
+    expect(from).toMatchObject({ "connections.jira.address": "file", "mapping.jira.rankField": "file" });
+    expect(lineNumbers).toMatchObject({ "connections.jira.address": 3, "mapping.jira.rankField": 4 });
+    expect(problems).toEqual([
+      {
+        kind: "moved",
+        id: "connections.jira.address",
+        line: 3,
+        message: 'connections.jira.address is written inside "connections" now: "connections" › "jira" › "address". It\'s still read; Rename them, at the top of Settings, moves it there.',
+      },
+      {
+        kind: "moved",
+        id: "mapping.jira.rankField",
+        line: 4,
+        message: 'mapping.jira.rankField is written inside "connections" now: "connections" › "jira" › "mapping" › "rankField". It\'s still read; Rename them, at the top of Settings, moves it there.',
+      },
+    ]);
+  });
+
+  it("says which line of the list each one is on once it's written there", async () => {
+    await save(`{\n  "connections": {\n    "jira": {\n      "address": "${SITE}",\n      "mapping": {\n        "rankField": "customfield_10100"\n      }\n    }\n  }\n}\n`);
+    const { lineNumbers, problems } = (await open()).state();
+    expect([lineNumbers, problems]).toEqual([{ "connections.jira.address": 4, "mapping.jira.rankField": 6 }, []]);
+  });
+
+  it("moves them into the list on Rename them, keeps the file as it was beside it, and changes no value in use nor what I said yes to", async () => {
+    await save(APART);
+    const yes = keeper(yesToBoth);
+    const store = await open({ confirmed: yes });
+    const before = store.state().values;
+    const changes = heard(store);
+    const after = await store.rename();
+    expect(await fileText()).toBe(
+      `{\n  // Where the work is\n  "connections": {\n    "jira": {\n      "address": "${SITE}",\n      "mapping": {\n        "rankField": "customfield_10100"\n      }\n    }\n  },\n  "planning.days": "working",\n}\n`,
+    );
+    expect(await readFile(path.join(folder, RENAMED_COPY_FILE), "utf8")).toBe(APART);
+    expect([after.values, after.held, after.problems]).toEqual([before, {}, []]);
+    expect(changes.flatMap((changed) => changed.ids)).toEqual([]);
+    expect(yes.kept()).toEqual(yesToBoth);
+  });
+
+  it("moves a line under an earlier id and a connection's in one go", async () => {
+    await save(`{\n  "terminals.profiles": [],\n  "connections.jira.address": "${SITE}"\n}\n`);
+    const store = await open();
+    expect(store.state().problems.map((problem) => problem.kind)).toEqual(["moved", "renamed"]);
+    const after = await store.rename();
+    expect(after.problems).toEqual([]);
+    expect(JSON.parse(await fileText())).toEqual({ "terminals.pods": [], connections: { jira: { address: SITE } } });
+  });
+
+  it("moves them with the first change of a connection made in the app, and a line that waited for my yes still waits", async () => {
+    await save(APART);
+    // The address was said yes to; the mapping's line an editor wrote, and it's held.
+    const yes = keeper({ "connections.jira.address": SITE });
+    const store = await open({ confirmed: yes });
+    expect(store.state().held).toEqual({ "mapping.jira.rankField": "customfield_10100" });
+
+    // A change of something else leaves them where they are.
+    await store.change({ set: { "planning.days": "calendar" } });
+    expect(await fileText()).toContain(`"connections.jira.address": "${SITE}"`);
+
+    await store.change({ set: { "connections.jira.email": "me@example.com" } });
+    expect(parseJsonc(await fileText())).toEqual({ connections: { jira: { address: SITE, email: "me@example.com", mapping: { rankField: "customfield_10100" } } } });
+    expect(await fileText()).toContain("// Where the work is");
+    const { values, held, problems } = store.state();
+    expect(values).toMatchObject({ "connections.jira.address": SITE, "connections.jira.email": "me@example.com", "mapping.jira.rankField": "customfield_10019" });
+    expect(held).toEqual({ "mapping.jira.rankField": "customfield_10100" });
+    expect(problems.map((problem) => [problem.kind, problem.id])).toEqual([["held", "mapping.jira.rankField"]]);
+    expect(yes.kept()).toEqual({ "connections.jira.address": SITE });
+  });
+
+  it("takes a line out of the list on Reset, and the list with its last line", async () => {
+    const store = await open();
+    await store.change({ set: { "connections.jira.address": SITE, "mapping.jira.rankField": "customfield_10100" } });
+    expect(await fileText()).toContain(`  "connections": {\n    "jira": {\n      "address": "${SITE}",\n      "mapping": {\n        "rankField": "customfield_10100"\n      }\n    }\n  },\n`);
+    await store.change({ reset: ["mapping.jira.rankField"] });
+    expect(await fileText()).toContain(`  "connections": {\n    "jira": {\n      "address": "${SITE}"\n    }\n  },\n`);
+    await store.change({ reset: ["connections.jira.address", "connections.jira.tool"] });
+    // As sluis made it: the list waits again.
+    expect(await fileText()).toBe(NEW_SETTINGS_FILE);
+  });
+});
+
+describe("a connection under a name of my own (M40)", () => {
+  const SITE = "https://example.atlassian.net";
+  const WORK = `{\n  "connections": {\n    "work": { "tool": "jira", "title": "Work", "address": "${SITE}", "email": "me@example.com", "projects": ["SHOP"] }\n  }\n}\n`;
+  const names = (store: SettingsStore) => store.state().connections.map((one) => `${one.name}: ${one.tool} (${one.title})`);
+
+  it("offers each tool a connection under its own name while it has none, with nothing in it", async () => {
+    const store = await open();
+    expect(names(store)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "jira: jira (Jira)"]);
+    expect(store.state().values["connections.jira.tool"]).toBe("jira");
+    expect(Object.keys(store.state().list).filter((id) => id.startsWith("connections.jira."))).toEqual([
+      "connections.jira.tool",
+      "connections.jira.title",
+      "connections.jira.address",
+      "connections.jira.email",
+      "connections.jira.projects",
+      "connections.jira.readToken",
+      "connections.jira.writeToken",
+      "connections.jira.me",
+    ]);
+    expect(connectedOf(store.state().values)).toEqual([]);
+  });
+
+  it("is its tool's connection: read with that tool's lines, its secrets named after it, and what sluis found in the tool is its", async () => {
+    await save(WORK);
+    // What was found is kept by connection, and the layer under the file is made by its name (core's foundSettings).
+    const store = await open({ found: { "mapping.work.sprintField": "customfield_10020", "mapping.work.storyPointsField": "customfield_10016", "connections.work.me": "me@example.com" } });
+    const { values, problems, from } = store.state();
+    expect(problems).toEqual([]);
+    // Jira's own name isn't offered beside it: Jira has its connection.
+    expect(names(store)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "work: jira (Work)"]);
+    expect(Object.keys(store.state().list).some((id) => id.startsWith("connections.jira."))).toBe(false);
+    expect(placeOf(values, "jira")).toEqual({ baseUrl: SITE, email: "me@example.com", projects: ["SHOP"] });
+    const work = { name: "work", tool: "jira" } as const;
+    expect(tokenSecretOf(values, work, "read")).toEqual({ id: "connections.work.readToken", name: "work.read", use: "read" });
+    expect(tokenSecretOf(values, work, "write")).toEqual({ id: "connections.work.writeToken", name: "work.write", use: "write" });
+    expect([values["mapping.work.sprintField"], from["mapping.work.sprintField"], values["connections.work.me"]]).toEqual(["customfield_10020", "found", "me@example.com"]);
+    expect(mappingOf(values, work).jira).toMatchObject({ sprintField: "customfield_10020", storyPointsField: "customfield_10016" });
+    expect(store.state().withoutFile["mapping.work.sprintField"]).toBe("customfield_10020");
+  });
+
+  it("is added from the window with its tool, which stays written, and goes with all its lines", async () => {
+    const store = await open();
+    const changes = heard(store);
+    await store.change({ set: { "connections.work.tool": "jira", "connections.work.address": SITE, "connections.work.email": "me@example.com", "connections.work.projects": ["SHOP"] } });
+    expect(parseJsonc(await fileText())).toMatchObject({ connections: { work: { tool: "jira", address: SITE, email: "me@example.com", projects: ["SHOP"] } } });
+    expect(names(store)).toContain("work: jira (work)");
+    expect(placeOf(store.state().values, "jira")).toMatchObject({ baseUrl: SITE });
+    expect(changes.at(-1)?.ids).toEqual(expect.arrayContaining(["connections.work.tool", "connections.work.address", "connections.jira.tool"]));
+    expect(changes.at(-1)?.follows).toContain("connections");
+    // Its tool line can't go alone: the rest would be no one's.
+    expect(await refusal(store.change({ reset: ["connections.work.tool"] }))).toBe('The connection work doesn\'t say which tool it\'s of, so none of its lines are read. Give it a "tool" line in settings.jsonc, with one of "jira", "azure-devops", "github". Nothing was saved.');
+    // Nor become another tool's: that's another connection.
+    expect(await refusal(store.change({ set: { "connections.work.tool": "github" } }))).toBe("work is a connection of Jira, and stays one. Add another connection for GitHub, under another name. Nothing was saved.");
+    await store.change({ reset: Object.keys(store.state().list).filter((id) => id.startsWith("connections.work.") || id.startsWith("mapping.work.")) });
+    expect(parseJsonc(await fileText())).not.toHaveProperty("connections");
+    expect(names(store)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "jira: jira (Jira)"]);
+    expect(placeOf(store.state().values, "jira")).toBeNull();
+  });
+
+  it("under its tool's own name is added with its tool alone, and stays while its fields are emptied, until it's removed", async () => {
+    const yes = keeper();
+    const store = await open({ confirmed: yes });
+    await store.change({ set: { "connections.github.tool": "github" } });
+    expect(parseJsonc(await fileText())).toMatchObject({ connections: { github: { tool: "github" } } });
+    // Adding it in the window is my yes to it: nothing waits.
+    expect([store.state().from["connections.github.tool"], store.state().held, yes.kept()]).toEqual(["file", {}, { "connections.github.tool": "github" }]);
+
+    // One from before, with its Projects alone: emptied it's still there, by the line that says its tool.
+    await save('{\n  "connections": {\n    "github": {\n      "projects": ["acme/1"]\n    }\n  }\n}\n');
+    await store.reload();
+    await store.change({ reset: ["connections.github.projects"] });
+    expect(parseJsonc(await fileText())).toEqual({ connections: { github: { tool: "github" } } });
+    // Removed, every line of it goes, that one too.
+    await store.change({ reset: Object.keys(store.state().list).filter((id) => id.startsWith("connections.github.") || id.startsWith("mapping.github.")) });
+    expect(parseJsonc(await fileText())).not.toHaveProperty("connections");
+  });
+
+  it("takes a second connection of a tool beside the first, each with its own lines, secrets and mapping (several of one tool)", async () => {
+    await save(WORK);
+    const store = await open();
+    // Jira's own name is one more connection of it, and so is any other name.
+    await store.change({ set: { "connections.jira.address": "https://other.atlassian.net", "connections.jira.email": "me@example.org", "connections.jira.projects": ["OPS"] } });
+    await store.change({ set: { "connections.home.tool": "jira", "connections.home.address": "https://home.atlassian.net", "connections.home.email": "me@example.net", "connections.home.projects": ["HOME"], "mapping.home.rankField": "customfield_10300" } });
+    expect(names(store)).toEqual(["azureDevOps: azure-devops (Azure DevOps)", "github: github (GitHub)", "jira: jira (Jira)", "home: jira (home)", "work: jira (Work)"]);
+    const { values } = store.state();
+    // The one under the tool's own name first, then by name.
+    expect(connectedOf(values).map((one) => [one.name, one.tool, "baseUrl" in one ? one.baseUrl : null])).toEqual([
+      ["jira", "jira", "https://other.atlassian.net"],
+      ["home", "jira", "https://home.atlassian.net"],
+      ["work", "jira", SITE],
+    ]);
+    expect(["jira", "home", "work"].map((name) => tokenSecretOf(values, { name, tool: "jira" }, "read")?.name)).toEqual(["jira.read", "home.read", "work.read"]);
+    expect(values["mapping.home.rankField"]).toBe("customfield_10300");
+    expect(values["mapping.work.rankField"]).not.toBe("customfield_10300");
+    expect(parseJsonc(await fileText())).toMatchObject({ connections: { work: { tool: "jira" }, jira: { address: "https://other.atlassian.net" }, home: { tool: "jira", mapping: { rankField: "customfield_10300" } } } });
+    // One goes with all its lines, and the others stay.
+    await store.change({ reset: Object.keys(store.state().list).filter((id) => id.startsWith("connections.home.") || id.startsWith("mapping.home.")) });
+    expect(connectedOf(store.state().values).map((one) => one.name)).toEqual(["jira", "work"]);
+  });
+
+  it("refuses a name no connection can have, a tool sluis doesn't know and a connection without its tool", async () => {
+    await save(WORK);
+    const store = await open();
+    const before = await fileText();
+    expect(await refusal(store.change({ set: { "connections.9lives.tool": "github" } }))).toContain(`"9lives" can't be a connection's name`);
+    expect(await refusal(store.change({ set: { "connections.side.tool": "trello" } }))).toContain("The connection side says a tool sluis doesn't know");
+    expect(await refusal(store.change({ set: { "connections.side.projects": ["acme/1"] } }))).toContain("The connection side doesn't say which tool it's of");
+    expect(await fileText()).toBe(before);
+    // Another tool's is one more connection.
+    await store.change({ set: { "connections.side.tool": "github", "connections.side.projects": ["acme/1"] } });
+    expect([placeOf(store.state().values, "jira"), placeOf(store.state().values, "github")]).toMatchObject([{ baseUrl: SITE }, { projects: ["acme/1"] }]);
+  });
+
+  it("reads a file with two connections of one tool both, and of two to one site the first, saying so", async () => {
+    await save(`{\n  "connections": {\n    "work": { "tool": "jira", "address": "${SITE}", "email": "me@example.com", "projects": ["SHOP"] },\n    "jira": { "address": "https://own.atlassian.net", "email": "me@example.com", "projects": ["OPS"] },\n    "twin": { "tool": "jira", "address": "${SITE}/", "email": "me@example.com", "projects": ["SHOP"] },\n    "loose": { "address": "https://loose.atlassian.net" }\n  }\n}\n`);
+    const store = await open();
+    expect(store.state().problems).toEqual([
+      { kind: "unknown", id: "connections.loose.address", line: 6, message: 'The connection loose doesn\'t say which tool it\'s of, so none of its lines are read. Give it a "tool" line in settings.jsonc, with one of "jira", "azure-devops", "github".' },
+      { kind: "invalid", id: "connections.work.tool", line: 3, message: expect.stringContaining("twin") },
+    ]);
+    expect(connectedOf(store.state().values).map((one) => one.name)).toEqual(["jira", "twin"]);
+    // What's wrong there already stands in the way of no other change.
+    await store.change({ set: { "planning.days": "working" } });
+    expect(store.state().values["planning.days"]).toBe("working");
+  });
+
+  it("written outside the app, isn't a connection in use until I've said yes to its tool and to where its tokens go", async () => {
+    const yes = keeper();
+    await save(WORK);
+    const store = await open({ confirmed: yes });
+    expect(Object.keys(store.state().held)).toEqual(["connections.work.tool", "connections.work.address"]);
+    expect(store.state().values["connections.work.tool"]).toBeUndefined();
+    expect(placeOf(store.state().values, "jira")).toBeNull();
+    // It's there to look at all the same.
+    expect(names(store)).toContain("work: jira (Work)");
+    await store.confirm({ "connections.work.tool": "jira", "connections.work.address": SITE });
+    expect(placeOf(store.state().values, "jira")).toMatchObject({ baseUrl: SITE });
+    expect(yes.kept()).toEqual({ "connections.work.tool": "jira", "connections.work.address": SITE });
+
+    // Made another tool's in the file, with where that one is: my yes to both, in whatever order they're sent, keeps both and nothing of before.
+    await save(WORK.replace('"tool": "jira"', '"tool": "azure-devops"').replace(`"address": "${SITE}", "email": "me@example.com", "projects": ["SHOP"]`, '"organization": "example", "projects": ["Phoenix"]'));
+    await store.reload();
+    expect(Object.keys(store.state().held)).toEqual(["connections.work.tool", "connections.work.organization"]);
+    expect(connectedOf(store.state().values)).toEqual([]);
+    await store.confirm({ "connections.work.organization": "example", "connections.work.tool": "azure-devops" });
+    expect(yes.kept()).toEqual({ "connections.work.tool": "azure-devops", "connections.work.organization": "example" });
+    expect(placeOf(store.state().values, "azure-devops")).toMatchObject({ org: "example", projects: ["Phoenix"] });
+
+    // And another's again: nothing of it is used, and a yes to that is to that alone.
+    await save(WORK.replace('"tool": "jira"', '"tool": "github"').replace(`"address": "${SITE}", "email": "me@example.com", "projects": ["SHOP"]`, '"projects": ["acme/1"], "readToken": "${secret:work.read}"'));
+    await store.reload();
+    expect(Object.keys(store.state().held)).toEqual(["connections.work.tool"]);
+    expect(connectedOf(store.state().values)).toEqual([]);
+    await store.confirm({ "connections.work.tool": "github" });
+    expect(yes.kept()).toEqual({ "connections.work.tool": "github" });
+    expect(placeOf(store.state().values, "github")).toEqual({ projects: ["acme/1"] });
   });
 });
 

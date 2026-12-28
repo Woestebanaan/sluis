@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { commandMenu, details, expect, openItem, test } from "./support";
 
 const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
 
@@ -6,12 +7,8 @@ const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
 const shown = (page: Page) => page.getByText(/^[\d,]+ shown$/);
 /** The sample data opens two levels deep: everything but the four items under #140, with done items shown. */
 const OPEN_AT_START = 20;
-/** The selected item, in the sidebar beside every page. It says whether it's collapsed (`data-state`), and it's hidden while nothing is selected. */
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 /** A sidebar eases to its new width when it collapses or expands: wait for that before measuring it. */
 const settled = (sidebar: Locator) => sidebar.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
-/** Opens an item's details, beside the list. */
-const openItem = (page: Page, id: string) => page.goto(`/views/list?focus=${encodeURIComponent(id)}`);
 const detailsTab = (page: Page, name: string) => details(page).getByRole("tab", { name, exact: true });
 const cards = (page: Page) => page.locator("[data-card]");
 /** Opens a stack on the board: the cards under one parent in one column. */
@@ -41,16 +38,10 @@ async function draftsTo(page: Page, mode: "Show" | "Only" | "Hide") {
 /** The chip that says drafts are hidden. */
 const draftsHidden = (page: Page) => filters(page).getByRole("button", { name: "Drafts are hidden: show them again" });
 
-/** Fails the test on any error the page logs, apart from what a test expects. */
-test.beforeEach(({ page }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-});
-
 test.describe("opening views from their URLs", () => {
-  test("/ opens the graph the first time", async ({ page }) => {
+  test("the start page opens the graph", async ({ page }) => {
     await page.goto("/");
+    await page.getByRole("main").getByRole("button", { name: "Graph" }).click();
     await expect(page).toHaveURL(/\/views\/graph$/);
     await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
   });
@@ -65,7 +56,7 @@ test.describe("opening views from their URLs", () => {
       // Items without a parent sit in a group per tool and kind.
       await expect(page.locator('[data-group="group:jira:bug"]')).toContainText("Bugs without a parent");
       await expect(page.locator('[data-group="group:azure-devops:story"]')).toContainText("User Stories without a parent");
-      await expect(page.locator('[data-id="ado:100->ado:140"]')).toHaveCount(1);
+      await expect(page.locator('[data-id="ado:azureDevOps/100->ado:azureDevOps/140"]')).toHaveCount(1);
 
       await page.getByRole("button", { name: "Expand one level" }).click();
       await expect(shown(page)).toHaveText(`${24} shown`);
@@ -80,15 +71,15 @@ test.describe("opening views from their URLs", () => {
       await page.goto("/views/graph");
       await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
       const line = (id: string) => page.locator(`[data-relation="link:${id}"]`);
-      await expect(line("jira:SHOP-15|blocks|jira:SHOP-14")).toBeAttached();
-      await expect(page.locator('[data-relation-label="link:jira:SHOP-15|blocks|jira:SHOP-14"]')).toHaveText("blocks");
-      await expect(page.locator('[data-relation-label="link:jira:SHOP-14|relates|jira:SHOP-23"]')).toHaveText("relates to");
+      await expect(line("jira:jira/SHOP-15|blocks|jira:jira/SHOP-14")).toBeAttached();
+      await expect(page.locator('[data-relation-label="link:jira:jira/SHOP-15|blocks|jira:jira/SHOP-14"]')).toHaveText("blocks");
+      await expect(page.locator('[data-relation-label="link:jira:jira/SHOP-14|relates|jira:jira/SHOP-23"]')).toHaveText("relates to");
       // Between the tools, kept in this app.
-      await expect(line("ado:1220|blocks|jira:SHOP-21").locator("title")).toHaveText(/#1220 blocks SHOP-21\s+Kept in this app/);
+      await expect(line("ado:azureDevOps/1220|blocks|jira:jira/SHOP-21").locator("title")).toHaveText(/#1220 blocks SHOP-21\s+Kept in this app/);
       // #1230 is under #140, which isn't open: its line comes when it is.
-      await expect(line("ado:1220|blocks|ado:1230")).toHaveCount(0);
+      await expect(line("ado:azureDevOps/1220|blocks|ado:azureDevOps/1230")).toHaveCount(0);
       await page.getByRole("button", { name: "Expand 4 children of #140" }).click();
-      await expect(line("ado:1220|blocks|ado:1230")).toBeAttached();
+      await expect(line("ado:azureDevOps/1220|blocks|ado:azureDevOps/1230")).toBeAttached();
 
       const toggle = page.getByRole("button", { name: "Links between cards" });
       await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -100,26 +91,26 @@ test.describe("opening views from their URLs", () => {
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
       await expect(page.locator("[data-relation]")).toHaveCount(0);
       await toggle.click();
-      await expect(line("jira:SHOP-15|blocks|jira:SHOP-14")).toBeAttached();
+      await expect(line("jira:jira/SHOP-15|blocks|jira:jira/SHOP-14")).toBeAttached();
     });
 
     test("a card opens and closes its children", async ({ page }) => {
       await page.goto("/views/graph");
       await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
       await page.getByRole("button", { name: "Expand 4 children of #140" }).click();
-      await expect(page.locator('[data-node="ado:1230"]')).toBeVisible();
+      await expect(page.locator('[data-node="ado:azureDevOps/1230"]')).toBeVisible();
       await page.getByRole("button", { name: "Collapse 4 children of #140" }).click();
-      await expect(page.locator('[data-node="ado:1230"]')).toHaveCount(0);
+      await expect(page.locator('[data-node="ado:azureDevOps/1230"]')).toHaveCount(0);
     });
   });
 
   test("each tool's cards look like that tool's own", async ({ page }) => {
     await page.goto("/views/graph");
     // Azure Boards: the type in words with its #id, and the state's own name.
-    await expect(page.locator('[data-node="ado:140"]')).toContainText("Feature#140");
-    await expect(page.locator('[data-node="ado:140"]')).toContainText("Active");
+    await expect(page.locator('[data-node="ado:azureDevOps/140"]')).toContainText("Feature#140");
+    await expect(page.locator('[data-node="ado:azureDevOps/140"]')).toContainText("Active");
     // Jira: summary first, then the key and the status.
-    await expect(page.locator('[data-node="jira:SHOP-15"]')).toHaveText(/^Save address book entries per customer.*SHOP-15.*In Progress/i);
+    await expect(page.locator('[data-node="jira:jira/SHOP-15"]')).toHaveText(/^Save address book entries per customer.*SHOP-15.*In Progress/i);
   });
 
   test("shows done items unless the Status filter leaves them out", async ({ page }) => {
@@ -132,8 +123,8 @@ test.describe("opening views from their URLs", () => {
     // SHOP-9 and #1198 are done.
     await page.goto(`/views/graph?query=${search({ status: ["todo", "in_progress"] })}`);
     await expect(shown(page)).toHaveText(`${OPEN_AT_START - 2} shown`);
-    await expect(page.locator('[data-node="jira:SHOP-9"]')).toHaveCount(0);
-    await expect(page.locator('[data-node="ado:1198"]')).toHaveCount(0);
+    await expect(page.locator('[data-node="jira:jira/SHOP-9"]')).toHaveCount(0);
+    await expect(page.locator('[data-node="ado:azureDevOps/1198"]')).toHaveCount(0);
   });
 
   test("the toolbar collapses on the left and expands on the right, with no search box", async ({ page }) => {
@@ -183,7 +174,7 @@ test.describe("opening views from their URLs", () => {
   });
 
   test("focus from the URL opens that item's details", async ({ page }) => {
-    await page.goto("/views/graph?focus=jira:SHOP-14");
+    await page.goto("/views/graph?focus=jira:jira/SHOP-14");
     await expect(details(page).getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
     await expect(details(page).getByRole("link", { name: /Open in Jira/ })).toHaveAttribute("href", "https://example.atlassian.net/browse/SHOP-14");
   });
@@ -193,8 +184,8 @@ test.describe("opening views from their URLs", () => {
     const go = page.getByRole("button", { name: "Go to the selected item" });
     await expect(go).toBeDisabled();
 
-    await page.goto("/views/graph?focus=jira:SHOP-14");
-    const card = page.locator('[data-node="jira:SHOP-14"]');
+    await page.goto("/views/graph?focus=jira:jira/SHOP-14");
+    const card = page.locator('[data-node="jira:jira/SHOP-14"]');
     await expect(card).toBeInViewport();
     await expect(go).toBeEnabled();
 
@@ -215,7 +206,7 @@ test.describe("opening views from their URLs", () => {
     await expect(card).toHaveCount(0);
     await go.click();
     await expect(card).toBeInViewport();
-    await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-14/);
+    await expect(page).toHaveURL(/focus=jira(%3A|:)jira(%2F|\/)SHOP-14/);
 
     // The middle mouse button pressed twice does the same, anywhere on the canvas; once does nothing.
     for (let pans = 0; pans < 6 && (await card.isVisible()); pans++) {
@@ -233,8 +224,8 @@ test.describe("opening views from their URLs", () => {
   });
 
   test("a selected item the filters leave out shows anyway, as an exception, until I undo it", async ({ page }) => {
-    await page.goto(`/views/graph?focus=jira:SHOP-9&query=${search({ status: ["todo", "in_progress"] })}`);
-    const card = page.locator('[data-node="jira:SHOP-9"]');
+    await page.goto(`/views/graph?focus=jira:jira/SHOP-9&query=${search({ status: ["todo", "in_progress"] })}`);
+    const card = page.locator('[data-node="jira:jira/SHOP-9"]');
     await expect(page.getByText("SHOP-9 doesn't match the filters. Showing it anyway.").first()).toBeVisible();
     await expect(card).toBeInViewport();
     await expect(card).toHaveAttribute("data-also", "");
@@ -245,14 +236,14 @@ test.describe("opening views from their URLs", () => {
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(card).toHaveCount(0);
     await expect(page).not.toHaveURL(/also/);
-    await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-9/);
+    await expect(page).toHaveURL(/focus=jira(%3A|:)jira(%2F|\/)SHOP-9/);
     // Asked for again, it shows again.
     await page.getByRole("button", { name: "Go to the selected item" }).click();
     await expect(card).toBeInViewport();
   });
 
   test("the details hold everything about an item, a category at a time", async ({ page }) => {
-    await page.goto("/views/graph?focus=jira:SHOP-14");
+    await page.goto("/views/graph?focus=jira:jira/SHOP-14");
     const d = details(page);
     await expect(d.getByRole("tab")).toHaveCount(7);
     const names = await d.getByRole("tab").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label")));
@@ -288,7 +279,7 @@ test.describe("opening views from their URLs", () => {
   });
 
   test("the details can be made wider and narrower, and remember it", async ({ page }) => {
-    await page.goto("/views/graph?focus=jira:SHOP-14");
+    await page.goto("/views/graph?focus=jira:jira/SHOP-14");
     const edge = details(page).getByRole("separator", { name: "Resize the details" });
     const before = Number(await edge.getAttribute("aria-valuenow"));
     await edge.focus();
@@ -319,7 +310,7 @@ test.describe("opening views from their URLs", () => {
     await page.keyboard.press("Control+b");
     await expect(sidebar).toBeHidden();
     // Selecting an item shows it, between the page and the agent.
-    await page.locator('[data-node="jira:SHOP-14"]').getByRole("button", { name: "Show the delivery date on the cart page" }).click();
+    await page.locator('[data-node="jira:jira/SHOP-14"]').getByRole("button", { name: "Show the delivery date on the cart page" }).click();
     await expect(sidebar).toHaveAttribute("data-state", "expanded");
     await expect(details(page).getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
     await settled(sidebar);
@@ -348,14 +339,14 @@ test.describe("opening views from their URLs", () => {
     await expect(sidebar).toBeHidden();
     await expect.poll(reaches).toBeLessThanOrEqual(1);
     // Selected again after I collapsed it, it shows expanded.
-    await page.locator('[data-node="jira:SHOP-14"]').getByRole("button", { name: "Show the delivery date on the cart page" }).click();
+    await page.locator('[data-node="jira:jira/SHOP-14"]').getByRole("button", { name: "Show the delivery date on the cart page" }).click();
     await details(page).getByRole("button", { name: "Collapse the details" }).click();
     await details(page).getByRole("button", { name: "Expand the details" }).click();
     await expect(sidebar).toHaveAttribute("data-state", "expanded");
   });
 
   test("Escape collapses the details, then the agent, then nothing; a menu or a cell's edit uses it first", async ({ page }) => {
-    await page.goto(`/views/list?focus=jira:SHOP-14&query=${search({ text: "SHOP-14" })}`);
+    await page.goto(`/views/list?focus=jira:jira/SHOP-14&query=${search({ text: "SHOP-14" })}`);
     const agent = page.getByRole("complementary", { name: "Agent" });
     await agent.getByRole("button", { name: "Expand the agent" }).click();
     await expect(details(page)).toHaveAttribute("data-state", "expanded");
@@ -368,7 +359,7 @@ test.describe("opening views from their URLs", () => {
     await page.keyboard.press("Escape");
     await expect(tool).toBeHidden();
     // So does a list cell's edit, put back.
-    const row = page.locator('[data-row="jira:SHOP-14"]');
+    const row = page.locator('[data-row="jira:jira/SHOP-14"]');
     await row.hover();
     await row.getByRole("button", { name: "Edit the title of SHOP-14" }).click();
     const title = row.getByRole("textbox", { name: "Title of SHOP-14" });
@@ -383,7 +374,7 @@ test.describe("opening views from their URLs", () => {
     await page.keyboard.press("Escape");
     await expect(details(page)).toHaveAttribute("data-state", "collapsed");
     await expect(details(page)).toContainText("SHOP-14");
-    await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-14/);
+    await expect(page).toHaveURL(/focus=jira(%3A|:)jira(%2F|\/)SHOP-14/);
     await expect(agent).toHaveAttribute("data-state", "expanded");
     // Then the agent, keeping what was typed.
     await page.keyboard.press("Escape");
@@ -400,7 +391,7 @@ test.describe("opening views from their URLs", () => {
 
   test("on a small window, the details and the agent stay beside the page instead of over it, and give way to it", async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 800 });
-    await page.goto("/views/list?focus=jira:SHOP-14");
+    await page.goto("/views/list?focus=jira:jira/SHOP-14");
     const agent = page.getByRole("complementary", { name: "Agent" });
     await agent.getByRole("button", { name: "Expand the agent" }).click();
     await settled(agent);
@@ -423,7 +414,7 @@ test.describe("opening views from their URLs", () => {
 
   test("the details sit beside every page, and keep the item from page to page", async ({ page }) => {
     // The agent goes to the right of the details.
-    await page.goto("/views/list?focus=jira:SHOP-14");
+    await page.goto("/views/list?focus=jira:jira/SHOP-14");
     await page.getByRole("button", { name: "Expand the agent" }).click();
     await settled(page.getByRole("complementary", { name: "Agent" }));
     const agent = await page.getByRole("complementary", { name: "Agent" }).boundingBox();
@@ -441,10 +432,10 @@ test.describe("opening views from their URLs", () => {
     expect(left!.width).toBeLessThan(60);
     expect(left!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height - 1);
     for (const [name, url] of [
-      ["Board", /\/views\/board\?focus=jira(%3A|:)SHOP-14$/],
-      ["Activity", /\/activity\?focus=jira(%3A|:)SHOP-14$/],
-      ["Memories", /\/memories\?focus=jira(%3A|:)SHOP-14$/],
-      ["Graph", /\/views\/graph\?focus=jira(%3A|:)SHOP-14$/],
+      ["Board", /\/views\/board\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/],
+      ["Activity", /\/activity\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/],
+      ["Memories", /\/memories\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/],
+      ["Graph", /\/views\/graph\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/],
     ] as const) {
       await menu.getByRole("link", { name, exact: true }).click();
       await expect(page).toHaveURL(url);
@@ -454,18 +445,18 @@ test.describe("opening views from their URLs", () => {
 
   test("the list and the board open an item in the details, and mark it", async ({ page }) => {
     await page.goto("/views/list");
-    await page.locator('[data-row="jira:SHOP-14"]').getByRole("link", { name: "Show the delivery date on the cart page" }).click();
-    await expect(page).toHaveURL(/\/views\/list\?focus=jira(%3A|:)SHOP-14$/);
+    await page.locator('[data-row="jira:jira/SHOP-14"]').getByRole("link", { name: "Show the delivery date on the cart page" }).click();
+    await expect(page).toHaveURL(/\/views\/list\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/);
     await expect(details(page).getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
-    await expect(page.locator('[data-row="jira:SHOP-14"] a[data-status="active"]')).toHaveCount(1);
+    await expect(page.locator('[data-row="jira:jira/SHOP-14"] a[data-status="active"]')).toHaveCount(1);
     await expect(page.locator('[data-row] a[data-status="active"]')).toHaveCount(1);
 
     await page.goto("/views/board");
-    await openStack(page, "To do", "jira:SHOP-1");
-    await page.locator('[data-card="jira:SHOP-14"]').getByRole("link", { name: "Show the delivery date on the cart page" }).click();
-    await expect(page).toHaveURL(/\/views\/board\?focus=jira(%3A|:)SHOP-14$/);
+    await openStack(page, "To do", "jira:jira/SHOP-1");
+    await page.locator('[data-card="jira:jira/SHOP-14"]').getByRole("link", { name: "Show the delivery date on the cart page" }).click();
+    await expect(page).toHaveURL(/\/views\/board\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/);
     await expect(details(page).getByRole("heading", { level: 2 })).toHaveText("Show the delivery date on the cart page");
-    await expect(page.locator('[data-card="jira:SHOP-14"] a[data-status="active"]')).toHaveCount(1);
+    await expect(page.locator('[data-card="jira:jira/SHOP-14"] a[data-status="active"]')).toHaveCount(1);
     await expect(page.locator('[data-card] a[data-status="active"]')).toHaveCount(1);
     // Back goes to the board without a selection.
     await page.goBack();
@@ -474,25 +465,25 @@ test.describe("opening views from their URLs", () => {
   });
 
   test("focus from the URL opens the tree down to that item", async ({ page }) => {
-    await page.goto("/views/graph?focus=ado:1230");
+    await page.goto("/views/graph?focus=ado:azureDevOps/1230");
     await expect(details(page).getByRole("heading", { name: "Support iDEAL payment method" })).toBeVisible();
-    await expect(page.locator('[data-node="ado:1230"]')).toBeVisible();
+    await expect(page.locator('[data-node="ado:azureDevOps/1230"]')).toBeVisible();
     await expect(details(page).getByRole("navigation", { name: "Parents" })).toHaveText("#100/#140/");
   });
 
   test("opening a done child from the details opens the graph down to it", async ({ page }) => {
-    await page.goto("/views/graph?focus=ado:140");
+    await page.goto("/views/graph?focus=ado:azureDevOps/140");
     await details(page).getByRole("tab", { name: "Parent and children" }).click();
     await details(page).getByRole("link", { name: /#1189 Guest checkout without account/ }).click();
-    await expect(page).toHaveURL(/focus=ado(%3A|:)1189/);
-    await expect(page.locator('[data-node="ado:1189"]')).toBeVisible();
+    await expect(page).toHaveURL(/focus=ado(%3A|:)azureDevOps(%2F|\/)1189/);
+    await expect(page.locator('[data-node="ado:azureDevOps/1189"]')).toBeVisible();
   });
 
   test("a neighborhood from the URL only loads what's near", async ({ page }) => {
-    await page.goto(`/views/graph?focus=jira:SHOP-14&query=${search({ around: { id: "jira:SHOP-14", depth: 1 } })}`);
+    await page.goto(`/views/graph?focus=jira:jira/SHOP-14&query=${search({ around: { id: "jira:jira/SHOP-14", depth: 1 } })}`);
     await expect(details(page).getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
     await expect.poll(async () => Number((await shown(page).textContent())?.split(" ")[0])).toBeLessThan(OPEN_AT_START);
-    await expect(page.locator('[data-node="jira:SHOP-14"]')).toBeVisible();
+    await expect(page.locator('[data-node="jira:jira/SHOP-14"]')).toBeVisible();
   });
 
   test("the old graph's link settings don't open", async ({ page }) => {
@@ -559,7 +550,7 @@ test.describe("opening views from their URLs", () => {
   });
 
   test("Go to the selected item says why an item isn't on the board", async ({ page }) => {
-    await page.goto(`/views/board?query=${search({ sources: ["jira"] })}&focus=${encodeURIComponent("ado:1207")}`);
+    await page.goto(`/views/board?query=${search({ sources: ["jira"] })}&focus=${encodeURIComponent("ado:azureDevOps/1207")}`);
     await expect(page.getByRole("heading", { name: "In Review", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Go to the selected item" }).click();
     await expect(page.locator('[data-slot="toast"]').filter({ hasText: "#1207 isn't on this board." })).toContainText("The filters leave it out of this view.");
@@ -600,9 +591,9 @@ test.describe("opening views from their URLs", () => {
 
   test("a card opens its item's details", async ({ page }) => {
     await page.goto("/views/board");
-    await openStack(page, "To do", "jira:SHOP-1");
-    await page.locator('[data-card="jira:SHOP-14"]').getByRole("link", { name: "Show the delivery date on the cart page" }).click();
-    await expect(page).toHaveURL(/\/views\/board\?focus=jira(%3A|:)SHOP-14$/);
+    await openStack(page, "To do", "jira:jira/SHOP-1");
+    await page.locator('[data-card="jira:jira/SHOP-14"]').getByRole("link", { name: "Show the delivery date on the cart page" }).click();
+    await expect(page).toHaveURL(/\/views\/board\?focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/);
     await expect(details(page).getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
   });
 
@@ -619,7 +610,7 @@ test.describe("opening views from their URLs", () => {
     await expect(page.getByRole("columnheader")).toHaveText(["ID", "Title", "Project"]);
     await page.goto(`/views/list?query=${search({})}`);
     await expect(page.getByRole("columnheader").nth(1)).toHaveText("Kind");
-    const shop14 = page.locator('[data-row="jira:SHOP-14"] td').nth(1);
+    const shop14 = page.locator('[data-row="jira:jira/SHOP-14"] td').nth(1);
     await expect(shop14).toHaveText("Story");
     await expect(shop14.locator("span[title]")).toHaveAttribute("title", "Story in Jira");
     await expect(shop14.locator("svg")).toHaveCount(1);
@@ -631,21 +622,21 @@ test.describe("opening views from their URLs", () => {
     await expect(page.getByRole("columnheader")).toHaveText(["ID", "Start", "End"]);
     // The latest end first: SHOP-1 ends on 27 March 2026. Items without dates come last, with a dash.
     const first = rows(page).first();
-    await expect(first).toHaveAttribute("data-row", "jira:SHOP-1");
+    await expect(first).toHaveAttribute("data-row", "jira:jira/SHOP-1");
     await expect(first.locator("td").nth(1)).toHaveText(/Jan.*5|5.*Jan/);
     await expect(first.locator("td").nth(2)).toHaveText(/Mar.*27|27.*Mar/);
     // Only a start, and only an end.
-    await expect(page.locator('[data-row="jira:SHOP-21"] td').nth(1)).toHaveText("—");
-    await expect(page.locator('[data-row="jira:SHOP-21"] td').nth(2)).toHaveText(/Feb.*6|6.*Feb/);
+    await expect(page.locator('[data-row="jira:jira/SHOP-21"] td').nth(1)).toHaveText("—");
+    await expect(page.locator('[data-row="jira:jira/SHOP-21"] td').nth(2)).toHaveText(/Feb.*6|6.*Feb/);
 
     // Azure DevOps calls the end a target date, Jira a due date; an item without dates has both fields, empty.
-    await page.goto("/views/list?focus=ado:1207");
+    await page.goto("/views/list?focus=ado:azureDevOps/1207");
     await expect(details(page).getByText("Start date")).toBeVisible();
     await expect(details(page).getByText("Target date")).toBeVisible();
     await expect(details(page).getByText(/Feb\D*20\b|\b20\D*Feb/)).toBeVisible();
-    await page.goto("/views/list?focus=jira:SHOP-14");
+    await page.goto("/views/list?focus=jira:jira/SHOP-14");
     await expect(details(page).getByText("Due date")).toBeVisible();
-    await page.goto("/views/list?focus=jira:SHOP-23");
+    await page.goto("/views/list?focus=jira:jira/SHOP-23");
     await expect(details(page).getByRole("heading", { name: "Gift wrapping option at checkout" })).toBeVisible();
     await expect(details(page).getByRole("button", { name: "Start date: None" })).toBeVisible();
     await expect(details(page).getByRole("button", { name: "Due date: None" })).toBeVisible();
@@ -654,9 +645,9 @@ test.describe("opening views from their URLs", () => {
   test("the words filter finds a word inside a title, not only whole words", async ({ page }) => {
     // "oupon" is no word, but it's in "coupons" and "coupon": as "northgate" is in "NorthGateDock".
     await page.goto(`/views/list?query=${search({ text: "oupon" })}`);
-    await expect(page.locator('[data-row="jira:SHOP-25"]')).toBeVisible();
-    await expect(page.locator('[data-row="ado:1216"]')).toBeVisible();
-    await expect(page.locator('[data-row="ado:1207"]')).toHaveCount(0);
+    await expect(page.locator('[data-row="jira:jira/SHOP-25"]')).toBeVisible();
+    await expect(page.locator('[data-row="ado:azureDevOps/1216"]')).toBeVisible();
+    await expect(page.locator('[data-row="ado:azureDevOps/1207"]')).toHaveCount(0);
   });
 
   test("the list groups from the URL", async ({ page }) => {
@@ -676,7 +667,7 @@ test.describe("opening views from their URLs", () => {
   test("grouped, the list's groups collapse and expand all at once, and Go to the selected item opens its group and scrolls there", async ({ page }) => {
     // Short, so the list scrolls.
     await page.setViewportSize({ width: 1280, height: 560 });
-    await page.goto(`/views/list?groupBy=kind&focus=${encodeURIComponent("jira:SHOP-14")}`);
+    await page.goto(`/views/list?groupBy=kind&focus=${encodeURIComponent("jira:jira/SHOP-14")}`);
     const groups = page.locator("[data-group] button[aria-expanded]");
     await expect(groups.first()).toBeVisible();
     const collapse = viewTools(page).getByRole("button", { name: "Collapse all groups" });
@@ -691,7 +682,7 @@ test.describe("opening views from their URLs", () => {
 
     // Its group opens, the others stay closed, and its row is in view.
     await go.click();
-    const row = page.locator('[data-row="jira:SHOP-14"]');
+    const row = page.locator('[data-row="jira:jira/SHOP-14"]');
     await expect(row).toBeInViewport();
     await expect(page.locator('[data-group="v:story"] button')).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator('[data-group="v:bug"] button')).toHaveAttribute("aria-expanded", "false");
@@ -700,7 +691,7 @@ test.describe("opening views from their URLs", () => {
     for (const group of await groups.all()) await expect(group).toHaveAttribute("aria-expanded", "true");
     await expect(expand).toBeDisabled();
     // Scrolled away from it, Go to brings it back.
-    await scrollAwayFrom(page, "jira:SHOP-14");
+    await scrollAwayFrom(page, "jira:jira/SHOP-14");
     await expect(row).not.toBeInViewport();
     await go.click();
     await expect(row).toBeInViewport();
@@ -713,17 +704,17 @@ test.describe("opening views from their URLs", () => {
 
   test("ungrouped, the list has Go to the selected item alone, and says why an item isn't in it", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 560 });
-    await page.goto(`/views/list?sort=${search([{ field: "title", dir: "asc" }])}&focus=${encodeURIComponent("jira:SHOP-14")}`);
+    await page.goto(`/views/list?sort=${search([{ field: "title", dir: "asc" }])}&focus=${encodeURIComponent("jira:jira/SHOP-14")}`);
     await expect(rows(page).first()).toBeVisible();
     await expect(viewTools(page).getByRole("button", { name: "Collapse all groups" })).toHaveCount(0);
     await expect(viewTools(page).getByRole("button", { name: "Expand all groups" })).toHaveCount(0);
-    const row = page.locator('[data-row="jira:SHOP-14"]');
-    await scrollAwayFrom(page, "jira:SHOP-14");
+    const row = page.locator('[data-row="jira:jira/SHOP-14"]');
+    await scrollAwayFrom(page, "jira:jira/SHOP-14");
     await expect(row).not.toBeInViewport();
     await viewTools(page).getByRole("button", { name: "Go to the selected item" }).click();
     await expect(row).toBeInViewport();
 
-    await page.goto(`/views/list?query=${search({ sources: ["jira"] })}&focus=${encodeURIComponent("ado:1207")}`);
+    await page.goto(`/views/list?query=${search({ sources: ["jira"] })}&focus=${encodeURIComponent("ado:azureDevOps/1207")}`);
     await expect(rows(page).first()).toBeVisible();
     await viewTools(page).getByRole("button", { name: "Go to the selected item" }).click();
     await expect(page.locator('[data-slot="toast"]').filter({ hasText: "#1207 isn't in this list." })).toContainText("The filters leave it out of this view.");
@@ -747,8 +738,8 @@ test.describe("exceptions to the filters", () => {
   test("an item the filters hide, opened from the command menu, shows anyway under its real parent", async ({ page }) => {
     await page.goto(`/views/graph?query=${search({ kinds: ["bug"] })}`);
     // Bugs only: the epic SHOP-1 has none under it, so it isn't there.
-    await expect(page.locator('[data-node="ado:1215"]')).toBeVisible();
-    await expect(page.locator('[data-node="jira:SHOP-1"]')).toHaveCount(0);
+    await expect(page.locator('[data-node="ado:azureDevOps/1215"]')).toBeVisible();
+    await expect(page.locator('[data-node="jira:jira/SHOP-1"]')).toHaveCount(0);
     await expect(alsoShowing(page)).toHaveCount(0);
     // Four bugs, and the three cards two of them sit under.
     await expect(shown(page)).toHaveText("6 shown");
@@ -757,11 +748,11 @@ test.describe("exceptions to the filters", () => {
     await menu.getByRole("combobox").fill("delivery date");
     await menu.getByRole("option", { name: /SHOP-14.*Show the delivery date on the cart page/ }).click();
     await expect(page.getByText("SHOP-14 doesn't match the filters. Showing it anyway.").first()).toBeVisible();
-    const story = page.locator('[data-node="jira:SHOP-14"]');
+    const story = page.locator('[data-node="jira:jira/SHOP-14"]');
     await expect(story).toBeInViewport();
     await expect(story).toHaveAttribute("data-also", "");
     // Its parent is there for it, dimmed, and says how many of its children show.
-    const epic = page.locator('[data-node="jira:SHOP-1"]');
+    const epic = page.locator('[data-node="jira:jira/SHOP-1"]');
     await expect(epic).toBeVisible();
     await expect(epic).toHaveAttribute("title", /here for what's under it/);
     await expect(epic.getByRole("button", { name: "Collapse 1 of 5 children of SHOP-1 that match" })).toBeVisible();
@@ -772,19 +763,19 @@ test.describe("exceptions to the filters", () => {
     // The exception is in the address: the same view opens again from it, and Back doesn't stop at the view without it.
     await expect(page).toHaveURL(/also/);
     await page.reload();
-    await expect(page.locator('[data-node="jira:SHOP-14"]')).toBeInViewport();
+    await expect(page.locator('[data-node="jira:jira/SHOP-14"]')).toBeInViewport();
     await expect(alsoShowing(page)).toHaveText(/Also showing\s*1/);
   });
 
   test("a card says how many children it has, and opening the ones that don't match makes them exceptions", async ({ page }) => {
     await page.goto(`/views/graph?query=${search({ kinds: ["epic"] })}`);
     // Epics only: none of their children match, and each still says how many it has.
-    const epic = page.locator('[data-node="jira:SHOP-26"]');
+    const epic = page.locator('[data-node="jira:jira/SHOP-26"]');
     const chip = epic.getByRole("button", { name: "Show the 1 child of SHOP-26, which doesn't match the filters" });
     await expect(chip).toHaveText("0/1");
-    await expect(page.locator('[data-node="jira:SHOP-27"]')).toHaveCount(0);
+    await expect(page.locator('[data-node="jira:jira/SHOP-27"]')).toHaveCount(0);
     await chip.click();
-    const child = page.locator('[data-node="jira:SHOP-27"]');
+    const child = page.locator('[data-node="jira:jira/SHOP-27"]');
     await expect(child).toBeVisible();
     await expect(child).toHaveAttribute("data-also", "");
     await expect(alsoShowing(page)).toHaveText(/Also showing\s*1/);
@@ -807,15 +798,15 @@ test.describe("exceptions to the filters", () => {
 
   test("where some children match, the rest are one card away", async ({ page }) => {
     // Bugs only: #140 has one bug among its four children.
-    await page.goto(`/views/graph?focus=ado:1216&query=${search({ kinds: ["bug"] })}`);
-    const feature = page.locator('[data-node="ado:140"]');
+    await page.goto(`/views/graph?focus=ado:azureDevOps/1216&query=${search({ kinds: ["bug"] })}`);
+    const feature = page.locator('[data-node="ado:azureDevOps/140"]');
     await expect(feature.getByRole("button", { name: "Collapse 1 of 4 children of #140 that match" })).toBeVisible();
-    await expect(page.locator('[data-node="ado:1216"]')).toBeVisible();
-    const rest = page.locator('[data-more="rest:ado:140"]');
+    await expect(page.locator('[data-node="ado:azureDevOps/1216"]')).toBeVisible();
+    const rest = page.locator('[data-more="rest:ado:azureDevOps/140"]');
     await expect(rest).toHaveText("Show 3 that don't match");
     await rest.getByRole("button").click();
-    for (const id of ["ado:1189", "ado:1230", "ado:1231"]) await expect(page.locator(`[data-node="${id}"]`)).toHaveAttribute("data-also", "");
-    await expect(page.locator('[data-node="ado:1216"]')).not.toHaveAttribute("data-also", "");
+    for (const id of ["ado:azureDevOps/1189", "ado:azureDevOps/1230", "ado:azureDevOps/1231"]) await expect(page.locator(`[data-node="${id}"]`)).toHaveAttribute("data-also", "");
+    await expect(page.locator('[data-node="ado:azureDevOps/1216"]')).not.toHaveAttribute("data-also", "");
     await expect(rest).toHaveCount(0);
     await expect(feature.getByRole("button", { name: "Collapse 4 children of #140" })).toBeVisible();
 
@@ -834,20 +825,20 @@ test.describe("exceptions to the filters", () => {
   });
 
   test("the list and the board show the exceptions of the address", async ({ page }) => {
-    const query = search({ kinds: ["bug"], also: { ids: ["jira:SHOP-14"], childrenOf: ["jira:SHOP-26"] } });
+    const query = search({ kinds: ["bug"], also: { ids: ["jira:jira/SHOP-14"], childrenOf: ["jira:jira/SHOP-26"] } });
     await page.goto(`/views/list?query=${query}`);
     // Four bugs, the story named and the one child of SHOP-26.
     await expect(rows(page)).toHaveCount(6);
-    await expect(page.locator('[data-row="jira:SHOP-14"]')).toBeVisible();
-    await expect(page.locator('[data-row="jira:SHOP-27"]')).toBeVisible();
+    await expect(page.locator('[data-row="jira:jira/SHOP-14"]')).toBeVisible();
+    await expect(page.locator('[data-row="jira:jira/SHOP-27"]')).toBeVisible();
     await expect(alsoShowing(page)).toHaveText(/Also showing\s*2/);
     await page.goto(`/views/board?query=${query}`);
     // SHOP-1 is an epic, which the filters hide: SHOP-14 stands on its own.
-    await expect(page.locator('[data-card="jira:SHOP-14"]')).toBeVisible();
+    await expect(page.locator('[data-card="jira:jira/SHOP-14"]')).toBeVisible();
     await alsoShowing(page).click();
     await page.getByRole("dialog", { name: "Also showing" }).getByRole("button", { name: "Remove all" }).click();
-    await expect(page.locator('[data-card="jira:SHOP-14"]')).toHaveCount(0);
-    await expect(page.locator('[data-card="jira:SHOP-18"]')).toBeVisible();
+    await expect(page.locator('[data-card="jira:jira/SHOP-14"]')).toHaveCount(0);
+    await expect(page.locator('[data-card="jira:jira/SHOP-18"]')).toBeVisible();
   });
 });
 
@@ -870,7 +861,7 @@ test.describe("the query line", () => {
     await line(page).fill("kind = story and (tag = ux or sprint is not empty)");
     await line(page).press("Enter");
     await expect(rows(page)).toHaveCount(4);
-    await expect(page.locator('[data-row="ado:1232"]')).toBeVisible();
+    await expect(page.locator('[data-row="ado:azureDevOps/1232"]')).toBeVisible();
     await expect(page).toHaveURL(/where/);
     // The line is in the chips' place.
     await expect(filters(page).getByRole("button", { name: /^Kind/ })).toHaveCount(0);
@@ -931,7 +922,7 @@ test.describe("the query line", () => {
 
   test("takes the room the view's tools leave, so they stay on its row", async ({ page }) => {
     // The details open beside the chart, which has the widest tools.
-    await page.goto(`/views/plan?focus=jira:SHOP-14&query=${search({ kinds: ["story", "bug"], status: ["todo", "in_progress"], sources: ["jira"] })}`);
+    await page.goto(`/views/plan?focus=jira:jira/SHOP-14&query=${search({ kinds: ["story", "bug"], status: ["todo", "in_progress"], sources: ["jira"] })}`);
     await filters(page).getByRole("button", { name: "Query", exact: true }).click();
     const go = viewTools(page).getByRole("button", { name: "Go to the selected item" });
     await expect(go).toBeVisible();
@@ -989,7 +980,7 @@ test.describe("the query line", () => {
     // On the graph, the same address: the query is the view's, whichever view shows it.
     await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Graph" }).click();
     await expect(line(page)).toHaveValue("kind = epic also SHOP-14, children of #140");
-    await expect(page.locator('[data-node="jira:SHOP-14"]')).toHaveAttribute("data-also", "");
+    await expect(page.locator('[data-node="jira:jira/SHOP-14"]')).toHaveAttribute("data-also", "");
 
     // Clicking the chip of a condition opens the line when it's closed.
     await filters(page).getByRole("button", { name: "Query", exact: true }).click();
@@ -1020,9 +1011,9 @@ test.describe("the filters are remembered", () => {
     // A bookmark without filters, and a link to an item.
     await page.goto("/views/board");
     await expect(filters(page).getByRole("button", { name: "Status: To do, In progress" })).toBeVisible();
-    await page.goto("/views/list?focus=jira:SHOP-14");
+    await page.goto("/views/list?focus=jira:jira/SHOP-14");
     await expect(filters(page).getByRole("button", { name: "Status: To do, In progress" })).toBeVisible();
-    await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-14/);
+    await expect(page).toHaveURL(/focus=jira(%3A|:)jira(%2F|\/)SHOP-14/);
 
     // Cleared (Escape in the query line), they stay off: in this view, and the next time.
     await filters(page).getByRole("button", { name: "Query", exact: true }).click();
@@ -1147,9 +1138,9 @@ test.describe("back and forward", () => {
   test("selecting an item is a step too", async ({ page }) => {
     await page.goto("/views/graph");
     await expect(shown(page)).toHaveText(`${OPEN_AT_START} shown`);
-    await page.locator('[data-node="jira:SHOP-14"]').getByRole("button", { name: "Show the delivery date on the cart page" }).focus();
+    await page.locator('[data-node="jira:jira/SHOP-14"]').getByRole("button", { name: "Show the delivery date on the cart page" }).focus();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-14/);
+    await expect(page).toHaveURL(/focus=jira(%3A|:)jira(%2F|\/)SHOP-14/);
     await expect(details(page).getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
     await page.goBack();
     await expect(page).not.toHaveURL(/focus=/);
@@ -1157,13 +1148,13 @@ test.describe("back and forward", () => {
   });
 
   test("closing the details clears the selection, and its parents and children open others", async ({ page }) => {
-    await page.goto("/views/graph?focus=ado:140");
+    await page.goto("/views/graph?focus=ado:azureDevOps/140");
     await details(page).getByRole("tab", { name: "Parent and children" }).click();
     await details(page).getByRole("link", { name: /#1230/ }).click();
-    await expect(page).toHaveURL(/focus=ado(%3A|:)1230/);
+    await expect(page).toHaveURL(/focus=ado(%3A|:)azureDevOps(%2F|\/)1230/);
     await expect(details(page).getByRole("heading", { name: "Support iDEAL payment method" })).toBeVisible();
     await details(page).getByRole("navigation", { name: "Parents" }).getByRole("link", { name: "#140" }).click();
-    await expect(page).toHaveURL(/focus=ado(%3A|:)140/);
+    await expect(page).toHaveURL(/focus=ado(%3A|:)azureDevOps(%2F|\/)140/);
     await details(page).getByRole("button", { name: "Clear selection" }).click();
     await expect(page).not.toHaveURL(/focus=/);
     await expect(details(page)).toBeHidden();
@@ -1424,9 +1415,8 @@ test.describe("back and forward", () => {
 });
 
 /** The command menu, from the search field in the top bar. */
-const commandMenu = (page: Page) => page.getByRole("dialog", { name: "Search or run a command" });
 async function openCommandMenu(page: Page) {
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await expect(commandMenu(page)).toBeVisible();
   return commandMenu(page);
 }
@@ -1455,7 +1445,7 @@ test.describe("the command menu", () => {
     await menu.getByRole("combobox").fill("delivery date");
     await menu.getByRole("option", { name: /SHOP-14.*Show the delivery date on the cart page/ }).click();
     await expect(menu).toBeHidden();
-    await expect(page).toHaveURL(/views\/board.*focus=jira%3ASHOP-14/);
+    await expect(page).toHaveURL(/views\/board.*focus=jira%3Ajira%2FSHOP-14/);
     await expect(details(page).getByRole("heading", { name: "Show the delivery date on the cart page" })).toBeVisible();
   });
 
@@ -1469,14 +1459,14 @@ test.describe("the command menu", () => {
   });
 
   test("Ctrl+K and / open it, and Go to keeps the filters and the selected item", async ({ page }) => {
-    await page.goto(`/views/list?focus=jira:SHOP-14&query=${search({ sources: ["jira"] })}`);
+    await page.goto(`/views/list?focus=jira:jira/SHOP-14&query=${search({ sources: ["jira"] })}`);
     await expect(rows(page).first()).toBeVisible();
     await page.keyboard.press("Control+k");
     await expect(commandMenu(page)).toBeVisible();
     await commandMenu(page).getByRole("combobox").fill("board");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/views\/board/);
-    await expect(page).toHaveURL(/focus=jira%3ASHOP-14/);
+    await expect(page).toHaveURL(/focus=jira%3Ajira%2FSHOP-14/);
     await expect(page).toHaveURL(/jira/);
     // Closed first: "/" in its search field, still focused while it closes, is only a character.
     await expect(commandMenu(page)).toBeHidden();
@@ -1506,7 +1496,7 @@ test.describe("the command menu", () => {
     await page.goto("/views/list");
     await expect(rows(page).first()).toBeVisible();
     const menu = await openCommandMenu(page);
-    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Memories/, /^Settings/, /^New item/]);
+    await expect(menu.getByRole("option")).toHaveText([/^Graph/, /^Board/, /^List/, /^Planning/, /^Activity/, /^Memories/, /^Settings/, /^Start page/, /^New item/]);
     await expect(menu.locator("[cmdk-group-heading]")).toHaveText(["Go to", "Create"]);
     await expect(menu).toContainText("Type for every other command");
 
@@ -1523,7 +1513,8 @@ test.describe("the command menu", () => {
       ["settings ai", /^Settings: AI$/],
     ] as const) {
       await menu.getByRole("combobox").fill(typed);
-      await expect(menu.getByRole("option", { name: option }), typed).toBeVisible();
+      // The first: a shortcut's setting has its command's name, and comes after it.
+      await expect(menu.getByRole("option", { name: option }).first(), typed).toBeVisible();
     }
     await expect(menu).not.toContainText("Type for every other command");
 
@@ -1552,7 +1543,7 @@ test.describe("the command menu", () => {
 
     // Emptied again, it's the short list again.
     await menu.getByRole("combobox").fill("");
-    await expect(menu.getByRole("option")).toHaveCount(8);
+    await expect(menu.getByRole("option")).toHaveCount(9);
 
     await menu.getByRole("combobox").fill("settings secrets");
     await page.keyboard.press("Enter");
@@ -1560,15 +1551,14 @@ test.describe("the command menu", () => {
     await expect(page.getByRole("region", { name: "Secrets", exact: true })).toBeVisible();
   });
 
-  test("Sync now and Go back do what the top bar's own buttons do", async ({ page, request }) => {
-    expect((await request.post("http://127.0.0.1:18080/__test/reset")).ok()).toBe(true);
+  test("Sync now and Go back do what the top bar's own buttons do", async ({ page }) => {
     await page.goto("/views/list");
     await expect(page.getByText("Synced 3 min ago")).toBeVisible();
     // Nowhere to go back to yet: it says so, and can't be picked.
     let menu = await openCommandMenu(page);
     await menu.getByRole("combobox").fill("go back");
-    await expect(menu.getByRole("option", { name: /^Go back/ })).toHaveAttribute("aria-disabled", "true");
-    await expect(menu.getByRole("option", { name: /^Go back/ })).toContainText("Nothing to go back to");
+    await expect(menu.getByRole("option", { name: /^Go back/ }).first()).toHaveAttribute("aria-disabled", "true");
+    await expect(menu.getByRole("option", { name: /^Go back/ }).first()).toContainText("Nothing to go back to");
 
     await menu.getByRole("combobox").fill("sync");
     await menu.getByRole("option", { name: "Sync now", exact: true }).click();
@@ -1617,9 +1607,8 @@ test.describe("the command menu", () => {
 });
 
 test.describe("the top bar", () => {
-  test("Sync now queues a sync, and the last sync time moves when it's done", async ({ page, request }) => {
-    // The sample data's last sync is 3 minutes before it was loaded: load it now, not minutes ago in another file.
-    expect((await request.post("http://127.0.0.1:18080/__test/reset")).ok()).toBe(true);
+  test("Sync now queues a sync, and the last sync time moves when it's done", async ({ page }) => {
+    // The sample data's last sync is 3 minutes before it was loaded, which is at each test's start (support.ts).
     await page.goto("/views/list");
     await expect(page.getByText("Synced 3 min ago")).toBeVisible();
     await page.getByRole("button", { name: "Sync now" }).click();
@@ -1686,7 +1675,7 @@ test.describe("the top bar", () => {
 
 test.describe("an item's details", () => {
   test("shows fields, links and history", async ({ page }) => {
-    await openItem(page, "jira:SHOP-14");
+    await openItem(page, "jira:jira/SHOP-14");
     await expect(details(page).getByRole("heading", { level: 2 })).toHaveText("Show the delivery date on the cart page");
     await expect(details(page).getByRole("link", { name: "Open in Jira" })).toHaveAttribute("target", "_blank");
     await detailsTab(page, "Activity").click();
@@ -1696,7 +1685,7 @@ test.describe("an item's details", () => {
   });
 
   test("shows a description's literal tags as text, and runs nothing", async ({ page }) => {
-    await openItem(page, "jira:SHOP-14");
+    await openItem(page, "jira:jira/SHOP-14");
     await detailsTab(page, "Description").click();
     const description = details(page).locator(".markdown");
     await expect(description.getByRole("heading", { name: "Notes" })).toBeVisible();
@@ -1707,7 +1696,7 @@ test.describe("an item's details", () => {
   });
 
   test("keeps good links and takes away bad ones", async ({ page }) => {
-    await openItem(page, "jira:SHOP-14");
+    await openItem(page, "jira:jira/SHOP-14");
     await detailsTab(page, "Description").click();
     const description = details(page).locator(".markdown");
     await expect(description.getByRole("link", { name: "A link" })).toHaveAttribute("href", "https://example.com/docs");
@@ -1718,18 +1707,18 @@ test.describe("an item's details", () => {
 
   test("links on to the items around it, and back works", async ({ page }) => {
     await page.goto("/views/list");
-    await openItem(page, "jira:SHOP-14");
+    await openItem(page, "jira:jira/SHOP-14");
     await details(page).getByRole("navigation", { name: "Parents" }).getByRole("link", { name: "SHOP-1" }).click();
-    await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-1$/);
+    await expect(page).toHaveURL(/focus=jira(%3A|:)jira(%2F|\/)SHOP-1$/);
     await expect(details(page).getByRole("heading", { level: 2 })).toHaveText("Checkout redesign");
     await page.goBack();
-    await expect(page).toHaveURL(/focus=jira(%3A|:)SHOP-14$/);
+    await expect(page).toHaveURL(/focus=jira(%3A|:)jira(%2F|\/)SHOP-14$/);
     await expect(details(page).getByRole("heading", { level: 2 })).toHaveText("Show the delivery date on the cart page");
   });
 
   test("lists possible duplicates under the links, or says the item hasn't been scanned", async ({ page }) => {
     const section = () => details(page).getByRole("region", { name: "Possible duplicates" });
-    await openItem(page, "jira:SHOP-14");
+    await openItem(page, "jira:jira/SHOP-14");
     await detailsTab(page, "Links").click();
     await expect(section()).toContainText("#1231");
     await expect(section()).toContainText(/\d+% match/);
@@ -1737,29 +1726,29 @@ test.describe("an item's details", () => {
     await details(page).getByRole("navigation", { name: "Parents" }).getByRole("link", { name: "SHOP-1" }).click();
     await expect(details(page).getByRole("heading", { level: 2 })).toHaveText("Checkout redesign");
     await expect(detailsTab(page, "Links")).toHaveAttribute("aria-selected", "true");
-    await openItem(page, "jira:SHOP-23");
+    await openItem(page, "jira:jira/SHOP-23");
     await detailsTab(page, "Links").click();
     await expect(section()).toContainText("Not scanned yet. Scan for duplicates compares it with every open item.");
   });
 
   test("shows where the item sits: its parent and children, with how many are done", async ({ page }) => {
-    await openItem(page, "ado:140");
+    await openItem(page, "ado:azureDevOps/140");
     await detailsTab(page, "Parent and children").click();
     const hierarchy = details(page).getByRole("region", { name: "Parent and children" });
     await expect(details(page).getByRole("navigation", { name: "Parents" })).toHaveText("#100/");
     await expect(hierarchy).toContainText("#100 Online store");
     await expect(hierarchy).toContainText("1 of 4 done");
-    await expect(hierarchy.getByRole("link", { name: /#1230 Support iDEAL payment method/ })).toHaveAttribute("href", /\/views\/list\?focus=ado(%3A|:)1230$/);
+    await expect(hierarchy.getByRole("link", { name: /#1230 Support iDEAL payment method/ })).toHaveAttribute("href", /\/views\/list\?focus=ado(%3A|:)azureDevOps(%2F|\/)1230$/);
   });
 
   test("says plainly when an item doesn't exist", async ({ page }) => {
-    await openItem(page, "jira:NOPE-1");
-    await expect(details(page).getByRole("alert").filter({ hasText: "no synced item with the id jira:NOPE-1" })).toBeVisible();
+    await openItem(page, "jira:jira/NOPE-1");
+    await expect(details(page).getByRole("alert").filter({ hasText: "no synced item with the id jira:jira/NOPE-1" })).toBeVisible();
     await details(page).getByRole("button", { name: "Clear the selection" }).click();
     await expect(page).toHaveURL(/\/views\/list$/);
     await expect(details(page)).toBeHidden();
     // The header's Clear selection is there too, as it is for an item that loaded.
-    await openItem(page, "jira:NOPE-1");
+    await openItem(page, "jira:jira/NOPE-1");
     await details(page).getByRole("button", { name: "Clear selection" }).click();
     await expect(page).toHaveURL(/\/views\/list$/);
     await expect(details(page)).toBeHidden();
@@ -1809,10 +1798,11 @@ test.describe("when things go wrong", () => {
     await expect(rows(page).first()).toBeVisible();
   });
 
-  test("the last view comes back at /", async ({ page }) => {
+  test("a view opened from the start page has the filters I left", async ({ page }) => {
     await page.goto(`/views/list?query=${search({ kinds: ["bug"] })}`);
     await expect(rows(page).first()).toBeVisible();
     await page.goto("/");
+    await page.getByRole("main").getByRole("button", { name: "List" }).click();
     await expect(page).toHaveURL(/\/views\/list\?.*kinds/);
   });
 });
@@ -1822,13 +1812,13 @@ test.describe("the list with a million rows", () => {
   const PAGE = 100;
 
   const item = (index: number) => ({
-    id: `jira:BULK-${index}`,
+    id: `jira:jira/BULK-${index}`,
     kind: "story",
     title: `Work item number ${index} with a title about as long as a real one`,
     status: index % 3 === 0 ? "done" : "in_progress",
     assignee: { id: `p${index % 20}@example.com`, name: `Person ${index % 20}` },
     priority: ((index % 4) + 1) as 1 | 2 | 3 | 4,
-    sprint: { id: `jira:${index % 8}`, name: `Sprint ${index % 8}` },
+    sprint: { id: `jira:jira/${index % 8}`, name: `Sprint ${index % 8}` },
     estimate: { points: index % 13 },
     labels: ["bulk", `group-${index % 50}`],
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -1911,7 +1901,7 @@ test.describe("the list with a million rows", () => {
     expect(result.mostRows).toBeLessThan(60);
     // See the board's: 33ms is 30 frames a second here; CI only catches a real regression.
     expect(result.p95).toBeLessThan(process.env.CI ? 100 : 34);
-    await expect(on.locator('[data-row="jira:BULK-0"]')).toBeHidden();
+    await expect(on.locator('[data-row="jira:jira/BULK-0"]')).toBeHidden();
   });
 
   test("asks the api for a new order when a column is sorted", async ({ page: on }) => {
@@ -1928,10 +1918,10 @@ test.describe("the list with a million rows", () => {
   test("goes to the selected item far down: one page as far as its row, then the row in the middle", async ({ page: on }) => {
     const asked = await aMillionRows(on);
     await on.route("**/api/list/reveal", (route) => route.fulfill({ json: { found: true, group: null, index: 5_000 } }));
-    await on.goto(`/views/list?focus=${encodeURIComponent("jira:BULK-5000")}`);
+    await on.goto(`/views/list?focus=${encodeURIComponent("jira:jira/BULK-5000")}`);
     await expect(rows(on).first()).toBeVisible();
     await on.getByRole("button", { name: "Go to the selected item" }).click();
-    const row = on.locator('[data-row="jira:BULK-5000"]');
+    const row = on.locator('[data-row="jira:jira/BULK-5000"]');
     await expect(row).toBeInViewport();
     // From where the list was loaded to, as far as the row and a page past it.
     expect(asked).toContain("100 +5001");
@@ -1951,7 +1941,7 @@ test.describe("the board with a million cards", () => {
     { name: "Done", category: "done" },
   ];
   const card = (column: string, index: number) => {
-    const id = `jira:BULK-${column.replace(/\W/g, "")}${index}`;
+    const id = `jira:jira/BULK-${column.replace(/\W/g, "")}${index}`;
     return {
       item: {
         id,
@@ -1967,7 +1957,7 @@ test.describe("the board with a million cards", () => {
         updatedAt: "2026-01-02T00:00:00.000Z",
         source: { system: "jira", project: "BULK", externalId: id.slice(5), url: `https://example.atlassian.net/browse/${id.slice(5)}`, type: "Story", state: column, revision: "1" },
       },
-      placement: { itemId: id, boardId: "jira:bulk", column },
+      placement: { itemId: id, boardId: "jira:jira/bulk", column },
     };
   };
   const cell = (column: string, offset: number, after: string | null, size = PAGE) => ({
@@ -1988,7 +1978,7 @@ test.describe("the board with a million cards", () => {
     await on.route("**/api/board", (route) =>
       route.fulfill({
         json: {
-          boards: [{ id: "jira:bulk", system: "jira", name: "BULK board", columns }],
+          boards: [{ id: "jira:jira/bulk", system: "jira", name: "BULK board", columns }],
           totals: Object.fromEntries(columns.map((c) => [c.name, PER_COLUMN])),
           unplaced: 0,
           unmapped: { count: 0, examples: [] },
@@ -2021,16 +2011,16 @@ test.describe("the board with a million cards", () => {
     }
     await expect.poll(() => asked.length).toBeGreaterThan(3);
     expect(await cards(page).count()).toBeLessThan(80);
-    await expect(page.locator('[data-card="jira:BULK-ToDo0"]')).toHaveCount(0);
+    await expect(page.locator('[data-card="jira:jira/BULK-ToDo0"]')).toHaveCount(0);
   });
 
   test("goes to the selected item far down a column: one page as far as its card, then the card in the middle", async ({ page }) => {
     const asked = await aMillionCards(page);
     await page.route("**/api/board/reveal", (route) => route.fulfill({ json: { found: true, lane: "all", column: "In Progress", laneIndex: 0, index: 1_000 } }));
-    await page.goto(`/views/board?focus=${encodeURIComponent("jira:BULK-InProgress1000")}`);
-    await expect(page.locator('[data-card="jira:BULK-InProgress1"]')).toBeVisible();
+    await page.goto(`/views/board?focus=${encodeURIComponent("jira:jira/BULK-InProgress1000")}`);
+    await expect(page.locator('[data-card="jira:jira/BULK-InProgress1"]')).toBeVisible();
     await page.getByRole("button", { name: "Go to the selected item" }).click();
-    await expect(page.locator('[data-card="jira:BULK-InProgress1000"]')).toBeInViewport();
+    await expect(page.locator('[data-card="jira:jira/BULK-InProgress1000"]')).toBeInViewport();
     // From where the column was loaded to, as far as the card and a page past it.
     expect(asked).toContain("In Progress|25 +1001");
     expect(await cards(page).count()).toBeLessThan(100);
@@ -2039,7 +2029,7 @@ test.describe("the board with a million cards", () => {
   test("drags a card across the board without dropping frames", async ({ page }) => {
     await aMillionCards(page);
     await page.goto("/views/board");
-    const first = page.locator('[data-card="jira:BULK-ToDo1"]');
+    const first = page.locator('[data-card="jira:jira/BULK-ToDo1"]');
     const box = (await first.boundingBox())!;
     const target = (await page.getByRole("list", { name: "Done, All cards" }).boundingBox())!;
     await page.evaluate(() => {

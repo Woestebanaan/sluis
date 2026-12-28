@@ -1,11 +1,16 @@
+/**
+ * `/settings`: the settings page (components/settings-page.tsx; PLAN.md section 15 and M28), and
+ * what its address says: the section, part, setting or secret to bring into view.
+ */
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { SettingsPage } from "@/components/settings-page";
 import { SETTINGS_SECTIONS } from "@/lib/settings-sections";
+import { focusSearch } from "@/lib/details";
 
 const searchSchema = z.object({
-  /** An item opened while on this page, from the command menu or the agent. Going to Settings leaves the selected item behind. */
-  focus: z.string().min(1).optional().catch(undefined),
+  // An item opened while on this page, from the command menu or the agent. Going to Settings leaves the selected item behind.
+  ...focusSearch,
   /** Which section shows. Left out, it's the first: Connections. */
   section: z.enum(SETTINGS_SECTIONS).optional().catch(undefined),
   /** A part of that section, which comes into view in its place: Skills under AI. */

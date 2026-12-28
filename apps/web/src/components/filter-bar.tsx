@@ -16,14 +16,14 @@
  */
 import type { Query } from "@planner/core";
 import { TextCursorInput, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AlsoShowing } from "@/components/also-showing";
 import { FieldChip, FilterMenu, useFilterFields, type FieldId } from "@/components/filter-fields";
 import { QueryLine, WhereChip } from "@/components/query-line";
-import { isTyping } from "@/lib/keys";
 import { useDrafts, useMeta } from "@/lib/queries";
 import { remember, remembered } from "@/lib/remembered";
+import { useShortcut } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch } from "@/lib/view-spec";
 
@@ -44,16 +44,11 @@ export function FilterBar({ query, onChange, toolsRef }: { query: Query; onChang
   // The chip whose choices are open. It stays while they are, also with the last one unticked.
   const [chip, setChip] = useState<FieldId | null>(null);
 
-  // F opens the Filter menu, as / opens the command menu.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "f" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || isTyping(event.target)) return;
-      event.preventDefault();
-      setMenu(true);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  // Its shortcut (F) opens the Filter menu, as the search's (/) opens the command menu.
+  useShortcut("filter", () => {
+    setMenu(true);
+    return true;
+  });
 
   // What the query line's text holds: every filter and exception, Only drafts among them (drafted = yes), but the agent's
   // neighborhood, the limit and Hide drafts.

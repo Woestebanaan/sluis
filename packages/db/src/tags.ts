@@ -13,7 +13,7 @@ import { tags } from "./schema";
 const TAGS_LIMIT = 5_000;
 
 /**
- * Counts every tag on the items that aren't removed, by tool and project, and gives each its
+ * Counts every tag on the items that aren't removed, by connection and project, and gives each its
  * color. One statement for the counts, in a transaction with the delete, so a reader never sees
  * the table empty.
  */
@@ -24,14 +24,14 @@ export async function rebuildTags(db: Db): Promise<{ tags: number }> {
     await tx.delete(tags);
     // colors.key is tagColorKey's: tool, project and the tag in lower case, on lines of their own.
     await tx.execute(sql`
-      INSERT INTO tags (source, project, name, items, open_items, background, text)
-      SELECT counted.source, counted.project, counted.name, counted.items, counted.open_items, colors.background, colors.text
+      INSERT INTO tags (source, connection, project, name, items, open_items, background, text)
+      SELECT counted.source, counted.connection, counted.project, counted.name, counted.items, counted.open_items, colors.background, colors.text
       FROM (
-        SELECT source, project, label AS name, count(*)::int AS items,
+        SELECT source, connection, project, label AS name, count(*)::int AS items,
                (count(*) FILTER (WHERE status IN ('todo', 'in_progress')))::int AS open_items
         FROM work_items, unnest(labels) AS label
         WHERE status <> 'removed'
-        GROUP BY source, project, label
+        GROUP BY source, connection, project, label
       ) AS counted
       LEFT JOIN jsonb_to_recordset((${JSON.stringify(colorRows)}::text)::jsonb) AS colors(key text, background text, text text)
         ON colors.key = counted.source || E'\\n' || counted.project || E'\\n' || lower(counted.name)`);

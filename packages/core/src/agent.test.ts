@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { meansNothing, modelQuery, modelQuerySchema, said, showViewInputSchema, viewSpecFromInput } from "./agent";
+import { queryProblem, QueryTextError } from "./query-text";
 
 describe("what a model writes where it means nothing", () => {
   it("is nothing: empty text, the quote marks themselves, None and null", () => {
@@ -12,7 +13,7 @@ describe("what a model writes where it means nothing", () => {
     const schema = z.strictObject({ match: said(z.enum(["any", "all"])), id: said(z.string().min(3)) });
     expect(schema.parse({ match: '""', id: "None" })).toEqual({});
     expect(schema.parse({})).toEqual({});
-    expect(schema.parse({ match: "all", id: "jira:SHOP-14" })).toEqual({ match: "all", id: "jira:SHOP-14" });
+    expect(schema.parse({ match: "all", id: "jira:jira/SHOP-14" })).toEqual({ match: "all", id: "jira:jira/SHOP-14" });
     expect(schema.safeParse({ match: "every" }).success).toBe(false);
     expect(schema.safeParse({ id: "x" }).success).toBe(false);
   });
@@ -66,8 +67,8 @@ describe("the query as a model writes it", () => {
   });
 
   it("keeps a neighborhood that has an item in the middle, and a where as it was written", () => {
-    const query = modelQuery(modelQuerySchema.parse({ around: { id: "jira:SHOP-14", depth: 2, links: ["blocks"] }, where: " blocked = yes " }));
-    expect(query).toEqual({ around: { id: "jira:SHOP-14", depth: 2, links: ["blocks"] }, where: "blocked = yes" });
+    const query = modelQuery(modelQuerySchema.parse({ around: { id: "jira:jira/SHOP-14", depth: 2, links: ["blocks"] }, where: " blocked = yes " }));
+    expect(query).toEqual({ around: { id: "jira:jira/SHOP-14", depth: 2, links: ["blocks"] }, where: "blocked = yes" });
   });
 
   it("shows a model no field as required, and tag matching as any or all", () => {
@@ -85,6 +86,24 @@ describe("show_view's input", () => {
     expect(viewSpecFromInput(input)).toEqual({ view: "plan", query: {}, criticalPath: true });
     // And when nothing checked the input first.
     expect(viewSpecFromInput({ view: "list", focus: "None", groupBy: "null" })).toEqual({ view: "list", query: {} });
+  });
+
+  it("reads a view's connections as the names they are, by name or by what each is called (PLAN.md M40)", () => {
+    const names = { connections: [{ name: "jira", tool: "jira" as const, title: "Jira" }, { name: "work", tool: "jira" as const, title: "Work site" }] };
+    expect(viewSpecFromInput({ view: "list", query: { connections: ["WORK", "work site"], projects: ["SHOP"] } }, names)).toEqual({ view: "list", query: { connections: ["work"], projects: ["SHOP"] } });
+    // Nothing said is no filter, and without connections to check against a name is taken as written.
+    expect(viewSpecFromInput({ view: "list", query: { connections: ["", "None"] } }, names)).toEqual({ view: "list", query: {} });
+    expect(viewSpecFromInput({ view: "list", query: { connections: ["other"] } })).toEqual({ view: "list", query: { connections: ["other"] } });
+    let problem: unknown;
+    try {
+      viewSpecFromInput({ view: "list", query: { connections: ["home"] } }, names);
+    } catch (error) {
+      problem = error;
+    }
+    expect(problem).toBeInstanceOf(QueryTextError);
+    expect(queryProblem(problem as QueryTextError)).toBe(`That connections isn't right: There's no connection "home". The connections are: jira, work.`);
+    // A where's own problem is still the where's.
+    expect(queryProblem(new QueryTextError("Unknown field.", 0))).toBe("That where isn't right: Unknown field.");
   });
 
   it("takes a query the way a search does: blocked items, by a where the query line reads too", () => {

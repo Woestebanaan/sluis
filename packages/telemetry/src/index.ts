@@ -9,9 +9,9 @@
  *   OTEL_<SIGNAL>_EXPORTER names an exporter). Without one they're off, where the SDK alone
  *   would send to localhost, so a laptop and the tests need no collector.
  * - Logs are OpenTelemetry log records too. OTEL_LOGS_EXPORTER is "console" unless set: one
- *   line each on stdout, JSON in production with the trace context fields the specification
- *   gives for logs outside OTLP (trace_id, span_id, trace_flags), which a collector that reads
- *   the log can parse. "otlp" sends them over OTLP as well, "none" drops them.
+ *   line each on stdout, as JSON with LOG_FORMAT=json, with the trace context fields the
+ *   specification gives for logs outside OTLP (trace_id, span_id, trace_flags), which a
+ *   collector that reads the log can parse. "otlp" sends them over OTLP as well, "none" drops them.
  * - Calls with fetch (Jira, Azure DevOps, the models, the agent's calls to the api) get
  *   client spans, the standard http.client metrics and the `traceparent` header from the
  *   official undici instrumentation; the event loop, heap and garbage collection get the
@@ -69,8 +69,6 @@ export interface Telemetry {
   tracer: Tracer;
   /** Instruments from it record nothing unless metrics are exported. */
   meter: Meter;
-  /** Whether traces or metrics go anywhere. */
-  enabled: boolean;
   /** Sends what's left. Call it before the process exits. */
   shutdown(): Promise<void>;
 }
@@ -83,9 +81,6 @@ const isSet = (value: string | undefined) => value !== undefined && value.trim()
 export function exportsSignal(env: Env, signal: "TRACES" | "METRICS"): boolean {
   return isSet(env[`OTEL_${signal}_EXPORTER`]) || isSet(env.OTEL_EXPORTER_OTLP_ENDPOINT) || isSet(env[`OTEL_EXPORTER_OTLP_${signal}_ENDPOINT`]);
 }
-
-/** Requests the undici instrumentation leaves alone: the judge asking the chat model every few seconds whether it's free. */
-const QUIET_PATHS = /\/(slots|health)(\?|$)/;
 
 /** The semantic conventions' advice for the GenAI client histograms. */
 const GEN_AI_DURATION_BUCKETS = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92];
@@ -119,9 +114,8 @@ export function startTelemetry(serviceName: string, env: Env = process.env): Tel
     views: VIEWS,
     logRecordProcessors: processors,
     instrumentations: [
-      // Only inside a trace: a request, a job or a chat. Probes calling out on their own (the agent's
-      // readiness asks the api every few seconds) would otherwise each start a trace.
-      new UndiciInstrumentation({ requireParentforSpans: true, ignoreRequestHook: (request) => QUIET_PATHS.test(request.path) }),
+      // Only inside a trace: a request, a job or a chat. A call made outside one would otherwise start a trace of its own.
+      new UndiciInstrumentation({ requireParentforSpans: true }),
       new RuntimeNodeInstrumentation(),
     ],
   });
@@ -131,7 +125,6 @@ export function startTelemetry(serviceName: string, env: Env = process.env): Tel
   return {
     tracer: trace.getTracer(serviceName),
     meter: metrics.getMeter(serviceName),
-    enabled: traces || metricsOn,
     shutdown: () => sdk.shutdown(),
   };
 }
@@ -219,11 +212,9 @@ export function traceRequests(tracer: Tracer, meter: Meter = metrics.getMeter("@
 
 export type LogFormat = "json" | "text";
 
-/** LOG_FORMAT, or JSON in production (what a collector parses) and plain text elsewhere. */
+/** LOG_FORMAT: "json" (what a collector parses), or plain text, which it is unless set. */
 export function logFormatOf(env: Env): LogFormat {
-  const format = env.LOG_FORMAT?.trim().toLowerCase();
-  if (format === "json" || format === "text") return format;
-  return env.NODE_ENV === "production" ? "json" : "text";
+  return env.LOG_FORMAT?.trim().toLowerCase() === "json" ? "json" : "text";
 }
 
 /** OTEL_LOGS_EXPORTER: "console" (the default here), "otlp", both, or "none". */

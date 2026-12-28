@@ -87,7 +87,6 @@ printf '\\n[sluis] Ended with code %s. The files stay until this terminal is rem
 while [ $(( $(date +%s) - ended )) -lt "$SLUIS_KEEP" ]; do sleep 2; done 2>/dev/null
 `;
 
-/** What a start asks of the cluster. The secrets' values are here and nowhere after: they go into the Secret and are dropped. */
 /** A server's command as a container starts it: the program, its arguments and what it adds to the environment, secrets filled in. */
 export interface McpCommand {
   command: string;
@@ -95,6 +94,7 @@ export interface McpCommand {
   env: Readonly<Record<string, string>>;
 }
 
+/** What a start asks of the cluster. The secrets' values are here and nowhere after: they go into the Secret and are dropped. */
 export interface TerminalSpec {
   /** The Job's name, and the terminal's in every label: letters, digits and dashes. */
   name: string;
@@ -420,7 +420,7 @@ export interface Progress {
 
 interface RunOptions {
   /** What the program reads. Sent a piece at a time, each when the one before is on its way. */
-  input?: AsyncIterable<Buffer> | Buffer | string;
+  input?: AsyncIterable<Buffer> | string;
   /** Takes the program's output as it comes, in place of collecting it. The stream is held back while a piece is taken. */
   onOutput?: (data: Buffer) => void | Promise<void>;
   /** Collected output beyond this ends the program with an error. */
@@ -564,14 +564,27 @@ export interface TerminalCluster {
 
 const STUCK = new Set(["ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull", "CreateContainerConfigError", "CreateContainerError", "RunContainerError"]);
 const cut = (text: string | undefined) => (text ? text.slice(0, 600) : undefined);
+/** How a sentence about a program that failed ends: with what the program said, when it said something. */
+const saidBy = (ran: { errors: string }) => (ran.errors ? `: ${ran.errors.trim().slice(0, 300)}` : ".");
 
-/** One look at how far the lines are: the exit code's line, then a word for each file that's there. */
+/** A stream's output a line at a time, each once its line break came. A line longer than anything sluis reads this way ends the listening. */
+function onLines(stream: ContainerStream, onLine: (line: string) => void): void {
+  let rest = "";
+  stream.onOutput((channel, data) => {
+    if (channel !== 1 || rest.length > 4096) return;
+    const lines = (rest + data.toString("utf8")).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) onLine(line);
+  });
+}
+
 /**
  * Writes a config file from what comes in: its path is the script's first word, so nothing of it
  * is read as a command. `~/` is the home of the container's user, and the folders it's in are made.
  */
 const WRITE_CONFIG_FILE = `p="$0"; case "$p" in "~/"*) p="\${HOME:-/root}/\${p#??}";; esac; d="\${p%/*}"; { [ -z "$d" ] || mkdir -p "$d"; } && cat > "$p"`;
 
+/** One look at how far the lines are: the exit code's line, then a word for each file that's there. */
 const PROGRESS = `cat ${SLUIS_FOLDER}/exit 2>/dev/null || echo; [ -e ${SLUIS_FOLDER}/running ] && echo running; [ -e ${SLUIS_FOLDER}/too-long ] && echo too-long
 ${SAY_ENDED_FOR_MEMORY}`;
 /** The same, said when it changes: it ignores Stop's first two signals, so it mostly lives to say the end. */
@@ -742,17 +755,17 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
     writeTask: async (pod, text) => {
       // The path is the script's own first word, so nothing of it is read as a command.
       const wrote = await run(pod, ["sh", "-c", 'cat > "$0"', TASK_FILE_PATH], { input: text });
-      if (wrote.code !== 0) throw new ClusterError("failed", `The task's file couldn't be written into the container${wrote.errors ? `: ${wrote.errors.trim().slice(0, 300)}` : "."}`);
+      if (wrote.code !== 0) throw new ClusterError("failed", `The task's file couldn't be written into the container${saidBy(wrote)}`);
     },
 
     writeConfigFile: async (pod, path, text) => {
       const wrote = await run(pod, ["sh", "-c", WRITE_CONFIG_FILE, path], { input: text });
-      if (wrote.code !== 0) throw new ClusterError("failed", `sluis couldn't write ${path} into the container${wrote.errors ? `: ${wrote.errors.trim().slice(0, 300)}` : "."}`);
+      if (wrote.code !== 0) throw new ClusterError("failed", `sluis couldn't write ${path} into the container${saidBy(wrote)}`);
     },
 
     copyIn: async (pod, archive) => {
       const went = await run(pod, ["tar", "-x", "-f", "-", "-C", WORKSPACE], { input: archive });
-      if (went.code !== 0) throw new ClusterError("failed", `The copies couldn't be unpacked in the container${went.errors ? `: ${went.errors.trim().slice(0, 300)}` : "."} Its image needs tar.`);
+      if (went.code !== 0) throw new ClusterError("failed", `The copies couldn't be unpacked in the container${saidBy(went)} Its image needs tar.`);
     },
 
     listFiles: async (pod) => {
@@ -795,16 +808,16 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
     fileOut: async (pod, path, onPiece) => {
       // The path is the script's own first word, so nothing of it is read as a command.
       const read = await run(pod, ["sh", "-c", `cd ${WORKSPACE} && exec cat -- "./$0"`, path], { onOutput: onPiece });
-      if (read.code !== 0 && read.code !== undefined) throw new ClusterError("missing", `The container couldn't read ${path}${read.errors ? `: ${read.errors.trim().slice(0, 300)}` : "."}`);
+      if (read.code !== 0 && read.code !== undefined) throw new ClusterError("missing", `The container couldn't read ${path}${saidBy(read)}`);
     },
 
     writeMcp: async (pod, servers) => {
       // Each path is the script's own first word, so nothing of it is read as a command.
       const config = await run(pod, ["sh", "-c", 'cat > "$0.new" && mv -f "$0.new" "$0"', MCP_CONFIG_PATH], { input: mcpConfig(servers) });
-      if (config.code !== 0) throw new ClusterError("failed", `${MCP_CONFIG_PATH} couldn't be written into the container${config.errors ? `: ${config.errors.trim().slice(0, 300)}` : "."}`);
+      if (config.code !== 0) throw new ClusterError("failed", `${MCP_CONFIG_PATH} couldn't be written into the container${saidBy(config)}`);
       if (servers.length === 0) return;
       const command = await run(pod, ["sh", "-c", 'cat > "$0.new" && chmod 755 "$0.new" && mv -f "$0.new" "$0"', MCP_COMMAND_PATH], { input: COMMAND });
-      if (command.code !== 0) throw new ClusterError("failed", `${MCP_COMMAND_PATH} couldn't be written into the container${command.errors ? `: ${command.errors.trim().slice(0, 300)}` : "."}`);
+      if (command.code !== 0) throw new ClusterError("failed", `${MCP_COMMAND_PATH} couldn't be written into the container${saidBy(command)}`);
     },
 
     holdMcp: (pod, onOpening) => {
@@ -814,7 +827,6 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       const ready = new Promise<string | undefined>((resolve) => {
         settle = resolve;
       });
-      let rest = "";
       const ended = (async () => {
         const namespace = await cluster.namespace();
         if (stopped) {
@@ -824,16 +836,11 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
         }
         // Its input stays open and empty: its end is what tells the hold that sluis let go.
         stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&command=sh&command=-c&command=${q(HOLD)}&stdin=true&stdout=true&stderr=true`);
-        stream.onOutput((channel, data) => {
-          if (channel !== 1 || rest.length > 4096) return;
-          const lines = (rest + data.toString("utf8")).split("\n");
-          rest = lines.pop() ?? "";
-          for (const line of lines) {
-            const said = holdLine(line);
-            if (said?.kind === "ready") settle(undefined);
-            else if (said?.kind === "lacks") settle(`Its image has no ${said.program}, which sluis's MCP servers need.`);
-            else if (said?.kind === "opening") onOpening({ session: said.session, server: said.server, token: said.token });
-          }
+        onLines(stream, (line) => {
+          const said = holdLine(line);
+          if (said?.kind === "ready") settle(undefined);
+          else if (said?.kind === "lacks") settle(`Its image has no ${said.program}, which sluis's MCP servers need.`);
+          else if (said?.kind === "opening") onOpening({ session: said.session, server: said.server, token: said.token });
         });
         await stream.opened;
         const end = await stream.closed;
@@ -883,7 +890,7 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
 
     go: async (pod) => {
       const went = await run(pod, ["sh", "-c", `: > ${SLUIS_FOLDER}/go`]);
-      if (went.code !== 0) throw new ClusterError("failed", `The container couldn't be told to go on${went.errors ? `: ${went.errors.trim().slice(0, 300)}` : "."}`);
+      if (went.code !== 0) throw new ClusterError("failed", `The container couldn't be told to go on${saidBy(went)}`);
     },
     progress,
 
@@ -891,30 +898,24 @@ export function terminalsOn(cluster: ClusterConnection): TerminalCluster {
       let stopped = false;
       let stream: ContainerStream | undefined;
       const seen: Progress = { running: false, tooLong: false };
-      let rest = "";
       const ended = (async () => {
         const namespace = await cluster.namespace();
         if (stopped) return;
         stream = cluster.stream(`${pods(namespace)}/${q(pod)}/exec?container=${CONTAINER}&command=sh&command=-c&command=${q(WATCH)}&stdout=true&stderr=true`);
-        stream.onOutput((channel, data) => {
-          if (channel !== 1 || rest.length > 4096) return;
-          const lines = (rest + data.toString("utf8")).split("\n");
-          rest = lines.pop() ?? "";
-          for (const line of lines) {
-            if (line === "running") seen.running = true;
-            else if (line === "too-long") seen.tooLong = true;
-            else if (line.startsWith("memory ")) {
-              const guarded = endedForMemoryOf(line.slice(7));
-              if (!guarded) continue;
-              seen.endedForMemory = guarded;
-            }
-            else if (line.startsWith("exit ")) {
-              const exit = exitOf(line.slice(5));
-              if (exit === undefined) continue;
-              seen.exit = exit;
-            } else continue;
-            if (line !== "too-long") onProgress({ ...seen });
+        onLines(stream, (line) => {
+          if (line === "running") seen.running = true;
+          else if (line === "too-long") seen.tooLong = true;
+          else if (line.startsWith("memory ")) {
+            const guarded = endedForMemoryOf(line.slice(7));
+            if (!guarded) return;
+            seen.endedForMemory = guarded;
           }
+          else if (line.startsWith("exit ")) {
+            const exit = exitOf(line.slice(5));
+            if (exit === undefined) return;
+            seen.exit = exit;
+          } else return;
+          if (line !== "too-long") onProgress({ ...seen });
         });
         await stream.opened;
         await stream.closed;
@@ -1056,7 +1057,7 @@ async function collect(stream: ContainerStream, options: RunOptions): Promise<Ru
   await stream.opened;
   if (options.input !== undefined) {
     try {
-      if (typeof options.input === "string" || Buffer.isBuffer(options.input)) await stream.write(options.input);
+      if (typeof options.input === "string") await stream.write(options.input);
       else for await (const piece of options.input) await stream.write(piece);
       stream.endInput();
     } catch (error) {

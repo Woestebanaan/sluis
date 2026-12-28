@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayInTimeZone, dayText, isDay, isTimeZone, midnightInTimeZone } from "./dates";
+import { dayInTimeZone, daysUntil, dayText, isDay, isTimeZone, midnightInTimeZone } from "./dates";
 
 describe("dayInTimeZone", () => {
   it("reads midnight in Amsterdam, stored in UTC, as that day: winter and summer", () => {
@@ -54,5 +54,18 @@ describe("dayText", () => {
   it("writes a day in words, with the year unless it's this one", () => {
     expect(dayText("2026-02-02")).toBe("2 Feb 2026");
     expect(dayText("2026-02-02", 2026)).toBe("2 Feb");
+  });
+});
+
+describe("daysUntil", () => {
+  const now = new Date("2026-12-11T15:30:00.000Z");
+
+  it("counts whole days to a day, which is good through that day", () => {
+    expect(["2026-12-20", "2026-12-12", "2026-12-11", "2026-12-10", "2027-03-12"].map((day) => daysUntil(day, now))).toEqual([9, 1, 0, -1, 91]);
+  });
+
+  it("counts part of a day to a moment as a whole one, and has nothing to say of what's neither", () => {
+    expect(daysUntil("2026-12-12T08:00:00.000Z", now)).toBe(2);
+    expect(daysUntil("soon", now)).toBeUndefined();
   });
 });

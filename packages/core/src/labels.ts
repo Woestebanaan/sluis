@@ -6,48 +6,55 @@
 import { z } from "zod";
 import { SOURCE_LABELS } from "./board";
 import { sourceSchema, type Source } from "./schemas";
+import { byTool, TOOLS } from "./tools";
 import type { BoardSnapshot } from "./sync";
 
-/** What the tool calls them: "Tags" in Azure DevOps, "Labels" in Jira. */
-export const LABELS_WORD: Record<Source, { one: string; many: string }> = {
-  "azure-devops": { one: "tag", many: "tags" },
-  jira: { one: "label", many: "labels" },
-};
+/** What the tool calls them: "Tags" in Azure DevOps, "Labels" in Jira and GitHub. */
+export const LABELS_WORD: Record<Source, { one: string; many: string }> = byTool((tool) => tool.words.label);
 
 /** "Tags" or "Labels" for items of these tools; "Tags" where both mix, or when none is known. */
 export function labelsHeading(systems: readonly Source[]): string {
-  return systems.length > 0 && systems.every((system) => system === "jira") ? "Labels" : "Tags";
+  return systems.length > 0 && systems.every((system) => LABELS_WORD[system].many === "labels") ? "Labels" : "Tags";
 }
 
-/** Azure DevOps: at most this many characters in one tag, and tags on one item. */
+/** Azure DevOps: at most this many characters in one tag. */
 const ADO_TAG_LENGTH = 400;
-const ADO_TAGS_PER_ITEM = 100;
 
 /** Why the tool won't take this tag, in plain words; null when it will. */
 export function labelProblem(system: Source, label: string): string | null {
   const word = LABELS_WORD[system].one;
   if (label.trim() === "") return `A ${word} can't be empty.`;
   if (label !== label.trim()) return `"${label}" starts or ends with a space. Take the space out.`;
-  if (system === "azure-devops") {
-    if (/[,;]/.test(label)) return `"${label}" can't be a tag: Azure DevOps doesn't allow , or ; in a tag. Split it in two, or use - instead.`;
-    if (label.length > ADO_TAG_LENGTH) return `A tag can be at most ${ADO_TAG_LENGTH} characters long; "${label.slice(0, 30)}…" has ${label.length}.`;
-  } else if (/\s/.test(label)) {
-    return `"${label}" can't be a label: Jira labels can't contain spaces. Try "${label.replace(/\s+/g, "-")}".`;
+  switch (system) {
+    case "azure-devops":
+      if (/[,;]/.test(label)) return `"${label}" can't be a tag: Azure DevOps doesn't allow , or ; in a tag. Split it in two, or use - instead.`;
+      if (label.length > ADO_TAG_LENGTH) return `A tag can be at most ${ADO_TAG_LENGTH} characters long; "${label.slice(0, 30)}…" has ${label.length}.`;
+      return null;
+    case "jira":
+      return /\s/.test(label) ? `"${label}" can't be a label: Jira labels can't contain spaces. Try "${label.replace(/\s+/g, "-")}".` : null;
+    case "github":
+      // A label may hold spaces. What else GitHub refuses, it says when the label is written.
+      return null;
   }
-  return null;
 }
 
 /** Something the tool takes but that may surprise, such as a tag its queries can't find; null when there's nothing to say. */
 export function labelWarning(system: Source, label: string): string | null {
-  if (system === "azure-devops" && label.startsWith("@")) return `Azure DevOps queries can't find a tag that starts with @.`;
-  return null;
+  switch (system) {
+    case "azure-devops":
+      return label.startsWith("@") ? `Azure DevOps queries can't find a tag that starts with @.` : null;
+    case "jira":
+    case "github":
+      return null;
+  }
 }
 
 /** Why the tool won't take this list of tags on one item; empty when it will. Each problem once. */
 export function labelsProblems(system: Source, labels: readonly string[]): string[] {
   const problems = labels.flatMap((label) => labelProblem(system, label) ?? []);
-  if (system === "azure-devops" && labels.length > ADO_TAGS_PER_ITEM) {
-    problems.push(`${SOURCE_LABELS[system]} takes at most ${ADO_TAGS_PER_ITEM} tags on one item; this has ${labels.length}.`);
+  const most = TOOLS[system].labels.mostOnOneItem;
+  if (most !== undefined && labels.length > most) {
+    problems.push(`${SOURCE_LABELS[system]} takes at most ${most} ${LABELS_WORD[system].many} on one item; this has ${labels.length}.`);
   }
   const seen = new Set<string>();
   for (const label of labels) {
@@ -202,7 +209,7 @@ export function tagColorsOf(boards: readonly BoardSnapshot[]): Map<string, TagCo
   const votes = new Map<string, Map<string, { color: TagColor; count: number; first: number }>>();
   const byName = [...boards].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   byName.forEach((board, order) => {
-    if (board.config.tool !== "azure-devops") return;
+    if (!("tagColors" in board.config)) return;
     for (const { tag, background, text } of board.config.tagColors ?? []) {
       if (!HEX_COLOR.test(background) || (text !== undefined && !HEX_COLOR.test(text))) continue;
       const key = tagColorKey(board.source, board.config.project, tag);

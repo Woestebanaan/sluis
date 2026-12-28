@@ -157,7 +157,7 @@ import {
 import { z } from "zod";
 
 /** A request that got no answer: the backend is on this machine, so it has stopped (PLAN.md M27). */
-export const BACKEND_GONE = "sluis doesn't answer: its backend has stopped. Start sluis again, then try once more.";
+const BACKEND_GONE = "sluis doesn't answer: its backend has stopped. Start sluis again, then try once more.";
 
 export class ApiError extends Error {
   constructor(
@@ -174,7 +174,19 @@ export class ApiError extends Error {
 
 const errorBodySchema = z.object({ error: z.string(), fields: z.record(z.string(), z.string()).optional() });
 
-async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
+/** What's said of an answer that isn't one: a refusal without words of its own, and an answer this page can't read. */
+interface Unanswered {
+  refused: (status: number) => string;
+  unreadable: (path: string) => string;
+}
+
+const BY_THE_API: Unanswered = {
+  refused: (status) => `The api answered ${status}. Check its logs.`,
+  unreadable: (path) => `The api's answer to ${path} isn't in the shape this page expects. Reload the page; it may be newer than this tab.`,
+};
+
+/** One request, with its answer validated. `says`: the agent's own words where it's the agent that's asked (agent-writing.ts). */
+export async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit, says: Unanswered = BY_THE_API): Promise<T> {
   // A change that gets no answer isn't kept to go out later (hard rule 1): it fails and says why.
   let response: Response;
   try {
@@ -186,12 +198,10 @@ async function request<T>(path: string, schema: z.ZodType<T>, init?: RequestInit
   const body: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
     const message = errorBodySchema.safeParse(body);
-    throw new ApiError(message.success ? message.data.error : `The api answered ${response.status}. Check its logs.`, response.status, message.success ? message.data.fields : undefined);
+    throw new ApiError(message.success ? message.data.error : says.refused(response.status), response.status, message.success ? message.data.fields : undefined);
   }
   const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    throw new ApiError(`The api's answer to ${path} isn't in the shape this page expects. Reload the page; it may be newer than this tab.`, response.status);
-  }
+  if (!parsed.success) throw new ApiError(says.unreadable(path), response.status);
   return parsed.data;
 }
 
@@ -201,7 +211,7 @@ interface McpServersInput {
   secrets: { name: string; value: string }[];
 }
 
-const postJson = (body: unknown, method = "POST"): RequestInit => ({
+export const postJson = (body: unknown, method = "POST"): RequestInit => ({
   method,
   headers: { "content-type": "application/json" },
   body: JSON.stringify(body),
@@ -240,8 +250,7 @@ export const api = {
   /** The Planning view's critical path, over every planned item the filters match. */
   criticalPath: (body: CriticalPathRequest): Promise<CriticalPathResult> => request("/api/plan/critical-path", criticalPathSchema, postJson(body)),
   item: (id: string): Promise<ItemDetail> => request(`/api/items/${encodeURIComponent(id)}`, itemDetailSchema),
-  /** Newest first. `before` is the `next` of the page before. */
-  /** `search`: only what happened to items whose id or title matches (the activity page's search). */
+  /** Newest first. `before` is the `next` of the page before. `search`: only what happened to items whose id or title matches (the activity page's search). */
   activity: (before?: string, search?: string): Promise<ActivityPage> => {
     const params = new URLSearchParams({ ...(before ? { before } : {}), ...(search ? { search } : {}) }).toString();
     return request(params ? `/api/activity?${params}` : "/api/activity", activityPageSchema);
@@ -269,13 +278,13 @@ export const api = {
   listModels: (server: ModelListInput, signal?: AbortSignal): Promise<ModelList> => request("/api/settings/ai/models", modelListSchema, { ...postJson(server), ...(signal ? { signal } : {}) }),
   modelEfforts: (question: ModelEffortsInput, signal?: AbortSignal): Promise<ModelEfforts> =>
     request("/api/settings/ai/efforts", modelEffortsSchema, { ...postJson(question), ...(signal ? { signal } : {}) }),
-  /** Settings, Secrets (M28): the tokens and keys by name. A value goes up and never comes back: every answer is the list. */
   /** Settings, Variables (M38): mine and sluis's own, with their values: none is a secret. */
   variables: (): Promise<VariablesView> => request("/api/variables", variablesViewSchema),
   saveVariable: (name: string, value: string): Promise<VariablesView> => request(`/api/variables/${encodeURIComponent(name)}`, variablesViewSchema, postJson({ value }, "PUT")),
   removeVariable: (name: string): Promise<VariablesView> => request(`/api/variables/${encodeURIComponent(name)}`, variablesViewSchema, { method: "DELETE" }),
   /** Opens variables.jsonc in this computer's editor, made first when there's none. */
   openVariablesFile: (): Promise<{ file: string }> => request("/api/variables/open", z.object({ file: z.string() }), { method: "POST" }),
+  /** Settings, Secrets (M28): the tokens and keys by name. A value goes up and never comes back: every answer is the list. */
   secrets: (): Promise<SecretsView> => request("/api/secrets", secretsViewSchema),
   saveSecret: ({ name, ...input }: { name: string } & SecretInput): Promise<SecretsView> => request(`/api/secrets/${encodeURIComponent(name)}`, secretsViewSchema, postJson(input, "PUT")),
   /** Only the day a saved secret runs out; null for none. */
@@ -294,7 +303,6 @@ export const api = {
   switchMcpTools: (name: string, tools: readonly string[]): Promise<McpServersView> => request(`/api/mcp-servers/${encodeURIComponent(name)}/tools`, mcpServersViewSchema, postJson({ tools }, "PUT")),
   /** Which run of sluis answers. Only the desktop app has the route: elsewhere it fails, and Settings offers no Reset. */
   resetStatus: (): Promise<ResetStatus> => request("/api/reset", resetStatusSchema),
-  /** Settings, Notifications' test, the way every notification goes: through the worker's notify job to the desktop app's shell. */
   // Settings › Terminals: the contexts of kubectl's files, and a look at one I'm about to switch on. Never a sign-in.
   terminalClusters: (): Promise<ClustersView> => request("/api/terminals/clusters", clustersViewSchema),
   lookAtCluster: (context: EnabledContext): Promise<ClusterLook> => request("/api/terminals/clusters/look", clusterLookSchema, postJson(context)),
@@ -307,7 +315,6 @@ export const api = {
   /** `forget`: off the list alone, for one whose cluster can't be reached. */
   removeTerminal: (id: string, forget = false) => request(`/api/terminals/${encodeURIComponent(id)}${forget ? "?forget=true" : ""}`, okSchema, { method: "DELETE" }),
   terminalSeen: (id: string) => request(`/api/terminals/${encodeURIComponent(id)}/seen`, okSchema, { method: "POST" }),
-  /** A terminal the chat agent proposed, and my Don't start. My Start is startTerminal with its id. */
   /** A change to the settings the chat agent proposed (PLAN.md M33), and my Apply or Don't apply of it. */
   settingsProposal: (id: string): Promise<SettingsProposal> => request(`/api/settings/proposals/${encodeURIComponent(id)}`, settingsProposalSchema),
   applySettingsProposal: (id: string): Promise<SettingsProposal> => request(`/api/settings/proposals/${encodeURIComponent(id)}/apply`, settingsProposalSchema, { method: "POST" }),
@@ -316,6 +323,7 @@ export const api = {
   terminalReads: (): Promise<TerminalRead[]> => request("/api/terminals/reads", z.object({ reads: z.array(terminalReadSchema) })).then((body) => body.reads),
   allowTerminalRead: (id: string): Promise<TerminalRead> => request(`/api/terminals/reads/${encodeURIComponent(id)}/allow`, terminalReadSchema, { method: "POST" }),
   declineTerminalRead: (id: string): Promise<TerminalRead> => request(`/api/terminals/reads/${encodeURIComponent(id)}/decline`, terminalReadSchema, { method: "POST" }),
+  /** A terminal the chat agent proposed, and my Don't start. My Start is startTerminal with its id. */
   terminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}`, terminalProposalSchema),
   declineTerminalProposal: (id: string): Promise<TerminalProposal> => request(`/api/terminals/proposals/${encodeURIComponent(id)}/decline`, terminalProposalSchema, { method: "POST" }),
   terminalTask: (id: string): Promise<TaskPreview> => request(`/api/terminals/${encodeURIComponent(id)}/task`, taskPreviewSchema),
@@ -342,6 +350,7 @@ export const api = {
   /** The task's file an item would give a terminal, to read before a start. */
   taskOf: (itemId: string): Promise<TaskPreview> => request(`/api/terminals/task?item=${encodeURIComponent(itemId)}`, taskPreviewSchema),
   terminalSize: (id: string, size: { columns: number; rows: number }) => request(`/api/terminals/${encodeURIComponent(id)}/size`, okSchema, postJson(size)),
+  /** Settings, Notifications' test, the way every notification goes: through the worker's notify job to the desktop app's shell. */
   testNotification: () => request("/api/settings/notifications/test", syncResponseSchema, { method: "POST" }),
   /** The desktop app's alone: the version that runs, and the one before it, for What's new (M27, step 9d). */
   version: (): Promise<AppVersion> => request("/api/version", appVersionSchema),

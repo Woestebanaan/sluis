@@ -6,7 +6,7 @@ const AT = "2026-12-13T14:02:00.000Z";
 
 function jira(key: string, more: Partial<WorkItem> = {}): WorkItem {
   return {
-    id: `jira:${key}`,
+    id: `jira:jira/${key}`,
     kind: "story",
     title: `Title of ${key}`,
     status: "in_progress",
@@ -18,7 +18,7 @@ function jira(key: string, more: Partial<WorkItem> = {}): WorkItem {
   };
 }
 const relation = (from: string, to: string, type: Relation["type"]): Relation => ({ from, to, type, source: { system: "jira", rawType: type } });
-const comment = (n: number, body: string, name = "Mira Okafor"): ItemComment => ({ id: `jira:SHOP-14/${n}`, itemId: "jira:SHOP-14", author: { name }, body, createdAt: `2026-12-${String(n).padStart(2, "0")}T10:00:00.000Z` });
+const comment = (n: number, body: string, name = "Mira Okafor"): ItemComment => ({ id: `jira:jira/SHOP-14/${n}`, itemId: "jira:jira/SHOP-14", author: { name }, body, createdAt: `2026-12-${String(n).padStart(2, "0")}T10:00:00.000Z` });
 const source = (more: Partial<TaskSource> = {}): TaskSource => ({ item: jira("SHOP-14"), parents: [], linked: [], relations: [], comments: [], ...more });
 
 describe("the task's file", () => {
@@ -83,7 +83,7 @@ describe("the task's file", () => {
   it("names the tool's type with sluis's own when they differ, and keeps a value on its row", () => {
     const item: WorkItem = {
       ...jira("1207"),
-      id: "ado:1207",
+      id: "ado:azureDevOps/1207",
       labels: ["a|b"],
       source: { system: "azure-devops", project: "Shop\nfront", externalId: "1207", url: "https://dev.azure.com/example/_workitems/edit/1207", type: "Product Backlog Item", state: "Committed", revision: "7" },
     };
@@ -96,18 +96,18 @@ describe("the task's file", () => {
   });
 
   it("has the description as it is, the parents nearest first, the children and the links from the item's side", () => {
-    const item = jira("SHOP-14", { description: "Paying with a saved card fails.\n\n## Steps\n\n1. Save a card\n2. Pay", parentId: "jira:SHOP-3" });
+    const item = jira("SHOP-14", { description: "Paying with a saved card fails.\n\n## Steps\n\n1. Save a card\n2. Pay", parentId: "jira:jira/SHOP-3" });
     const { text } = taskFile(
       source({
         item,
         parents: [jira("SHOP-3", { kind: "feature", source: { ...jira("SHOP-3").source, type: "Feature", state: "In Progress" } }), jira("SHOP-1", { kind: "epic", source: { ...jira("SHOP-1").source, type: "Epic", state: "To Do" } })],
-        linked: [jira("SHOP-15", { parentId: "jira:SHOP-14" }), jira("SHOP-16", { parentId: "jira:SHOP-14" }), jira("SHOP-20"), jira("SHOP-21"), jira("SHOP-3")],
+        linked: [jira("SHOP-15", { parentId: "jira:jira/SHOP-14" }), jira("SHOP-16", { parentId: "jira:jira/SHOP-14" }), jira("SHOP-20"), jira("SHOP-21"), jira("SHOP-3")],
         relations: [
-          relation("jira:SHOP-14", "jira:SHOP-20", "blocks"),
-          relation("jira:SHOP-21", "jira:SHOP-14", "blocks"),
-          relation("jira:SHOP-14", "jira:SHOP-99", "relates"),
-          relation("jira:SHOP-14", "https://example.com/the design", "link"),
-          relation("jira:SHOP-20", "jira:SHOP-21", "relates"),
+          relation("jira:jira/SHOP-14", "jira:jira/SHOP-20", "blocks"),
+          relation("jira:jira/SHOP-21", "jira:jira/SHOP-14", "blocks"),
+          relation("jira:jira/SHOP-14", "jira:jira/SHOP-99", "relates"),
+          relation("jira:jira/SHOP-14", "https://example.com/the design", "link"),
+          relation("jira:jira/SHOP-20", "jira:jira/SHOP-21", "relates"),
         ],
       }),
       { at: AT },
@@ -117,7 +117,7 @@ describe("the task's file", () => {
     expect(text).toContain("## Children\n\n- SHOP-15 Title of SHOP-15 (Story, In Review)\n- SHOP-16 Title of SHOP-16 (Story, In Review)\n");
     // A link sluis has no item for is named by its id; one between two other items isn't this item's.
     expect(text).toContain(
-      ["## Links", "", "- Blocks SHOP-20 Title of SHOP-20 (Story, In Review)", "- Is blocked by SHOP-21 Title of SHOP-21 (Story, In Review)", "- Relates to jira:SHOP-99", "- Web link: https://example.com/the design", ""].join("\n"),
+      ["## Links", "", "- Blocks SHOP-20 Title of SHOP-20 (Story, In Review)", "- Is blocked by SHOP-21 Title of SHOP-21 (Story, In Review)", "- Relates to jira:jira/SHOP-99", "- Web link: https://example.com/the design", ""].join("\n"),
     );
     // The parent is in `linked` too, and is no child.
     expect(text.match(/SHOP-3 Title/g)).toHaveLength(1);
@@ -129,7 +129,7 @@ describe("the task's file", () => {
   it("words every kind of link from both ends", () => {
     const other = jira("SHOP-20");
     const words = (type: Relation["type"], reversed: boolean) =>
-      taskFile(source({ linked: [other], relations: [reversed ? relation(other.id, "jira:SHOP-14", type) : relation("jira:SHOP-14", other.id, type)] }), { at: AT })
+      taskFile(source({ linked: [other], relations: [reversed ? relation(other.id, "jira:jira/SHOP-14", type) : relation("jira:jira/SHOP-14", other.id, type)] }), { at: AT })
         .text.split("\n")
         .find((line) => line.includes("SHOP-20 Title"));
     expect(words("duplicates", false)).toMatch(/^- Duplicates SHOP-20/);
@@ -162,7 +162,7 @@ describe("the task's file", () => {
   });
 
   it("lists fifty children and counts the rest", () => {
-    const linked = Array.from({ length: 73 }, (_, index) => jira(`SHOP-${100 + index}`, { parentId: "jira:SHOP-14" }));
+    const linked = Array.from({ length: 73 }, (_, index) => jira(`SHOP-${100 + index}`, { parentId: "jira:jira/SHOP-14" }));
     const { text } = taskFile(source({ linked }), { at: AT });
     expect(text.match(/^- SHOP-1\d\d Title/gm)).toHaveLength(50);
     expect(text).toContain("- and 23 more children, which sluis left out");
@@ -221,8 +221,8 @@ describe("the task's file", () => {
       source({
         item: jira("SHOP-14", { description: huge, title: "t".repeat(5000), labels: Array.from({ length: 30 }, (_, index) => `label-${index}`) }),
         parents: Array.from({ length: 6 }, (_, index) => jira(`SHOP-${index}`, { title: "p".repeat(5000) })),
-        linked: Array.from({ length: 200 }, (_, index) => jira(`SHOP-${500 + index}`, { parentId: "jira:SHOP-14", title: "c".repeat(5000) })),
-        relations: Array.from({ length: 200 }, (_, index) => relation("jira:SHOP-14", `jira:SHOP-${500 + index}`, "relates")),
+        linked: Array.from({ length: 200 }, (_, index) => jira(`SHOP-${500 + index}`, { parentId: "jira:jira/SHOP-14", title: "c".repeat(5000) })),
+        relations: Array.from({ length: 200 }, (_, index) => relation("jira:jira/SHOP-14", `jira:jira/SHOP-${500 + index}`, "relates")),
         comments: Array.from({ length: 30 }, (_, index) => comment((index % 28) + 1, huge)),
       }),
       { at: AT },

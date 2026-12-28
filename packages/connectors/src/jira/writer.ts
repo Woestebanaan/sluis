@@ -6,7 +6,7 @@
  * change. Details checked against Atlassian's specs are in docs/notes/jira-write-api.md
  * and docs/notes/jira-links.md.
  */
-import { externalIdOf, normalizeRelation, relationKey, SETTINGS_MAPPING, type DraftTarget, type EditableFields, type Priority, type Relation, type SyncedItem } from "@planner/core";
+import { errorText, externalIdOf, normalizeRelation, relationKey, SETTINGS_MAPPING, type DraftTarget, type EditableFields, type Priority, type Relation, type SyncedItem } from "@planner/core";
 import { z } from "zod";
 import type { JiraMapping } from "../config";
 import {
@@ -21,22 +21,25 @@ import {
   type FetchLike,
   type RequestParty,
 } from "../http";
-import { errorText } from "../reader";
+import type { OwnFields } from "../own-fields";
 import { PartialWriteError, WriteRefusedError, type MoveTarget, type RankTarget, type ToolWriter, type WriteContext, type WriteOutcome } from "../writing";
 import { markdownToAdf } from "./adf";
 import { jiraAttachmentSchema } from "./map";
 import { createJiraReader } from "./reader";
 
 export interface JiraWriterOptions {
+  /** The connection it writes to, by its name: an item it reads back says it in its id. */
+  connection: string;
   baseUrl: string;
   email: string;
   token: string;
   /** Items outside these projects read as gone, as they do for the sync. */
   projects: readonly string[];
   mapping: JiraMapping;
+  /** Each project's own fields as the catalog last kept them (PLAN.md M35), so the item read again after a change keeps their values. */
+  ownFields?: OwnFields;
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
-  now?: () => Date;
 }
 
 const TOKEN_NAME = "the write token";
@@ -100,6 +103,7 @@ export function createJiraWriter(options: JiraWriterOptions): ToolWriter {
   const limit = createLimiter(1);
 
   const reader = createJiraReader({
+    connection: options.connection,
     baseUrl: options.baseUrl,
     email: options.email,
     token: options.token,
@@ -107,9 +111,9 @@ export function createJiraWriter(options: JiraWriterOptions): ToolWriter {
     mapping,
     boards: [],
     tokenName: TOKEN_NAME,
+    ...(options.ownFields ? { ownFields: options.ownFields } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
-    ...(options.now ? { now: options.now } : {}),
   });
   const http = createHttpClient({
     tool: "Jira",
@@ -309,6 +313,7 @@ export function createJiraWriter(options: JiraWriterOptions): ToolWriter {
 
   return {
     system: "jira",
+    connection: options.connection,
 
     readItem: (externalId) => reader.readItem(externalId),
 

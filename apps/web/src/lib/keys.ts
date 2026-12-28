@@ -1,3 +1,8 @@
+/**
+ * What the keyboard's handlers ask about where they run: which system's keys and shell this is,
+ * and whether a key went into a field. PLAN.md section 15, "The start page and the pages' shortcuts".
+ */
+
 /** Whether shortcuts read ⌘ rather than Ctrl here. */
 export const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 

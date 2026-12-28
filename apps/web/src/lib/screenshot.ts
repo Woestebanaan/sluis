@@ -10,6 +10,7 @@
  * until I copy it, with the boxes I drew burnt into it (`withBoxes`).
  */
 import { domToBlob } from "modern-screenshot";
+import { errorText } from "@planner/core";
 import { inDrawingOrder, frameOf, MARK_COLOR, markWidth, type Box, type Size } from "./screenshot-boxes";
 import { shellInvoke } from "./shell";
 
@@ -98,7 +99,7 @@ export async function takeScreenshot(target: Window = window): Promise<Screensho
         const image = pngOf(await invoke("screenshot"));
         return { image, ...(await sizeOf(image)) };
       } catch (error) {
-        drawn = `The window's own screenshot failed (${error instanceof Error ? error.message : String(error)}), so the page drew itself: close to what you see, but not the same pixels.`;
+        drawn = `The window's own screenshot failed (${errorText(error)}), so the page drew itself: close to what you see, but not the same pixels.`;
       }
     }
     const image = await drawPage(target);

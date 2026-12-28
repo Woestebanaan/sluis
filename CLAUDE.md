@@ -1,7 +1,7 @@
 # Work Planner
 
-A personal tool that shows Jira and Azure DevOps work items together as a graph, a list and a
-board, finds duplicates between the two tools and within one, and lets an AI agent draft changes
+A personal tool that shows Jira, Azure DevOps and GitHub work items together as a graph, a list and a
+board, finds duplicates between the tools and within one, and lets an AI agent draft changes
 that I review and apply. It's a desktop app, and only that (decided 2026-12-08), for macOS, Linux
 and Windows: the backend runs in one process on a database in a folder, inside a Tauri shell
 (`PLAN.md` M25 on). The Kubernetes cluster it ran in before is retired (`PLAN.md` M27): its chart,
@@ -28,12 +28,12 @@ Read what the task needs, not everything: `PLAN.md` is long.
 
 These are not up for interpretation. If a task seems to need breaking one, stop and ask.
 
-1. **Only a human changes Jira or Azure DevOps, and only through an explicit action in the app's
-   own window**: saving an edit, dragging a card, creating an item, or clicking Apply. Nothing
-   writes in the background, on a schedule, or because the agent asked. A program in a terminal
-   is not sluis. A secret I added for its container is in that program's hands, and it does what
-   the secret allows without asking me: with a token that changes Jira or Azure DevOps, it
-   changes them. Adding one is my own act in the app's own window, and sluis adds none by
+1. **Only a human changes Jira, Azure DevOps or GitHub, and only through an explicit action in
+   the app's own window**: saving an edit, dragging a card, creating an item, or clicking Apply.
+   Nothing writes in the background, on a schedule, or because the agent asked. A program in a
+   terminal is not sluis. A secret I added for its container is in that program's hands, and it
+   does what the secret allows without asking me: with a token that changes Jira, Azure DevOps
+   or GitHub, it changes them. Adding one is my own act in the app's own window, and sluis adds none by
    itself. Nor is an MCP server I added (rule 3).
 2. **Write code lives in exactly one place**: `packages/connectors/src/*/writer.ts`. Only
    `apps/api/src/apply` imports the writers, and they're reached only from the apply routes on
@@ -42,17 +42,17 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    reach it and are never handed the key that opens a write token, though they run in the api's
    process.
 3. **Agents draft and never change an item.** No agent changes a work item directly, in Jira,
-   Azure DevOps or this app: not the chat agent, not a field's agent, not the duplicate judge,
+   Azure DevOps, GitHub or this app: not the chat agent, not a field's agent, not the duplicate judge,
    not what calls the MCP endpoint, and not one added later (decided 2026-12-12). The most any
    of them may do is make a draft, which changes nothing until I apply it (rule 1).
-   `apps/agent` and `packages/tools` must never import a writer, hold a Jira or Azure DevOps
-   token, or call a route that applies changes. There is no apply tool, and none may be added.
+   `apps/agent` and `packages/tools` must never import a writer, hold a Jira, Azure DevOps
+   or GitHub token, or call a route that applies changes. There is no apply tool, and none may be added.
    The dependency rules in `.dependency-cruiser.cjs` enforce this; keep them passing and never
    loosen them.
    An MCP server I added on the settings page is not sluis (decided 2026-12-14; `PLAN.md` M32,
    built). A tool of it that I switched on does what that server does when an agent
-   calls it, without asking me: with a server that changes Jira or Azure DevOps, or a browser
-   signed in to them, it changes them. Adding a server and switching a tool on are my own acts
+   calls it, without asking me: with a server that changes Jira, Azure DevOps or GitHub, or a
+   browser signed in to them, it changes them. Adding a server and switching a tool on are my own acts
    in the app's own window, and what they let an agent do is mine to answer for. sluis adds no
    server and switches on no tool by itself.
 4. **Synced data is never edited in place.** Snapshot tables (`work_items`, `relations`,
@@ -110,9 +110,10 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    as the list shows it, and never its files (decided 2026-12-18; `PLAN.md` M33).
 9. **A terminal is a shell in a short-lived container on a Kubernetes cluster I enabled on the
    settings page, and only I start one, in the app's own window** (decided 2026-12-13; `PLAN.md`
-   M31, being built). Terminals are off until I switch them on on the settings page, and while
-   they're off none can be started or proposed. An agent may propose one; nothing starts before
-   my click, with the task, the profile, the files and the secrets shown. Never a shell on the
+   M31). Terminals are on while a cluster is switched on on the settings page, which only my
+   click there does, and off without one (decided 2026-12-19); while they're off none can be
+   started or proposed. An agent may propose one; nothing starts before
+   my click, with the task, the pod, the files and the secrets shown. Never a shell on the
    machine itself: a cluster on this machine is a cluster like any other. Nothing of mine is
    mounted into a container, and sluis edits no file in one: files go in as copies when it
    starts and come out as downloads when I ask, or back into the folders they were copied from
@@ -121,7 +122,7 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    endpoint reaches that write; it never writes into a `.git` or through a link, and deletes
    nothing of mine. A container gets the task, the copies, and the
    secrets I added for it: any secret sluis holds, added by my own act in the app's own window,
-   to its profile on the settings page or to that one start. One I didn't add, it doesn't get.
+   to its pod on the settings page or to that one start. One I didn't add, it doesn't get.
    A container also gets the MCP servers I ticked for that start, each passed through sluis with
    only the tools I ticked: one that has a command is started in the container by sluis, and one
    at an address is reached by sluis. Never a server on the machine itself.
@@ -132,6 +133,17 @@ These are not up for interpretation. If a task seems to need breaking one, stop 
    worker's jobs and the agent's port never reach it. A screen I allowed the agent to read is
    handed to the agent's port by the api, as the settings' values are. The dependency rules in
    `.dependency-cruiser.cjs` enforce this; keep them passing and never loosen them.
+10. **While AI is off, nothing of AI is there** (decided 2026-12-24). AI is on while a chat
+    model is set on the settings page, its address and its name, and off without one (core's
+    `aiOn`). While it's off, no model is asked, and nothing that is for one shows or answers:
+    not the chat agent, a field's agent, the Memories page, the skills, the MCP servers (a
+    terminal gets none either), sluis's own MCP endpoint, the embeddings or the duplicate
+    judge, nor a page, menu entry, shortcut, command, notification or setting that leads to
+    one. The api and the agent's port refuse their routes, and the worker makes no embeddings.
+    Of AI, the settings page then shows only the chat model, which turns it on, and duplicate
+    detection's switch. What needs no model stays: duplicate detection by words, and terminals.
+    What these keep (the memories, the skills, the servers' lines) is kept, and is there again
+    once AI is on. A feature added later that is for a model is off with AI too.
 
 ## Commands
 
@@ -153,14 +165,19 @@ Before you say a task is done, run `pnpm typecheck && pnpm lint && pnpm test`.
 
 `docs/code-map.md` says which package and file holds what, and `.dependency-cruiser.cjs` who may
 import whom. Not said there: `packages/core` is pure TypeScript, with no I/O, no clock and no
-env; `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls no tool; and
-`reference/` is the earlier prototype (unified-board), to port from and never import.
+env; and `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls no tool.
 
 ## Conventions
 
 - Validate with zod at every boundary: HTTP input, connector responses, LLM output, env vars.
 - `packages/core` takes everything as arguments (including the current time) so it stays testable.
 - Name things the way the interface talks to me: "draft", "apply", "work item", not internal jargon.
+- What the tools do differently goes in each tool's description
+  (`packages/core/src/tools/<tool>.ts`, `PLAN.md` M40). What a description can't hold (a reader,
+  a writer, a look, SQL) goes in its layer's one list keyed by the tool (`Record<Source, …>`),
+  and what is worked out step by step in a `switch` with a case for each, so the compiler finds
+  the place when a tool is added. Never a choice between two answers on one tool's name: eslint
+  refuses it (`PLAN.md` M34).
 - Error messages say what went wrong and what to do next, in plain words.
 - Every source file starts with a comment that says what it owns and where its plan is. Keep it
   true when the file changes.
@@ -183,5 +200,6 @@ env; `apps/desktop/shell`, the Tauri shell in Rust, holds no token and calls no 
   existing data.
 - Pin exact versions for every dependency. Prefer the latest stable release, and check its license
   before adding it.
-- All work goes on `main`, committed as it's done, and is pushed only when I ask. There are no
-  other branches: `desktop` was merged into `main` and deleted on 2026-12-08.
+- Work goes on `main`, committed as it's done, and is pushed only when I ask. `github`, which held
+  M34 (GitHub Projects), was merged into `main` on 2026-12-28. `desktop` was merged into `main` and
+  deleted on 2026-12-08.

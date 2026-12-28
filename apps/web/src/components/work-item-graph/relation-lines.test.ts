@@ -10,14 +10,14 @@ const link = (from: string, type: TreeLink["type"], to: string, extra: Partial<T
 describe("the graph's lines for links between cards", () => {
   it("draw a link only when both its cards are on the canvas, once, with what kind it is", () => {
     const edges = relationEdges(
-      [link("jira:SHOP-15", "blocks", "jira:SHOP-14"), link("jira:SHOP-15", "blocks", "jira:SHOP-14"), link("jira:SHOP-14", "relates", "jira:SHOP-23"), link("jira:SHOP-25", "duplicates", "jira:SHOP-18")],
-      new Set(["jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-23"]),
+      [link("jira:jira/SHOP-15", "blocks", "jira:jira/SHOP-14"), link("jira:jira/SHOP-15", "blocks", "jira:jira/SHOP-14"), link("jira:jira/SHOP-14", "relates", "jira:jira/SHOP-23"), link("jira:jira/SHOP-25", "duplicates", "jira:jira/SHOP-18")],
+      new Set(["jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-23"]),
       items,
       null,
     );
     expect(edges.map((edge) => [edge.source, edge.data?.label, edge.target])).toEqual([
-      ["jira:SHOP-15", "blocks", "jira:SHOP-14"],
-      ["jira:SHOP-14", "relates to", "jira:SHOP-23"],
+      ["jira:jira/SHOP-15", "blocks", "jira:jira/SHOP-14"],
+      ["jira:jira/SHOP-14", "relates to", "jira:jira/SHOP-23"],
     ]);
     expect(edges.map((edge) => edge.data?.directed)).toEqual([true, false]);
     expect(edges[0]).toMatchObject({ type: "relation", data: { title: "SHOP-15 blocks SHOP-14", draft: false, active: false } });
@@ -26,15 +26,15 @@ describe("the graph's lines for links between cards", () => {
   it("say when this app keeps a link, its comment and a draft that adds it, and draw the selected card's last", () => {
     const edges = relationEdges(
       [
-        link("ado:1220", "blocks", "jira:SHOP-21", { source: { system: "app", rawType: "blocks" }, comment: "Ships with the SDK." }),
-        link("jira:SHOP-14", "relates", "jira:SHOP-23", { draftId: "d1" }),
-        link("ado:1220", "blocks", "ado:1211"),
+        link("ado:azureDevOps/1220", "blocks", "jira:jira/SHOP-21", { source: { system: "app", rawType: "blocks" }, comment: "Ships with the SDK." }),
+        link("jira:jira/SHOP-14", "relates", "jira:jira/SHOP-23", { draftId: "d1" }),
+        link("ado:azureDevOps/1220", "blocks", "ado:azureDevOps/1211"),
       ],
-      new Set(["ado:1220", "ado:1211", "jira:SHOP-21", "jira:SHOP-14", "jira:SHOP-23"]),
+      new Set(["ado:azureDevOps/1220", "ado:azureDevOps/1211", "jira:jira/SHOP-21", "jira:jira/SHOP-14", "jira:jira/SHOP-23"]),
       items,
-      "jira:SHOP-14",
+      "jira:jira/SHOP-14",
     );
-    expect(edges.map((edge) => edge.id)).toEqual(["link:ado:1220|blocks|jira:SHOP-21", "link:ado:1220|blocks|ado:1211", "link:jira:SHOP-14|relates|jira:SHOP-23"]);
+    expect(edges.map((edge) => edge.id)).toEqual(["link:ado:azureDevOps/1220|blocks|jira:jira/SHOP-21", "link:ado:azureDevOps/1220|blocks|ado:azureDevOps/1211", "link:jira:jira/SHOP-14|relates|jira:jira/SHOP-23"]);
     expect(edges[0]!.data?.title).toBe("#1220 blocks SHOP-21\nKept in this app: neither tool can link to the other's items.\n“Ships with the SDK.”");
     expect(edges[2]!.data).toMatchObject({ draft: true, active: true, title: expect.stringContaining("A draft adds this link") });
   });

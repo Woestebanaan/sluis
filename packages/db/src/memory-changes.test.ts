@@ -23,7 +23,7 @@ import {
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./client";
-import { dropMemoryChange, fieldMemoriesBeforeTheFile, listMemoryChangesToSee, markMemoryChangesSeen, proposeMemoryChange, readMemoryChange, saveMemoryChange } from "./memory-changes";
+import { dropMemoryChange, listMemoryChangesToSee, markMemoryChangesSeen, proposeMemoryChange, readMemoryChange, saveMemoryChange } from "./memory-changes";
 import { resetData } from "./reset";
 import { createTestDb } from "./test-support";
 
@@ -343,58 +343,5 @@ describe("while the file won't take a change", () => {
     memories.refuse(null);
     expect(await saveMemoryChange(db, memories.access, change.id, LATER)).toMatchObject({ change: { status: "saved" } });
     expect(memories.kept("title")).toEqual([...TITLE_RULES, [DUTCH, "agent"]]);
-  });
-});
-
-describe("the fields' memories of a database from before they were a file", () => {
-  it("are none where the table isn't: a database of this version has no field_memories", async () => {
-    expect(await fieldMemoriesBeforeTheFile(db)).toBeNull();
-  });
-
-  it("are read from the table as it was, without the ids its sentences had", async () => {
-    await db.execute(
-      sql.raw(`CREATE TABLE field_memories (
-        field text PRIMARY KEY NOT NULL,
-        task text,
-        switched_on boolean DEFAULT true NOT NULL,
-        may_ask boolean DEFAULT false NOT NULL,
-        entries jsonb DEFAULT '[]'::jsonb NOT NULL,
-        changed_by text NOT NULL,
-        changed_at timestamp with time zone NOT NULL
-      )`),
-    );
-    try {
-      expect(await fieldMemoriesBeforeTheFile(db)).toEqual({});
-
-      const entries = JSON.stringify([
-        { id: "mem_1", text: DUTCH, by: "me", at: NOW.toISOString() },
-        { id: "mem_2", text: SHORT, by: "agent", at: LATER.toISOString() },
-      ]);
-      await db.execute(sql`INSERT INTO field_memories (field, task, switched_on, may_ask, entries, changed_by, changed_at) VALUES
-        ('title', NULL, false, true, ${entries}::jsonb, 'agent', ${LATER.toISOString()}),
-        ('priority', 'Say how urgent.', true, false, '[]'::jsonb, 'me', ${NOW.toISOString()}),
-        ('description', NULL, false, false, '[]'::jsonb, 'me', ${NOW.toISOString()}),
-        ('comment', 'A field this sluis has none of.', true, false, '[]'::jsonb, 'me', ${NOW.toISOString()})`);
-
-      expect(await fieldMemoriesBeforeTheFile(db)).toEqual({
-        title: {
-          field: "title",
-          task: null,
-          on: false,
-          mayAsk: true,
-          follows: null,
-          entries: [
-            { text: DUTCH, by: "me", at: NOW.toISOString() },
-            { text: SHORT, by: "agent", at: LATER.toISOString() },
-          ],
-        },
-        priority: { field: "priority", task: "Say how urgent.", on: true, mayAsk: false, follows: null, entries: null },
-        // The table had no rules to start with: an empty list there is what sluis comes with now.
-        description: { field: "description", task: null, on: false, mayAsk: false, follows: null, entries: null },
-      });
-    } finally {
-      await db.execute(sql.raw("DROP TABLE field_memories"));
-    }
-    expect(await fieldMemoriesBeforeTheFile(db)).toBeNull();
   });
 });

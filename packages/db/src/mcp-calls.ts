@@ -13,15 +13,13 @@
  * ("mcp-looks"), so the page shows a server's tools without starting it.
  */
 import { randomUUID } from "node:crypto";
-import { MCP_CALLS_KEPT_DAYS, mcpLooksSchema, mcpToolsSeenSchema, type McpCallBy, type McpCallView, type McpLook, type McpLooks, type McpToolSeen, type McpToolsSeen } from "@planner/core";
+import { DAY_MS, MCP_CALLS_KEPT_DAYS, mcpLooksSchema, mcpToolsSeenSchema, type McpCallBy, type McpCallView, type McpLook, type McpLooks, type McpToolSeen, type McpToolsSeen } from "@planner/core";
 import { desc, eq, lt } from "drizzle-orm";
 import type { Db } from "./client";
 import { appSettings, mcpCalls } from "./schema";
 
 /** How much of what was sent a call's row keeps. */
 export const MCP_CALL_SENT_MAX = 4000;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A call as the agents' side reports it, once it's done. */
 export interface McpCallDone {

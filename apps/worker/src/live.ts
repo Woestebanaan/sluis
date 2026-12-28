@@ -12,9 +12,9 @@
  * fields and boards it has and keeps what it found. That's the layer under the file: the first
  * field of each kind counts until I choose another, and the page offers all of them.
  */
-import { createReaders, findMapping, missingParts, type FetchLike, type Readers } from "@planner/connectors";
+import { createReaders, findMapping, missingMappings, type FetchLike, type Readers } from "@planner/connectors";
 import type { SettingsReader } from "@planner/core";
-import { fromSettings, readModelAccess, readSettingsRevision, readToolAccess, saveMappingFound, type Db, type SettingsKeys } from "@planner/db";
+import { fromSettings, readModelAccess, readSettingsRevision, readToolAccess, readToolFields, saveMappingFound, type Db, type SettingsKeys } from "@planner/db";
 import { modelSettingsOf, type ModelSettings } from "./models";
 
 /** The settings as the jobs get them: to read, and to say that something was found in a tool. */
@@ -34,14 +34,14 @@ export interface LookDeps {
 }
 
 /**
- * Looks in every connected tool that has a read token for what the mapping needs, and keeps what
- * was found: for the settings page to offer, and as what counts for a field I didn't choose.
+ * Looks in every connection that has a read token for what its mapping needs, and keeps what
+ * was found, by connection: for the settings page to offer, and as what counts for a field I didn't choose.
  * Says whether a tool was looked in. On sample data nothing is looked for.
  */
 export async function lookForMapping(db: Db, keys: SettingsKeys, settings: WorkerSettings, env: Record<string, string | undefined>, deps: LookDeps = {}): Promise<boolean> {
   const now = (deps.now ?? (() => new Date()))();
   const found = await findMapping(await readToolAccess(db, keys, settings.values(), "read"), env, { now, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
-  if (!found.jira && !found.azureDevOps) return false;
+  if (Object.keys(found).length === 0) return false;
   await saveMappingFound(db, found, now);
   await settings.refound();
   return true;
@@ -49,7 +49,7 @@ export async function lookForMapping(db: Db, keys: SettingsKeys, settings: Worke
 
 /**
  * The readers for what's connected, with the read tokens. No connection is no reader and a line
- * in `problems`. A connected tool whose part of the mapping is missing is looked in first; when
+ * in `problems`. A connection whose part of the mapping is missing is looked in first; when
  * that doesn't settle it, this throws, and the job that asked fails with what to fill in on the
  * page. One look per change of the settings: a tool that can't be read isn't asked at every poll.
  */
@@ -58,13 +58,14 @@ export function liveReaders(db: Db, keys: SettingsKeys, settings: WorkerSettings
   let lookedAt: string | undefined;
   return fromSettings(db, settings, async () => {
     let access = await readToolAccess(db, keys, settings.values(), "read");
-    if (missingParts(access).length > 0 && env.CONNECTORS_MODE !== "fixtures" && lookedAt !== (await stamp())) {
+    if (missingMappings(access).length > 0 && env.CONNECTORS_MODE !== "fixtures" && lookedAt !== (await stamp())) {
       await lookForMapping(db, keys, settings, env, deps);
       // Keeping what was found is a change itself: that one needs no second look.
       lookedAt = await stamp();
       access = await readToolAccess(db, keys, settings.values(), "read");
     }
-    return createReaders(access, env, deps.fetch ? { fetch: deps.fetch } : {});
+    // Each project's own fields as the catalog last kept them, so their values are read with the items (PLAN.md M35).
+    return createReaders(access, env, { ...(deps.fetch ? { fetch: deps.fetch } : {}), toolFields: (connection, project) => readToolFields(db, connection, project) });
   });
 }
 

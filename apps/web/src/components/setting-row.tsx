@@ -25,13 +25,15 @@
  * field at all: it shows the secret it names, as a window on Secrets (secret-slot.tsx). A
  * setting that needs more gets its own control handed in (setting.tsx), built from the pieces here.
  */
-import { sameValue, variablesNamedIn, type SettingId, type SettingsView } from "@planner/core";
+import { sameValue, variablesNamedIn, type SettingId, type SettingsView, connectionNameOf } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Braces, Copy, FileJson, RotateCcw, Settings } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { HINT_LINK } from "@/components/link-style";
 import { SecretSlot } from "@/components/secret-slot";
+import type { TokenHelp } from "@/components/token-help";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -43,7 +45,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { VariablesNow } from "@/components/variables-now";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useChangeSettings, useSetting, useSettings } from "@/lib/queries";
+import { useChangeSettings, useSetting, useSettings, useSettingsList } from "@/lib/queries";
 import { briefOf, controlOf, jsonLineOf, listOfText, resetWords, settingOfId, textOf, titleParts, valueWords, writtenOf, type Choice } from "@/lib/setting-rows";
 
 // ---------------------------------------------------------------------------
@@ -138,20 +140,23 @@ const sideBySide = (choices: readonly Choice[]): boolean => choices.every((choic
 
 /**
  * `control`: the setting's own, in place of the one that follows from what it is. `whole`: all
- * of what it does shows, not its first sentence with the rest behind "More".
+ * of what it does shows, not its first sentence with the rest behind "More". `compact`: one line,
+ * the control beside the title, and what it does only read out: for rows whose title says it all.
+ * `help`: for a tool's token, what it is and how to get it, in place of what the setting does.
  */
-export function SettingRow({ id, control, whole = false }: { id: SettingId; control?: SettingControl | undefined; whole?: boolean }) {
-  const setting = settingOfId(id);
+export function SettingRow({ id, control, whole = false, compact = false, help }: { id: SettingId; control?: SettingControl | undefined; whole?: boolean; compact?: boolean; help?: TokenHelp | undefined }) {
+  const list = useSettingsList();
+  const setting = settingOfId(id, list);
   const state = useSetting(id);
   const change = useChangeSettings();
   const { ref, marked } = useSettingMark(id);
   const base = useId();
   const [controlId, labelId, describedBy] = [`${base}-control`, `${base}-label`, `${base}-description`];
-  const shape = controlOf(id);
+  const shape = controlOf(id, list);
   const kind = shape.kind;
   const Control = control ?? DEFAULT_CONTROLS[kind];
   // A short control sits beside its words: a switch, a time, a pick from a list. Everything else under them.
-  const beside = !control && (kind === "switch" || kind === "time" || (shape.kind === "choice" && !sideBySide(shape.choices)));
+  const beside = compact || (!control && (kind === "switch" || kind === "time" || (shape.kind === "choice" && !sideBySide(shape.choices))));
   // A line whose variable has no value isn't used, and is there to change or take out all the same.
   const changed = state.from === "file" || state.names;
   // A text that names a variable is shown and changed as it's written; a control that only shows one of a few shows what's in use.
@@ -194,7 +199,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
     >
       {/* The bar of a changed setting, as VS Code's settings have it. A box of its own, not the row's border: a border follows the row's rounded corners, and WebKit draws it round them. */}
       {changed && <span aria-hidden title="Changed: settings.jsonc has a line for it" className="absolute inset-y-0 left-0 w-2 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:rounded-full before:bg-sky-500" />}
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
+      <div className={cn("flex flex-wrap justify-between gap-x-4 gap-y-1.5", compact ? "items-center" : "items-start")}>
         <div className="flex min-w-48 flex-1 flex-col gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <Label id={labelId} htmlFor={controlId} className="gap-1 text-sm font-medium">
@@ -206,7 +211,27 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
             {changed && <span className="sr-only">Changed</span>}
             {state.held && <Badge variant="outline">Waits for your yes</Badge>}
           </div>
-          {whole || !rest ? (
+          {compact ? (
+            <p id={describedBy} className="sr-only">
+              {setting.description}
+            </p>
+          ) : help ? (
+            <div className="text-xs text-muted-foreground">
+              <p id={describedBy} className="inline">
+                {help.what}
+              </p>{" "}
+              <button
+                type="button"
+                aria-expanded={more}
+                aria-label={`${more ? "Hide the steps" : "How to get it"}: ${setting.title}`}
+                className={HINT_LINK}
+                onClick={() => setMore(!more)}
+              >
+                {more ? "Hide the steps" : "How to get it"}
+              </button>
+              {more && <help.Steps connection={connectionNameOf(id) ?? ""} />}
+            </div>
+          ) : whole || !rest ? (
             <p id={describedBy} className={cn("text-muted-foreground", whole ? "text-sm" : "text-xs")}>
               {setting.description}
             </p>
@@ -221,7 +246,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
                 type="button"
                 aria-expanded={more}
                 aria-label={`${more ? "Less" : "More"} about ${setting.title}`}
-                className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className={HINT_LINK}
                 onClick={() => setMore(!more)}
               >
                 {more ? "Less" : "More"}
@@ -249,7 +274,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
       ) : (
         state.problem && <p className="text-xs text-destructive">{state.problem}</p>
       )}
-      {state.held && <p className="text-xs text-muted-foreground">{state.heldValue !== null && typeof state.heldValue === "object" ? "settings.jsonc has a change here" : `settings.jsonc says ${valueWords(id, state.heldValue)} here`}, which isn't used until you say so, above.</p>}
+      {state.held && <p className="text-xs text-muted-foreground">{state.heldValue !== null && typeof state.heldValue === "object" ? "settings.jsonc has a change here" : `settings.jsonc says ${valueWords(id, state.heldValue, list)} here`}, which isn't used until you say so, above.</p>}
     </div>
   );
 }
@@ -260,6 +285,7 @@ export function SettingRow({ id, control, whole = false }: { id: SettingId; cont
  */
 function RowMenu({ id, title, value, changed, withoutFile, busy, onReset }: { id: SettingId; title: string; value: unknown; changed: boolean; withoutFile: unknown; busy: boolean; onReset: () => void }) {
   const view = useSettings().data;
+  const list = useSettingsList();
   const open = useMutation({ mutationFn: api.openSettingsFile });
   const [said, setSaid] = useState<string | null>(null);
   useEffect(() => {
@@ -289,7 +315,7 @@ function RowMenu({ id, title, value, changed, withoutFile, busy, onReset }: { id
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-64">
-            <DropdownMenuItem disabled={!changed || busy} title={changed ? resetWords(id, withoutFile) : "Nothing to reset: it has no line in settings.jsonc"} onSelect={onReset}>
+            <DropdownMenuItem disabled={!changed || busy} title={changed ? resetWords(id, withoutFile, list) : "Nothing to reset: it has no line in settings.jsonc"} onSelect={onReset}>
               <RotateCcw />
               Reset setting
             </DropdownMenuItem>
@@ -297,7 +323,7 @@ function RowMenu({ id, title, value, changed, withoutFile, busy, onReset }: { id
               <Copy />
               Copy setting ID
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => copy(jsonLineOf(id, value))}>
+            <DropdownMenuItem onSelect={() => copy(jsonLineOf(id, value, list))}>
               <Braces />
               Copy as JSON
             </DropdownMenuItem>
@@ -330,7 +356,7 @@ function SwitchControl({ value, pending, controlId, describedBy, save }: Setting
 
 /** One of a few values: side by side with what the chosen one means when the list says what each means, a list to pick from otherwise. */
 function ChoiceControl({ id, value, pending, controlId, labelId, describedBy, invalid, save }: SettingControlProps) {
-  const control = controlOf(id);
+  const control = controlOf(id, useSettingsList());
   const choices: Choice[] = control.kind === "choice" ? control.choices : [];
   const shown = String(pending ? pending.value : value);
   const pick = (next: string) => {
@@ -407,13 +433,14 @@ export function draftKeys(commit: () => void, giveUp: () => void) {
  * Enter, if it's another value than what's saved; Escape puts back what was there. Emptied, the
  * setting's line is taken out, so it's the default again, what sluis found, or not set.
  */
-export function TextControl({ id, value, changed, controlId, describedBy, invalid, save, reset, touched, placeholder, className }: SettingControlProps & { placeholder?: string; className?: string }) {
-  const kind = controlOf(id).kind;
+export function TextControl({ id, value, changed, controlId, describedBy, invalid, save, reset, touched, placeholder }: SettingControlProps & { placeholder?: string }) {
+  const list = useSettingsList();
+  const kind = controlOf(id, list).kind;
   const stored = textOf(value);
   const draft = useDraftText(stored);
   // What was refused isn't sent again as it is.
   const [refusedText, setRefusedText] = useState<string | null>(null);
-  const example = settingOfId(id).examples?.[0];
+  const example = settingOfId(id, list).examples?.[0];
 
   const commit = () => {
     if (!draft.dirty || draft.text === refusedText) return;
@@ -446,7 +473,7 @@ export function TextControl({ id, value, changed, controlId, describedBy, invali
       aria-invalid={invalid ? true : undefined}
       autoComplete="off"
       spellCheck={false}
-      className={cn("md:text-sm", kind === "time" && "w-32", className)}
+      className={cn("md:text-sm", kind === "time" && "w-32")}
       onChange={(event) => {
         if (!draft.dirty) touched();
         setRefusedText(null);
@@ -458,12 +485,10 @@ export function TextControl({ id, value, changed, controlId, describedBy, invali
   );
 }
 
-const linkClass = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
-
 /** Settings, Secrets: where a token or a key itself is saved. `secret`: one not saved yet, whose Add opens there, ready for its value. */
 export function SecretsLink({ children, secret }: { children: ReactNode; secret?: string }) {
   return (
-    <Link to="/settings" search={secret ? { section: "secrets", secret } : { section: "secrets" }} className={linkClass}>
+    <Link to="/settings" search={secret ? { section: "secrets", secret } : { section: "secrets" }} className={HINT_LINK}>
       {children}
     </Link>
   );
@@ -471,5 +496,6 @@ export function SecretsLink({ children, secret }: { children: ReactNode; secret?
 
 /** A setting this page has no control for: what it holds, and where to change it. */
 function InTheFile({ id, value }: SettingControlProps) {
-  return <p className="text-sm text-muted-foreground">Now: {valueWords(id, value)}. This one is changed in settings.jsonc itself.</p>;
+  const list = useSettingsList();
+  return <p className="text-sm text-muted-foreground">Now: {valueWords(id, value, list)}. This one is changed in settings.jsonc itself.</p>;
 }

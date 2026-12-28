@@ -110,38 +110,6 @@
       ]
     }
   },
-  "jobActive": {
-    "status": 200,
-    "body": {
-      "kind": "Job",
-      "apiVersion": "batch/v1",
-      "metadata": {
-        "name": "sluis-b53wjs",
-        "namespace": "sluis",
-        "uid": "bbcd544f-0844-4ba0-a99f-4dd159bcc11a",
-        "labels": {
-          "app.kubernetes.io/managed-by": "sluis",
-          "sluis/terminal": "sluis-b53wjs"
-        }
-      },
-      "status": {
-        "conditions": [
-          {
-            "type": "Suspended",
-            "status": "False",
-            "lastProbeTime": "2026-12-13T17:51:04Z",
-            "lastTransitionTime": "2026-12-13T17:51:04Z",
-            "reason": "JobResumed",
-            "message": "Job resumed"
-          }
-        ],
-        "startTime": "2026-12-13T17:51:04Z",
-        "terminating": 0,
-        "uncountedTerminatedPods": {},
-        "ready": 0
-      }
-    }
-  },
   "jobAgain": {
     "status": 409,
     "body": {
@@ -188,40 +156,6 @@
         "uncountedTerminatedPods": {},
         "ready": 0
       }
-    }
-  },
-  "jobInvalid": {
-    "status": 422,
-    "body": {
-      "kind": "Status",
-      "apiVersion": "v1",
-      "metadata": {},
-      "status": "Failure",
-      "message": "Job.batch \"Not A Name\" is invalid: [metadata.name: Invalid value: \"Not A Name\": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*'), metadata.labels: Invalid value: \"Not A Name\": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?'), spec.template.labels: Invalid value: \"Not A Name\": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?')]",
-      "reason": "Invalid",
-      "details": {
-        "name": "Not A Name",
-        "group": "batch",
-        "kind": "Job",
-        "causes": [
-          {
-            "reason": "FieldValueInvalid",
-            "message": "Invalid value: \"Not A Name\": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')",
-            "field": "metadata.name"
-          },
-          {
-            "reason": "FieldValueInvalid",
-            "message": "Invalid value: \"Not A Name\": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?')",
-            "field": "metadata.labels"
-          },
-          {
-            "reason": "FieldValueInvalid",
-            "message": "Invalid value: \"Not A Name\": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?')",
-            "field": "spec.template.labels"
-          }
-        ]
-      },
-      "code": 422
     }
   },
   "jobMade": {
@@ -271,29 +205,6 @@
         "kind": "jobs",
         "uid": "18b15313-a10d-4fc8-bb8a-023a4e39825c"
       }
-    }
-  },
-  "levelRefused": {
-    "status": 422,
-    "body": {
-      "kind": "Status",
-      "apiVersion": "v1",
-      "metadata": {},
-      "status": "Failure",
-      "message": "Pod \"sluis-fixture-privileged\" is invalid: spec.hostNetwork: Forbidden: when `hostUsers` is false",
-      "reason": "Invalid",
-      "details": {
-        "name": "sluis-fixture-privileged",
-        "kind": "Pod",
-        "causes": [
-          {
-            "reason": "FieldValueForbidden",
-            "message": "Forbidden: when `hostUsers` is false",
-            "field": "spec.hostNetwork"
-          }
-        ]
-      },
-      "code": 422
     }
   },
   "noPods": {

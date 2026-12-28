@@ -33,11 +33,13 @@
  * from the settings in use: they go into that server's environment in the container, or to its
  * address from sluis, and nowhere else (hard rule 7). Its line comes from the api's MCP part,
  * handed in as `servers`. Its files come home as downloads, or into the folders they were copied
- * from on my Update originals (home.ts), and on nothing else.
+ * from on my Update originals (home.ts), and on nothing else. While AI is off a terminal gets no
+ * MCP server and none is passed through, and a proposal of the agent's isn't started (CLAUDE.md,
+ * hard rule 10).
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { ClusterError, endedForMemoryWords, KubeconfigError, pathInside, sameAddress, type Clusters, type PodLook, type Progress, type ProgressWatch, type TerminalCluster, type TerminalSpec } from "@planner/clusters";
-import { blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, DEFAULT_MEMORY_GB, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile, terminalsOn } from "@planner/core";
+import { AI_IS_OFF, aiOn, aiSettingsOf, SETTINGS_AI, blankSecrets, type ClusterNetwork, COPIES_ASK_BYTES, DEFAULT_MEMORY_GB, type EnabledContext, fillFileSecrets, fillSecrets, screenForAgent, firstLines, type FolderLook, type HomeLook, type HomeResult, isSluisServer, MCP_TOKEN_NAME, mcpInUse, mcpServersOn, namesReach, networkChoosable, networkNames, networkNotHeldWords, networkOf, noTaskFile, type TerminalServerForm, PROPOSED_TASK_MAX, proposedTaskFile, secretsInFiles, type SettingsValues, sizeText, START_WORDS_ROOM, TASK_FILE_LIMIT, taskFile, type Terminal, type TerminalFiles, type TerminalConfigFile, type TerminalItem, terminalItemOf, terminalName, type TerminalProposal, type TerminalStart, variablesMissing, wordsTaskFile, terminalsOn } from "@planner/core";
 import {
   changeTerminal,
   deleteTerminal,
@@ -371,7 +373,10 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
    * use, and its secrets opened now, as a terminal's are, to go into its environment in the
    * container or to its address from here. Throws with the words the program is shown.
    */
+  /** Whether AI is on: off, a terminal gets no MCP server, sluis's own or one I added (CLAUDE.md, hard rule 10). */
+  const aiIsOn = () => aiOn(aiSettingsOf(deps.values()));
   const openServer: McpOpen = async (server) => {
+    if (!aiIsOn()) throw new Error(`AI is off, so sluis passes no MCP server through. It's on once a chat model is set in ${SETTINGS_AI}.`);
     if (!deps.servers) throw new Error("sluis can't reach the MCP servers you added from here.");
     const line = await deps.servers.terminalLine(server);
     if ("problem" in line) throw new Error(line.problem);
@@ -384,7 +389,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
   };
 
   const relay = async (id: string, cluster: TerminalCluster, pod: string, mcp: StoredTerminal["mcp"]): Promise<void> => {
-    if (mcpServersOn(mcp).length === 0 || !mcpToken || mcpCant.has(id) || closing) return;
+    if (mcpServersOn(mcp).length === 0 || !mcpToken || mcpCant.has(id) || closing || !aiIsOn()) return;
     stopRelay(id);
     const row = await readTerminal(db, id);
     if (!row) return;
@@ -735,6 +740,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       // The MCP servers sluis passes through, each with its tools that are on: what I ticked for this start, and none unless I did.
       const mcp = mcpInUse(request.mcp ?? {});
       const mcpOn = mcpServersOn(mcp).length > 0;
+      if (mcpOn && !aiOn(aiSettingsOf(values))) throw new TerminalRefusal(409, `AI is off, so a terminal gets no MCP servers. Untick them for this start, or set a chat model in ${SETTINGS_AI}. Nothing was started.`);
       if (mcp.sluis && !deps.mcp) throw new TerminalRefusal(409, "sluis's MCP server isn't running here, since its agent is off. Switch it off for this start, or start sluis with its agent.");
       if (mcpOn && !mcpToken) throw new TerminalRefusal(409, "This part of sluis has no key to make its MCP servers' token with. Switch them off for this start.");
       // sluis's own: none of the tools I switched off in Settings › AI › MCP servers (its endpoint wouldn't offer them anyway).
@@ -752,6 +758,7 @@ export function createTerminals(deps: TerminalsDeps): Terminals {
       }
 
       // The agent's proposal I started this from: its text is read here, as it was kept, and never taken from the page.
+      if (request.proposal && !aiOn(aiSettingsOf(values))) throw new TerminalRefusal(409, `${AI_IS_OFF} Start one in New terminal.`);
       const proposal = request.proposal ? await readTerminalProposal(db, request.proposal) : undefined;
       if (proposal === null) throw new TerminalRefusal(404, "That proposed terminal isn't there any more. Ask the agent again, or start one in New terminal.");
       if (proposal && proposal.status !== "waiting") throw new TerminalRefusal(409, proposal.status === "started" ? "That proposed terminal was started already. It's in the list of terminals." : "You chose not to start that proposed terminal. Ask the agent again to start it after all.");

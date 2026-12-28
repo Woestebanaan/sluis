@@ -39,7 +39,7 @@ describe("the terminals I started", () => {
   it("are written down as starting, listed newest first, and read one at a time", async () => {
     const first = await insertTerminal(db, fresh("aaaa"));
     expect(first).toMatchObject({ id: "aaaa", state: "starting", stage: "waiting", hasTask: false, ranTooLong: false, stopped: false, keepSeconds: 86_400 });
-    await insertTerminal(db, fresh("bbbb", { startedAt: new Date("2026-12-13T11:00:00Z"), item: { id: "jira:SHOP-14", displayId: "SHOP-14", title: "Checkout fails", system: "jira", type: "Bug", kind: "bug" }, task: "# The task", taskCut: ["A comment is left out."] }));
+    await insertTerminal(db, fresh("bbbb", { startedAt: new Date("2026-12-13T11:00:00Z"), item: { id: "jira:jira/SHOP-14", displayId: "SHOP-14", title: "Checkout fails", system: "jira", type: "Bug", kind: "bug" }, task: "# The task", taskCut: ["A comment is left out."] }));
 
     expect((await listTerminals(db)).map((terminal) => terminal.id)).toEqual(["bbbb", "aaaa"]);
     const second = await readTerminal(db, "bbbb");
@@ -168,7 +168,7 @@ describe("an item for its task's file", () => {
     expect(file.text).toContain("## Children");
     expect(file.text).toContain(child.title);
 
-    expect(await readTaskSource(db, "jira:NONE-1")).toBeNull();
+    expect(await readTaskSource(db, "jira:jira/NONE-1")).toBeNull();
   });
 });
 

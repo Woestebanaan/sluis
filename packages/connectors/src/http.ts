@@ -7,13 +7,16 @@
  * search endpoints a reader lists. Write code lives in writer.ts (CLAUDE.md, hard
  * rule 2), and this keeps a classic Jira token, which can do anything its owner can,
  * from writing through a reader by accident.
+ *
+ * Also `once`, for what's read one time and used many: a site's address, a project's types.
  */
-import { SETTINGS_CONNECTIONS, SETTINGS_MAPPING } from "@planner/core";
+import { errorText, SETTINGS_CONNECTIONS, SETTINGS_MAPPING, type Source, type SOURCE_LABELS } from "@planner/core";
 import type { z } from "zod";
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-export type ToolName = "Jira" | "Azure DevOps";
+/** A tool as the messages name it: "Jira", "Azure DevOps". */
+export type ToolName = (typeof SOURCE_LABELS)[Source];
 
 export interface HttpClientOptions {
   tool: ToolName;
@@ -26,21 +29,25 @@ export interface HttpClientOptions {
   addressName: string;
   /** POST paths that only read, such as a search. Any other POST is refused. */
   readOnlyPosts: readonly RegExp[];
+  /** Headers every request carries beside the token's, such as the API's version. */
+  headers?: Readonly<Record<string, string>>;
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   /** Requests in flight at once. */
   concurrency?: number;
-  maxAttempts?: number;
-  /** Longest wait a Retry-After header can ask for before this attempt is given up. */
-  maxWaitMs?: number;
-  timeoutMs?: number;
 }
 
 export interface HttpClient {
   get<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S>>;
   /** Like get, but a 404 gives null. */
   getOrNull<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S> | null>;
+  /**
+   * Like get, for a list the tool pages with a `Link` header (GitHub): `next` is the path of the
+   * page after this one, or null on the last. A link to another address is refused, so the token
+   * never follows one there.
+   */
+  getPage<S extends z.ZodType>(path: string, schema: S): Promise<{ data: z.output<S>; next: string | null }>;
   post<S extends z.ZodType>(path: string, body: unknown, schema: S): Promise<z.output<S>>;
 }
 
@@ -70,6 +77,29 @@ export function parseRetryAfter(value: string | null, now: number): number | und
   return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
+/**
+ * How long GitHub asks to wait when a limit is used up: `retry-after` when it sends one (a
+ * secondary limit), else until `x-ratelimit-reset`, a moment in seconds, when nothing remains of
+ * the hour's requests. Undefined when the answer isn't about a limit.
+ */
+export function limitWait(headers: Headers, now: number): number | undefined {
+  const asked = parseRetryAfter(headers.get("retry-after"), now);
+  if (asked !== undefined) return asked;
+  if (headers.get("x-ratelimit-remaining") !== "0") return undefined;
+  const reset = Number(headers.get("x-ratelimit-reset"));
+  return Number.isFinite(reset) && reset > 0 ? Math.max(0, reset * 1000 - now) + 1_000 : undefined;
+}
+
+/** The address of the next page in a `Link` header, or undefined when there is none. */
+export function nextLink(value: string | null): string | undefined {
+  if (!value) return undefined;
+  for (const part of value.split(",")) {
+    const match = /^\s*<([^>]+)>\s*;(.*)$/.exec(part);
+    if (match?.[1] && /\brel\s*=\s*"?next"?/.test(match[2] ?? "")) return match[1];
+  }
+  return undefined;
+}
+
 /** At most `max` tasks at once. The rest wait their turn, in order. */
 export function createLimiter(max: number) {
   let active = 0;
@@ -86,6 +116,25 @@ export function createLimiter(max: number) {
       else active--;
     }
   };
+}
+
+/**
+ * Asks `read` once for the same arguments, and gives every caller that answer. A read that
+ * failed isn't kept, so the next caller asks again, and `forget` makes the next caller ask again.
+ */
+export function once<Args extends string[], T>(read: (...args: Args) => Promise<T>) {
+  const asked = new Map<string, Promise<T>>();
+  const ask = (...args: Args): Promise<T> => {
+    const key = JSON.stringify(args);
+    let answer = asked.get(key);
+    if (!answer) {
+      answer = read(...args);
+      asked.set(key, answer);
+      answer.catch(() => asked.delete(key));
+    }
+    return answer;
+  };
+  return Object.assign(ask, { forget: (...args: Args) => void asked.delete(JSON.stringify(args)) });
 }
 
 /** The tool's own explanation from an error body, when it sent one. */
@@ -189,9 +238,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
   const fetchFn = options.fetch ?? ((url, init) => fetch(url, init));
   const sleep = options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const random = options.random ?? Math.random;
-  const maxAttempts = options.maxAttempts ?? DEFAULTS.maxAttempts;
-  const maxWaitMs = options.maxWaitMs ?? DEFAULTS.maxWaitMs;
-  const timeoutMs = options.timeoutMs ?? DEFAULTS.timeoutMs;
+  const { maxAttempts, maxWaitMs, timeoutMs } = DEFAULTS;
   const limit = createLimiter(options.concurrency ?? DEFAULTS.concurrency);
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
 
@@ -207,8 +254,10 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
           // A redirect here means a sign-in page. Following it would send the token elsewhere.
           redirect: "manual",
           headers: {
-            authorization: options.authorization,
             accept: "application/json",
+            ...options.headers,
+            // After the tool's own, so nothing there can replace the token.
+            authorization: options.authorization,
             ...(body === undefined ? {} : { "content-type": "application/json" }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -216,7 +265,7 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
         });
       } catch (error) {
         if (attempt >= maxAttempts) {
-          const reason = error instanceof Error ? error.message : String(error);
+          const reason = errorText(error);
           throw new ToolRequestError(
             `Couldn't reach ${tool} at ${path} after ${maxAttempts} attempts (${reason}). Check the network and ${addressName}; the next sync tries again.`,
             tool,
@@ -227,8 +276,10 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
         continue;
       }
 
-      if (response.status === 429 || response.status === 503) {
-        const asked = parseRetryAfter(response.headers.get("retry-after"), Date.now());
+      // GitHub says a used-up limit with 403 as often as with 429 (docs/notes/github-api.md).
+      const limited = response.status === 403 ? limitWait(response.headers, Date.now()) : undefined;
+      if (response.status === 429 || response.status === 503 || limited !== undefined) {
+        const asked = limited ?? limitWait(response.headers, Date.now());
         if (attempt >= maxAttempts) {
           throw new ToolRequestError(
             `${tool} kept answering ${response.status} at ${path} after ${maxAttempts} attempts. It's busy or rate limiting us; the next sync tries again.`,
@@ -268,6 +319,16 @@ export function createHttpClient(options: HttpClientOptions): HttpClient {
         const response = await send("GET", path, undefined);
         if (!isSuccess(response)) throw await failure(response, path);
         return parse(response, path, schema);
+      }),
+    getPage: (path, schema) =>
+      limit(async () => {
+        const response = await send("GET", path, undefined);
+        if (!isSuccess(response)) throw await failure(response, path);
+        const link = nextLink(response.headers.get("link"));
+        if (link !== undefined && !link.startsWith(`${baseUrl}/`)) {
+          throw new ToolRequestError(`${tool} pointed the next page of ${path} at another address, so it wasn't read: ${tokenName} goes only to ${addressName}.`, tool, path, response.status);
+        }
+        return { data: await parse(response, path, schema), next: link === undefined ? null : link.slice(baseUrl.length) };
       }),
     getOrNull: (path, schema) =>
       limit(async () => {

@@ -1,6 +1,6 @@
 import type { TreeCard, TreeLevel, ViewItem } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { addPage, buildLoadedGraph, collapseOneLevel, expandOneLevel, expandTop, replaceLevels, runsOf, visibleIds, type Levels } from "./loaded-tree";
+import { addPage, buildLoadedGraph, collapseOneLevel, expandOneLevel, expandTop, MAX_LOADED, openWithinLimit, replaceLevels, runsOf, visibleIds, type Levels } from "./loaded-tree";
 
 const item = (id: string, childCount = 0): TreeCard => ({
   kind: "item",
@@ -106,6 +106,17 @@ describe("the graph's loaded pages", () => {
     const more = expandOneLevel(opened, top);
     expect([...more].sort()).toEqual(["a", "a1", "b"]);
     expect([...collapseOneLevel(buildLoadedGraph(levels, more), more)].sort()).toEqual(["a", "b"]);
+  });
+
+  it("opens a level's cards in order while what they'd load fits, and a loaded level for nothing", () => {
+    const top = range(0, MAX_LOADED - 40);
+    let levels: Levels = addPage(new Map(), page(null, 0, top, top.length, null, null, { c0: 30, c1: 80, c2: 5 }));
+    // 40 cards of room: c0's 30 fit, c1's first page of 50 doesn't, and nothing after it is tried.
+    expect(openWithinLimit(buildLoadedGraph(levels, new Set()), levels, ["c0", "c1", "c2"])).toEqual(["c0"]);
+    expect(openWithinLimit(buildLoadedGraph(levels, new Set()), levels, ["c2", "c0", "c1"])).toEqual(["c2", "c0"]);
+    // c0's children are loaded: 10 of room left, which opening c0 doesn't use.
+    levels = addPage(levels, page("c0", 0, Array.from({ length: 30 }, (_, i) => `d${i}`), 30, null));
+    expect(openWithinLimit(buildLoadedGraph(levels, new Set()), levels, ["c0", "c2", "c1"])).toEqual(["c0", "c2"]);
   });
 
   it("replaces a level read again, and keeps a card in one place only", () => {

@@ -1,6 +1,7 @@
 /**
- * The filter bar's fields (PLAN.md section 15, "The filter bar"): Tool, Project, Kind, Status,
- * Assignee, Sprint and Tags, each a list of choices to tick and to find by typing. One list serves
+ * The filter bar's fields (PLAN.md section 15, "The filter bar"): Tool, Connection (while a
+ * tool has more than one, PLAN.md M40), Project, Kind, Status, Assignee, Sprint and Tags, each a
+ * list of choices to tick and to find by typing. One list serves
  * the bar's "Filter" menu, which also finds a choice of any field by its name, and the chip of a
  * field that's filtering. Tags (PLAN.md M17): most used first with how many items have them,
  * "No tags" for items without any, and with two or more picked, whether an item needs any of them
@@ -8,8 +9,8 @@
  * (`DraftsMode` in lib/view-spec.ts), and, while duplicate detection is on, Possible duplicates,
  * three buttons the same (`DuplicatesMode`).
  */
-import { KIND_LABELS, kindSchema, SOURCE_LABELS, sourceSchema, STATUS_LABELS, itemStatusSchema, tagFinds, UNASSIGNED, type Query, type TagColor } from "@planner/core";
-import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, Eye, EyeOff, Focus, FolderKanban, IterationCw, ListFilter, Minus, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
+import { KIND_LABELS, kindSchema, SOURCE_LABELS, STATUS_LABELS, itemStatusSchema, tagFinds, tellsToolsApart, UNASSIGNED, withArticle, type Query, type TagColor } from "@planner/core";
+import { Check, ChevronLeft, ChevronRight, CircleDot, Copy, Eye, EyeOff, Focus, FolderKanban, IterationCw, ListFilter, Minus, Network, PencilLine, Plug, Shapes, Tag, User, X, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -21,9 +22,10 @@ import { useMeta, useTags } from "@/lib/queries";
 import { draftsPatch, duplicatesPatch, nextShowMode, type DraftsMode, type DuplicatesMode, type ShowMode } from "@/lib/view-spec";
 import { sprintOptions } from "@/lib/sprints";
 import { tagOptions, useLabelsHeading } from "@/lib/tags";
+import { useSprintHeading, useToolsInUse } from "@/lib/tools-in-use";
 import { cn } from "@/lib/utils";
 
-export type FieldId = "tool" | "project" | "kind" | "status" | "assignee" | "sprint" | "tags";
+export type FieldId = "tool" | "connection" | "project" | "kind" | "status" | "assignee" | "sprint" | "tags";
 
 /** What a tick changes in the query. */
 type Patch = Partial<Query>;
@@ -90,11 +92,18 @@ function listField<T extends string>(field: Pick<Field, "id" | "label" | "find" 
   };
 }
 
-/** The seven fields for this query, in the bar's order. */
+/**
+ * The fields for this query, in the bar's order: seven, or six without Tool while one tool is
+ * in use (PLAN.md M40, part 2). A query that names a tool keeps the field, so it can be cleared.
+ * Connection is an eighth while a tool has more than one connection, or the query names one:
+ * two sites of a tool can each have a project of one key, which Project alone takes together.
+ */
 export function useFilterFields(query: Query): Field[] {
   const { data: meta } = useMeta();
   const { data: tagData } = useTags();
   const heading = useLabelsHeading();
+  const sprint = useSprintHeading();
+  const inUse = useToolsInUse();
   const me = useMe().ids;
 
   return useMemo(() => {
@@ -102,7 +111,7 @@ export function useFilterFields(query: Query): Field[] {
     for (const project of meta?.projects ?? []) projects.set(project.key, SOURCE_LABELS[project.source]);
     const projectOptions = [...projects].map(([value, tool]) => ({ value, label: value, group: tool })).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
 
-    // Me (from the settings page, or whom I picked in this window) by my name, and Unassigned, at
+    // Me (from the settings page) by my name, and Unassigned, at
     // the top. I can be a person in each tool, under a name of each: one choice picks them all.
     const people = meta?.people ?? [];
     const assignees = query.assigneeIds ?? [];
@@ -161,13 +170,26 @@ export function useFilterFields(query: Query): Field[] {
       limit: 200,
     };
 
+    const tool = listField(
+      { id: "tool", label: "Tool", find: "a tool", icon: Plug },
+      inUse.map((value) => ({ value, label: SOURCE_LABELS[value] })),
+      query.sources,
+      (sources) => ({ sources }),
+    );
+
+    // Each by what it's called, under its tool where more than one is in use.
+    const connections = meta?.connections ?? [];
+    const severalOfOne = connections.some((one) => connections.some((other) => other.tool === one.tool && other.name !== one.name));
+    const connection = listField(
+      { id: "connection", label: "Connection", find: "a connection", icon: Network },
+      connections.map((one) => ({ value: one.name, label: one.title, ...(tellsToolsApart(inUse) ? { group: SOURCE_LABELS[one.tool] } : {}) })),
+      query.connections,
+      (values) => ({ connections: values }),
+    );
+
     return [
-      listField(
-        { id: "tool", label: "Tool", find: "a tool", icon: Plug },
-        sourceSchema.options.map((value) => ({ value, label: SOURCE_LABELS[value] })),
-        query.sources,
-        (sources) => ({ sources }),
-      ),
+      ...(tellsToolsApart(inUse) || (query.sources ?? []).length > 0 ? [tool] : []),
+      ...(severalOfOne || (query.connections ?? []).length > 0 ? [connection] : []),
       listField({ id: "project", label: "Project", find: "a project", icon: FolderKanban }, projectOptions, query.projects, (values) => ({ projects: values })),
       listField(
         { id: "kind", label: "Kind", find: "a kind", icon: Shapes },
@@ -182,10 +204,10 @@ export function useFilterFields(query: Query): Field[] {
         (status) => ({ status }),
       ),
       assignee,
-      listField({ id: "sprint", label: "Sprint", find: "a sprint", icon: IterationCw }, sprintOptions(meta?.sprints ?? []), query.sprintIds, (sprintIds) => ({ sprintIds })),
+      listField({ id: "sprint", label: sprint, find: withArticle(sprint.toLowerCase()), icon: IterationCw }, sprintOptions(meta?.sprints ?? [], meta?.connections), query.sprintIds, (sprintIds) => ({ sprintIds })),
       tagField,
     ];
-  }, [query, meta, tagData, heading, me]);
+  }, [query, meta, tagData, heading, sprint, inUse, me]);
 }
 
 const finds = (field: Field, label: string, text: string) => (field.finds ? field.finds(label, text) : label.toLowerCase().includes(text.toLowerCase()));

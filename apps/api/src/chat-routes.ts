@@ -7,16 +7,16 @@
  * window keeps showing the same conversation.
  */
 import { CHAT_LIMITS, chatIdSchema, saveChatRequestSchema, type PlannerEvent } from "@planner/core";
-import { deleteAllChats, deleteChat, listChats, notifyEvent, readChat, safeErrorText, saveChat, type Db } from "@planner/db";
-import { log } from "@planner/telemetry";
+import { deleteAllChats, deleteChat, listChats, notifyEvent, readChat, saveChat, type Db } from "@planner/db";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { tellPages } from "./events";
 import { jsonBody, problemsOf } from "./input";
 
 export interface ChatRouteDeps {
   db: Db;
   now?: () => Date;
-  /** Tells open pages, through Postgres to every api (the default). */
+  /** Tells open pages: through the database to the event hub (the default), or a test's own way. */
   announce?: (event: PlannerEvent) => Promise<void>;
 }
 
@@ -26,14 +26,7 @@ export function registerChatRoutes(app: Hono, deps: ChatRouteDeps): void {
   const { db } = deps;
   const now = deps.now ?? (() => new Date());
   const notify = deps.announce ?? ((event: PlannerEvent) => notifyEvent(db, event));
-  // A page that misses it catches up when its event stream comes back; the change itself stands.
-  const announce = async (id?: string) => {
-    try {
-      await notify({ type: "chats.changed", ...(id ? { id } : {}) });
-    } catch (error) {
-      log.warn(`Couldn't tell open pages about a conversation: ${safeErrorText(error)}`);
-    }
-  };
+  const announce = (id?: string) => tellPages(() => notify({ type: "chats.changed", ...(id ? { id } : {}) }), "Couldn't tell open pages about a conversation");
 
   const idOf = (raw: string) => {
     const parsed = chatIdSchema.safeParse(raw);

@@ -63,8 +63,8 @@ describe("the fields", () => {
   it("comes with a memory for the two fields that had a button before, and for no other", () => {
     expect(FIELD_NAMES.filter((field) => FIELD_AGENTS[field].fromStart)).toEqual(["title", "description"]);
     expect(FIELD_NAMES.filter((field) => FIELD_AGENTS[field].kind === "write")).toEqual(["title", "description"]);
-    expect(FIELD_AGENTS.title.task).toHaveLength(398);
-    expect(FIELD_AGENTS.description.task).toHaveLength(1_312);
+    expect(FIELD_AGENTS.title.task).toHaveLength(406);
+    expect(FIELD_AGENTS.description.task).toHaveLength(1_320);
   });
 
   it("are a work item's fields, then the New item dialog's own, each by a name of its own", () => {
@@ -90,7 +90,7 @@ describe("the fields", () => {
     // A first description from the title and the notes, not the item's description improved.
     const task = FIELD_AGENTS.newDescription.task;
     expect(task).not.toBe(FIELD_AGENTS.description.task);
-    expect(task.startsWith("You write the description of a new work item in Jira and Azure DevOps.")).toBe(true);
+    expect(task.startsWith("You write the description of a new work item in Jira, Azure DevOps or GitHub.")).toBe(true);
     expect(task).toContain('after "Title:"');
     expect(task).toContain('after "Notes:"');
     expect(task).toContain("Don't make up facts");

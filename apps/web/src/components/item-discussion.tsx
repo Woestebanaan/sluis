@@ -4,7 +4,7 @@
  *
  * Comment posts it to the tool at once: it's an explicit click, a change like an edit in the
  * list (`POST /api/edits`, an `add-comment` draft applied in the same request), and the re-read
- * after it brings the comment back as the tool stored it. Ctrl+Enter or ⌘Enter posts too. The
+ * after it brings the comment back as the tool stored it. Save or send's shortcut (⌘Enter or Ctrl+Enter) posts too. The
  * agent can read an item's comments but can't propose one. A draft item has no discussion until
  * it's in the tool.
  */
@@ -16,17 +16,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { useChanges } from "@/lib/changes";
 import { canWrite, NOT_WRITABLE } from "@/lib/editing";
 import { dateTime } from "@/lib/format";
-import { isMac } from "@/lib/keys";
 import { useMeta } from "@/lib/queries";
+import { useSendKeys } from "@/lib/shortcuts";
 
 export function Discussion({ item, comments, draftItem }: { item: WorkItem; comments: readonly ItemComment[]; draftItem: boolean }) {
   const { data: meta } = useMeta();
   const { submit } = useChanges();
+  const send = useSendKeys();
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
   const system = item.source.system;
   const tool = SOURCE_LABELS[system];
-  const writable = canWrite(meta, system);
+  const writable = canWrite(meta, item);
   const removed = item.status === "removed";
   const newestFirst = [...comments].reverse();
 
@@ -42,7 +43,7 @@ export function Discussion({ item, comments, draftItem }: { item: WorkItem; comm
     if (outcome.status === "applied") setText("");
   };
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    if (send.pressed(event)) {
       event.preventDefault();
       void post();
     }
@@ -76,9 +77,9 @@ export function Discussion({ item, comments, draftItem }: { item: WorkItem; comm
             className="max-h-[40dvh] overflow-y-auto"
           />
           <div className="flex items-center justify-end gap-2">
-            {!writable && <p className="mr-auto text-xs text-muted-foreground">{NOT_WRITABLE(tool)}</p>}
+            {!writable && <p className="mr-auto text-xs text-muted-foreground">{NOT_WRITABLE(meta, item)}</p>}
             {writable && text.trim() && <p className="mr-auto text-xs text-muted-foreground">Posts to {tool} at once.</p>}
-            <Button type="submit" size="sm" disabled={posting || !writable || !text.trim()} title={`${isMac() ? "⌘" : "Ctrl+"}Enter`}>
+            <Button type="submit" size="sm" disabled={posting || !writable || !text.trim()} title={send.words || undefined}>
               {posting ? "Posting…" : "Comment"}
             </Button>
           </div>

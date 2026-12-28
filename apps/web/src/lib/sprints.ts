@@ -1,5 +1,5 @@
-/** The sprint filter: both tools' sprints as one list. */
-import { SOURCE_LABELS, type Meta, type SprintState } from "@planner/core";
+/** The sprint filter: every tool's sprints, of every connection, as one list. */
+import { sprintGroup, type Meta, type SprintState } from "@planner/core";
 
 export interface SprintOption {
   value: string;
@@ -14,21 +14,13 @@ const GROUPS: { state: SprintState | null; label: string }[] = [
   { state: null, label: "Unknown" },
 ];
 
-type Sprint = Meta["sprints"][number];
-
-/** Where a sprint belongs. An Azure DevOps sprint id is its path, which starts with the project. */
-function whereFrom(sprint: Sprint): string {
-  if (sprint.source !== "azure-devops") return SOURCE_LABELS[sprint.source];
-  const project = sprint.id.replace(/^ado:/, "").split("\\")[0];
-  return project || SOURCE_LABELS[sprint.source];
-}
-
 /**
  * What's running first, then what's next, then what's finished, newest first. Every
  * Azure DevOps project starts with the same sprint names, so a name that's taken
- * more than once says where it's from.
+ * more than once says where it's from: its project, and its connection where its tool has
+ * more than one (PLAN.md M40).
  */
-export function sprintOptions(sprints: Meta["sprints"]): SprintOption[] {
+export function sprintOptions(sprints: Meta["sprints"], connections: Meta["connections"] = []): SprintOption[] {
   const uses = new Map<string, number>();
   for (const sprint of sprints) uses.set(sprint.name, (uses.get(sprint.name) ?? 0) + 1);
 
@@ -38,7 +30,7 @@ export function sprintOptions(sprints: Meta["sprints"]): SprintOption[] {
       .sort((a, b) => (state === "closed" ? (b.end ?? "").localeCompare(a.end ?? "") : (a.start ?? "").localeCompare(b.start ?? "")) || a.name.localeCompare(b.name))
       .map((sprint) => ({
         value: sprint.id,
-        label: (uses.get(sprint.name) ?? 0) > 1 ? `${sprint.name} (${whereFrom(sprint)})` : sprint.name,
+        label: (uses.get(sprint.name) ?? 0) > 1 ? `${sprint.name} (${sprintGroup(sprint, connections).label})` : sprint.name,
         group: label,
       })),
   );

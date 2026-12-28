@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoMappingSchema, jiraMappingSchema, mappingFoundSchema, mappingSchema, missingMapping, NO_MAPPING, USUAL_KINDS, type AdoFound, type JiraFound } from "./mapping";
+import { adoMappingSchema, jiraMappingSchema, mappingFoundSchema, mappingSchema, missingMapping, NO_MAPPING, USUAL_KINDS, type AdoFound, type JiraFound, foundIn } from "./mapping";
 
 const AT = "2030-01-01T08:00:00.000Z";
 const jiraFound: JiraFound = {
@@ -18,12 +18,15 @@ const adoFound: AdoFound = { at: AT, problems: [], storyPoints: ["Microsoft.VSTS
 
 describe("what's said when a part is missing", () => {
   it("says what was tried, and always where to fill it in", () => {
-    expect(missingMapping("jira", undefined)).toBe("Jira's fields aren't known yet: sluis hasn't looked in it yet. Fill them in on Settings, under Mapping.");
-    expect(missingMapping("jira", { jira: { ...jiraFound, storyPoints: [], problems: ["Read the field list: Jira refused the read token."] } })).toBe(
+    const jira = { title: "Jira", tool: "jira" } as const;
+    expect(missingMapping(jira, undefined)).toBe("Jira's fields aren't known yet: sluis hasn't looked in it yet. Fill them in on Settings, under Mapping.");
+    expect(missingMapping(jira, { problems: ["Read the field list: Jira refused the read token."] })).toBe(
       "Jira's fields aren't known yet: sluis looked and couldn't read what it needs: Read the field list: Jira refused the read token. Fill them in on Settings, under Mapping.",
     );
-    expect(missingMapping("jira", { jira: { ...jiraFound, storyPoints: [] } })).toMatch(/found no field named like story points, or no sprint field, on this site\. Fill them in/);
-    expect(missingMapping("azureDevOps", { azureDevOps: { ...adoFound, storyPoints: [] } })).toMatch(/^Azure DevOps's fields aren't known yet: sluis found no estimate field it knows/);
+    expect(missingMapping(jira, { problems: jiraFound.problems })).toMatch(/found no field named like story points, or no sprint field, on this site\. Fill them in/);
+    expect(missingMapping({ title: "Azure DevOps", tool: "azure-devops" }, { problems: adoFound.problems })).toMatch(/^Azure DevOps's fields aren't known yet: sluis found no estimate field it knows/);
+    // A connection is called by its own title: two of a tool each say whose fields are missing.
+    expect(missingMapping({ title: "Work", tool: "jira" }, undefined)).toMatch(/^Work's fields aren't known yet/);
   });
 });
 
@@ -77,6 +80,15 @@ describe("a tool's part of the mapping", () => {
 describe("what was found", () => {
   it("reads as nothing found for a tool nobody looked in, and keeps when a tool was looked in", () => {
     expect(mappingFoundSchema.parse({})).toEqual({});
-    expect(mappingFoundSchema.parse({ azureDevOps: { at: AT } })).toEqual({ azureDevOps: { at: AT, problems: [], storyPoints: [], boards: [] } });
+    // What was stored by tool, before a part said its tool, is the connection's named after that tool.
+    expect(mappingFoundSchema.parse({ azureDevOps: { at: AT } })).toEqual({ azureDevOps: { tool: "azure-devops", at: AT, problems: [], storyPoints: [], boards: [] } });
+    // What's kept by connection says its tool, and is read as that tool's: two of Jira each have their own.
+    const found = mappingFoundSchema.parse({ work: { tool: "jira", at: AT }, home: { tool: "jira", at: AT, sprint: [{ id: "customfield_10020", name: "Sprint" }] } });
+    expect(foundIn(found, "home", "jira")?.sprint).toEqual([{ id: "customfield_10020", name: "Sprint" }]);
+    expect(foundIn(found, "work", "jira")).toMatchObject({ tool: "jira", sprint: [] });
+    // Asked as another tool's, or for a connection nobody looked in, there's nothing.
+    expect([foundIn(found, "work", "github"), foundIn(found, "elsewhere", "jira"), foundIn(found, "constructor", "jira")]).toEqual([undefined, undefined, undefined]);
+    // A part of a connection of my own naming that doesn't say its tool can't be read.
+    expect(mappingFoundSchema.safeParse({ work: { at: AT } }).success).toBe(false);
   });
 });

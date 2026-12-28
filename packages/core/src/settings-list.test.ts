@@ -3,7 +3,8 @@ import { DEFAULT_JOB_SCHEDULES } from "./jobs";
 import { keyOfUse, looksSecret } from "./secrets";
 import { NO_AI } from "./settings";
 import { resolveSettings, sameValue, secretsUsed } from "./settings-layers";
-import { partTitle, SETTING_PARTS, SETTING_SECTIONS, settingIdNow, settingPart, settingPlaceWords, SETTINGS, settingSection, type Setting } from "./settings-list";
+import { settingIdNow, SETTINGS_TO_START as SETTINGS } from "./connection-settings";
+import { isAiOnlyPart, isAiOnlySetting, isConnectionsSection, partTitle, SETTING_PARTS, SETTING_SECTIONS, settingPart, settingPlaceWords, settingSection, type Setting, type SettingId } from "./settings-list";
 
 const all = Object.entries<Setting>(SETTINGS);
 const ids = Object.keys(SETTINGS);
@@ -38,9 +39,13 @@ describe("the list of settings", () => {
     for (const section of SETTING_SECTIONS) {
       const inIt = ids.filter((id) => settingSection(id) === section);
       expect(together(inIt.map((id) => settingPart(id) ?? `outside: ${id}`)), section).toBe(true);
-      expect([...new Set(inIt.flatMap((id) => settingPart(id) ?? []))], section).toEqual(Object.keys(SETTING_PARTS[section]));
+      // Connections' and Mapping's parts are the connections there are, each by its name.
+      expect([...new Set(inIt.flatMap((id) => settingPart(id) ?? []))], section).toEqual(isConnectionsSection(section) ? ["azureDevOps", "github", "jira"] : Object.keys(SETTING_PARTS[section]));
     }
     expect(partTitle("ai", "mcp")).toBe("MCP servers");
+    // A connection's part is called what the connection is: by its tool, by a title of its own, or else by its name.
+    expect([partTitle("connections", "azureDevOps"), partTitle("mapping", "work", { work: "Work's Jira" }), partTitle("connections", "work")]).toEqual(["Azure DevOps", "Work's Jira", "work"]);
+    expect(settingPlaceWords("mapping.work.kinds", { work: "Work's Jira" })).toBe("Mapping › Work's Jira");
   });
 
   it("keeps each earlier id for one setting only, and none that's a setting's id of today", () => {
@@ -71,6 +76,8 @@ describe("the list of settings", () => {
     expect(secretsUsed(SETTINGS, defaults)).toEqual([
       { name: "azure-devops.read", id: "connections.azureDevOps.readToken", title: "Azure DevOps: read token", use: "read" },
       { name: "azure-devops.write", id: "connections.azureDevOps.writeToken", title: "Azure DevOps: write token", use: "write" },
+      { name: "github.read", id: "connections.github.readToken", title: "GitHub: read token", use: "read" },
+      { name: "github.write", id: "connections.github.writeToken", title: "GitHub: write token", use: "write" },
       { name: "jira.read", id: "connections.jira.readToken", title: "Jira: read token", use: "read" },
       { name: "jira.write", id: "connections.jira.writeToken", title: "Jira: write token", use: "write" },
       { name: "chat.key", id: "ai.chat.key", title: "Chat model: key", use: "read" },
@@ -90,10 +97,17 @@ describe("the list of settings", () => {
 
   it("starts where sluis starts today", () => {
     expect(defaults).toEqual({
+      "connections.jira.tool": "jira",
+      "connections.azureDevOps.tool": "azure-devops",
+      "connections.github.tool": "github",
       "connections.jira.readToken": "${secret:jira.read}",
       "connections.jira.writeToken": "${secret:jira.write}",
       "connections.azureDevOps.readToken": "${secret:azure-devops.read}",
       "connections.azureDevOps.writeToken": "${secret:azure-devops.write}",
+      "connections.github.readToken": "${secret:github.read}",
+      "connections.github.writeToken": "${secret:github.write}",
+      "mapping.github.kinds": {},
+      "mapping.github.statuses": {},
       "ai.chat.key": "${secret:chat.key}",
       "ai.duplicates.embeddingsKey": "${secret:embeddings.key}",
       "mapping.jira.rankField": "customfield_10019",
@@ -124,6 +138,21 @@ describe("the list of settings", () => {
       "ai.skills.enabled": true,
       "ai.skills.on": [],
       "ai.skills.askBeforeSaving": true,
+      "shortcuts.graph": "mod+1",
+      "shortcuts.board": "mod+2",
+      "shortcuts.list": "mod+3",
+      "shortcuts.planning": "mod+4",
+      "shortcuts.activity": "mod+5",
+      "shortcuts.terminals": "mod+6",
+      "shortcuts.memories": "mod+7",
+      "shortcuts.settings": "mod+,",
+      "shortcuts.search": "mod+k or /",
+      "shortcuts.find": "mod+f",
+      "shortcuts.filter": "f",
+      "shortcuts.details": "mod+b",
+      "shortcuts.back": "mod+[ or alt+left",
+      "shortcuts.forward": "mod+] or alt+right",
+      "shortcuts.send": "mod+enter",
       "planning.days": "calendar",
       "notifications.assigned": true,
       "notifications.comment": true,
@@ -166,9 +195,14 @@ describe("the list of settings", () => {
   it("holds back what decides where a token is sent, which fields an Apply writes, whether the agent's change to a memory or a skill waits for my click, where a terminal may run, which MCP servers' tools and skills the agents have, and which of sluis's own MCP server's tools another client gets", () => {
     const restricted = all.filter(([, setting]) => setting.restricted).map(([id]) => id);
     expect(restricted).toEqual([
+      "connections.azureDevOps.tool",
       "connections.azureDevOps.organization",
       "connections.azureDevOps.readToken",
       "connections.azureDevOps.writeToken",
+      "connections.github.tool",
+      "connections.github.readToken",
+      "connections.github.writeToken",
+      "connections.jira.tool",
       "connections.jira.address",
       "connections.jira.readToken",
       "connections.jira.writeToken",
@@ -178,6 +212,8 @@ describe("the list of settings", () => {
       "mapping.azureDevOps.startDateField",
       "mapping.azureDevOps.endDateFields",
       "mapping.azureDevOps.timeZone",
+      "mapping.github.kinds",
+      "mapping.github.statuses",
       "mapping.jira.storyPointsField",
       "mapping.jira.sprintField",
       "mapping.jira.rankField",
@@ -223,5 +259,22 @@ describe("the list of settings", () => {
       expect(setting.title.trim(), id).not.toBe("");
       expect(setting.description, id).toMatch(/[.:]$/);
     }
+  });
+});
+
+describe("the settings that are for a model (CLAUDE.md, hard rule 10)", () => {
+  it("are the memories', the skills' and the MCP servers' parts, the embeddings model, the judge, the agent's notification and the Memories page's shortcut", () => {
+    const forAi = (Object.keys(SETTINGS) as SettingId[]).filter((id) => isAiOnlySetting(id));
+    expect(forAi.filter((id) => !id.startsWith("ai.memories.") && !id.startsWith("ai.skills.") && !id.startsWith("ai.mcp."))).toEqual([
+      "ai.duplicates.embeddingsAddress",
+      "ai.duplicates.embeddingsKey",
+      "ai.duplicates.embeddingsModel",
+      "ai.duplicates.judgeEffort",
+      "shortcuts.memories",
+      "notifications.agent",
+    ]);
+    // What turns AI on stays, and duplicate detection's switch, which needs no model.
+    for (const id of ["ai.chat.address", "ai.chat.model", "ai.chat.key", "ai.chat.effort", "ai.duplicates.enabled", "notifications.terminal", "shortcuts.terminals"] as const) expect(isAiOnlySetting(id), id).toBe(false);
+    expect(Object.keys(SETTING_PARTS.ai).filter((part) => isAiOnlyPart("ai", part))).toEqual(["memories", "skills", "mcp"]);
   });
 });

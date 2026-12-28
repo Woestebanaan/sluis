@@ -42,9 +42,9 @@ describe("a file I add", () => {
 
   it("is named by a draft only while it's stored", async () => {
     const file = await store("att_1", NOW);
-    const saved = await saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "add-attachment", itemId: "ado:1207", file } }] }, clock);
+    const saved = await saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "add-attachment", itemId: "ado:azureDevOps/1207", file } }] }, clock);
     expect(saved.ok).toBe(true);
-    const missing = await saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "add-attachment", itemId: "ado:1207", file: { ...file, id: "att_gone" } } }] }, clock);
+    const missing = await saveDrafts(db(), { author: "me", drafts: [{ op: { kind: "add-attachment", itemId: "ado:azureDevOps/1207", file: { ...file, id: "att_gone" } } }] }, clock);
     expect(missing).toEqual({ ok: false, problems: [{ index: 0, message: 'The file "att_1.png" isn\'t stored here any more. Add it again.' }] });
   });
 
@@ -76,9 +76,9 @@ describe("a file I add", () => {
       {
         author: "me",
         drafts: [
-          { op: { kind: "add-attachment", itemId: "ado:1207", file: waiting } },
+          { op: { kind: "add-attachment", itemId: "ado:azureDevOps/1207", file: waiting } },
           { op: { kind: "create", target, fields: { title: "Retry" }, attachments: [forDraftItem] } },
-          { op: { kind: "update", itemId: "ado:1211", fields: { description: "See ![image.png](/api/attachments/att_in_description)" } } },
+          { op: { kind: "update", itemId: "ado:azureDevOps/1211", fields: { description: "See ![image.png](/api/attachments/att_in_description)" } } },
           { op: { kind: "create", target, fields: { title: "Flow", description: "![flow.png](/api/attachments/att_in_new_description)" } } },
         ],
       },
@@ -95,12 +95,12 @@ describe("a file I add", () => {
 
 describe("an item's files from the tool", () => {
   it("come with its details, and a draft item has none of its own yet", async () => {
-    expect((await readItemAttachments(db(), "ado:1207")).map((file) => file.name)).toEqual(["declined-payment.png"]);
-    const detail = await readItemDetail(db(), "jira:SHOP-14");
+    expect((await readItemAttachments(db(), "ado:azureDevOps/1207")).map((file) => file.name)).toEqual(["declined-payment.png"]);
+    const detail = await readItemDetail(db(), "jira:jira/SHOP-14");
     expect(detail?.attachments).toEqual([
       {
-        id: "jira:SHOP-14/10010",
-        itemId: "jira:SHOP-14",
+        id: "jira:jira/SHOP-14/10010",
+        itemId: "jira:jira/SHOP-14",
         name: "carrier-api.pdf",
         size: 2_457_600,
         mimeType: "application/pdf",

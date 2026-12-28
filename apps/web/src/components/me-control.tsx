@@ -1,37 +1,41 @@
 /**
  * "This is me", a connection's row on the Settings page (PLAN.md milestones 24 and 28): who I
- * am in a tool, for Mine, the agent's "me" and what I'm notified about. The sync asks the tool
- * whose read token it is, so usually there's nothing to do: that person counts while the
- * setting has no line of its own. The list is for a token that isn't my own, and holds the
+ * am in a tool, for my own choice in the Assignee filter, the agent's "me" and what I'm
+ * notified about. The sync asks the tool whose read token it is, so usually there's nothing to
+ * do: that person counts while the setting has no line of its own. The list is for a token that isn't my own, and holds the
  * people the sync has seen in this tool, so it fills once the connection has been read. A
  * choice is saved as it's made, and "the read token's owner" takes the line out again. It
  * changes nothing in the tool.
  */
-import { SOURCE_LABELS, type Source } from "@planner/core";
+import { SOURCE_LABELS, toolOfSetting } from "@planner/core";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { SettingControlProps } from "@/components/setting-row";
-import { useMeta, useSetting } from "@/lib/queries";
+import { useConnections, useMeta, useSetting } from "@/lib/queries";
+
+/** A person's id as the setting holds it, or none. */
+const person = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
 
 /** In the list, "whoever the read token belongs to" rather than a person. */
 const TOKEN_OWNER = "token-owner";
 
 export function MeControl({ id, controlId, describedBy, invalid, pending, save, reset }: SettingControlProps) {
-  const [tool, setting]: [Source, "connections.jira.me" | "connections.azureDevOps.me"] = id === "connections.jira.me" ? ["jira", "connections.jira.me"] : ["azure-devops", "connections.azureDevOps.me"];
-  const state = useSetting(setting);
+  // The tool of the connection this row is in: the people to pick from are the ones the sync has seen there.
+  const tool = toolOfSetting(id, useConnections());
+  const state = useSetting(id);
   const everyone = useMeta().data?.people ?? [];
-  const people = everyone.filter((person) => person.tools.includes(tool)).sort((a, b) => a.name.localeCompare(b.name));
+  const people = everyone.filter((one) => tool !== undefined && one.tools.includes(tool)).sort((a, b) => a.name.localeCompare(b.name));
   const nameOf = (person: string | undefined) => (person ? (everyone.find((one) => one.id === person)?.name ?? person) : null);
   // Whom I chose is the file's line; whom sluis found is what counts without it.
-  const chosen = state.from === "file" ? state.value : undefined;
-  const owner = nameOf(state.withoutFile);
+  const chosen = state.from === "file" ? person(state.value) : undefined;
+  const owner = nameOf(person(state.withoutFile));
   const nothingYet = people.length === 0 && !owner && !chosen;
   const hint = nothingYet
     ? "Fills in once this connection has been read: the first sync finds whose read token it is, and the people to pick from."
     : chosen
-      ? `You picked this yourself.${owner ? ` The read token belongs to ${owner}.` : ""} It decides what Mine shows, who "me" is for the agent, and what you're notified about.`
+      ? `You picked this yourself.${owner ? ` The read token belongs to ${owner}.` : ""} It decides which items are yours in the Assignee filter, who "me" is for the agent, and what you're notified about.`
       : owner
-        ? `Found from the read token. It decides what Mine shows, who "me" is for the agent, and what you're notified about. Pick someone else if the token isn't your own.`
-        : `${SOURCE_LABELS[tool]} didn't say whose read token this is. Pick yourself, so Mine, the agent's "me" and your notifications know who you are.`;
+        ? `Found from the read token. It decides which items are yours in the Assignee filter, who "me" is for the agent, and what you're notified about. Pick someone else if the token isn't your own.`
+        : `${tool === undefined ? "The tool" : SOURCE_LABELS[tool]} didn't say whose read token this is. Pick yourself, so the Assignee filter, the agent's "me" and your notifications know who you are.`;
 
   return (
     <div className="flex flex-col gap-1.5">

@@ -4,29 +4,20 @@
  * conversation what it's about, and what the chat agent handed the field in it.
  *
  * The opening words are the page's, made from the press's answer without a model call, and are
- * kept in the conversation as an "activity" message, which TanStack AI shows and never sends to
- * the model (as a conversation about a memory has, lib/memory-talk.ts). The sidebar draws it
+ * kept in the conversation as an "activity" message (lib/activity-message.ts), as a conversation
+ * about a memory has (lib/memory-talk.ts). The sidebar draws it
  * (components/field-question.tsx) and says with each thing I answer what the question was
  * (core's field-question.ts).
  */
 import { FIELD_QUESTION_ACTIVITY, fieldQuestionSchema, fieldSuggestionSchema, type FieldQuestion, type FieldSuggestion } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
+import { activityMessage, activityOf } from "./activity-message";
 
 /** The message a field's question opens its conversation with: the field, the item and what was asked. */
-export function questionOpening(asked: FieldQuestion, id: string): UIMessage {
-  return { id, role: "activity", parts: [{ type: "activity", activityType: FIELD_QUESTION_ACTIVITY, content: asked }] };
-}
+export const questionOpening = (asked: FieldQuestion, id: string): UIMessage => activityMessage(id, FIELD_QUESTION_ACTIVITY, asked);
 
 /** What an opening message asked, if it is one in the shape this app writes. */
-export function questionOpeningOf(message: Pick<UIMessage, "role" | "parts">): FieldQuestion | null {
-  if (message.role !== "activity") return null;
-  for (const part of message.parts) {
-    if (part.type !== "activity" || part.activityType !== FIELD_QUESTION_ACTIVITY) continue;
-    const asked = fieldQuestionSchema.safeParse(part.content);
-    if (asked.success) return asked.data;
-  }
-  return null;
-}
+export const questionOpeningOf = (message: Pick<UIMessage, "role" | "parts">): FieldQuestion | null => activityOf(message, FIELD_QUESTION_ACTIVITY, fieldQuestionSchema);
 
 /** The question a conversation is about, when a field's agent started it. */
 export function fieldQuestionIn(messages: readonly Pick<UIMessage, "role" | "parts">[]): FieldQuestion | null {

@@ -7,20 +7,8 @@
  * api saves for real into its in-memory database (apps/api/src/e2e-server.ts), where Jira has
  * both tokens and Azure DevOps only a read token.
  */
-import { expect, test, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { Page } from "@playwright/test";
+import { API, expect, settingRow as row, test } from "./support";
 
 const sections = (page: Page) => page.getByRole("navigation", { name: "Settings" });
 const secrets = (page: Page) => page.getByRole("region", { name: "Secrets", exact: true });
@@ -31,8 +19,6 @@ const newSecret = (page: Page) => secrets(page).getByRole("button", { name: "New
 const form = (page: Page) => page.getByRole("dialog", { name: "A new secret" });
 const search = (page: Page) => page.getByRole("searchbox", { name: "Search settings" });
 const results = (page: Page) => page.getByRole("region", { name: "Search results" });
-/** A setting's row, by its id. */
-const row = (page: Page, id: string) => page.getByRole("main").locator(`[data-setting="${id}"]`);
 /** The day each secret runs out, as the api says it. */
 const days = async (page: Page) => Object.fromEntries(((await (await page.request.get("/api/secrets")).json()) as { secrets: { name: string; expiresAt: string | null }[] }).secrets.map((one) => [one.name, one.expiresAt]));
 
@@ -63,7 +49,7 @@ test.describe("Settings, Secrets", () => {
     await expect(secrets(page)).toContainText("Kept apart from your settings");
     const table = secrets(page).getByRole("table", { name: "Secrets" });
     await expect(table.getByRole("columnheader")).toContainText(["Name", "Opened for", "Saved", "Runs out", "Used by"]);
-    await expect(table.locator("tbody")).toHaveCount(6);
+    await expect(table.locator("tbody")).toHaveCount(8);
 
     const read = secret(page, "jira.read");
     await expect(read).not.toContainText("Not saved");
@@ -110,6 +96,7 @@ test.describe("Settings, Secrets", () => {
     // The secret the connection's write token names: it's there now, and the app can change Azure DevOps's items.
     await sections(page).getByRole("link", { name: "Connections" }).click();
     const ado = page.getByRole("region", { name: "Connections", exact: true }).getByRole("region", { name: "Azure DevOps", exact: true });
+    await ado.getByRole("button", { name: /^Azure DevOps/, expanded: false }).click();
     await expect(ado.getByRole("combobox", { name: "Azure DevOps: write token", exact: true })).toHaveText("azure-devops.write");
     await expect(row(page, "connections.azureDevOps.writeToken")).not.toContainText("Nothing is saved under");
     await expect(row(page, "connections.azureDevOps.writeToken")).not.toContainText("Not saved");

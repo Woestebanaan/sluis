@@ -2,9 +2,9 @@
 //
 // Every setting is listed here, with what it does and its default. A line that starts with
 // "//" is a comment: that setting isn't set here, and sluis uses its default, or what it
-// found in Jira or Azure DevOps. To set one, take the "//" off its line and change its value,
-// or change it in sluis, under Settings, which does the same here. Reset setting there puts
-// the "//" back. sluis follows this file while it runs.
+// found in Jira, Azure DevOps or GitHub. To set one, take the "//" off its line and change its
+// value, or change it in sluis, under Settings, which does the same here. Reset setting there
+// puts the "//" back. sluis follows this file while it runs.
 //
 // No token or key belongs in this file. A setting names a secret, as "${secret:name}", and
 // the secret itself is saved in sluis, under Secrets.
@@ -14,26 +14,63 @@
 {
   "$schema": "./settings.schema.json",
 
+  // ── Connections ────────────────────────────────────────────────────────────────────────────
+
+  // Connections
+  // Every place sluis reads is one entry of this list, under its name. A connection's own
+  // settings are inside its entry, and under "mapping" there what sluis guessed wrong in that
+  // tool. One named after its tool is that tool's; under any other name, its "tool" line says
+  // which it's of, and it has the settings of that tool's. What each one does is said below,
+  // under Connections and Mapping, with where it goes. For example:
+  //   "connections": {
+  //     "azureDevOps": {
+  //       "title": "Work",
+  //       "organization": "your-organization",
+  //       "projects": ["Webshop"],
+  //       "mapping": { "storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] }
+  //     }
+  //   },
+  // To add one, take the "//" off the line below and write it between the { and }, or add it in
+  // sluis, under Settings, which does the same here.
+  // "connections": {},
+
   // ── Connections › Azure DevOps ─────────────────────────────────────────────────────────────
+
+  // Azure DevOps: tool
+  // Which tool this connection is of: jira, azure-devops, github. It's said when the connection
+  // is added, and never changes: another tool's connection is another connection.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "azureDevOps":
+  //   "tool": "azure-devops",
+
+  // Azure DevOps: shown as
+  // What this connection is called in sluis: Azure DevOps, while this is left out. Its name in
+  // settings.jsonc, azureDevOps, stays as it is.
+  // No default: it isn't set until you set it. For example:
+  // In "connections", under "azureDevOps":
+  //   "title": "Work",
 
   // Azure DevOps organization
   // The organization's name: the part after dev.azure.com/ in its address. Its tokens are saved
   // in Settings, under Secrets.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
-  // "connections.azureDevOps.organization": "your-organization",
+  // In "connections", under "azureDevOps":
+  //   "organization": "your-organization",
 
   // Azure DevOps projects
   // The Azure DevOps projects sluis reads, each by its name.
   // No default: it isn't set until you set it. For example:
-  // "connections.azureDevOps.projects": ["Webshop"],
+  // In "connections", under "azureDevOps":
+  //   "projects": ["Webshop"],
 
   // Azure DevOps: read token
   // The secret that holds the token sluis reads Azure DevOps with, by its name on Settings,
   // under Secrets. The token itself is never written in settings.jsonc.
   // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "connections.azureDevOps.readToken": "${secret:azure-devops.read}",
+  // In "connections", under "azureDevOps":
+  //   "readToken": "${secret:azure-devops.read}",
 
   // Azure DevOps: write token
   // The secret that holds the token a change you make is sent to Azure DevOps with. It has to
@@ -41,15 +78,79 @@
   // DevOps's items are read-only here.
   // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "connections.azureDevOps.writeToken": "${secret:azure-devops.write}",
+  // In "connections", under "azureDevOps":
+  //   "writeToken": "${secret:azure-devops.write}",
 
   // This is me, in Azure DevOps
   // Which person you are in Azure DevOps, by the id sluis reads for people there. Leave it out
   // to go by whom the read token belongs to.
   // No default: it isn't set until you set it. Its line would be:
-  // "connections.azureDevOps.me": "…",
+  // In "connections", under "azureDevOps":
+  //   "me": "…",
+
+  // ── Connections › GitHub ───────────────────────────────────────────────────────────────────
+
+  // GitHub: tool
+  // Which tool this connection is of: jira, azure-devops, github. It's said when the connection
+  // is added, and never changes: another tool's connection is another connection.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "github":
+  //   "tool": "github",
+
+  // GitHub: shown as
+  // What this connection is called in sluis: GitHub, while this is left out. Its name in
+  // settings.jsonc, github, stays as it is.
+  // No default: it isn't set until you set it. For example:
+  // In "connections", under "github":
+  //   "title": "Work",
+
+  // GitHub Projects
+  // The GitHub Projects sluis reads, each by its owner and number, such as acme/1, or by its
+  // address on github.com. Only the issues in a Project are read, from whichever repositories
+  // they're in.
+  // No default: it isn't set until you set it. For example:
+  // In "connections", under "github":
+  //   "projects": ["acme/1"],
+
+  // GitHub: read token
+  // The secret that holds the token sluis reads GitHub with, by its name on Settings, under
+  // Secrets. The token itself is never written in settings.jsonc.
+  // Its value is a secret's name, written "${secret:name}".
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "github":
+  //   "readToken": "${secret:github.read}",
+
+  // GitHub: write token
+  // The secret that holds the token a change you make is sent to GitHub with. It has to be one
+  // saved for changing, which the background jobs can't open. Without one, GitHub's items are
+  // read-only here.
+  // Its value is a secret's name, written "${secret:name}".
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "github":
+  //   "writeToken": "${secret:github.write}",
+
+  // This is me, in GitHub
+  // Which person you are in GitHub, by the id sluis reads for people there. Leave it out to go
+  // by whom the read token belongs to.
+  // No default: it isn't set until you set it. Its line would be:
+  // In "connections", under "github":
+  //   "me": "…",
 
   // ── Connections › Jira ─────────────────────────────────────────────────────────────────────
+
+  // Jira: tool
+  // Which tool this connection is of: jira, azure-devops, github. It's said when the connection
+  // is added, and never changes: another tool's connection is another connection.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "jira":
+  //   "tool": "jira",
+
+  // Jira: shown as
+  // What this connection is called in sluis: Jira, while this is left out. Its name in
+  // settings.jsonc, jira, stays as it is.
+  // No default: it isn't set until you set it. For example:
+  // In "connections", under "jira":
+  //   "title": "Work",
 
   // Jira's address
   // Where your Jira site is, such as https://your-site.atlassian.net. A scoped token goes
@@ -57,24 +158,28 @@
   // tokens are saved in Settings, under Secrets.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
-  // "connections.jira.address": "https://your-site.atlassian.net",
+  // In "connections", under "jira":
+  //   "address": "https://your-site.atlassian.net",
 
   // Jira account's email
   // The email of the Atlassian account the tokens belong to.
   // No default: it isn't set until you set it. For example:
-  // "connections.jira.email": "you@example.com",
+  // In "connections", under "jira":
+  //   "email": "you@example.com",
 
   // Jira projects
   // The Jira projects sluis reads, each by its key.
   // No default: it isn't set until you set it. For example:
-  // "connections.jira.projects": ["SHOP", "OPS"],
+  // In "connections", under "jira":
+  //   "projects": ["SHOP", "OPS"],
 
   // Jira: read token
   // The secret that holds the token sluis reads Jira with, by its name on Settings, under
   // Secrets. The token itself is never written in settings.jsonc.
   // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "connections.jira.readToken": "${secret:jira.read}",
+  // In "connections", under "jira":
+  //   "readToken": "${secret:jira.read}",
 
   // Jira: write token
   // The secret that holds the token a change you make is sent to Jira with. It has to be one
@@ -82,13 +187,15 @@
   // read-only here.
   // Its value is a secret's name, written "${secret:name}".
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "connections.jira.writeToken": "${secret:jira.write}",
+  // In "connections", under "jira":
+  //   "writeToken": "${secret:jira.write}",
 
   // This is me, in Jira
   // Which person you are in Jira, by the id sluis reads for people there. Leave it out to go by
   // whom the read token belongs to.
   // No default: it isn't set until you set it. Its line would be:
-  // "connections.jira.me": "…",
+  // In "connections", under "jira":
+  //   "me": "…",
 
   // ── Mapping › Azure DevOps ─────────────────────────────────────────────────────────────────
 
@@ -98,44 +205,68 @@
   // has.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
-  // "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"],
+  // In "connections", under "azureDevOps", in "mapping":
+  //   "storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"],
 
   // Azure DevOps: kinds by work item type
   // Which kind a work item type is in sluis, by the type's name. A type that isn't named goes
   // by its category in Azure DevOps.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.azureDevOps.kinds": {},
+  // In "connections", under "azureDevOps", in "mapping":
+  //   "kinds": {},
 
   // Azure DevOps: Resolved counts as
   // Whether a work item in Azure DevOps' Resolved category is still in progress, or done.
   //   "in_progress": Resolved is still in progress, until it's closed.
   //   "done": Resolved is done.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.azureDevOps.resolvedStatus": "in_progress",
+  // In "connections", under "azureDevOps", in "mapping":
+  //   "resolvedStatus": "in_progress",
 
   // Azure DevOps: start date field
   // The field a work item's start date is read from.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.azureDevOps.startDateField": "Microsoft.VSTS.Scheduling.StartDate",
+  // In "connections", under "azureDevOps", in "mapping":
+  //   "startDateField": "Microsoft.VSTS.Scheduling.StartDate",
 
   // Azure DevOps: end date fields
   // The fields a work item's end date is read from. Each item uses the first one that's set.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.azureDevOps.endDateFields": [
-  //   "Microsoft.VSTS.Scheduling.TargetDate",
-  //   "Microsoft.VSTS.Scheduling.DueDate",
-  //   "Microsoft.VSTS.Scheduling.FinishDate"
-  // ],
+  // In "connections", under "azureDevOps", in "mapping":
+  //   "endDateFields": [
+  //     "Microsoft.VSTS.Scheduling.TargetDate",
+  //     "Microsoft.VSTS.Scheduling.DueDate",
+  //     "Microsoft.VSTS.Scheduling.FinishDate"
+  //   ],
 
   // Azure DevOps: time zone of dates
   // Where the people who pick dates are. Azure DevOps stores a picked day as its midnight
   // there, so a date is read as the day it is in this time zone.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.azureDevOps.timeZone": "Europe/Amsterdam",
+  // In "connections", under "azureDevOps", in "mapping":
+  //   "timeZone": "Europe/Amsterdam",
 
   // Azure DevOps: boards
   // The team boards that card places are read from, each by its project, team and backlog.
-  // "mapping.azureDevOps.boards": [],
+  // In "connections", under "azureDevOps", in "mapping":
+  //   "boards": [],
+
+  // ── Mapping › GitHub ───────────────────────────────────────────────────────────────────────
+
+  // GitHub: kinds by issue type
+  // Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by
+  // its own name (Bug, Feature, Epic, Story, Task), and is a task otherwise, as an issue
+  // without a type is.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "github", in "mapping":
+  //   "kinds": {},
+
+  // GitHub: what a Status means
+  // What a Project's Status option means in sluis, by the option's name: todo, in_progress or
+  // done. An option that isn't named goes by its name, and is to do when its name doesn't say.
+  // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
+  // In "connections", under "github", in "mapping":
+  //   "statuses": {},
 
   // ── Mapping › Jira ─────────────────────────────────────────────────────────────────────────
 
@@ -143,41 +274,48 @@
   // The Jira field an issue's story points are in. Its id differs per site.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
-  // "mapping.jira.storyPointsField": "customfield_10016",
+  // In "connections", under "jira", in "mapping":
+  //   "storyPointsField": "customfield_10016",
 
   // Jira: sprint field
   // The Jira field an issue's sprint is in. Its id differs per site.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
-  // "mapping.jira.sprintField": "customfield_10020",
+  // In "connections", under "jira", in "mapping":
+  //   "sprintField": "customfield_10020",
 
   // Jira: rank field
   // The Jira field that keeps an issue's place in the backlog.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.jira.rankField": "customfield_10019",
+  // In "connections", under "jira", in "mapping":
+  //   "rankField": "customfield_10019",
 
   // Jira: start date field
   // The custom field Jira's timeline calls Start date; its id differs per site. With null,
   // issues have a due date and no start.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
   // No default: it isn't set until you set it. For example:
-  // "mapping.jira.startDateField": "customfield_10015",
+  // In "connections", under "jira", in "mapping":
+  //   "startDateField": "customfield_10015",
 
   // Jira: kinds by issue type
   // Which kind an issue type is in sluis, by the type's name. A type that isn't named goes by
   // its level in Jira's hierarchy.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.jira.kinds": {},
+  // In "connections", under "jira", in "mapping":
+  //   "kinds": {},
 
   // Jira: priorities by name
   // Adds to the priority names sluis knows, or overrides them: 1 is Critical, 2 High, 3 Medium,
   // 4 Low.
   // Changed in this file, it isn't used until you've said yes to it in sluis, under Settings.
-  // "mapping.jira.priorities": {},
+  // In "connections", under "jira", in "mapping":
+  //   "priorities": {},
 
   // Jira: boards
   // The ids of the Jira boards that card places and sprints are read from.
-  // "mapping.jira.boards": [],
+  // In "connections", under "jira", in "mapping":
+  //   "boards": [],
 
   // ── AI › Chat model ────────────────────────────────────────────────────────────────────────
 
@@ -359,6 +497,98 @@
   // cluster removes it, also while sluis isn't running, and its files and secrets go with it.
   // "terminals.removeAfterHours": 24,
 
+  // ── Keyboard shortcuts ─────────────────────────────────────────────────────────────────────
+
+  // Graph
+  // The keyboard shortcut that opens the graph. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
+  // "shortcuts.graph": "mod+1",
+
+  // Board
+  // The keyboard shortcut that opens the board. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
+  // "shortcuts.board": "mod+2",
+
+  // List
+  // The keyboard shortcut that opens the list. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
+  // "shortcuts.list": "mod+3",
+
+  // Planning
+  // The keyboard shortcut that opens Planning. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
+  // "shortcuts.planning": "mod+4",
+
+  // Activity
+  // The keyboard shortcut that opens Activity. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
+  // "shortcuts.activity": "mod+5",
+
+  // Terminals
+  // The keyboard shortcut that opens Terminals. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
+  // "shortcuts.terminals": "mod+6",
+
+  // Memories
+  // The keyboard shortcut that opens Memories. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
+  // "shortcuts.memories": "mod+7",
+
+  // Settings
+  // The keyboard shortcut that opens Settings. Written as mod+1, where mod is ⌘ on a Mac and
+  // Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that both do.
+  // Empty for none.
+  // "shortcuts.settings": "mod+,",
+
+  // Search or run a command
+  // The keyboard shortcut that opens the command menu. Written as mod+1, where mod is ⌘ on a
+  // Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two that
+  // both do. Empty for none.
+  // "shortcuts.search": "mod+k or /",
+
+  // Find on the board or the list
+  // The keyboard shortcut that searches from the board or the list, where the window's own find
+  // sees only what's on screen. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere;
+  // ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.
+  // "shortcuts.find": "mod+f",
+
+  // Filter
+  // The keyboard shortcut that opens the Filter menu of the view that's open. Written as mod+1,
+  // where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or
+  // goes between two that both do. Empty for none.
+  // "shortcuts.filter": "f",
+
+  // Collapse or expand the details
+  // The keyboard shortcut that collapses and expands the selected item's details. Written as
+  // mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and
+  // or goes between two that both do. Empty for none.
+  // "shortcuts.details": "mod+b",
+
+  // Go back
+  // The keyboard shortcut that goes back to the page before. Written as mod+1, where mod is ⌘
+  // on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between two
+  // that both do. Empty for none.
+  // "shortcuts.back": "mod+[ or alt+left",
+
+  // Go forward
+  // The keyboard shortcut that goes forward again after going back. Written as mod+1, where mod
+  // is ⌘ on a Mac and Ctrl elsewhere; ctrl, alt and shift go in front too, and or goes between
+  // two that both do. Empty for none.
+  // "shortcuts.forward": "mod+] or alt+right",
+
+  // Save or send
+  // The keyboard shortcut that saves or sends what you're writing: a description, a comment, a
+  // new item or a bug report. Written as mod+1, where mod is ⌘ on a Mac and Ctrl elsewhere;
+  // ctrl, alt and shift go in front too, and or goes between two that both do. Empty for none.
+  // "shortcuts.send": "mod+enter",
+
   // ── Planning ───────────────────────────────────────────────────────────────────────────────
 
   // Count the critical path in
@@ -398,7 +628,7 @@
   // ── Background jobs › Sync changes ─────────────────────────────────────────────────────────
 
   // Sync changes
-  // Reads what changed in Jira and Azure DevOps since the last read, every few minutes.
+  // Reads what changed in Jira, Azure DevOps and GitHub since the last read, every few minutes.
   // "jobs.syncChanges.enabled": true,
 
   // Sync changes every

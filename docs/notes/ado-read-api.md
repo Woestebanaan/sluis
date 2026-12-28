@@ -62,12 +62,12 @@ Sources:
 
 - The categories we sync: `Microsoft.EpicCategory`, `FeatureCategory`, `RequirementCategory`,
   `TaskCategory`, `BugCategory`. Everything else (test cases, test plans, code reviews, feedback) is
-  left out, unless `mapping.yaml` names it under `kinds`. WIQL still returns those, so they're
+  left out, unless the mapping names it (the setting `mapping.azureDevOps.kinds`). WIQL still returns those, so they're
   counted as `ignored`, not as errors.
 - **A type can be in two categories.** Confirmed: Basic lists `Issue` under both Requirement and Bug. It
   counts as a story, whatever order the response is in. Basic has no Feature or Bug type.
 - **Asking for the states of a type that doesn't exist answers 200 with an empty list**, not 404.
-  Confirmed. `mapping.yaml`'s `kinds: { Bug: bug }` names such a type on Basic, so a type with no states
+  Confirmed. A mapping whose kinds have `{ Bug: bug }` names such a type on Basic, so a type with no states
   is left out. Otherwise it would show up in `/api/meta` as a type nothing can be set to.
 - State categories: `Proposed`, `InProgress`, `Resolved`, `Completed`, `Removed`. Basic only has the
   first two and `Completed`: To Do, Doing, Done.
@@ -132,7 +132,7 @@ they're skipped. So are the test-case link types. Any other work item link becom
 - A bug isn't on the Stories board unless the team chooses to manage bugs with requirements, so it has
   no column value and no placement. A User Story in `Removed` isn't on a board either.
 - A project that's renamed renames its default team too, from `MyFirstProject Team` to `sluis Team`. A
-  team name in `mapping.yaml` goes stale that way, and `sync:check` reports it.
+  team name in the mapping (`mapping.azureDevOps.boards`) goes stale that way, and `sync:check` reports it.
 
 ## A production organization, 2026-11-11
 
@@ -142,7 +142,7 @@ synced items, read in 25 seconds. Everything the sync needs worked. What was new
 - **Custom backlog levels outside every category.** The process has 20 types. Three of them, `Project`, `Risk`
   and `Impediment`, are portfolio levels ranked above Epic (Feature 3, Epic 4, Impediment 5, Risk 6, Project 7
   in `/{team}/_apis/work/backlogs`), but they're in none of the categories `workitemtypecategories` lists. A type's
-  category decides its kind, so they weren't synced until `kinds` in `mapping.yaml` named them as epics.
+  category decides its kind, so they weren't synced until the mapping's kinds (`mapping.azureDevOps.kinds`) named them as epics.
   Requirement and Feature categories held 10 and 4 custom types, which the categories picked up by themselves.
 - **States removed from the process.** 17 Epics were in states the Epic type no longer lists. Microsoft:
   "Work items in the hidden/removed state become invalid but retain their state value", and "You must update the
@@ -153,7 +153,7 @@ synced items, read in 25 seconds. Everything the sync needs worked. What was new
   (once there's a write token) has to change its state first, or Azure DevOps refuses the change.
 - **A team whose boards can't be read.** Listing one team's boards answers 500, `TF400497: The backlog iteration
   path that you specified is no longer valid`: its backlog iteration was deleted. Only that team fails, and only
-  `sync:check` lists every team's boards. It warns about such a team instead of failing, unless `mapping.yaml`
+  `sync:check` lists every team's boards. It warns about such a team instead of failing, unless the mapping
   reads one of its boards.
 - **Boards without iterations.** Several teams' Stories boards have 0 iterations, which the reader handles.
 
@@ -170,7 +170,7 @@ These are still only from the docs and the hand-written fixtures:
 
 `SYNC_DONE_DAYS` (90 by default) keeps old finished work out of the sync. WIQL has no state
 category, so the reader names the project's own finished states, those of the Completed and Removed
-categories (and Resolved when `mapping.yaml` counts it as done), from the types' states it already
+categories (and Resolved when the mapping counts it as done, `mapping.azureDevOps.resolvedStatus`), from the types' states it already
 reads: `AND ([System.State] NOT IN ('Done', 'Closed', …) OR [Microsoft.VSTS.Common.StateChangeDate] >= @Today - 90)`.
 That goes on full reads, polls and the per-type counts.
 

@@ -85,7 +85,7 @@ export interface EmbeddingRow {
 const proposed = (column: { name: string }) => sql.raw(`excluded."${column.name}"`);
 
 /** Stores new vectors, one statement for all of them. */
-export async function saveEmbeddings(db: Db, rows: readonly EmbeddingRow[], now: Date = new Date()): Promise<void> {
+export async function saveEmbeddings(db: Db, rows: readonly EmbeddingRow[], now: Date): Promise<void> {
   // One row an item and model: Postgres refuses to update a row twice in one statement.
   const unique = [...new Map(rows.map((row) => [`${row.itemId}\n${row.model}`, row])).values()];
   if (unique.length === 0) return;
@@ -139,22 +139,25 @@ export interface MeaningMatch {
 const openItem = sql`w.removed_at IS NULL AND w.status NOT IN ('done', 'removed')`;
 
 /**
- * The open items nearest to `itemId` by meaning: `perTool` from each tool, compared with every
- * vector, exactly (no index, so nothing is missed: about 240 ms at 20,000 open items on PGlite). Two lists,
- * so close neighbours in one tool can't crowd out a match in the other. Empty when the item has
- * no vector yet.
+ * The open items nearest to `itemId` by meaning: `perConnection` from each connection of each
+ * tool, compared with every vector, exactly (no index, so nothing is missed: about 240 ms at
+ * 20,000 open items on PGlite). A list for each, so close neighbours in one tool, or in one of a
+ * tool's two sites (PLAN.md M40), can't crowd out a match in another. Empty when the item has no
+ * vector yet.
  */
-export async function nearestByMeaning(db: Db, model: string, itemId: string, options: { perTool: number; minSimilarity: number }): Promise<MeaningMatch[]> {
-  const nearest = (source: string) => sql`
+export async function nearestByMeaning(db: Db, model: string, itemId: string, options: { perConnection: number; minSimilarity: number }): Promise<MeaningMatch[]> {
+  const places = await rowsOf<{ source: string; connection: string }>(db, sql`SELECT DISTINCT w.source, w.connection FROM work_items w WHERE ${openItem} ORDER BY w.source, w.connection`);
+  if (places.length === 0) return [];
+  const nearest = (place: { source: string; connection: string }) => sql`
     (SELECT e.item_id, 1 - (e.vector <=> q.vector) AS similarity
       FROM embeddings e JOIN work_items w ON w.id = e.item_id, q
-      WHERE e.model = ${model} AND e.item_id <> ${itemId} AND w.source = ${source} AND ${openItem}
-      ORDER BY e.vector <=> q.vector LIMIT ${options.perTool})`;
+      WHERE e.model = ${model} AND e.item_id <> ${itemId} AND w.source = ${place.source} AND w.connection = ${place.connection} AND ${openItem}
+      ORDER BY e.vector <=> q.vector LIMIT ${options.perConnection})`;
   const rows = await rowsOf<{ item_id: string; similarity: number }>(
     db,
     sql`
       WITH q AS (SELECT vector FROM embeddings WHERE item_id = ${itemId} AND model = ${model})
-      SELECT item_id, similarity FROM (${nearest("jira")} UNION ALL ${nearest("azure-devops")}) n
+      SELECT item_id, similarity FROM (${sql.join(places.map(nearest), sql` UNION ALL `)}) n
       WHERE similarity >= ${options.minSimilarity}
       ORDER BY similarity DESC`,
   );

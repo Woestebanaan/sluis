@@ -5,16 +5,17 @@
  * - the commands whose names or keywords have every word typed. With nothing typed, only where
  *   to go and what to make (`FRESH_GROUPS`): every other command is a few letters away;
  * - with words typed, filtering by them and asking the agent them (each menu shows these);
- * - items whose title, description or id match, from both tools.
+ * - items whose title, description or id match, from every tool.
  *
  * The items come from the api's search, which also matches descriptions, so only the
  * commands are filtered here.
  */
-import type { ViewItem } from "@planner/core";
+import { idConnectionsOf, type ShortcutId, type ViewItem } from "@planner/core";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import { api } from "./api";
 import { parseItemRef } from "./editing";
+import { useMeta } from "./queries";
 import { useDebounced } from "./use-debounced";
 
 /** How many items the search shows. More words narrow it down; the filtered list shows them all. */
@@ -30,6 +31,8 @@ export interface MenuCommand {
   run: () => void;
   /** Why it can't run now, shown beside it. */
   disabled?: string;
+  /** The shortcut that does the same (Settings, Keyboard shortcuts), shown beside it. */
+  shortcut?: ShortcutId;
   /** Beside it, such as "Open now". */
   note?: string;
 }
@@ -86,7 +89,8 @@ export interface CommandSearch {
 export function useCommandSearch(text: string, commands: readonly MenuCommand[]): CommandSearch {
   const search = useItemSearch(text);
   const words = text.trim();
-  const typedId = words ? parseItemRef(words) : null;
+  const { data: meta } = useMeta();
+  const typedId = words ? parseItemRef(words, idConnectionsOf(meta?.projects ?? [])) : null;
   const items = search.words.length >= 2 ? (search.data?.items ?? []).filter((item) => item.id !== typedId) : [];
   return {
     words,

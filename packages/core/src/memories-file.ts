@@ -23,11 +23,11 @@ import { z } from "zod";
 import { AGENT_NAMES, asSluisCameWithIt, ENTRY_AUTHORS, FIELD_AGENTS, FIELD_MEMORY_LIMITS, followsProblem, ownEntries, readsLikeToken, type AgentName, type StoredFieldMemory, type StoredMemoryEntry } from "./field-agents";
 import { KNOWLEDGE, KNOWLEDGE_LIMITS, type MemoryName, type StoredKnowledge } from "./knowledge";
 import type { StoredMemories } from "./memories";
+import { listWords } from "./words";
 
 export const MEMORIES_FILE = "memories.jsonc";
 
-const NEW_ITEM_LIST = AGENT_NAMES.filter((name) => FIELD_AGENTS[name].place === "newItem");
-const NEW_ITEM_NAMES = `${NEW_ITEM_LIST.slice(0, -1).join(", ")} and ${NEW_ITEM_LIST.at(-1)}`;
+const NEW_ITEM_NAMES = listWords(AGENT_NAMES.filter((name) => FIELD_AGENTS[name].place === "newItem"));
 export const MEMORIES_SCHEMA_FILE = "memories.schema.json";
 
 /** Where in the file's value something is: keys and positions from the top. */

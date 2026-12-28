@@ -16,13 +16,15 @@
  * setting (CLAUDE.md, hard rule 7), and a secret is said by its name.
  */
 import { z } from "zod";
+import { ANY_TOOL, SOURCE_LABELS } from "./board";
+import { daysUntil, RUNS_OUT_SOON_DAYS } from "./dates";
 import type { ClusterNetwork, TerminalProfile } from "./terminals";
-import type { JobKey, JobRun } from "./jobs";
+import { JOB_NAMES, type JobKey, type JobRun } from "./jobs";
 import type { SecretView } from "./secrets";
 import { kindAddressChecks, kindAddressLabel } from "./kind-addresses";
 import { checkSetting, sameValue, type VariableLayers } from "./settings-layers";
-import { partTitle, SETTING_SECTION_LABELS, settingIdNow, settingPart, SETTINGS, settingSection } from "./settings-list";
-import { isSettingId } from "./settings-values";
+import { connectionsNamedIn, settingIdNow, settingsOf, SETTINGS_TO_START } from "./connection-settings";
+import { partTitle, SETTING_SECTION_LABELS, settingPart, settingSection, type SettingList } from "./settings-list";
 import { SYSTEM_VARIABLES, variableReference } from "./variables";
 import type { Source } from "./schemas";
 
@@ -34,8 +36,6 @@ const sectionSchema = z.enum(AGENT_SETTINGS_SECTIONS as [AgentSettingsSection, .
 export const AGENT_SETTING_TEXT_MAX = 2_000;
 /** How many terminals the Terminals section says how they stand, newest first. */
 const AGENT_SETTINGS_TERMINALS = 10;
-/** A secret that runs out within this many days is said so in the overview. */
-const SOON_DAYS = 14;
 
 // ---------------------------------------------------------------------------
 // What the api gathers
@@ -136,23 +136,9 @@ export type AgentSettingsReading = z.infer<typeof agentSettingsReadingSchema>;
 // ---------------------------------------------------------------------------
 
 /** The section of a setting, also by an id it had before. */
-const sectionOf = (id: string | undefined): AgentSettingsSection | undefined => {
-  const now = id === undefined ? undefined : settingIdNow(id);
+const sectionOf = (id: string | undefined, list?: SettingList): AgentSettingsSection | undefined => {
+  const now = id === undefined ? undefined : settingIdNow(id, list);
   return now ? settingSection(now) : undefined;
-};
-
-const SOURCE_NAMES: Record<Source, string> = { jira: "Jira", "azure-devops": "Azure DevOps" };
-
-const JOB_NAMES: Record<JobKey, string> = {
-  poll: "Sync changes",
-  full: "Nightly full sync",
-  placements: "Board places",
-  reconcile: "Drafts check",
-  embeddings: "Duplicate search index",
-  scanItem: "Duplicate scans",
-  scanAll: "Scan every open item",
-  notify: "Notifications",
-  notifyDaily: "Daily check",
 };
 
 /** A value with each long text in it cut, so one config file doesn't fill the model's context. */
@@ -164,7 +150,6 @@ function cutLong(value: unknown): unknown {
 }
 
 const day = (moment: string | null | undefined): string | undefined => moment?.slice(0, 10);
-const daysUntil = (date: string, now: Date): number => Math.floor((Date.parse(`${date}T00:00:00Z`) - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / 86_400_000);
 
 /** The sections a secret is in: those of the settings that name it, and Terminals for a kind's. */
 const sectionsOfSecret = (secret: SecretView): Set<AgentSettingsSection> => new Set(secret.usedBy.flatMap((use) => sectionOf(use.id) ?? []));
@@ -173,7 +158,7 @@ function secretLine(secret: SecretView, now: Date): string {
   const users = secret.usedBy.map((use) => use.title).join(", ");
   const named = users ? ` Named by ${users}.` : " Named by no setting.";
   if (!secret.saved) return `The secret ${secret.name} isn't saved.${named} It's added in Settings, under Secrets.`;
-  const runsOut = secret.expiresAt ? (daysUntil(secret.expiresAt, now) < 0 ? `, ran out on ${secret.expiresAt}` : `, runs out on ${secret.expiresAt}`) : "";
+  const runsOut = secret.expiresAt ? ((daysUntil(secret.expiresAt, now) ?? 0) < 0 ? `, ran out on ${secret.expiresAt}` : `, runs out on ${secret.expiresAt}`) : "";
   return `The secret ${secret.name} (for ${secret.use === "write" ? "changing" : "reading"}) is saved, last on ${day(secret.savedAt) ?? "an unknown day"}${runsOut}.${named}${secret.problem ? ` ${secret.problem}` : ""}`;
 }
 
@@ -182,15 +167,15 @@ function secretWrong(secret: SecretView, now: Date): string | undefined {
   if (secret.usedBy.length === 0) return undefined;
   if (!secret.saved) return `The secret ${secret.name} isn't saved, and ${secret.usedBy.map((use) => use.title).join(", ")} names it.`;
   if (secret.problem) return secret.problem;
-  if (!secret.expiresAt) return undefined;
-  const left = daysUntil(secret.expiresAt, now);
+  const left = secret.expiresAt ? daysUntil(secret.expiresAt, now) : undefined;
+  if (left === undefined) return undefined;
   if (left < 0) return `The secret ${secret.name} ran out on ${secret.expiresAt}.`;
-  if (left <= SOON_DAYS) return `The secret ${secret.name} runs out on ${secret.expiresAt}.`;
+  if (left <= RUNS_OUT_SOON_DAYS) return `The secret ${secret.name} runs out on ${secret.expiresAt}.`;
   return undefined;
 }
 
 function syncLine(sync: AgentSettingsFacts["syncs"][number]): string {
-  const where = `${SOURCE_NAMES[sync.source]}, ${sync.project}`;
+  const where = `${SOURCE_LABELS[sync.source]}, ${sync.project}`;
   const last = [sync.lastPollAt ? `changes last read ${sync.lastPollAt}` : "changes never read", sync.lastFullAt ? `last read whole ${sync.lastFullAt}` : "never read whole"].join("; ");
   return sync.lastError ? `${where}: the last read failed: ${sync.lastError} (${last}).` : `${where}: ${last}, without a problem.`;
 }
@@ -265,7 +250,7 @@ function sectionFound(section: AgentSettingsSection, facts: AgentSettingsFacts):
   switch (section) {
     case "connections":
       return [
-        ...(facts.sampleData ? ["sluis runs on sample data: the connections aren't used, and nothing is read from Jira or Azure DevOps."] : []),
+        ...(facts.sampleData ? [`sluis runs on sample data: the connections aren't used, and nothing is read from ${ANY_TOOL}.`] : []),
         ...secrets,
         ...(facts.syncs.length > 0 ? facts.syncs.map(syncLine) : ["No project has been read yet."]),
       ];
@@ -290,21 +275,24 @@ function sectionFound(section: AgentSettingsSection, facts: AgentSettingsFacts):
 
 /** A section's settings, as the page shows them. */
 function sectionSettings(section: AgentSettingsSection, facts: AgentSettingsFacts): AgentSettingsSectionReading["settings"] {
-  return Object.entries(SETTINGS)
+  // The settings there are with the connections these values have.
+  const list = settingsOf(facts.values);
+  const titles = Object.fromEntries(connectionsNamedIn(facts.values).map((ref) => [ref.name, ref.title]));
+  return Object.entries(list)
     .filter(([id]) => settingSection(id) === section)
     .map(([id, setting]) => {
       const part = settingPart(id);
       // A line under an earlier id of it is its line too.
-      const problems = facts.problems.filter((problem) => problem.id !== undefined && settingIdNow(problem.id) === id).map((problem) => (problem.line ? `Line ${problem.line} of settings.jsonc: ${problem.message}` : problem.message));
+      const problems = facts.problems.filter((problem) => problem.id !== undefined && settingIdNow(problem.id, list) === id).map((problem) => (problem.line ? `Line ${problem.line} of settings.jsonc: ${problem.message}` : problem.message));
       const value = facts.values[id];
       return {
         id,
         title: setting.title,
-        ...(part ? { part: partTitle(section, part) } : {}),
+        ...(part ? { part: partTitle(section, part, titles) } : {}),
         ...(value === undefined ? {} : { value: cutLong(value) }),
         ...(facts.written && Object.hasOwn(facts.written, id) ? { written: cutLong(facts.written[id]) } : {}),
         from: facts.from[id] ?? "default",
-        ...(agentMayPropose(id) === undefined ? {} : { onlyThePerson: true as const }),
+        ...(agentMayPropose(id, list) === undefined ? {} : { onlyThePerson: true as const }),
         ...(Object.hasOwn(facts.held, id) ? { waitsForYes: cutLong(facts.held[id]) } : {}),
         ...(problems.length > 0 ? { problems } : {}),
       };
@@ -339,10 +327,11 @@ export function agentSettingsReading(facts: AgentSettingsFacts, section?: AgentS
   };
 }
 
-/** Where the settings page shows a setting: what `show_setting` opens, also by an id it had before. Undefined for an id sluis has no setting by. */
-export function settingPlace(id: string): { section: AgentSettingsSection; setting: string } | undefined {
-  const now = settingIdNow(id);
-  return now ? { section: settingSection(now), setting: now } : undefined;
+/** Where the settings page shows a setting: what `show_setting` opens, also by an id it had before. Undefined for an id sluis has no setting by, among the settings there are (those of a new sluis when none are given). */
+export function settingPlace(id: string, list?: SettingList): { section: AgentSettingsSection; setting: string } | undefined {
+  const now = settingIdNow(id, list);
+  const section = now === undefined ? undefined : settingSection(now);
+  return now !== undefined && section ? { section, setting: now } : undefined;
 }
 
 export const showSettingInputSchema = z.strictObject({
@@ -362,9 +351,9 @@ const AGENT_OWN_REACH: readonly string[] = ["ai.skills.enabled", "ai.memories.en
 export const SETTINGS_PROPOSALS_WAITING_MAX = 10;
 
 /** Why the agent can't propose a change to this setting, or nothing when it can. */
-export function agentMayPropose(id: string): string | undefined {
-  if (!isSettingId(id)) return `There's no setting ${id}. Use an id as read_settings gives it.`;
-  const setting = SETTINGS[id];
+export function agentMayPropose(id: string, list: SettingList = SETTINGS_TO_START): string | undefined {
+  const setting = Object.hasOwn(list, id) ? list[id] : undefined;
+  if (!setting) return `There's no setting ${id}. Use an id as read_settings gives it.`;
   if (setting.restricted) {
     return `${setting.title} (${id}) is one only the person changes, on the settings page: it decides where a token goes, what an Apply writes, what waits for their click, or where a terminal runs and with what. Say what to change, and open it with show_setting.`;
   }
@@ -416,10 +405,12 @@ export function checkSettingsProposal(
   const problems: string[] = [];
   const lines: SettingsProposalLine[] = [];
   const seen = new Set<string>();
+  // The settings there are now: a connection that isn't there can't be proposed into being, since adding one is mine to do.
+  const list = settingsOf(values);
   for (const change of changes) {
     // A setting named by an id it had before is that setting.
-    const id = settingIdNow(change.id.trim()) ?? change.id.trim();
-    const refused = agentMayPropose(id);
+    const id = settingIdNow(change.id.trim(), list) ?? change.id.trim();
+    const refused = agentMayPropose(id, list);
     if (refused) {
       problems.push(refused);
       continue;
@@ -446,7 +437,7 @@ export function checkSettingsProposal(
       problems.push(`${id}: give the value it should have, or reset: true.`);
       continue;
     }
-    const checked = checkSetting(SETTINGS, id, change.value, variables);
+    const checked = checkSetting(list, id, change.value, variables);
     if ("problem" in checked) {
       problems.push(checked.problem);
       continue;
@@ -469,9 +460,9 @@ export const settingsProposalResponseSchema = z.object({
 export type SettingsProposalResponse = z.infer<typeof settingsProposalResponseSchema>;
 
 /** A line in words, for the model and the card. */
-export const proposalLineWords = (line: SettingsProposalLine): { id: string; title: string; before: string; after: string } => ({
+export const proposalLineWords = (line: SettingsProposalLine, list: SettingList = SETTINGS_TO_START): { id: string; title: string; before: string; after: string } => ({
   id: line.id,
-  title: isSettingId(line.id) ? SETTINGS[line.id].title : line.id,
+  title: (Object.hasOwn(list, line.id) ? list[line.id]?.title : undefined) ?? line.id,
   before: settingValueWords(line.before),
   after: line.reset ? `${settingValueWords(line.after)} (its default)` : settingValueWords(line.after),
 });
@@ -504,6 +495,7 @@ export function settingsProposalView(
   kept: { id: string; reason: string; status: SettingsProposalStatus; createdAt: string; decidedAt?: string | undefined; lines: readonly SettingsProposalLine[] },
   values: Readonly<Record<string, unknown>>,
 ): SettingsProposal {
+  const list = settingsOf(values);
   return {
     id: kept.id,
     reason: kept.reason,
@@ -512,12 +504,12 @@ export function settingsProposalView(
     ...(kept.decidedAt ? { decidedAt: kept.decidedAt } : {}),
     lines: kept.lines.map((kept) => {
       // A line kept under an id its setting had before is that setting's, and is applied under its id of today.
-      const line = { ...kept, id: settingIdNow(kept.id) ?? kept.id };
+      const line = { ...kept, id: settingIdNow(kept.id, list) ?? kept.id };
       const now = values[line.id];
       return {
         ...line,
-        title: isSettingId(line.id) ? SETTINGS[line.id].title : line.id,
-        section: sectionOf(line.id) ?? "connections",
+        title: (Object.hasOwn(list, line.id) ? list[line.id]?.title : undefined) ?? line.id,
+        section: sectionOf(line.id, list) ?? "connections",
         ...(now === undefined ? {} : { now }),
         changed: !sameValue(now, line.before),
       };

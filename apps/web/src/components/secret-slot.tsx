@@ -18,7 +18,7 @@
  * A token saved for a tool that isn't connected does nothing yet, and the slot says so right
  * where it was saved, with what the tool still needs: its rows are above the token's.
  */
-import { connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, SOURCE_LABELS, useMismatch, type SettingId } from "@planner/core";
+import { connectionNameOf, connectionNeeds, listWords, SECRET_USE_WORDS, secretNameOf, secretReference, useMismatch, type SettingId } from "@planner/core";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -31,7 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { dayDate, errorMessage } from "@/lib/format";
-import { useSecrets, useSettings } from "@/lib/queries";
+import { useConnections, useSecrets, useSettings, useSettingsList } from "@/lib/queries";
 import { secretsToMind, soonWords } from "@/lib/secret-rows";
 import { controlOf, settingOfId, valuesOf } from "@/lib/setting-rows";
 
@@ -53,9 +53,10 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
   const view = useSecrets().data;
   const secrets = view?.secrets;
   const show = useShowSecrets();
-  const control = controlOf(id);
+  const list = useSettingsList();
+  const control = controlOf(id, list);
   const use = control.kind === "secret" ? control.use : "read";
-  const title = settingOfId(id).title;
+  const title = settingOfId(id, list).title;
   const thing = id.endsWith(".key") ? "key" : "token";
   const named = secretNameOf(pending ? pending.value : value) ?? "";
   const fitting = (secrets ?? []).filter((secret) => secret.saved && secret.use === use);
@@ -65,9 +66,9 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
   const wrong = !secrets || !named ? null : !saved ? "not saved yet" : otherUse ? `saved for ${SECRET_USE_WORDS[otherUse].label.toLowerCase()}` : null;
   const locked = view && !view.canSave[use] ? NO_KEY : undefined;
   const values = valuesOf(useSettings().data);
-  // The tool this is a token of, when it's a tool's, and what its connection still needs.
-  const tool = id.startsWith("connections.jira.") ? ({ needs: "jira", name: SOURCE_LABELS.jira } as const) : id.startsWith("connections.azureDevOps.") ? ({ needs: "azureDevOps", name: SOURCE_LABELS["azure-devops"] } as const) : undefined;
-  const needs = tool ? connectionNeeds(values)[tool.needs] : [];
+  // The connection this is a token of, when it's one's, and what that connection still needs.
+  const tool = useConnections().find((one) => one.name === connectionNameOf(id));
+  const needs = tool ? connectionNeeds(values, tool) : [];
   const missing = secrets !== undefined && secretsToMind(values, secrets, new Date()).some((one) => one.name === named && one.about === "missing");
 
   const inputId = useId();
@@ -210,7 +211,7 @@ export function SecretSlot({ id, value, pending, controlId, describedBy, invalid
       {wrong === "not saved yet" && !typing && <p className={cn("text-xs", missing ? "text-destructive" : "text-muted-foreground")}>Nothing is saved under {named} yet, so there's none to use.</p>}
       {tool && saved && !otherUse && needs.length > 0 && !typing && (
         <p className={cn("text-xs", KEY)}>
-          Saved, but not in use yet: {tool.name} isn't connected. It still needs {listWords(needs)}, above.
+          Saved, but not in use yet: {tool.title} isn't connected. It still needs {listWords(needs)}, above.
         </p>
       )}
       {otherUse && <p className="text-xs text-destructive">{useMismatch(named, otherUse, { title, use })}</p>}

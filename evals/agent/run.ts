@@ -39,35 +39,35 @@
  * lines over them (`given.settings`) and a project's failed sync (`given.syncError`); what
  * propose_settings proposed is kept as the api keeps it (`settingsProposals`): waiting. A case with
  * terminals has read_terminal too, which reads `given.screen` as if the person allowed it at once,
- * framed as the api frames a screen. Nothing reaches Jira or Azure DevOps, or a page: there are no writers here at
+ * framed as the api frames a screen. A case with a GitHub Project (`given.github`; M34) is asked on a
+ * second in-memory database, which has one beside the sample data (setup.ts), so the other cases'
+ * data and prompt stay as they were. Nothing reaches Jira, Azure DevOps or GitHub, or a page: there are no writers here at
  * all, only drafts in the in-memory database, and no browser.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { AGENT_TOKEN_HEADER, DEFAULT_SETTINGS, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, resolveSettings, SETTINGS, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion } from "@planner/core";
-import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSprintsAndTypes, saveSyncState, seedSampleData, settingsProposals, terminalProposals } from "@planner/db";
+import { errorText, effortSchema, SOURCE_SLOT, framedScreen, screenForAgent, settingPlace, TERMINAL_READ_LINES, earlierResultChars, FIELD_QUESTION_PROMPT, KNOWLEDGE, mcpResultText, QueryTextError, resultMaxChars, skillsPrompt, SKILLS_FOLDER, withSkillNote, fieldNameSchema, fieldSuggestionSchema, knowledgeTalkOf, memoryTalkOf, modelQuery, myIdsOf, queryOfAgent, readSettings, viewOpened, withFieldQuestionNote, withMemoryTalkNote, type FieldQuestion, queryProblem } from "@planner/core";
+import { agentNames, countView, listDrafts, listMemoryChangesToSee, listSkillChangesToSee, runQuery, saveDrafts, saveSyncState, settingsProposals, terminalProposals } from "@planner/db";
 import { memoriesInMemory, readFieldAgent, readKnowledge, saveFieldMemory, saveKnowledge } from "@planner/memories";
 import { openSkillsStore } from "@planner/skills";
-import { createTestDb } from "@planner/db/test-support";
-import { createInternalApi, loadSkillTool, mcpServerTools, proposeSettingsTool, proposeSkillTool, proposeTerminalTool, readSettingsTool, readTerminalTool, rememberTool, runFieldAgentTool, serverTools, showSettingDef, showViewDef, skillsGiven, suggestFieldTool } from "@planner/tools";
+import { loadSkillTool, mcpServerTools, proposeSettingsTool, proposeSkillTool, proposeTerminalTool, readSettingsTool, readTerminalTool, rememberTool, runFieldAgentTool, serverTools, showSettingDef, showViewDef, skillsGiven, suggestFieldTool } from "@planner/tools";
 import { chat, maxIterations, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
 import { sql } from "drizzle-orm";
 import { parse } from "yaml";
 import { z } from "zod";
-import { createInternalApp } from "../../apps/api/src/internal";
 import { MAX_ITERATIONS } from "../../apps/agent/src/app";
 import { askContext, contextSource } from "../../apps/agent/src/context";
 import { compactingResults } from "../../apps/agent/src/compaction";
 import { withEarlierResultsShortened } from "../../apps/agent/src/earlier-results";
 import { answerOnLastStep, roomOf, type Room } from "../../apps/agent/src/last-step";
 import { refusedInputInWords } from "../../apps/agent/src/refused-input";
-import { effortSchema } from "../../apps/agent/src/env";
 import { fieldAgentRunner } from "../../apps/agent/src/field-runs";
-import { chatModelOptions, keepServerToolSchemas, llamaAdapter } from "../../apps/agent/src/model";
+import { chatModelOptions, keepServerToolSchemas } from "../../apps/agent/src/model";
 import { systemPrompt } from "../../apps/agent/src/prompt";
 import { browserTools, scriptedBrowser } from "./browser";
+import { apiOn, chatModel, fromHere, onlyThese, sampleData } from "./setup";
 import { callMade, evalCaseSchema, isServerTool, scoreCase, skillsLoaded, type EvalCase, type Outcome, type Score, type ToolCallMade } from "./score";
 
 const { values } = parseArgs({
@@ -87,21 +87,14 @@ const { values } = parseArgs({
   },
 });
 
-const baseUrl = process.env.LLM_BASE_URL;
-const model = process.env.LLM_MODEL;
-if (!baseUrl || !model) {
-  console.error("Set LLM_BASE_URL and LLM_MODEL to the chat model, for example LLM_BASE_URL=http://127.0.0.1:8080/v1 for a llama-server on this machine, and LLM_API_KEY to its key if it asks for one.");
-  process.exit(1);
-}
+const { baseUrl, model, apiKey, adapter } = chatModel();
 const effort = effortSchema.parse(values.effort ?? process.env.LLM_REASONING_EFFORT ?? "low");
 /** The most model calls a question gets: the chat's own most, or another to measure. */
 const steps = values.steps ? z.coerce.number().int().min(1).max(40).parse(values.steps) : MAX_ITERATIONS;
 /** The model's context: what its server says, as the app asks it, or the one given to measure a smaller one. */
 const givenContext = values.context ? z.coerce.number().int().min(4_096).max(1_048_576).parse(values.context) : undefined;
-const context = givenContext ? () => Promise.resolve(givenContext) : contextSource(() => askContext({ baseUrl, model, apiKey: process.env.LLM_API_KEY || undefined }));
-const only = values.only ? new Set(values.only.split(",")) : undefined;
-// pnpm runs this in evals/agent; a path is meant from where the command was typed.
-const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
+const context = givenContext ? () => Promise.resolve(givenContext) : contextSource(() => askContext({ baseUrl, model, apiKey }));
+const only = onlyThese(values.only);
 const cases = z
   .array(evalCaseSchema)
   .parse(parse(readFileSync(fromHere(values.cases), "utf8")))
@@ -112,24 +105,10 @@ const cases = z
   // With the browser on for every case, one that isn't about a page needs none of its tools.
   .map((c) => (values.browser && !c.given?.browser ? { ...c, expect: { ...c.expect, noServerCalls: true } } : c));
 
-// The sample data, with the sprints the end-to-end tests also use.
-const { db, close } = await createTestDb();
-await seedSampleData(db);
-await saveSprintsAndTypes(db, {
-  types: [],
-  sprints: [
-    { id: "jira:37", source: "jira", name: "Sprint 37", state: "active" },
-    { id: "jira:38", source: "jira", name: "Sprint 38", state: "future" },
-    { id: "ado:Phoenix\\Sprint 12", source: "azure-devops", name: "Sprint 12", state: "active" },
-    { id: "ado:Phoenix\\Sprint 13", source: "azure-devops", name: "Sprint 13", state: "future" },
-  ],
-});
-
-const TOKEN = "eval-agent-token-not-a-secret";
 // The sample data is small, and some questions are about duplicates.
 /** The settings' file: the person asking, for "me" and "mine", is Sanne, as in the end-to-end tests, and duplicate detection is on. */
 const FILE = { "connections.jira.me": "sanne@example.com", "connections.azureDevOps.me": "sanne@example.com", "ai.duplicates.enabled": true };
-const settings = resolveSettings(SETTINGS, { file: FILE }).values;
+const settings = readSettings({ file: FILE }).values;
 /** With terminals on (a case's `given.terminals`): two kinds, on a cluster nobody reaches here. */
 const TERMINALS = {
   "terminals.clusters.contexts": [{ name: "sluis-minikube", server: "https://192.0.2.10:8443" }],
@@ -157,12 +136,8 @@ if (browserOn.length === 0) {
 }
 // The memories of a run, in memory: no file is made.
 const memories = memoriesInMemory();
-const internal = createInternalApp({
-  db,
-  token: TOKEN,
+const parts = {
   values: () => ({ ...caseValues, "ai.skills.enabled": !values["no-skills"], "ai.skills.on": skillsOn }),
-  // Every value as the case's file gives it, and nothing wrong in it (M33).
-  settingsState: () => ({ from: {}, held: {}, problems: [], withoutFile: DEFAULT_SETTINGS }),
   // A screen is read as if the person allowed it at once: framed as the api frames one (apps/api/src/terminals/reads.ts).
   terminalReads: {
     ask: async (request) => {
@@ -175,7 +150,6 @@ const internal = createInternalApp({
   },
   memories,
   skills,
-  log: () => {},
   // As apps/api/src/mcp-servers gives them: the tools that are on, and a call's answer cut and framed.
   mcp: {
     agentTools: () => Promise.resolve(browser ? browserOn : []),
@@ -185,21 +159,23 @@ const internal = createInternalApp({
     },
     release: () => {},
   },
-});
-const api = createInternalApi({
-  baseUrl: "http://internal",
-  token: TOKEN,
-  fetch: (input, init) => Promise.resolve(internal.request(String(input).replace("http://internal", ""), { ...init, headers: { ...(init?.headers as Record<string, string>), [AGENT_TOKEN_HEADER]: TOKEN } })),
-});
-const meta = await api.meta();
-const names = await agentNames(db, myIdsOf(settings));
-const adapter = llamaAdapter(baseUrl, model, { apiKey: process.env.LLM_API_KEY || undefined });
+} satisfies Parameters<typeof apiOn>[1];
+/** What a case is asked on: the sample data in a database of its own, the api's internal port on it, and what the app reads of it once. */
+async function dataFor(github: boolean) {
+  const { db, close } = await sampleData(github);
+  const api = apiOn(db, parts);
+  return { db, close, api, meta: await api.meta(), names: await agentNames(db, myIdsOf(settings)) };
+}
+// The sample data, with the sprints the end-to-end tests also use. A case with a GitHub Project (`given.github`; M34) is
+// asked on a second database that has one beside it, so every other case's data, and with it its prompt, is as it was.
+const plain = await dataFor(false);
+const withGithub = cases.some((c) => c.given?.github) ? await dataFor(true) : plain;
 
 let ids = 0;
 const clock = { now: () => new Date(), newId: (prefix: string) => `${prefix}_eval${(ids += 1)}` };
 
 /** What a field's agent asked at an item, as the page sends it with my answer: the item's name and title, and the field's memory as it is. */
-async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<EvalCase["given"]>["asked"]>): Promise<FieldQuestion> {
+async function fieldQuestionOf(api: (typeof plain)["api"], caseId: string, asked: NonNullable<NonNullable<EvalCase["given"]>["asked"]>): Promise<FieldQuestion> {
   const item = await api.item(asked.item);
   if ("error" in item) throw new Error(`Case ${caseId}: its question is asked at an item that isn't in the sample data. ${item.error}`);
   const agent = await readFieldAgent(memories, asked.field);
@@ -216,11 +192,12 @@ async function fieldQuestionOf(caseId: string, asked: NonNullable<NonNullable<Ev
 }
 
 async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: number }> {
+  const { db, api, meta, names } = given?.github ? withGithub : plain;
   await db.execute(sql.raw("TRUNCATE draft_batches, drafts CASCADE"));
   await db.execute(sql.raw("TRUNCATE memory_changes, skill_changes, terminal_proposals, settings_proposals"));
   await db.execute(sql.raw("UPDATE sync_state SET last_error = NULL"));
-  if (given?.syncError) await saveSyncState(db, given.syncError.source, given.syncError.project, { lastError: given.syncError.error, lastPollAt: new Date() });
-  caseValues = given?.terminals || given?.settings ? resolveSettings(SETTINGS, { file: { ...FILE, ...(given.terminals ? TERMINALS : {}), ...given.settings } }).values : settings;
+  if (given?.syncError) await saveSyncState(db, { source: given.syncError.source, connection: SOURCE_SLOT[given.syncError.source] }, given.syncError.project, { lastError: given.syncError.error, lastPollAt: new Date() });
+  caseValues = given?.terminals || given?.settings ? readSettings({ file: { ...FILE, ...(given.terminals ? TERMINALS : {}), ...given.settings } }).values : settings;
   screen = given?.screen;
   await memories.clear();
   await skills.clear();
@@ -258,7 +235,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
   const turn = { batchId: `bat_eval_${id}`, threadId: `eval-${id}`, summary: question };
   // In a conversation about a field's memory the question carries the app's note on what it holds, as the agent's chat route writes it.
   // In one a field's agent started with a question, the note on that question, and the question is my answer.
-  const fieldQuestion = given?.asked ? await fieldQuestionOf(id, given.asked) : null;
+  const fieldQuestion = given?.asked ? await fieldQuestionOf(api, id, given.asked) : null;
   const asked = fieldQuestion ? withFieldQuestionNote(question, fieldQuestion) : given?.about ? withMemoryTalkNote(question, given.about === KNOWLEDGE ? knowledgeTalkOf(await readKnowledge(memories), true) : memoryTalkOf(await readFieldAgent(memories, given.about))) : question;
   const suggestions: unknown[] = [];
   const views: unknown[] = [];
@@ -274,7 +251,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
       query = queryOfAgent(modelQuery(spec.query ?? {}), names);
     } catch (error) {
       if (!(error instanceof QueryTextError)) throw error;
-      return { error: `That where isn't right: ${error.message}` };
+      return { error: queryProblem(error) };
     }
     const found = (await runQuery(db, { ...query, limit: 10_000 }, { omitDescription: true })).items.map((item) => item.id).sort();
     views.push({ ...spec, found });
@@ -363,7 +340,7 @@ async function ask({ id, question, given }: EvalCase): Promise<Outcome & { ms: n
         if (chunk.type === "RUN_ERROR") error = String((chunk as { message?: unknown }).message ?? "run error");
       }
     } catch (thrown) {
-      error = thrown instanceof Error ? thrown.message : String(thrown);
+      error = errorText(thrown);
     }
     if (!last && error) throw new Error(`Case ${id}: its earlier question "${said}" failed: ${error}`);
     conversation = [...sent, { role: "assistant", content: answer.trim() }];
@@ -408,4 +385,5 @@ console.log(`Changes to a memory proposed: ${results.reduce((sum, r) => sum + (r
 const withSkills = results.filter((r) => cases.find((c) => c.id === r.id)?.given?.skills);
 if (withSkills.length > 0) console.log(`Cases with skills${values["no-skills"] ? ", asked without them" : ""}: passed ${withSkills.filter((r) => r.score.pass).length} of ${withSkills.length}; a skill loaded in ${withSkills.filter((r) => skillsLoaded(r.outcome.calls ?? []).length > 0).length}.`);
 if (values.out) writeFileSync(fromHere(values.out), JSON.stringify({ model, effort, passed, total: results.length, claims, results }, null, 2));
-await close();
+await plain.close();
+if (withGithub !== plain) await withGithub.close();

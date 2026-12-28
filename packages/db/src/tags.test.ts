@@ -38,8 +38,8 @@ describe("the tags in use", () => {
   });
 
   it("follows the items when rebuilt", async () => {
-    await db.update(workItems).set({ status: "removed" }).where(eq(workItems.id, "ado:1224"));
-    await db.update(workItems).set({ status: "done" }).where(eq(workItems.id, "ado:1220"));
+    await db.update(workItems).set({ status: "removed" }).where(eq(workItems.id, "ado:azureDevOps/1224"));
+    await db.update(workItems).set({ status: "done" }).where(eq(workItems.id, "ado:azureDevOps/1220"));
     expect(await rebuildTags(db)).toEqual({ tags: expect.any(Number) });
     const techDebt = (await readTags(db)).find((tag) => tag.name === "tech debt");
     expect(techDebt).toMatchObject({ items: 1, openItems: 0 });

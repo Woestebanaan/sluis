@@ -34,7 +34,6 @@ export function startAgent(options: {
     if (value !== undefined) env[name] = value;
   }
   Object.assign(env, {
-    AGENT_HOST: "127.0.0.1",
     AGENT_PORT: String(options.port),
     API_INTERNAL_URL: options.internalUrl,
     AGENT_INTERNAL_TOKEN: options.token,

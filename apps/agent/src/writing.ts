@@ -11,7 +11,8 @@
  * What's said to the model first is the field's memory (PLAN.md M30): its task, and after it
  * what it keeps in mind (core's fieldMemoryPrompt). The app reads it from the api before each
  * call (app.ts). With the memory as sluis comes with it, the request is what these two sent
- * before they had one, to the byte: test/fixtures/writing-requests.json holds them to it.
+ * before they had one, but for the tools the task's first sentence names (GitHub since
+ * 2026-12-23): test/fixtures/writing-requests.json holds them to it.
  *
  * While a field's memory says its agent may ask first, a sentence after the task says so, and
  * an answer that starts with "QUESTION:" comes back as that question in place of the text. What
@@ -22,10 +23,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { chat, type AnyTextAdapter, type ModelMessage } from "@tanstack/ai";
-import { otelMiddleware } from "@tanstack/ai/middlewares/otel";
 import { cleanDescription, cleanTitle, newDescriptionText, WRITTEN_QUESTION, writtenQuestion, type FieldAsked } from "@planner/core";
-import type { Meter, Tracer } from "@planner/telemetry";
 import { chatModelOptions } from "./model";
+import { modelCallSpans } from "./tracing";
 
 /** Long enough for a model that has to load first (about 12 s) and then think a little. */
 const TITLE_TIMEOUT_MS = 60_000;
@@ -46,9 +46,6 @@ export class WritingError extends Error {
 
 export interface WritingOptions {
   timeoutMs?: number;
-  /** A span for the model call, without the text sent or written (captureContent is off). */
-  tracer?: Tracer;
-  meter?: Meter;
   /** The field's memory says its agent may ask first: an answer that's a question is read as one. */
   mayAsk?: boolean;
   /** What it asked before and I answered under the field. */
@@ -86,7 +83,8 @@ async function write(adapter: AnyTextAdapter, prompt: string, text: string, time
       modelOptions: chatModelOptions("low"),
       stream: false,
       abortController,
-      ...(options.tracer ? { middleware: [otelMiddleware({ tracer: options.tracer, ...(options.meter ? { meter: options.meter } : {}), captureContent: false })] } : {}),
+      // A span for the model call, without the text sent or written.
+      middleware: [modelCallSpans()],
     });
     // The openai-compatible adapter says why it stopped in the run's metadata.
     const cut = chunks.some((chunk) => chunk.type === "RUN_FINISHED" && (chunk.finishReason === "length" || chunk.metadata?.tanstack?.finishReason === "length"));

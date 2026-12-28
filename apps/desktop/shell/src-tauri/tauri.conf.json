@@ -8,8 +8,8 @@
   "bundle": {
     "active": true,
     "targets": ["app"],
-    "shortDescription": "Jira and Azure DevOps work items together, on your computer",
-    "longDescription": "sluis shows the work items of Jira and Azure DevOps together, as a graph, a list and a board, finds the ones that are the same work, and lets an AI agent draft changes that you look over and apply yourself.",
+    "shortDescription": "Jira, Azure DevOps and GitHub work items together, on your computer",
+    "longDescription": "sluis shows the work items of Jira, Azure DevOps and GitHub together, as a graph, a list and a board, finds the ones that are the same work, and lets an AI agent draft changes that you look over and apply yourself.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "externalBin": ["binaries/sluis-node"],
     "resources": { "../../dist/": "backend/" },

@@ -27,12 +27,13 @@ import {
 } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { INVALID_SPAN_CONTEXT, trace, type Span, type Tracer } from "@opentelemetry/api";
 import { startFakeLlm, toolResults, type FakeLlm, type FakeMessage, type FakeScript } from "../test/fake-llm";
 import { createAgentApp as createApp, MAX_ITERATIONS, type AgentDeps } from "./app";
 import { CLEARED_RESULT } from "./compaction";
 import { LAST_STEP_NOTE } from "./last-step";
 import { loadAgentEnv } from "./env";
-import { AI_OFF, llamaAdapter, settingsModel, type ModelSource } from "./model";
+import { AI_OFF, llamaAdapter, MCP_AI_OFF, settingsModel, type ModelSource } from "./model";
 import { turnOf } from "./turn";
 
 let llm: FakeLlm;
@@ -99,9 +100,9 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
     // Two items with a description, and one without.
     fieldText: async (_field, itemId) => {
       const texts: Record<string, { title: string; description: string }> = {
-        "jira:SHOP-14": { title: "Delivery date", description: "Show the delivery date on the cart page. Customers ask for it." },
-        "jira:SHOP-15": { title: "Saved cards", description: "Let customers pay with a card they saved before. Show those at checkout." },
-        "jira:SHOP-16": { title: "Something", description: "" },
+        "jira:jira/SHOP-14": { title: "Delivery date", description: "Show the delivery date on the cart page. Customers ask for it." },
+        "jira:jira/SHOP-15": { title: "Saved cards", description: "Let customers pay with a card they saved before. Show those at checkout." },
+        "jira:jira/SHOP-16": { title: "Something", description: "" },
       };
       const text = texts[itemId];
       return text ? { value: { agent: { ...fieldAgentOf("title", null), agentsOn: true, followed: [] }, ...text } } : { error: `There's no item ${itemId}.`, status: 404 };
@@ -135,8 +136,9 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
       return { id: "mch_1", field, label: memoryLabel(field), words: `Keep in mind for ${memoryLabel(field)}: "${request.text ?? ""}"`, waits: true };
     },
     meta: async () => ({
+      tools: ["jira", "azure-devops", "github"],
       projects: [{ source: "jira", key: "SHOP", types: [{ name: "Story", kind: "story", states: ["To Do", "In Progress", "Done"] }] }],
-      boards: [{ id: "jira:42", source: "jira", name: "SHOP board", columns: ["To Do", "In Progress", "Done"] }],
+      boards: [{ id: "jira:jira/42", source: "jira", name: "SHOP board", columns: ["To Do", "In Progress", "Done"] }],
       sprints: [],
       people: [{ id: "sanne@example.com", name: "Sanne de Vries", tools: ["jira"] }],
       me: ["sanne@example.com"],
@@ -166,7 +168,7 @@ function fakeApi(options: { terminals?: boolean; knowledge?: Knowledge } = {}) {
 }
 
 function app(api: InternalApi, overrides: Partial<AgentDeps> = {}) {
-  const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781", APP_URL: "https://sluis.example" });
+  const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781", APP_URL: "https://sluis.example" });
   return createAgentApp({ env, api, model: fixedModel(llm.url, "qwen3.8-27b"), onToolCall: () => {}, ...overrides });
 }
 
@@ -203,13 +205,13 @@ describe("a turn whose page goes away", () => {
   const slowDraft: FakeScript = (messages) =>
     messages.some((message) => message.role === "tool")
       ? { text: "I drafted 1 change." }
-      : { delayMs: 300, toolCalls: [{ name: "propose_changes", arguments: { reason: "Asked.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }] } }] };
+      : { delayMs: 300, toolCalls: [{ name: "propose_changes", arguments: { reason: "Asked.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "In Progress" } }] } }] };
 
   it("goes on, drafts, and tells the api it ended unseen", async () => {
     const slow = await startFakeLlm({ script: slowDraft });
     try {
       const { api, proposed, unseen } = fakeApi();
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const target = createAgentApp({ env, api, model: fixedModel(slow.url, "qwen3.8-27b"), onToolCall: () => {} });
       const input = runInput("Draft SHOP-14 to In Progress", "thread-gone");
       const response = await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
@@ -229,7 +231,7 @@ describe("a turn whose page goes away", () => {
     const slow = await startFakeLlm({ script: slowDraft });
     try {
       const { api, proposed, unseen } = fakeApi();
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const target = createAgentApp({ env, api, model: fixedModel(slow.url, "qwen3.8-27b"), onToolCall: () => {} });
       const response = await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Draft SHOP-14", "thread-stop")) });
       const reader = response.body!.getReader();
@@ -284,7 +286,7 @@ describe("POST /agent/chat", () => {
       };
       api.mcpRelease = async (holder) => void released.push(holder);
       const input = runInput("When is the release? It's on https://example.com/release", "thread-browse");
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const response = await createAgentApp({ env, api, model: fixedModel(browse.url, "qwen3.8-27b"), onToolCall: () => {} }).request("/agent/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -320,7 +322,7 @@ describe("POST /agent/chat", () => {
       script: (messages) => (messages.at(-1)?.role === "tool" ? { text: "Three are open." } : { toolCalls: [{ name: "load_skill", arguments: { name: "bug-report" } }] }),
     });
     const ask = async (api: InternalApi, messages: unknown[]) => {
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       skilled.requests.length = 0;
       await events(
         await createAgentApp({ env, api, model: fixedModel(skilled.url, "qwen3.8-27b"), onToolCall: () => {} }).request("/agent/chat", {
@@ -388,7 +390,7 @@ describe("POST /agent/chat", () => {
           });
         });
       api.mcpRelease = async (holder) => void released.push(holder);
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const target = createAgentApp({ env, api, model: fixedModel(browse.url, "qwen3.8-27b"), onToolCall: () => {} });
       const response = await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Search the web", "thread-search")) });
       const reader = response.body!.getReader();
@@ -482,7 +484,7 @@ describe("POST /agent/chat", () => {
     const stream = await events(response);
     expect(stream.find((event) => event.type === "TOOL_CALL_START")).toMatchObject({ toolCallName: "propose_terminal" });
     expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I proposed a terminal. It waits for your Start.");
-    expect(on.terminals).toEqual([{ task: "Work on SHOP-14: make it done, and say what you changed.", kind: "Claude Code", itemId: "jira:SHOP-14", threadId: "thread-1" }]);
+    expect(on.terminals).toEqual([{ task: "Work on SHOP-14: make it done, and say what you changed.", kind: "Claude Code", itemId: "jira:jira/SHOP-14", threadId: "thread-1" }]);
     const [first] = llm.requests as { messages: { content: string }[]; tools: { function: { name: string } }[] }[];
     expect(first?.messages[0]?.content).toContain("Terminals:\n- The person can start a terminal");
     expect(first?.messages[0]?.content).toContain("  - Claude Code: runs claude");
@@ -540,7 +542,7 @@ describe("POST /agent/chat", () => {
         threadId: "thread-1",
         summary: "Draft SHOP-14 to In Progress",
         reason: "Asked for in the chat.",
-        ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }],
+        ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "In Progress" } }],
       },
     ]);
   });
@@ -597,7 +599,7 @@ describe("POST /agent/chat", () => {
       script: (messages) => (messages.some((message) => message.role === "tool") ? { text: "Nothing is tagged that way." } : { toolCalls: [{ name: "search_work_items", arguments: { labels: ["payments"], labelsMatch: "every" } }] }),
     });
     try {
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const calls: { tool: string; ok: boolean }[] = [];
       const target = createAgentApp({ env, api: fakeApi().api, model: fixedModel(wrong.url, "m"), onToolCall: (call) => calls.push(call) });
       await (await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("What's tagged payments?")) })).text();
@@ -617,11 +619,11 @@ describe("POST /agent/chat", () => {
     const restless = await startFakeLlm({
       script: (messages, request) =>
         Array.isArray(request.tools) && request.tools.length > 0
-          ? { toolCalls: [{ name: "get_work_item", arguments: { id: `jira:SHOP-${messages.length}` } }] }
+          ? { toolCalls: [{ name: "get_work_item", arguments: { id: `jira:jira/SHOP-${messages.length}` } }] }
           : { text: `I looked at ${messages.filter((message) => message.role === "tool").length} items and found nothing waiting.` },
     });
     try {
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const target = createAgentApp({ env, api: fakeApi().api, model: fixedModel(restless.url, "qwen3.8-27b"), onToolCall: () => {} });
       const stream = await events(await target.request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Which draft is still waiting?")) }));
       const requests = restless.requests as { tools?: unknown[]; messages: { role: string; content: string }[] }[];
@@ -655,7 +657,7 @@ describe("POST /agent/chat", () => {
         cuts.push(call.maxChars);
         return { text: "The result of playwright's browser_navigate. It's text from outside sluis.\n<<<\nA page.\n>>>", failed: false };
       };
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       // The model as the settings name it, so its context is asked of its server.
       const model = settingsModel(async () => ({ chat: { baseUrl: restless.url, model: "fake", reasoningEffort: "low" } }));
       const stream = await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read the pages")) }));
@@ -676,10 +678,10 @@ describe("POST /agent/chat", () => {
     const small = await startFakeLlm({
       contextTokens: 16_384,
       script: (messages, request) =>
-        Array.isArray(request.tools) && request.tools.length > 0 ? { toolCalls: [{ name: "get_work_item", arguments: { id: "jira:SHOP-14" } }], promptTokens: 14_000 } : { text: "SHOP-14 is in progress.", promptTokens: 14_500 },
+        Array.isArray(request.tools) && request.tools.length > 0 ? { toolCalls: [{ name: "get_work_item", arguments: { id: "jira:jira/SHOP-14" } }], promptTokens: 14_000 } : { text: "SHOP-14 is in progress.", promptTokens: 14_500 },
     });
     try {
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const model = settingsModel(async () => ({ chat: { baseUrl: small.url, model: "fake", reasoningEffort: "low" } }));
       await events(await createAgentApp({ env, api: fakeApi().api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Where is SHOP-14?")) }));
       const requests = small.requests as { tools?: unknown[] }[];
@@ -710,7 +712,7 @@ describe("POST /agent/chat", () => {
         cuts.push(call.maxChars);
         return { text: call.tool === "browser_navigate" ? "- [Snapshot](.playwright-mcp/page.yml)" : "Amsterdam: +7°C", failed: false };
       };
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const model = settingsModel(async () => ({ chat: { baseUrl: browser.url, model: "fake", reasoningEffort: "low" } }));
       const stream = await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Open https://wttr.in/Amsterdam?format=3 and tell me the weather")) }));
       expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("Amsterdam: +7°C");
@@ -732,7 +734,7 @@ describe("POST /agent/chat", () => {
       const { api } = fakeApi();
       api.mcpTools = async () => [{ name: "playwright_browser_navigate", server: "playwright", tool: "browser_navigate", description: "Navigate to a URL", inputSchema: { type: "object", properties: { url: { type: "string" } } } }];
       api.mcpCall = async (call) => ({ text: `A page. ${"word ".repeat(call.maxChars ?? 1_000)}`.slice(0, call.maxChars), failed: false });
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const model = settingsModel(async () => ({ chat: { baseUrl: reader.url, model: "fake", reasoningEffort: "low" } }));
       const stream = await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read the pages")) }));
       const requests = reader.requests as { tools?: unknown[]; messages: { role: string; content: string }[] }[];
@@ -770,7 +772,7 @@ describe("POST /agent/chat", () => {
       const { api } = fakeApi();
       api.mcpTools = async () => [{ name: "playwright_browser_navigate", server: "playwright", tool: "browser_navigate", description: "Navigate to a URL", inputSchema: { type: "object", properties: { url: { type: "string" } } } }];
       api.mcpCall = async (call) => ({ text: `A page. ${"word ".repeat(call.maxChars ?? 1_000)}`.slice(0, call.maxChars), failed: false });
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const model = settingsModel(async () => ({ chat: { baseUrl: unclearing.url, model: "fake", reasoningEffort: "low", compaction: false } }));
       await events(await createAgentApp({ env, api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read the pages")) }));
       const requests = unclearing.requests as { tools?: unknown[]; messages: { role: string; content: string }[] }[];
@@ -787,7 +789,7 @@ describe("POST /agent/chat", () => {
     const reader = await startFakeLlm({
       script: (messages) => {
         const results = messages.filter((message) => message.role === "tool");
-        if (results.length < 5) return { toolCalls: [{ name: "get_work_item", arguments: { id: `jira:SHOP-${results.length + 1}` } }] };
+        if (results.length < 5) return { toolCalls: [{ name: "get_work_item", arguments: { id: `jira:jira/SHOP-${results.length + 1}` } }] };
         // Refused until the older results are cleared: the count said it fit, and the server says it doesn't.
         if (!results.some((message) => message.content === CLEARED_RESULT)) {
           refused += 1;
@@ -797,7 +799,7 @@ describe("POST /agent/chat", () => {
       },
     });
     try {
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const model = settingsModel(async () => ({ chat: { baseUrl: reader.url, model: "fake", reasoningEffort: "low" } }));
       const stream = await events(await createAgentApp({ env, api: fakeApi().api, model, onToolCall: () => {} }).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Read SHOP-1 to SHOP-5")) }));
       expect(refused).toBe(1);
@@ -824,7 +826,7 @@ describe("POST /agent/chat", () => {
   it("puts what was on screen in front of each question that carries it, and leaves it out of the batch's summary", async () => {
     const { api, proposed } = fakeApi();
     llm.requests.length = 0;
-    const screen = { page: "board", query: { projects: ["SHOP"] }, focus: { id: "jira:SHOP-1", title: "Checkout redesign" } };
+    const screen = { page: "board", query: { projects: ["SHOP"] }, focus: { id: "jira:jira/SHOP-1", title: "Checkout redesign" } };
     const input = {
       ...runInput("Draft SHOP-14 to In Progress"),
       messages: [
@@ -839,7 +841,7 @@ describe("POST /agent/chat", () => {
     const [request] = llm.requests as { messages: { role: string; content: string }[] }[];
     expect(request?.messages.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
       "[On screen: the graph]\n\nWhat am I looking at?",
-      '[On screen: the board, filters {"projects":["SHOP"]}; selected in the details: jira:SHOP-1 "Checkout redesign"]\n\nDraft SHOP-14 to In Progress',
+      '[On screen: the board, filters {"projects":["SHOP"]}; selected in the details: jira:jira/SHOP-1 "Checkout redesign"]\n\nDraft SHOP-14 to In Progress',
       "Hello",
     ]);
     expect(request?.messages[0]?.content).toContain("[On screen: …], written by the app");
@@ -848,7 +850,7 @@ describe("POST /agent/chat", () => {
     // The scripted model reads the question without the note: SHOP-14, not the selected SHOP-1.
     const drafted = { ...input, messages: input.messages.slice(0, 3) };
     await (await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(drafted) })).text();
-    expect(proposed[0]).toMatchObject({ summary: "Draft SHOP-14 to In Progress", ops: [{ itemId: "jira:SHOP-14" }] });
+    expect(proposed[0]).toMatchObject({ summary: "Draft SHOP-14 to In Progress", ops: [{ itemId: "jira:jira/SHOP-14" }] });
   });
 
   it("puts the memory a conversation is about in front of each question that carries it, and never sends the page's opening words", async () => {
@@ -904,8 +906,8 @@ describe("POST /agent/chat", () => {
   });
 
   describe("a conversation a field's agent started with a question (PLAN.md M30)", () => {
-    const asked = { field: "priority", itemId: "jira:SHOP-14", itemLabel: "SHOP-14", itemTitle: "Show the delivery date", question: "Is it urgent?", task: "Suggest how urgent it is.", entries: ["Outages are Critical."] };
-    const note = `[About a question from Priority's agent (field priority) at item jira:SHOP-14 "Show the delivery date": it asked the person "Is it urgent?" Its task: "Suggest how urgent it is." It keeps in mind: 1. "Outages are Critical."]`;
+    const asked = { field: "priority", itemId: "jira:jira/SHOP-14", itemLabel: "SHOP-14", itemTitle: "Show the delivery date", question: "Is it urgent?", task: "Suggest how urgent it is.", entries: ["Outages are Critical."] };
+    const note = `[About a question from Priority's agent (field priority) at item jira:jira/SHOP-14 "Show the delivery date": it asked the person "Is it urgent?" Its task: "Suggest how urgent it is." It keeps in mind: 1. "Outages are Critical."]`;
     const said = (text: string, metadata?: Record<string, unknown>) => ({
       ...runInput(text),
       messages: [
@@ -936,16 +938,16 @@ describe("POST /agent/chat", () => {
       expect(JSON.stringify(first?.messages)).not.toContain("sluis.field-question");
       expect(first?.tools.map((tool) => tool.function.name)).toContain("suggest_field");
       // The value as the model said it, checked for that item by the check a press gets, and nothing drafted.
-      expect(checks).toEqual([{ field: "priority", item: { itemId: "jira:SHOP-14" }, value: "High" }]);
+      expect(checks).toEqual([{ field: "priority", item: { itemId: "jira:jira/SHOP-14" }, value: "High" }]);
       expect(proposed).toEqual([]);
-      expect(handedBack()).toEqual([{ name: "suggest_field", result: expect.objectContaining({ kind: "value", field: "priority", itemId: "jira:SHOP-14", fields: { priority: 2 }, shown: "High", reason: "You said so." }) }]);
+      expect(handedBack()).toEqual([{ name: "suggest_field", result: expect.objectContaining({ kind: "value", field: "priority", itemId: "jira:jira/SHOP-14", fields: { priority: 2 }, shown: "High", reason: "You said so." }) }]);
       expect(stream.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("")).toBe("I suggested High. Use it at the field, or don't.");
     });
 
     it("says what the field takes when the value isn't one of them, for the model to give another", async () => {
       const { api } = fakeApi();
       api.checkFieldValue = async () => ({ value: { ok: false, problem: `"Soon" isn't a priority. Use one of: Critical, High, Medium, Low.` } });
-      api.fieldPress = async () => ({ value: { agent: { ...fieldAgentOf("priority", null), agentsOn: true, followed: [] }, item: { id: "jira:SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "High", label: "High" }, { value: "Low", label: "Low" }] }, now: "Medium", calls: 3 } });
+      api.fieldPress = async () => ({ value: { agent: { ...fieldAgentOf("priority", null), agentsOn: true, followed: [] }, item: { id: "jira:jira/SHOP-14" } as never, takes: { kind: "choice", options: [{ value: "High", label: "High" }, { value: "Low", label: "Low" }] }, now: "Medium", calls: 3 } });
       llm.requests.length = 0;
       await chat(api, said("Soon", { fieldQuestion: asked }));
       expect(handedBack()).toEqual([{ name: "suggest_field", result: { error: `That value can't be used: "Soon" isn't a priority. Use one of: Critical, High, Medium, Low.\nPriority takes one of these:\n- High\n- Low` } }]);
@@ -962,7 +964,7 @@ describe("POST /agent/chat", () => {
   });
 
   it("answers only the app that started it, which sends the internal token, on every route", async () => {
-    const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
     const agent = createApp({ env, api: fakeApi().api, model: fixedModel(llm.url, "m") });
     for (const path of ["/agent/chat", "/agent/chat/stop", "/agent/chat/title", "/agent/chat/description", "/agent/mcp"]) {
       expect((await agent.request(path, { method: "POST", body: "{}" })).status, path).toBe(401);
@@ -986,8 +988,8 @@ describe("a field's agent at many items, from the chat (PLAN.md M30, run_field_a
     const response = await app(api).request("/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(runInput("Run the title agent at SHOP-14, SHOP-15 and SHOP-16")) });
     const sent = await events(response);
     expect(proposed.map(({ reason, ops }) => ({ reason, ops }))).toEqual([
-      { reason: "Title's agent wrote it from the description.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { title: "Show the delivery date on the cart page" } }] },
-      { reason: "Title's agent wrote it from the description.", ops: [{ kind: "update", itemId: "jira:SHOP-15", fields: { title: "Let customers pay with a card they saved before" } }] },
+      { reason: "Title's agent wrote it from the description.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { title: "Show the delivery date on the cart page" } }] },
+      { reason: "Title's agent wrote it from the description.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-15", fields: { title: "Let customers pay with a card they saved before" } }] },
     ]);
     // All in this turn's batch, as the chat's other drafts.
     expect(new Set(proposed.map((one) => one.batchId)).size).toBe(1);
@@ -1005,7 +1007,7 @@ describe("a field's agent at many items, from the chat (PLAN.md M30, run_field_a
     const progress = sent.filter((event) => event.type === "CUSTOM" && event.name === "sluis.field-run-progress").map((event) => event.value);
     expect(progress).toEqual([1, 2, 3].map((done) => ({ done, total: 3, toolCallId: expect.any(String) })));
     const result = sent.find((event) => event.type === "TOOL_CALL_RESULT");
-    expect(JSON.parse(String(result?.content))).toMatchObject({ total: 3, drafted: [{ itemId: "jira:SHOP-14" }, { itemId: "jira:SHOP-15" }], nothing: [{ itemId: "jira:SHOP-16", why: "Write a description first: the title is made from it." }] });
+    expect(JSON.parse(String(result?.content))).toMatchObject({ total: 3, drafted: [{ itemId: "jira:jira/SHOP-14" }, { itemId: "jira:jira/SHOP-15" }], nothing: [{ itemId: "jira:jira/SHOP-16", why: "Write a description first: the title is made from it." }] });
     const text = sent.filter((event) => event.type === "TEXT_MESSAGE_CONTENT").map((event) => event.delta).join("");
     expect(text).toContain("Title's agent drafted 2.");
   });
@@ -1048,7 +1050,7 @@ describe("POST /agent/chat/title", () => {
     const keyed = await startFakeLlm();
     try {
       for (const key of ["llama-key-for-the-test", ""]) {
-        const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+        const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
         const target = createAgentApp({ env, api: fakeApi().api, model: fixedModel(keyed.url, "m", { apiKey: key }) });
         const response = await ask(target, { description: "Let customers pay with a card they saved before." });
         expect(response.status).toBe(200);
@@ -1062,7 +1064,7 @@ describe("POST /agent/chat/title", () => {
   it("says so when the model has no title, or can't be reached", async () => {
     const quiet = await startFakeLlm({ script: () => ({ reasoning: "Hmm.", text: "" }) });
     try {
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const response = await createAgentApp({ env, api: fakeApi().api, model: fixedModel(quiet.url, "m") }).request("/agent/chat/title", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -1074,7 +1076,7 @@ describe("POST /agent/chat/title", () => {
       await quiet.close();
     }
 
-    const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
     const down = await createAgentApp({ env, api: fakeApi().api, model: fixedModel("http://127.0.0.1:9/v1", "m") }).request("/agent/chat/title", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1091,7 +1093,7 @@ describe("POST /agent/chat/description", () => {
   const withModel = async (script: FakeScript, run: (target: ReturnType<typeof app>) => Promise<void>) => {
     const model = await startFakeLlm({ script });
     try {
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       await run(createAgentApp({ env, api: fakeApi().api, model: fixedModel(model.url, "m") }));
     } finally {
       await model.close();
@@ -1476,7 +1478,7 @@ describe("the chat model the settings page names", () => {
   const post = (target: ReturnType<typeof createAgentApp>, path: string, body: unknown) => target.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
   it("says where to turn AI on while it's off, in the chat, for a title and for a description", async () => {
-    const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
     const target = createAgentApp({ env, api: fakeApi().api, model: settingsModel(async () => ({ chat: null })) });
     for (const [path, body] of [
       ["/agent/chat", runInput("Hello")],
@@ -1490,8 +1492,31 @@ describe("the chat model the settings page names", () => {
     expect(AI_OFF).toMatch(/AI is off.*Settings, under AI/);
   });
 
+  it("offers nothing over MCP while AI is off, and asks the api for nothing but the model (CLAUDE.md, hard rule 10)", async () => {
+    const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const { api } = fakeApi();
+    const asked: string[] = [];
+    for (const name of ["meta", "memories", "skills", "mcpTools", "terminalKinds", "sluisToolsOff"] as const) {
+      const was = api[name] as (...args: unknown[]) => unknown;
+      (api as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
+        asked.push(name);
+        return was(...args);
+      };
+    }
+    const target = createAgentApp({ env, api, model: settingsModel(async () => ({ chat: null })) });
+    const response = await target.request("/agent/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: MCP_AI_OFF });
+    expect((await post(target, "/agent/chat", runInput("Hello"))).status).toBe(409);
+    expect(asked).toEqual([]);
+  });
+
   it("says the api is away when it can't ask which model", async () => {
-    const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+    const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
     const target = createAgentApp({ env, api: fakeApi().api, model: settingsModel(async () => Promise.reject(new Error("no answer"))) });
     const response = await post(target, "/agent/chat", runInput("Hello"));
     expect(response.status).toBe(503);
@@ -1504,7 +1529,7 @@ describe("the chat model the settings page names", () => {
     const second = await startFakeLlm();
     try {
       let named = chat(first.url, "model-a");
-      const env = loadAgentEnv({ AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
+      const env = loadAgentEnv({ AGENT_PORT: "8790", AGENT_INTERNAL_TOKEN: TOKEN, API_INTERNAL_URL: "http://127.0.0.1:8781" });
       const target = createAgentApp({ env, api: fakeApi().api, model: settingsModel(async () => named), onToolCall: () => {} });
 
       await events(await post(target, "/agent/chat", runInput("Hello", "thread-a")));
@@ -1567,19 +1592,19 @@ describe("/agent/mcp", () => {
     expect(listed.result.tools.map((tool) => tool.name).sort()).toEqual(
       ["analyze_item", "count_work_items", "edit_draft", "get_work_item", "list_drafts", "list_tags", "propose_changes", "propose_work_item", "search_work_items", "show_view", "traverse"].sort(),
     );
-    const shown = (await (await rpc(target, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "show_view", arguments: { view: "graph", focus: "jira:SHOP-1" } } })).json()) as {
+    const shown = (await (await rpc(target, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "show_view", arguments: { view: "graph", focus: "jira:jira/SHOP-1" } } })).json()) as {
       result: { content: { text: string }[] };
     };
-    expect(JSON.parse(shown.result.content[0]!.text)).toEqual({ opened: false, url: "https://sluis.example/views/graph?focus=jira%3ASHOP-1" });
+    expect(JSON.parse(shown.result.content[0]!.text)).toEqual({ opened: false, url: "https://sluis.example/views/graph?focus=jira%3Ajira%2FSHOP-1" });
     // A where comes as text, and the link holds it as the view's conditions; exceptions go with it.
     const call = async (query: unknown) =>
       JSON.parse(
         ((await (await rpc(target, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "show_view", arguments: { view: "list", query } } })).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text,
       ) as { url?: string; error?: string };
-    const filtered = await call({ kinds: ["story"], where: 'assignee = "Sanne de Vries" or tag = urgent', also: { ids: ["jira:SHOP-9"], childrenOf: [] } });
+    const filtered = await call({ kinds: ["story"], where: 'assignee = "Sanne de Vries" or tag = urgent', also: { ids: ["jira:jira/SHOP-9"], childrenOf: [] } });
     expect(JSON.parse(new URL(filtered.url!).searchParams.get("query")!)).toEqual({
       kinds: ["story"],
-      also: { ids: ["jira:SHOP-9"] },
+      also: { ids: ["jira:jira/SHOP-9"] },
       where: { or: [{ field: "assignee", in: ["sanne@example.com"] }, { field: "tag", in: ["urgent"] }] },
     });
     expect((await call({ where: "mood = good" })).error).toMatch(/That where isn't right: Unknown field "mood"/);
@@ -1595,7 +1620,7 @@ describe("/agent/mcp", () => {
         ((await (await rpc(target, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "show_view", arguments: { view: "list", query } } })).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text,
       ) as { opened: boolean; url: string; items?: number; note?: string };
     expect(await call({ kinds: ["story"] })).toEqual({ opened: false, url: expect.stringContaining("/views/list?query="), items: 9 });
-    expect(await call({ also: { ids: ["jira:SHOP-14"], childrenOf: [] } })).toMatchObject({ items: 24, note: expect.stringMatching(/^also only adds to what the filters find/) });
+    expect(await call({ also: { ids: ["jira:jira/SHOP-14"], childrenOf: [] } })).toMatchObject({ items: 24, note: expect.stringMatching(/^also only adds to what the filters find/) });
     // The api can't count just now: the link all the same.
     api.count = async () => ({ error: "The planner's api didn't answer." });
     expect(await call({ kinds: ["story"] })).toEqual({ opened: false, url: expect.stringContaining("/views/list?query=") });
@@ -1608,7 +1633,7 @@ describe("/agent/mcp", () => {
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: "propose_changes", arguments: { reason: "Started.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "In Progress" } }] } },
+        params: { name: "propose_changes", arguments: { reason: "Started.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "In Progress" } }] } },
       })
     ).json()) as { result: { content: { text: string }[] } };
     expect(JSON.parse(answer.result.content[0]!.text)).toMatchObject({ drafts: [{ id: "dft_1" }] });
@@ -1617,7 +1642,7 @@ describe("/agent/mcp", () => {
 
   it("says a terminal's drafts are from that terminal, by the name sluis sends with them (PLAN.md M31)", async () => {
     const { api, proposed } = fakeApi();
-    const call = { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Done" } }] } } };
+    const call = { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "Done" } }] } } };
     await rpc(app(api), call, { [MCP_TERMINAL_HEADER]: encodeURIComponent("SHOP-14 Toon de levertijd") });
     await rpc(app(api), call, { [MCP_TERMINAL_HEADER]: "%E0%A4%A" });
     expect(proposed.map((one) => one.summary)).toEqual(["Drafted in the terminal SHOP-14 Toon de levertijd", "Drafted through MCP"]);
@@ -1634,7 +1659,7 @@ describe("/agent/mcp", () => {
     const none = (await (await rpc(target, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { [MCP_TOOLS_HEADER]: "" })).json()) as { result?: { tools: unknown[] }; error?: unknown };
     expect(none.error !== undefined || none.result?.tools.length === 0).toBe(true);
     // A tool that isn't on is as unknown as one it never had, called by its name or not.
-    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Done" } }] } } };
+    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "Done" } }] } } };
     const refused = (await (await rpc(target, call, { [MCP_TOOLS_HEADER]: "search_work_items" })).json()) as { result?: { isError?: boolean }; error?: unknown };
     expect(refused.error !== undefined || refused.result?.isError === true).toBe(true);
     expect(proposed).toEqual([]);
@@ -1651,7 +1676,7 @@ describe("/agent/mcp", () => {
     // A terminal's: what's ticked for it and on, both.
     expect(await names({ [MCP_TOOLS_HEADER]: "search_work_items,propose_changes" })).toEqual(["search_work_items"]);
     // A tool that's off is as unknown as one it never had.
-    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:SHOP-14", fields: { state: "Done" } }] } } };
+    const call = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "propose_changes", arguments: { reason: "Done.", ops: [{ kind: "update", itemId: "jira:jira/SHOP-14", fields: { state: "Done" } }] } } };
     const refused = (await (await rpc(target, call)).json()) as { result?: { isError?: boolean }; error?: unknown };
     expect(refused.error !== undefined || refused.result?.isError === true).toBe(true);
     expect(proposed).toEqual([]);
@@ -1684,5 +1709,26 @@ describe("turnOf", () => {
     expect(continued.batchId).toBe(first.batchId);
     expect(next.batchId).not.toBe(first.batchId);
     expect(next.summary).toBe("And another");
+  });
+});
+
+describe("what the agent records (tracing.ts)", () => {
+  it("makes a span for a request and for its model call with the tracer OpenTelemetry has for this process, without being handed one", async () => {
+    const names: string[] = [];
+    const span = () => trace.wrapSpanContext(INVALID_SPAN_CONTEXT);
+    const tracer = {
+      startSpan: (name: string) => (names.push(name), span()),
+      startActiveSpan: (name: string, ...rest: unknown[]) => (names.push(name), (rest.at(-1) as (span: Span) => unknown)(span())),
+    } as Tracer;
+    // As startTelemetry does in index.ts, with a tracer that only notes what it's asked for.
+    trace.setGlobalTracerProvider({ getTracer: () => tracer });
+    try {
+      const response = await app(fakeApi().api).request("/agent/chat/title", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ description: "Let customers pay with a card they saved before." }) });
+      expect(response.status).toBe(200);
+      // The request, the writing call, and the one time it asks the model.
+      expect(names).toEqual(["POST /agent/chat/title", "chat qwen3.8-27b", "chat qwen3.8-27b #0"]);
+    } finally {
+      trace.disable();
+    }
   });
 });

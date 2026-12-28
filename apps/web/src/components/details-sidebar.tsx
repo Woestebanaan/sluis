@@ -11,7 +11,7 @@
  * that answers Ctrl/⌘+B. Collapsed, its strip shows the item's type icon, id and title.
  * While nothing is selected it's hidden, strip and all, and the page has its room.
  */
-import { isTempId, type ItemDetail } from "@planner/core";
+import { displayIdOf, isTempId, type ItemDetail } from "@planner/core";
 import { CircleDashed, X } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ItemDetails, type DetailsTab, type PanelControls } from "@/components/item-details";
@@ -25,14 +25,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { DetailsControlsContext, DetailsSourceContext, useFocusId, useSelectItem, type DetailsControls, type DetailsSource } from "@/lib/details";
 import { useItem } from "@/lib/queries";
-import { shortId } from "@/lib/format";
 
 /** Wide enough for the item's fields in two columns and its activity. */
 const WIDTHS: SidebarWidths = { key: "planner.detailsWidth", usual: 448, min: 320, max: 960 };
 
 /** Wraps the layout: the sidebar's state, and what pages use to select items and add to the details. */
 export function DetailsProvider({ className, children }: { className?: string; children: ReactNode }) {
-  // Hidden while nothing is selected, since there's nothing to show: Ctrl/⌘+B can't bring it out then.
+  // Hidden while nothing is selected, since there's nothing to show: its shortcut can't bring it out then.
   const hasFocus = useFocusId() !== null;
   const [open, setOpen] = useState(true);
   const [source, setSource] = useState<DetailsSource | null>(null);
@@ -89,7 +88,7 @@ export function DetailsSidebar() {
       rail={
         focusId !== null && (
           <CollapsedRail
-            label={draft ? "Draft item" : shortId(focusId)}
+            label={draft ? "Draft item" : displayIdOf(focusId)}
             more={shown?.title}
             icon={shown ? <ItemTypeIcon item={shown} /> : draft && <CircleDashed className="size-4 shrink-0" />}
             // The whole title, as the strip may cut it off.
@@ -103,7 +102,7 @@ export function DetailsSidebar() {
       ) : (
         <>
           <SidebarHeader className="flex-row items-center gap-1.5 border-b px-3 py-2">
-            <CollapseButton className="-ml-1" />
+            <CollapseButton />
             <span className="text-sm font-medium">Details</span>
             {/* Where the item's own header has it, so an item that's slow or won't load can be let go of too. */}
             <Button type="button" variant="ghost" size="icon" className="ml-auto size-7" aria-label="Clear selection" title="Clear selection" onClick={() => select(null)}>

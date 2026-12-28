@@ -24,7 +24,8 @@ import { byDay, type ActivityEntry, type DraftRow } from "@/lib/activity";
 import { useChanges } from "@/lib/changes";
 import { dateTime, timeOfDay } from "@/lib/format";
 import { JOB_WORDS, VERSION_JOB_WORDS } from "@/lib/jobs";
-import { SOURCE_DOT } from "@/lib/tools";
+import { SOURCE_DOT } from "@/components/tool-style";
+import { useTellsToolsApart } from "@/lib/tools-in-use";
 import { cn } from "@/lib/utils";
 
 const DROPPED_LABELS: Record<string, string> = {
@@ -52,10 +53,12 @@ function Time({ at, when }: { at: string; when: When }) {
 
 /** On the activity page, the item an entry is about, as a link to its details. In the details there's none to show. */
 function Subject({ item, children }: { item: ActivityItem | undefined; children: ReactNode }) {
+  const tellsApart = useTellsToolsApart();
   if (!item) return children;
   return (
     <>
-      <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 self-start rounded-full", SOURCE_DOT[item.system])} />
+      {/* Whose the item is, while items of more than one tool are here (PLAN.md M40, part 2). */}
+      {tellsApart && <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 self-start rounded-full", SOURCE_DOT[item.system])} />}
       <FocusLink id={item.id} className="rounded-sm underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
         {children}
       </FocusLink>
@@ -105,7 +108,7 @@ const highlightClass = (highlighted: boolean) => highlighted && "rounded-md bg-a
  * with Apply and Discard, in an item's details and on the activity page alike. On the
  * activity page its line also opens the item.
  */
-function WaitingDraft({ draft, when = dateTime }: { draft: DraftRow & { item?: ActivityItem }; when?: When }) {
+function WaitingDraft({ draft }: { draft: DraftRow & { item?: ActivityItem } }) {
   const failed = draft.state === "failed";
   const anchor = `draft-${draft.id}`;
   const highlighted = useHighlighted(anchor);
@@ -119,7 +122,7 @@ function WaitingDraft({ draft, when = dateTime }: { draft: DraftRow & { item?: A
           {failed && <Badge variant="destructive">Failed</Badge>}
         </ItemTitle>
         <ItemDescription className="text-xs">
-          {draft.author === "agent" ? "Drafted by the agent" : "Drafted here"}, <Time at={draft.createdAt} when={when} />
+          {draft.author === "agent" ? "Drafted by the agent" : "Drafted here"}, <Time at={draft.createdAt} when={dateTime} />
         </ItemDescription>
         <Note>{why(draft)}</Note>
         <Note tone="destructive">{draft.error}</Note>

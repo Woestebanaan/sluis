@@ -25,7 +25,7 @@ export function requireSameOrigin(): MiddlewareHandler {
 
     const origin = c.req.header("origin");
     if (origin !== undefined) {
-      const host = c.req.header("x-forwarded-host") ?? c.req.header("host");
+      const host = c.req.header("host");
       let originHost: string | undefined;
       try {
         originHost = origin === "null" ? undefined : new URL(origin).host;

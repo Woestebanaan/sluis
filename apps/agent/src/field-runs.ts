@@ -13,14 +13,12 @@
  */
 import type { AnyTextAdapter } from "@tanstack/ai";
 import { FIELD_AGENTS, FIELD_AGENTS_OFF, descriptionImprovementRequestSchema, fieldAgentOff, fieldMemoryPrompt, isSuggestedField, pressedMemory, titleSuggestionRequestSchema, type FieldMemory, type FieldName, type SuggestedField } from "@planner/core";
-import type { Meter, Tracer } from "@planner/telemetry";
 import type { FieldAgentRunner, FieldRunAnswer, InternalApi } from "@planner/tools";
 import type { ContextSource } from "./context";
 import { FieldPressError, pressField } from "./field";
+import { API_AWAY } from "./model";
 import type { ToolCallRecord } from "./tracing";
 import { improveDescription, suggestTitle, WritingError } from "./writing";
-
-const API_AWAY = "The agent can't reach the planner's api right now. Try again in a minute.";
 
 export interface FieldRunnerDeps {
   api: InternalApi;
@@ -32,8 +30,6 @@ export interface FieldRunnerDeps {
   /** The day it is, as 2026-11-24, for a field that takes a day. */
   today: () => string;
   onToolCall?: (call: ToolCallRecord) => void;
-  tracer?: Tracer;
-  meter?: Meter;
 }
 
 /** What failed at one item, as the run counts it: away when the model or the api didn't answer in time. */
@@ -41,8 +37,6 @@ const failed = (error: string, away = false): FieldRunAnswer => ({ kind: "failed
 
 /** A field's agent for the chat's run, ready once its memory says it's there and on. */
 export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
-  const tracing = { ...(deps.tracer ? { tracer: deps.tracer } : {}), ...(deps.meter ? { meter: deps.meter } : {}) };
-
   return async (field) => {
     const { label } = FIELD_AGENTS[field];
     const agent = await deps.api.fieldAgent(field).catch(() => null);
@@ -63,7 +57,7 @@ export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
       // What the button's own route takes: a description that's missing or too long is said in its words.
       const request = (field === "title" ? titleSuggestionRequestSchema : descriptionImprovementRequestSchema).safeParse({ description });
       if (!request.success) return { kind: "nothing", why: request.error.issues[0]?.message ?? "Its description can't be used." };
-      const options = { ...tracing, mayAsk: memory.mayAsk, ...(signal ? { signal } : {}) };
+      const options = { mayAsk: memory.mayAsk, ...(signal ? { signal } : {}) };
       try {
         if (field === "title") {
           const written = await suggestTitle(deps.adapter, prompt, request.data.description, options);
@@ -94,7 +88,6 @@ export function fieldAgentRunner(deps: FieldRunnerDeps): FieldAgentRunner {
         today: deps.today(),
         ...(deps.context ? { context: deps.context } : {}),
         ...(deps.compaction === false ? { compaction: false } : {}),
-        ...tracing,
         ...(deps.onToolCall ? { onToolCall: deps.onToolCall } : {}),
         ...(signal ? { signal } : {}),
       });

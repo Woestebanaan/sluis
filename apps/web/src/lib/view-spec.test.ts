@@ -1,10 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch, lastView, nextShowMode, parseViewSearch, rememberedTools, rememberTools, rememberView, showsDrafts, toolsIn, toSearch } from "./view-spec";
+import { cleanQuery, draftsModeOf, draftsPatch, duplicatesModeOf, duplicatesPatch, nextShowMode, parseViewSearch, rememberedFilters, rememberedTools, rememberFilters, rememberTools, showsDrafts, toolsIn, toSearch } from "./view-spec";
 
 describe("parseViewSearch", () => {
   it("opens an old link that grouped the board by the tools' swimlanes without lanes", () => {
-    expect(parseViewSearch("board", { groupBy: "lane", focus: "ado:1" })).toEqual({ ok: true, spec: { view: "board", query: {}, focus: "ado:1" } });
+    expect(parseViewSearch("board", { groupBy: "lane", focus: "ado:azureDevOps/1" })).toEqual({ ok: true, spec: { view: "board", query: {}, focus: "ado:azureDevOps/1" } });
     expect(parseViewSearch("board", { groupBy: "assignee" })).toEqual({ ok: true, spec: { view: "board", query: {}, groupBy: "assignee" } });
+  });
+
+  it("opens a link from before ids said their connection at the items it meant (PLAN.md M40)", () => {
+    expect(parseViewSearch("list", { focus: "jira:SHOP-14", query: { parentId: "ado:1207", sprintIds: ["jira:37"], also: { ids: ["jira:SHOP-9"] } } })).toEqual({
+      ok: true,
+      spec: { view: "list", focus: "jira:jira/SHOP-14", query: { parentId: "ado:azureDevOps/1207", sprintIds: ["jira:jira/37"], also: { ids: ["jira:jira/SHOP-9"] } } },
+    });
+    expect(parseViewSearch("list", { focus: "new:dft_1" })).toEqual({ ok: true, spec: { view: "list", query: {}, focus: "new:dft_1" } });
   });
 
   it("opens a view with no search params", () => {
@@ -16,12 +24,12 @@ describe("parseViewSearch", () => {
   });
 
   it("reads what the agent's show_view tool will send", () => {
-    const spec = { view: "graph", query: { kinds: ["bug"] }, focus: "jira:SHOP-1" };
+    const spec = { view: "graph", query: { kinds: ["bug"] }, focus: "jira:jira/SHOP-1" };
     expect(parseViewSearch("graph", spec)).toEqual({ ok: true, spec });
   });
 
   it("opens an old link without the graph's Hide done, which the Status filter replaced", () => {
-    expect(parseViewSearch("graph", { hideDone: false, focus: "jira:SHOP-1" })).toEqual({ ok: true, spec: { view: "graph", query: {}, focus: "jira:SHOP-1" } });
+    expect(parseViewSearch("graph", { hideDone: false, focus: "jira:jira/SHOP-1" })).toEqual({ ok: true, spec: { view: "graph", query: {}, focus: "jira:jira/SHOP-1" } });
     expect(parseViewSearch("board", { groupBy: "lane" })).toEqual({ ok: true, spec: { view: "board", query: {} } });
     expect(parseViewSearch("board", { groupBy: "assignee" })).toEqual({ ok: true, spec: { view: "board", query: {}, groupBy: "assignee" } });
   });
@@ -46,8 +54,8 @@ describe("toSearch", () => {
   });
 
   it("keeps what a person chose, and goes back through parseViewSearch", () => {
-    const spec = { view: "graph" as const, query: { kinds: ["bug" as const] }, focus: "ado:1" };
-    expect(toSearch(spec)).toEqual({ query: { kinds: ["bug"] }, focus: "ado:1" });
+    const spec = { view: "graph" as const, query: { kinds: ["bug" as const] }, focus: "ado:azureDevOps/1" };
+    expect(toSearch(spec)).toEqual({ query: { kinds: ["bug"] }, focus: "ado:azureDevOps/1" });
     expect(parseViewSearch("graph", toSearch(spec))).toEqual({ ok: true, spec });
   });
 });
@@ -107,7 +115,7 @@ describe("what a view does with possible duplicates", () => {
   });
 });
 
-describe("the last view", () => {
+describe("what the views remember", () => {
   const store = new Map<string, string>();
 
   beforeEach(() => {
@@ -118,24 +126,33 @@ describe("the last view", () => {
     });
   });
 
-  it("defaults to the graph", () => {
-    expect(lastView()).toEqual({ type: "graph", search: {} });
+  it("opens a view without filters when none were left", () => {
+    expect(rememberedFilters()).toEqual({});
   });
 
-  it("comes back as it was left", () => {
-    rememberView("list", { query: { kinds: ["bug"] } });
-    expect(lastView()).toEqual({ type: "list", search: { query: { kinds: ["bug"] } } });
+  it("gives the filters back as they were left, without what's of the moment", () => {
+    rememberFilters({ kinds: ["bug"], sources: [], text: "login", limit: 50, includeDrafts: false, also: { ids: ["ado:azureDevOps/1"] } });
+    expect(rememberedFilters()).toEqual({ kinds: ["bug"], includeDrafts: false });
+    rememberFilters({});
+    expect(rememberedFilters()).toEqual({});
   });
 
-  it("falls back to the graph when what's stored can't be used", () => {
-    for (const stored of ["not json", '{"type":"gantt","search":{}}', '{"type":"list","search":{"merge":true}}']) {
+  it("still reads the filters of the whole view an older build kept", () => {
+    store.set("planner.lastView", '{"type":"list","search":{"query":{"kinds":["bug"],"text":"login"},"groupBy":"project","focus":"ado:azureDevOps/1"}}');
+    expect(rememberedFilters()).toEqual({ kinds: ["bug"] });
+    store.set("planner.lastView", '{"type":"graph","search":{}}');
+    expect(rememberedFilters()).toEqual({});
+  });
+
+  it("opens a view without filters when the ones kept can't be used", () => {
+    for (const stored of ["not json", "null", "[]", '{"type":"list"}', '{"search":{"query":{"kinds":["moon"]}}}', '{"search":{"query":{"merge":true}}}']) {
       store.set("planner.lastView", stored);
-      expect(lastView()).toEqual({ type: "graph", search: {} });
+      expect(rememberedFilters(), stored).toEqual({});
     }
   });
 
   it("keeps each view's own tools apart, without the filters and the selected item, and forgets the ones set back", () => {
-    rememberTools("board", { query: { kinds: ["bug"] }, focus: "ado:1", groupBy: "assignee", unstacked: true });
+    rememberTools("board", { query: { kinds: ["bug"] }, focus: "ado:azureDevOps/1", groupBy: "assignee", unstacked: true });
     rememberTools("list", { groupBy: "project", sort: [{ field: "title", dir: "asc" }] });
     expect(rememberedTools("board")).toEqual({ groupBy: "assignee", unstacked: true });
     expect(rememberedTools("list")).toEqual({ groupBy: "project", sort: [{ field: "title", dir: "asc" }] });
@@ -143,7 +160,7 @@ describe("the last view", () => {
     rememberTools("board", { query: { kinds: ["bug"] } });
     expect(rememberedTools("board")).toEqual({});
     expect(rememberedTools("list")).toMatchObject({ groupBy: "project" });
-    expect(toolsIn({ query: {}, focus: "ado:1" })).toEqual({});
+    expect(toolsIn({ query: {}, focus: "ado:azureDevOps/1" })).toEqual({});
   });
 
   it("opens a view without tools when the ones kept can't be used", () => {
@@ -162,9 +179,9 @@ describe("the last view", () => {
         throw new Error("blocked");
       },
     });
-    expect(() => rememberView("list", {})).not.toThrow();
+    expect(() => rememberFilters({})).not.toThrow();
     expect(() => rememberTools("list", {})).not.toThrow();
     expect(rememberedTools("list")).toEqual({});
-    expect(lastView()).toEqual({ type: "graph", search: {} });
+    expect(rememberedFilters()).toEqual({});
   });
 });

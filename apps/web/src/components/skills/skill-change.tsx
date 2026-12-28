@@ -13,12 +13,10 @@
 import { skillOpTitle, type SkillChange, type SkillsView } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BookMarked, Check, X } from "lucide-react";
-import { Problem } from "@/components/item-actions";
+import { Decided, ProposalBlock, ProposalButtons, ProposalCard, ProposalFrame } from "@/components/proposal-card";
 import { Button } from "@/components/ui/button";
-import { api, ApiError } from "@/lib/api";
-import { dateTime, errorMessage } from "@/lib/format";
+import { api } from "@/lib/api";
 import { queryKeys, useSkillChange, useSkills, useSwitchSkill } from "@/lib/queries";
-import { cn } from "@/lib/utils";
 
 const blocksOf = ({ op }: SkillChange): { label: string; text: string; gone?: boolean }[] => {
   if (op.op === "new") {
@@ -67,60 +65,54 @@ export function SkillChangeView({ change }: { change: SkillChange }) {
   const failed = save.error ?? drop.error ?? switching.error;
 
   return (
-    <section aria-label={title} className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
-      <h4 className="flex items-start gap-1.5 font-medium">
-        <BookMarked className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        {title}
-      </h4>
+    <ProposalFrame
+      label={title}
+      icon={BookMarked}
+      heading={title}
+      reason={change.reason}
+      failed={failed}
+      footer={
+        change.status === "waiting" ? (
+          <ProposalButtons says={isOn ? "The agent goes by it from the next question, once you save it." : "Nothing changes until you save it."}>
+            <Button type="button" size="sm" disabled={busy} onClick={() => save.mutate({ switchOn: false })}>
+              {save.isPending ? "Saving…" : "Save"}
+            </Button>
+            {!isOn && (
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => save.mutate({ switchOn: true })}>
+                Save and switch on
+              </Button>
+            )}
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => drop.mutate()}>
+              Don't save
+            </Button>
+          </ProposalButtons>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Decided icon={change.status === "saved" ? Check : X} at={change.decidedAt}>
+              {change.status === "dropped" ? "Not saved" : `${change.seen ? "Saved" : "Saved without asking: you switched asking off"}${usable ? (isOn ? ". The skill is on." : ". The skill is off.") : ""}`}
+            </Decided>
+            {change.status === "saved" && usable && !isOn && (
+              <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => switchSkill(change.name, true)}>
+                Switch it on
+              </Button>
+            )}
+          </div>
+        )
+      }
+    >
+      {/* Whole, however long, as the model will read it: long instructions scroll in their own box. */}
       {blocksOf(change).map((block) => (
-        <div key={block.label} className="flex flex-col gap-0.5">
-          <span className="text-[11px] font-medium text-muted-foreground">{block.label}</span>
-          {/* Whole, however long, as the model will read it: long instructions scroll in their own box. */}
-          <p className={cn("max-h-64 overflow-auto rounded-md bg-muted/60 px-2 py-1.5 whitespace-pre-wrap wrap-anywhere", block.gone && "text-muted-foreground line-through")}>{block.text}</p>
-        </div>
+        <ProposalBlock key={block.label} {...block} className="max-h-64" />
       ))}
-      {change.reason && <p className="text-xs text-muted-foreground">The agent's reason: {change.reason}</p>}
-      <Problem text={failed ? errorMessage(failed) : null} />
-      {change.status === "waiting" ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button type="button" size="sm" disabled={busy} onClick={() => save.mutate({ switchOn: false })}>
-            {save.isPending ? "Saving…" : "Save"}
-          </Button>
-          {!isOn && (
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => save.mutate({ switchOn: true })}>
-              Save and switch on
-            </Button>
-          )}
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => drop.mutate()}>
-            Don't save
-          </Button>
-          <span className="text-xs text-muted-foreground">{isOn ? "The agent goes by it from the next question, once you save it." : "Nothing changes until you save it."}</span>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <p role="status" className="flex items-center gap-1.5" title={change.decidedAt ? dateTime(change.decidedAt) : undefined}>
-            {change.status === "saved" ? <Check className="size-3.5" aria-hidden /> : <X className="size-3.5" aria-hidden />}
-            {change.status === "dropped" ? "Not saved" : `${change.seen ? "Saved" : "Saved without asking: you switched asking off"}${usable ? (isOn ? ". The skill is on." : ". The skill is off.") : ""}`}
-          </p>
-          {change.status === "saved" && usable && !isOn && (
-            <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => switchSkill(change.name, true)}>
-              Switch it on
-            </Button>
-          )}
-        </div>
-      )}
-    </section>
+    </ProposalFrame>
   );
 }
 
-/** A change in the conversation it was made in, read by its id: as it is now, which may be decided elsewhere. */
+/** A change in the conversation it was made in. */
 export function SkillChangeCard({ id }: { id: string }) {
-  const query = useSkillChange(id);
-  if (query.isPending) return null;
-  if (query.isError) {
-    // Reset took it, or another data folder is open: the conversation is older than what it wrote.
-    const gone = query.error instanceof ApiError && query.error.status === 404;
-    return <p className="text-xs text-muted-foreground">{gone ? "A skill was written here. What the agent proposed isn't kept anymore." : errorMessage(query.error, "Couldn't read the agent's skill.")}</p>;
-  }
-  return <SkillChangeView change={query.data} />;
+  return (
+    <ProposalCard query={useSkillChange(id)} gone="A skill was written here. What the agent proposed isn't kept anymore." unread="Couldn't read the agent's skill.">
+      {(change) => <SkillChangeView change={change} />}
+    </ProposalCard>
+  );
 }

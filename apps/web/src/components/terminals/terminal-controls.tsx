@@ -68,6 +68,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ChevronDown, KeyRound, Loader2, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { HINT_LINK } from "@/components/link-style";
 import { Code } from "@/components/code";
 import { draftKeys, SecretsLink, useDraftText, type SettingControlProps } from "@/components/setting-row";
 import { LimitSlider } from "@/components/terminals/limit-slider";
@@ -85,8 +86,6 @@ import { useSavedKey } from "@/lib/model-server";
 import { queryKeys, useSecrets, useSetting, useTerminalClusters, useVariables } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 import { titleBar } from "@/lib/title-bar";
-
-const linkClass = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 // ---------------------------------------------------------------------------
 // kubectl's file
@@ -167,7 +166,7 @@ function MakeReady({ row, namespace, yaml }: { row: ClusterRow; namespace: strin
             Run these on this computer. Then <span className="font-mono">{context}</span> shows in this list: switch that one on.
           </>
         )}{" "}
-        <button type="button" className={linkClass} aria-expanded={more} aria-label={`${more ? "Less" : "More"} about making ${row.name} ready`} onClick={() => setMore(!more)}>
+        <button type="button" className={HINT_LINK} aria-expanded={more} aria-label={`${more ? "Less" : "More"} about making ${row.name} ready`} onClick={() => setMore(!more)}>
           {more ? "Less" : "More"}
         </button>
       </p>
@@ -192,7 +191,7 @@ function LocalNetworkHint({ server }: { server: string }) {
   return (
     <p className="text-xs text-muted-foreground">
       macOS may keep sluis off the local network.{" "}
-      <button type="button" className={linkClass} onClick={() => void shellInvoke(window)?.("open_local_network_settings")}>
+      <button type="button" className={HINT_LINK} onClick={() => void shellInvoke(window)?.("open_local_network_settings")}>
         Open Local Network settings
       </button>
     </p>
@@ -212,7 +211,7 @@ function NetworkLine({ row, testing, error, onTest }: { row: ClusterRow; testing
   const network = row.network;
   const said = error ?? network?.said;
   const again = (
-    <button type="button" className={linkClass} aria-label={`Test the network of ${row.name}${network ? " again" : ""}`} onClick={onTest}>
+    <button type="button" className={HINT_LINK} aria-label={`Test the network of ${row.name}${network ? " again" : ""}`} onClick={onTest}>
       {network ? "Test again" : "Test it"}
     </button>
   );

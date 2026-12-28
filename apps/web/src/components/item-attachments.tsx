@@ -103,7 +103,7 @@ export function Attachments({ detail, drafts, draftItem }: { detail: ItemDetail;
   const [uploading, setUploading] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const tool = SOURCE_LABELS[item.source.system];
-  const writable = canWrite(meta, item.source.system);
+  const writable = canWrite(meta, item);
   const removed = item.status === "removed";
   const files = draftItem ? draftItemFiles(detail) : [];
   const waiting = draftItem ? [] : waitingFiles(detail);
@@ -120,7 +120,7 @@ export function Attachments({ detail, drafts, draftItem }: { detail: ItemDetail;
         continue;
       }
       if (file.size === 0) {
-        notice(`${file.name} is empty, and neither tool takes an empty file.`, "warning");
+        notice(`${file.name} is empty, and an empty file can't be attached.`, "warning");
         continue;
       }
       if (draftItem && room <= 0) {
@@ -255,7 +255,7 @@ export function Attachments({ detail, drafts, draftItem }: { detail: ItemDetail;
             {uploading ? `Adding ${uploading}…` : "Add files"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            {!canAdd ? NOT_WRITABLE(tool) : draftItem ? `Or drop them here. They go to ${tool} when you apply this draft.` : `Or drop them here. They go to ${tool} at once.`}
+            {!canAdd ? NOT_WRITABLE(meta, item) : draftItem ? `Or drop them here. They go to ${tool} when you apply this draft.` : `Or drop them here. They go to ${tool} at once.`}
           </p>
         </div>
       )}

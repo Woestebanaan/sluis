@@ -256,6 +256,66 @@ describe("the whole recording", () => {
   });
 });
 
+describe("scrubbing a project's own fields", () => {
+  const createScreen = {
+    fields: [
+      {
+        fieldId: "customfield_10050",
+        key: "customfield_10050",
+        name: "Team Acme Bank",
+        required: false,
+        schema: { type: "option", custom: "com.atlassian.jira.plugin.system.customfieldtypes:select", customId: 10050 },
+        operations: ["set"],
+        allowedValues: [{ self: "https://acme-corp.atlassian.net/rest/api/3/customFieldOption/10300", id: "10300", value: "Acme Bank" }, { id: "10301", value: "Globex" }],
+        defaultValue: { id: "10300", value: "Acme Bank" },
+        autoCompleteUrl: "https://acme-corp.atlassian.net/rest/api/3/customFieldOption/search",
+      },
+      { fieldId: "components", key: "components", name: "Components", schema: { type: "array", items: "component", system: "components" }, allowedValues: [{ id: "10100", name: "Acme portal" }] },
+    ],
+  };
+
+  it("keeps a Jira field's id, its shape and what may be done with it, and puts stand-ins for a custom field's name and every value offered", () => {
+    const out = createScrubber(options).scrub(createScreen);
+    expect(out.fields[0]).toEqual({
+      fieldId: "customfield_10050",
+      key: "customfield_10050",
+      name: "Field 1",
+      required: false,
+      schema: { type: "option", custom: "com.atlassian.jira.plugin.system.customfieldtypes:select", customId: 10050 },
+      operations: ["set"],
+      allowedValues: [{ id: "10300", value: "Option 1" }, { id: "10301", value: "Option 2" }],
+    });
+    // Jira's own field keeps its name; what it offers was named by people.
+    expect(out.fields[1]).toMatchObject({ name: "Components", allowedValues: [{ id: "10100", name: "Option 1" }] });
+  });
+
+  it("gives an organization's Azure DevOps field the same stand-in in every list, so they still join, and drops its help text", () => {
+    const scrubber = createScrubber(options);
+    const out = scrubber.scrub({
+      org: { value: [{ referenceName: "Custom.AcmeBankTeam", name: "Acme Bank team", type: "picklistString", readOnly: false, isIdentity: false, url: "https://dev.azure.com/contoso/_apis/wit/fields/Custom.AcmeBankTeam" }] },
+      type: {
+        value: [
+          { referenceName: "Custom.AcmeBankTeam", name: "Acme Bank team", alwaysRequired: true, helpText: "Ask Jan which team", allowedValues: ["Payments", "Cards"] },
+          { referenceName: "Microsoft.VSTS.Common.Severity", name: "Severity", alwaysRequired: false, allowedValues: ["1 - Critical"] },
+          { referenceName: "Custom.Reviewer", name: "Reviewer", alwaysRequired: false, allowedValues: [{ displayName: "Jan Jansen", uniqueName: "jan@contoso.com", id: "c3b1" }] },
+        ],
+      },
+    });
+    expect(out.org.value[0]).toEqual({ referenceName: "Custom.Field1", name: "Field 1", type: "picklistString", readOnly: false, isIdentity: false });
+    expect(out.type.value[0]).toEqual({ referenceName: "Custom.Field1", name: "Field 1", alwaysRequired: true, allowedValues: ["Option 1", "Option 2"] });
+    expect(out.type.value[1]).toMatchObject({ referenceName: "Microsoft.VSTS.Common.Severity", name: "Severity", allowedValues: ["Option 1"] });
+    expect(out.type.value[2]?.allowedValues).toEqual([{ displayName: "Person 1", uniqueName: "person1@example.com" }]);
+    expect(JSON.stringify(out)).not.toMatch(/Acme|Jan|Payments|contoso/);
+    expect(scrubber.findLeaks(JSON.stringify(out))).toEqual([]);
+  });
+
+  it("catches an organization's field name left behind", () => {
+    const scrubber = createScrubber(options);
+    scrubber.scrub({ value: [{ referenceName: "Custom.AcmeBankTeam", name: "x", usage: "workItem" }] });
+    expect(scrubber.findLeaks('{"x":"Custom.AcmeBankTeam"}')).toEqual(["a field's own name"]);
+  });
+});
+
 describe("the leak check", () => {
   const scrubber = createScrubber(options);
   scrubber.scrub({ assignee: { accountId: "x", displayName: "Jan Jansen" } });

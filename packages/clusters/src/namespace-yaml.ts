@@ -5,7 +5,7 @@
  * packages/core/src/terminals.ts), to copy and run: no file to save first. sluis never applies
  * it: whoever may make a namespace on the cluster does, once.
  *
- * sluis starts nothing in a namespace where its NetworkPolicy isn't found (`lookAtCluster` in
+ * sluis starts nothing in a namespace where its NetworkPolicy isn't found (`look` in
  * terminal.ts). Its Role is all sluis asks of a cluster: a change here is a change of what sluis
  * may do there. Plain ASCII and no line that is only EOF, so a here-document, PowerShell's
  * here-string and Windows PowerShell's pipe into kubectl all carry it as it is.

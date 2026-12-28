@@ -38,22 +38,20 @@ server (build b12970, `http://localhost:9931/v1`, models `unsloth/Qwen4-35B-A3B-
   description (`embeddingText` in `packages/core/src/candidates.ts`), with no instruction, since
   both sides of a pair are documents. `text_hash` is a sha256 of the model name and that text, so
   only new and changed items are embedded again.
-- **Server:** the chart runs llama.cpp's CPU image `ghcr.io/ggml-org/llama.cpp:server-v0.5.0` with
-  `--embedding --pooling last` (until 2026-11-09 also `--ubatch-size 8192 --ctx-size 8192`, as the
-  model card says; see "Memory" below), and the
-  `Q8_0` GGUF (639 MB) from a volume. A Job downloads it once, pinned to revision
-  `370f27d7550e0def9b39c1f16d3fbaa13aa67728`, and checks its sha256
-  (`06507c7b…c3e439`); the server itself has no egress.
-- **Candidates:** the 8 nearest items from the other tool and the 8 nearest from the same tool,
-  by cosine distance, at a similarity of at least `DUPLICATE_MIN_SIMILARITY` (0.75 by default).
-  That threshold is a starting point: it hasn't been measured on this model yet, because the
-  model couldn't run on the dev machine. Check it with `pnpm eval:duplicates -- --data live` once
-  `EMBED_BASE_URL` reaches the cluster's embeddings Service. (`pnpm eval:duplicates` still takes it from the shell; the app's embeddings address is now on the Settings page, PLAN.md milestone 24.)
+- **The model file:** the `Q8_0` GGUF is 639 MB; revision `370f27d7550e0def9b39c1f16d3fbaa13aa67728`,
+  sha256 `06507c7b…c3e439`.
+- **History, until M27:** the cluster ran its own embeddings server for this, llama.cpp's CPU image
+  `ghcr.io/ggml-org/llama.cpp:server-v0.5.0`, started with `--embedding --pooling last` and the flags under
+  "Memory" below, and a background
+  search took each open item's 8 nearest from each tool at a similarity of 0.75 or more. The server went
+  with the cluster, and the background search on 2026-11-14 for a scan of one item (`duplicate-scan.md`).
+  Since M24 the embeddings model is whatever server Settings, AI names.
 
 ## Memory, 2026-11-09
 
-Embedding about 3,000 sample items through a port-forward got `planner-embeddings` **OOMKilled**
-at its 2 GiB limit, again and again, also with 4 texts a request. It sat at about 1.6 GiB right
+Embedding about 3,000 sample items got the cluster's embeddings server (`planner-embeddings`, gone since
+M27) **OOMKilled** at its 2 GiB limit, again and again, also with 4 texts a request. What it showed about
+`llama-server` holds for any server I run for embeddings. It sat at about 1.6 GiB right
 after a restart. Two things ate the memory:
 
 - **The prompt cache in RAM.** llama.cpp's server keeps finished prompts in host memory for reuse,
@@ -64,7 +62,7 @@ after a restart. Two things ate the memory:
   reserves a cache and working buffers for 8,192 tokens at once, while our texts stop near 2,600
   characters (`embeddingText`: kind, title, parent's title and 2,000 characters of description).
 
-Now: `--parallel 1 --ctx-size 4096 --ubatch-size 512 --cache-ram 0`. One slot, because the worker
+What fixed it: `--parallel 1 --ctx-size 4096 --ubatch-size 512 --cache-ram 0`. One slot, because the worker
 sends one request at a time. A 4,096-token context holds the longest text in any language. The
 physical batch stays at llama.cpp's default: with last-token pooling the server may run one text
 through in several batches (`can_split` in its server), so it needn't fit one. That leaves about
@@ -72,13 +70,13 @@ the model (639 MB), a 4,096-token KV cache (28 layers × 8 KV heads × 128 × 2 
 and a small working buffer, whatever the load.
 
 The worker's `embeddings.update` holds little too: it reads 200 items at a time from the database
-(`readEmbeddingInputPage`, by id), and sends at most 16 texts and 16,000 characters a request
+(`readStaleEmbeddingInputs`, by id), and sends at most 16 texts and 16,000 characters a request
 (`EMBEDDING_LIMITS`, `textBatches`), saving each batch before the next. Before, it read every live
 item with its description at once.
 
 ## Incremental, 2026-11-09
 
-To scale to projects of a million items, every duplicate job works on what a sync changed, not on
+To scale to projects of a million items, the embeddings job works on what a sync changed, not on
 everything, and skips finished work (`status` done or removed):
 
 - **embeddings.update** finds what to embed with one query (`readStaleEmbeddingInputs`): open items
@@ -86,22 +84,12 @@ everything, and skips finished work (`status` done or removed):
   (`embeddings.item_revision`, `embeddings.parent_title`, migration 0007). A new revision with the same
   text (another state, say) only updates those two columns. Vectors of done and removed items are
   deleted, so they're nobody's neighbour.
-- **duplicates.candidates** searches only open items never searched, or changed or embedded again
-  since (`duplicate_scans`: the revision searched and when, against `embeddings.embedded_at`), 100 at
-  a time. For each, the 8 nearest from the other tool and 8 from its own through the HNSW index
-  (`neighborsOf`), plus the pairs the tool links as duplicates, with word matching's score for each
-  pair found. The rules get the facts of those items only (`readScanFacts`: the items, their
-  ancestors, relations and decisions). Undecided pairs with a done or removed item are dropped.
-  Without an embeddings model, word matching compares every open item at once, as before, but only
-  once something changed: that suits small setups only.
-- **duplicates.judge** reads only pairs never judged or found again since (`computed_at > judged_at`),
-  best first, and the parents and links of just those items (`readJudgeSides`).
 - The sync leaves out work finished more than `SYNC_DONE_DAYS` ago (see the Jira and Azure DevOps read
-  notes), and a full sync forgets such items, so they never reach these jobs.
+  notes), and a full sync forgets such items, so they never reach this job.
 
-On CPU (`embeddings.threads`, 8 since this change) the first fill embeds every open item once; later
-runs embed only what each sync changed.
-
+The first fill embeds every open item once; later runs embed only what each sync changed. The two jobs
+that searched and judged in the background by the same rule (`duplicates.candidates` and the judge with its
+daily budget) went on 2026-11-14.
 
 ## The judge's budget, 2026-11-10
 

@@ -1,0 +1,7 @@
+DROP INDEX "work_items_tree_idx";--> statement-breakpoint
+DROP INDEX "work_items_card_idx";--> statement-breakpoint
+DROP INDEX "work_items_loose_card_idx";--> statement-breakpoint
+ALTER TABLE "people" ADD COLUMN "github_login" text;--> statement-breakpoint
+CREATE INDEX "work_items_tree_idx" ON "work_items" USING btree ("tree_parent",(CASE "source" WHEN 'jira' THEN 0 WHEN 'azure-devops' THEN 1 WHEN 'github' THEN 2 END),("rank_key" COLLATE "C"),coalesce("priority", 5),("title" COLLATE "C"),("id" COLLATE "C"),"status","type") WHERE "work_items"."status" <> 'removed';--> statement-breakpoint
+CREATE INDEX "work_items_card_idx" ON "work_items" USING btree ("board_id","board_column",(CASE "source" WHEN 'jira' THEN 0 WHEN 'azure-devops' THEN 1 WHEN 'github' THEN 2 END),("rank_key" COLLATE "C"),coalesce("priority", 5),("title" COLLATE "C"),("id" COLLATE "C")) WHERE "work_items"."status" <> 'removed' AND "work_items"."board_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "work_items_loose_card_idx" ON "work_items" USING btree ("status",(CASE "source" WHEN 'jira' THEN 0 WHEN 'azure-devops' THEN 1 WHEN 'github' THEN 2 END),("rank_key" COLLATE "C"),coalesce("priority", 5),("title" COLLATE "C"),("id" COLLATE "C")) WHERE "work_items"."status" <> 'removed' AND "work_items"."board_id" IS NULL;

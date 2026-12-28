@@ -25,17 +25,19 @@
  * added under Settings › AI › MCP servers (M32), each with its tree of tools, off at every start until
  * I tick it, and kept when I choose another kind. sluis's own has none of the tools I switched off
  * there. A server I added that's ticked says how it reaches the program: started in the container
- * by sluis, or reached by sluis at its address.
+ * by sluis, or reached by sluis at its address. While AI is off there's no MCP row, and a start
+ * takes none (CLAUDE.md, hard rule 10).
  *
  * Opened from what the chat agent proposed, it starts from the proposal's kind and shows its
  * text, which goes in as the task's file before the item's. The rest is mine to choose here, as
  * for any start: the agent names no cluster, folder or secret.
  */
-import { COPIES_ASK_BYTES, secretsInFiles, type FolderLook, isThisMachine, kindAddressChecks, kindAddressLabel, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
+import { COPIES_ASK_BYTES, secretsInFiles, type FolderLook, isThisMachine, kindAddressChecks, kindAddressLabel, listWords, MCP_CONFIG_PATH, networkChoosable, networkDescription, networkEntriesOf, networkEntryProblem, networkNotHeldWords, NOTHING_LISTED_WARNING, reachesNothing, START_WORDS_MAX, terminalItemOf, type McpServerView, mcpServersOn, secretsOfTerminalForm, sizeText, terminalFormOf, TERMINAL_NETWORK_WORDS, TERMINAL_NETWORKS, type TerminalItem, type TerminalMcp, type TerminalNetworkKind, type TerminalProposal, type TerminalSecret, withMcpTools } from "@planner/core";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronsUpDown, FileText, Folder, Loader2, Settings, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { HINT_LINK } from "@/components/link-style";
 import { Code } from "@/components/code";
 import { ItemSearch, PICKER_BUTTON } from "@/components/parent-search";
 import { TypeIcon } from "@/components/tool-style";
@@ -48,7 +50,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { addedTree, McpTree, sluisTree } from "@/components/terminals/mcp-tree";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
-import { useMcpServers, useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
+import { useAiOn, useMcpServers, useSecrets, useSetting, useTerminalClusters, useTerminals } from "@/lib/queries";
 import { shellInvoke } from "@/lib/shell";
 
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
@@ -62,7 +64,6 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
   );
 }
 
-const settingsLink = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const amber = "text-xs text-amber-700 dark:text-amber-400";
 
 /** The task's file as the terminal would get it, to read before starting. */
@@ -142,7 +143,7 @@ function Folders({ picked, onChange, large, onLarge }: { picked: Picked[]; onCha
             <p className={amber}>
               {folder.withSignIns ? "Its .git/config goes in with " : "Its .git/config goes in without "}
               {signInWords(folder.signIns)}.{" "}
-              <button type="button" className={settingsLink} onClick={() => onChange(picked.map((one) => (one.path === folder.path ? { ...one, withSignIns: !one.withSignIns } : one)))}>
+              <button type="button" className={HINT_LINK} onClick={() => onChange(picked.map((one) => (one.path === folder.path ? { ...one, withSignIns: !one.withSignIns } : one)))}>
                 {folder.withSignIns ? "Leave them out" : "Copy them too"}
               </button>
             </p>
@@ -156,7 +157,7 @@ function Folders({ picked, onChange, large, onLarge }: { picked: Picked[]; onCha
             Choose a folder…
           </Button>
           {again.map((path) => (
-            <button key={path} type="button" title={path} className={settingsLink} onClick={() => look.mutate(path)}>
+            <button key={path} type="button" title={path} className={HINT_LINK} onClick={() => look.mutate(path)}>
               {path.split(/[\\/]/).filter(Boolean).at(-1) ?? path}
             </button>
           ))}
@@ -196,7 +197,7 @@ function Folders({ picked, onChange, large, onLarge }: { picked: Picked[]; onCha
       {total > COPIES_ASK_BYTES && (
         <p className={amber}>
           {large ? `${sizeText(total)} goes in, which can take a while. ` : `${sizeText(total)} is a lot to copy: it can take a while, and it takes that much of the cluster's disk. `}
-          <button type="button" className={settingsLink} onClick={() => onLarge(!large)}>
+          <button type="button" className={HINT_LINK} onClick={() => onLarge(!large)}>
             {large ? "Don't copy it" : "Copy it anyway"}
           </button>
         </p>
@@ -235,7 +236,7 @@ function AddedServerWords({ server }: { server: McpServerView }) {
   const form = terminalFormOf(server.line);
   const named = secretsOfTerminalForm(form);
   /** "Its secret a goes", "Its secrets a and b go": the verb as many as the names. */
-  const secretsText = (one: string, many: string) => (named.length === 1 ? ` Its secret ${named[0]} ${one}` : ` Its secrets ${named.slice(0, -1).join(", ")} and ${named.at(-1)} ${many}`);
+  const secretsText = (one: string, many: string) => (named.length === 1 ? ` Its secret ${named[0]} ${one}` : ` Its secrets ${listWords(named)} ${many}`);
   if (form.how === "command")
     return (
       <p className="text-xs text-muted-foreground">
@@ -331,7 +332,9 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
   // sluis's own without the tools I switched off in Settings, even ticked before I did.
   const sluisOff = useSetting("ai.mcp.sluisToolsOff").value;
   const sluisServer = useMemo(() => sluisTree(sluisOff), [sluisOff]);
-  const picked = mcp ?? {};
+  // While AI is off a terminal gets no MCP server, and there's no row to tick one (CLAUDE.md, hard rule 10).
+  const ai = useAiOn();
+  const picked = ai ? (mcp ?? {}) : {};
   const chosen = picked.sluis ? withMcpTools(picked, "sluis", picked.sluis.filter((tool) => !sluisOff.includes(tool))) : picked;
   const servers = mcpServersOn(chosen);
   /** What can leave a container on the internet, said in one line: each part is many, so the line says "are". */
@@ -452,7 +455,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
             ) : (
               <p className="pt-2 text-sm text-muted-foreground">
                 No pod yet. Add one in{" "}
-                <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+                <Link to="/settings" search={{ section: "terminals" }} className={HINT_LINK}>
                   Settings, under Terminals
                 </Link>
                 .
@@ -479,7 +482,7 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
             ) : (
               <p className="pt-2 text-sm text-muted-foreground">
                 No cluster is switched on. Switch one on in{" "}
-                <Link to="/settings" search={{ section: "terminals" }} className={settingsLink}>
+                <Link to="/settings" search={{ section: "terminals" }} className={HINT_LINK}>
                   Settings, under Terminals
                 </Link>
                 .
@@ -600,10 +603,10 @@ export function NewTerminalDialog({ open, onOpenChange, item: openedOn, itemPend
                   {kindAddressLabel(check)}, from {check.from.join(" and ")}: {check.words}
                 </p>
               ))}
-              {network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {inReach.length > 1 ? `${inReach.slice(0, -1).join(", ")} and ${inReach.at(-1)}` : inReach[0]} are in reach of the internet.</p>}
+              {network === "internet" && inReach.length > 0 && <p className={amber}>What&apos;s in the container can leave it: {listWords(inReach)} are in reach of the internet.</p>}
             </Row>
           )}
-          {kind && (
+          {kind && ai && (
             <Row label="MCP">
               <div className="pt-1">
                 {sluisServer.groups.length > 0 ? (

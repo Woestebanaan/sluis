@@ -3,21 +3,29 @@
  * what the AI judge reads about them and what it answers, and how well its verdicts
  * have held up against my decisions. Everything here is pure; the worker does the I/O.
  *
- * Duplicates are looked for between the two tools, within one tool across projects, and
- * within one project.
+ * Duplicates are looked for between the tools, between two connections of one tool (PLAN.md
+ * M40: two sites, where one piece of work is as easily tracked twice as in two tools), within
+ * one tool across projects, and within one project.
  */
 import { z } from "zod";
-import { SOURCE_LABELS } from "./board";
+import { ANY_TOOL, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { pairKey } from "./duplicates";
+import { acrossConnections } from "./ids";
 import type { Kind, Relation, WorkItem } from "./schemas";
 
-export type PairScope = "between-tools" | "same-tool" | "same-project";
+export const PAIR_SCOPES = ["between-tools", "between-connections", "same-tool", "same-project"] as const;
+export type PairScope = (typeof PAIR_SCOPES)[number];
 
-export const pairScope = (a: WorkItem, b: WorkItem): PairScope =>
-  a.source.system !== b.source.system ? "between-tools" : a.source.project !== b.source.project ? "same-tool" : "same-project";
+/** Where a pair's two items are to each other: the widest that holds. A GitHub issue is no connection's, so two of them are never "between connections". */
+export function pairScope(a: WorkItem, b: WorkItem): PairScope {
+  if (a.source.system !== b.source.system) return "between-tools";
+  if (acrossConnections(a.id, b.id)) return "between-connections";
+  return a.source.project !== b.source.project ? "same-tool" : "same-project";
+}
 
 export const SCOPE_LABELS: Record<PairScope, string> = {
   "between-tools": "Between the tools",
+  "between-connections": "Between two connections",
   "same-tool": "Within one tool",
   "same-project": "Within one project",
 };
@@ -121,7 +129,7 @@ export function selectCandidates(found: ReadonlyMap<string, FoundPair>, facts: P
     const first = firstId ? facts.items.get(firstId) : undefined;
     const second = secondId ? facts.items.get(secondId) : undefined;
     if (!first || !second) continue;
-    const [a, b] = first.source.system === "azure-devops" && second.source.system === "jira" ? [second, first] : [first, second];
+    const [a, b] = SOURCE_ORDER[first.source.system] > SOURCE_ORDER[second.source.system] ? [second, first] : [first, second];
     const verdict = judgePair(a, b, facts, links);
     if (verdict.kind === "never") continue;
     candidates.push({
@@ -170,8 +178,8 @@ export function fitEmbedding(vector: readonly number[], width: number): number[]
  * the same work, and the judge looks at the best few in one call.
  */
 export const SCAN = {
-  /** Nearest items by meaning, from each tool. */
-  perTool: 15,
+  /** Nearest items by meaning, from each connection of each tool. */
+  perConnection: 15,
   /** Best word matches, from each of the two word searches. */
   words: 30,
   /** How many the judge looks at, in one call. */
@@ -262,7 +270,7 @@ function sideText(label: string, side: JudgeSide, limit: number): string {
  * GPU it was measured on, so the answer is kept short: a verdict and confidence for every candidate, and a
  * reason only for duplicates and overlaps (docs/notes/duplicate-scan.md).
  */
-export const JUDGE_INSTRUCTIONS = `You compare one work item from Jira or Azure DevOps with candidates and decide, for each candidate, whether it describes the same work as the item. Teams sometimes track one piece of work twice: in both tools, in two projects, or twice in one project.
+export const JUDGE_INSTRUCTIONS = `You compare one work item from ${ANY_TOOL} with candidates and decide, for each candidate, whether it describes the same work as the item. Teams sometimes track one piece of work twice: in two tools, in two projects, or twice in one project.
 
 Verdicts:
 - duplicate: the same work. Doing one would finish the other.

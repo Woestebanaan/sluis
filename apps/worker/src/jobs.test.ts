@@ -1,6 +1,6 @@
 import { createFixtureReaders, type ToolReader } from "@planner/connectors";
-import type { ItemPage, Source, SyncedItem, ToolCatalog } from "@planner/core";
-import { boards, people, placements, readDrafts, readSyncState, relations, saveDrafts, sprints, workItemTypes, workItems, workItemVersions, type Db } from "@planner/db";
+import { SOURCE_SLOT, type ItemPage, type Source, type SyncedItem, type ToolCatalog } from "@planner/core";
+import { boards, people, personAccounts, placements, readDrafts, readSyncState, readToolFields, relations, saveDrafts, sprints, workItemTypes, workItems, workItemVersions, type Db } from "@planner/db";
 import { createTestDb } from "@planner/db/test-support";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -29,7 +29,7 @@ function fakeItem(id: number, overrides: { updatedAt?: string; revision?: string
   const updatedAt = overrides.updatedAt ?? "2026-11-01T09:00:00.000Z";
   return {
     workItem: {
-      id: `ado:${id}`,
+      id: `ado:azureDevOps/${id}`,
       kind: "task",
       title: overrides.title ?? `Item ${id}`,
       status: overrides.status ?? "todo",
@@ -63,6 +63,7 @@ function fakeReader(options: {
   const sinces: (Date | null)[] = [];
   return {
     system: options.system ?? "azure-devops",
+    connection: SOURCE_SLOT[options.system ?? "azure-devops"],
     projects: options.projects ?? ["P"],
     sinces,
     async *readItems(_project, since) {
@@ -74,10 +75,10 @@ function fakeReader(options: {
     readItem: async () => options.item ?? null,
     readCatalog: async () => {
       if (options.catalog instanceof Error) throw options.catalog;
-      return { types: [], boards: [], sprints: [], boardsComplete: true, errors: [], ...options.catalog };
+      return { types: [], fields: [], boards: [], sprints: [], boardsComplete: true, errors: [], ...options.catalog };
     },
     countByType: async () => ({}),
-    discover: async () => ({ checks: [], mappingHints: [], found: {} }),
+    discover: async () => ({ checks: [], found: {} }),
     whoAmI: async () => undefined,
   };
 }
@@ -93,9 +94,9 @@ describe("sync.full with SYNC_DONE_DAYS", () => {
     items = [fakeItem(3, { status: "done" })];
     const summary = await syncFull({ db, readers: [reader], now });
     expect(summary.projects[0]).toMatchObject({ forgotten: 1, removed: 1 });
-    expect(await item("ado:1")).toBeUndefined();
-    expect(await item("ado:2")).toMatchObject({ status: "removed" });
-    expect(await item("ado:3")).toMatchObject({ status: "done" });
+    expect(await item("ado:azureDevOps/1")).toBeUndefined();
+    expect(await item("ado:azureDevOps/2")).toMatchObject({ status: "removed" });
+    expect(await item("ado:azureDevOps/3")).toMatchObject({ status: "done" });
   });
 
   it("marks them removed as before when every finished item is read", async () => {
@@ -104,7 +105,53 @@ describe("sync.full with SYNC_DONE_DAYS", () => {
     await syncFull({ db, readers: [reader], now });
     items = [fakeItem(2)];
     expect((await syncFull({ db, readers: [reader], now })).projects[0]).toMatchObject({ forgotten: 0, removed: 1 });
-    expect(await item("ado:1")).toMatchObject({ status: "removed" });
+    expect(await item("ado:azureDevOps/1")).toMatchObject({ status: "removed" });
+  });
+});
+
+describe("two connections of one tool (PLAN.md M40)", () => {
+  /** An item as the reader of another organization hands it on: the same number, another connection in its id. */
+  const inOther = (id: number, overrides: Parameters<typeof fakeItem>[1] = {}): SyncedItem => {
+    const one = fakeItem(id, overrides);
+    return { ...one, workItem: { ...one.workItem, id: `ado:other/${id}` }, people: [{ id: "sanne@example.com", name: "Sanne", account: "sanne@other.example" }] };
+  };
+
+  it("are each read into their own items, sync state and accounts, though project and number are the same", async () => {
+    const mine = fakeReader({ pages: () => [page({ ...fakeItem(1, { title: "Mine" }), people: [{ id: "sanne@example.com", name: "Sanne", account: "sanne@example.com" }] })] });
+    const other = { ...fakeReader({ pages: () => [page(inOther(1, { title: "The other's" }), inOther(2))] }), connection: "other" };
+    const summary = await syncFull({ db, readers: [mine, other], now });
+    expect(summary.projects.map((project) => [project.connection, project.project, project.read])).toEqual([
+      ["azureDevOps", "P", 1],
+      ["other", "P", 2],
+    ]);
+    const rows = await db.select({ id: workItems.id, connection: workItems.connection, title: workItems.title }).from(workItems).orderBy(workItems.id);
+    expect(rows).toEqual([
+      { id: "ado:azureDevOps/1", connection: "azureDevOps", title: "Mine" },
+      { id: "ado:other/1", connection: "other", title: "The other's" },
+      { id: "ado:other/2", connection: "other", title: "Item 2" },
+    ]);
+    expect((await readSyncState(db, "azureDevOps", "P"))?.lastFullAt).toEqual(NOW);
+    expect((await readSyncState(db, "other", "P"))?.lastFullAt).toEqual(NOW);
+    const accounts = await db.select().from(personAccounts).orderBy(personAccounts.connection);
+    expect(accounts.map((row) => [row.connection, row.account])).toEqual([
+      ["azureDevOps", "sanne@example.com"],
+      ["other", "sanne@other.example"],
+    ]);
+  });
+
+  it("each call removed only what its own read no longer has", async () => {
+    let others = [inOther(1), inOther(2)];
+    const mine = fakeReader({ pages: () => [page(fakeItem(1), fakeItem(2))] });
+    const other = { ...fakeReader({ pages: () => [page(...others)] }), connection: "other" };
+    await syncFull({ db, readers: [mine, other], now });
+    others = [inOther(1)];
+    const summary = await syncFull({ db, readers: [mine, other], now });
+    expect(summary.projects.map((project) => [project.connection, project.removed])).toEqual([
+      ["azureDevOps", 0],
+      ["other", 1],
+    ]);
+    expect(await item("ado:other/2")).toMatchObject({ status: "removed" });
+    expect(await item("ado:azureDevOps/2")).toMatchObject({ status: "todo" });
   });
 });
 
@@ -126,39 +173,37 @@ describe("sync.full on the fixtures", () => {
 
   it("stores the fields a view needs, and keeps the raw response", async () => {
     await syncFull({ db, readers: fixtureReaders(), now });
-    expect(await item("jira:SHOP-14")).toMatchObject({
+    expect(await item("jira:jira/SHOP-14")).toMatchObject({
       project: "SHOP",
       kind: "story",
       status: "todo",
       state: "To Do",
-      parentId: "jira:SHOP-1",
+      parentId: "jira:jira/SHOP-1",
       assigneeId: "jira-account:70121:hidden-email",
-      sprintId: "jira:37",
+      sprintId: "jira:jira/37",
       points: 5,
       remainingHours: 2,
       removedAt: null,
       syncedAt: NOW,
     });
-    const raw = (await item("ado:1207"))?.raw as { fields: Record<string, unknown> };
+    const raw = (await item("ado:azureDevOps/1207"))?.raw as { fields: Record<string, unknown> };
     expect(raw.fields["WEF_ABC_Kanban.Column"]).toBe("Dev");
   });
 
   it("stores links once, even though both ends report them", async () => {
     await syncFull({ db, readers: fixtureReaders(), now });
     const blocks = await db.select().from(relations).where(eq(relations.type, "blocks"));
-    expect(blocks.map((row) => `${row.fromId}>${row.toId}`).sort()).toEqual(["ado:1207>ado:1208", "jira:SHOP-14>jira:SHOP-15"]);
+    expect(blocks.map((row) => `${row.fromId}>${row.toId}`).sort()).toEqual(["ado:azureDevOps/1207>ado:azureDevOps/1208", "jira:jira/SHOP-14>jira:jira/SHOP-15"]);
   });
 
   it("joins people by email across tools", async () => {
     await syncFull({ db, readers: fixtureReaders(), now });
-    const rows = await db.select().from(people).where(eq(people.id, "sanne@example.com"));
-    expect(rows).toEqual([
-      {
-        id: "sanne@example.com",
-        name: "Sanne de Vries",
-        jiraAccountId: "5b10a2844c20165700ede21g",
-        adoUniqueName: "SANNE@example.com",
-      },
+    expect(await db.select().from(people).where(eq(people.id, "sanne@example.com"))).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries" }]);
+    // What each connection knows her by is that connection's own.
+    const accounts = await db.select().from(personAccounts).where(eq(personAccounts.personId, "sanne@example.com")).orderBy(personAccounts.connection);
+    expect(accounts.map((row) => [row.connection, row.source, row.account])).toEqual([
+      ["azureDevOps", "azure-devops", "SANNE@example.com"],
+      ["jira", "jira", "5b10a2844c20165700ede21g"],
     ]);
   });
 
@@ -175,11 +220,35 @@ describe("sync.full on the fixtures", () => {
       "jira/SHOP/Story",
       "jira/SHOP/Sub-task",
     ]);
-    expect((await db.select().from(boards).orderBy(asc(boards.id))).map((row) => row.id)).toEqual(["ado:phoenix-phoenix-team-stories", "jira:42"]);
-    const sprint = (await db.select().from(sprints).where(eq(sprints.id, "jira:37")))[0];
+    expect((await db.select().from(boards).orderBy(asc(boards.id))).map((row) => row.id)).toEqual(["ado:azureDevOps/phoenix-phoenix-team-stories", "jira:jira/42"]);
+    const sprint = (await db.select().from(sprints).where(eq(sprints.id, "jira:jira/37")))[0];
     // Dates come from the board even though items reported this sprint first.
     expect(sprint?.start).toEqual(new Date("2026-10-15T08:00:00.000Z"));
     expect(sprint?.state).toBe("active");
+  });
+
+  it("refreshes each project's own fields with the types (PLAN.md M35), and keeps them when a read of them fails", async () => {
+    await syncFull({ db, readers: fixtureReaders(), now });
+    const jira = await readToolFields(db, "jira", "SHOP");
+    expect(jira.find((field) => field.id === "customfield_10050" && field.type === "Story")).toMatchObject({ name: "Team", fieldType: "oneOf" });
+    expect((await readToolFields(db, "azureDevOps", "Phoenix")).map((field) => field.id)).toContain("Custom.Team");
+
+    const failing = fakeReader({ system: "jira", projects: ["SHOP"], catalog: { fields: [], errors: ["Couldn't read the fields of Jira project SHOP: Jira answered 403."] } });
+    await syncFull({ db, readers: [failing], now }).catch(() => undefined);
+    await expect(readToolFields(db, "jira", "SHOP")).resolves.toHaveLength(jira.length);
+  });
+
+  it("reads each item's own fields' values once the catalog has the project's fields, without a version for it (PLAN.md M35)", async () => {
+    const readers = createFixtureReaders({ now, sleep: async () => {}, toolFields: (connection, project) => readToolFields(db, connection, project) }).readers;
+    await syncFull({ db, readers, now });
+    // The catalog is read after the items: the first full sync keeps the fields, the next reads their values.
+    expect((await item("jira:jira/SHOP-14"))?.fields).toBeNull();
+    await syncFull({ db, readers, now });
+    expect((await item("jira:jira/SHOP-14"))?.fields).toMatchObject({ "jira:jira/customfield_10050": { id: "10300", name: "Kassa" } });
+    expect((await item("ado:azureDevOps/1207"))?.fields).toMatchObject({ "ado:azureDevOps/Custom.Team": { id: "Kassa", name: "Kassa" }, "ado:azureDevOps/Custom.Blocked": false });
+    const stored = await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "jira:jira/SHOP-14"));
+    expect(stored).toHaveLength(1);
+    expect((stored[0]?.data as { fields?: unknown }).fields).toMatchObject({ "jira:jira/customfield_10050": { name: "Kassa" } });
   });
 
   it("is safe to run twice", async () => {
@@ -187,7 +256,7 @@ describe("sync.full on the fixtures", () => {
     await syncFull({ db, readers, now });
     const second = await syncFull({ db, readers, now });
     expect(second.projects.map((p) => p.changed)).toEqual([0, 0]);
-    expect(await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "jira:SHOP-14"))).toHaveLength(1);
+    expect(await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "jira:jira/SHOP-14"))).toHaveLength(1);
   });
 
   it("sets the cursor from the latest change, minus the overlap, and never past when the query ran", async () => {
@@ -197,7 +266,7 @@ describe("sync.full on the fixtures", () => {
     expect(jira?.cursor).toBe("2026-11-05T08:59:00.000Z");
     expect(jira?.lastFullAt).toEqual(NOW);
     expect(jira?.lastError).toBeNull();
-    const ado = await readSyncState(db, "azure-devops", "Phoenix");
+    const ado = await readSyncState(db, "azureDevOps", "Phoenix");
     // 1402 is the latest it mapped, and it's older than the query time.
     expect(ado?.cursor).toBe("2026-11-05T10:59:00.000Z");
   });
@@ -214,27 +283,27 @@ describe("sync.poll on the fixtures", () => {
       ["Phoenix", 1, 1],
     ]);
 
-    expect(await item("jira:SHOP-16")).toMatchObject({ title: "Add delivery date to the cart API (renamed)", status: "done" });
-    expect(await item("ado:1300")).toMatchObject({ title: "Call the carrier API (renamed)", status: "in_progress", revision: "2" });
+    expect(await item("jira:jira/SHOP-16")).toMatchObject({ title: "Add delivery date to the cart API (renamed)", status: "done" });
+    expect(await item("ado:azureDevOps/1300")).toMatchObject({ title: "Call the carrier API (renamed)", status: "in_progress", revision: "2" });
 
-    const versions = await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "ado:1300")).orderBy(asc(workItemVersions.revision));
-    expect(versions.map((v) => [v.revision, v.validFrom.toISOString(), v.validTo?.toISOString() ?? null])).toEqual([
-      ["1", "2026-11-04T09:00:00.000Z", "2026-11-06T08:15:00.000Z"],
-      ["2", "2026-11-06T08:15:00.000Z", null],
+    const versions = await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "ado:azureDevOps/1300")).orderBy(asc(workItemVersions.revision));
+    expect(versions.map((v) => [v.revision, v.validFrom.toISOString()])).toEqual([
+      ["1", "2026-11-04T09:00:00.000Z"],
+      ["2", "2026-11-06T08:15:00.000Z"],
     ]);
     // Which job stored each, for the activity's icons; and who changed an item, where Azure DevOps says.
     expect(versions.map((v) => v.syncedBy)).toEqual(["full", "poll"]);
     expect(versions.at(-1)?.changedBy).toBeNull();
-    const [named] = await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "ado:1207"));
+    const [named] = await db.select().from(workItemVersions).where(eq(workItemVersions.itemId, "ado:azureDevOps/1207"));
     expect(named?.changedBy).toEqual({ id: "priya@example.com", name: "Priya Shah" });
   });
 
   it("removes a link the tool no longer reports", async () => {
     const readers = fixtureReaders();
     await syncFull({ db, readers, now });
-    expect((await db.select().from(relations).where(eq(relations.fromId, "ado:1207"))).some((row) => row.toId === "ado:1300")).toBe(true);
+    expect((await db.select().from(relations).where(eq(relations.fromId, "ado:azureDevOps/1207"))).some((row) => row.toId === "ado:azureDevOps/1300")).toBe(true);
     await syncPoll({ db, readers, now }); // 1300 now reports no links at all.
-    expect((await db.select().from(relations).where(eq(relations.fromId, "ado:1207"))).some((row) => row.toId === "ado:1300")).toBe(false);
+    expect((await db.select().from(relations).where(eq(relations.fromId, "ado:azureDevOps/1207"))).some((row) => row.toId === "ado:azureDevOps/1300")).toBe(false);
   });
 
   it("moves the cursor to the latest change, capped at when the tool ran the query", async () => {
@@ -242,7 +311,7 @@ describe("sync.poll on the fixtures", () => {
     await syncFull({ db, readers, now });
     await syncPoll({ db, readers, now });
     // 1300 changed at 08:15, the query ran at 08:30: the change wins, minus the overlap.
-    expect((await readSyncState(db, "azure-devops", "Phoenix"))?.cursor).toBe("2026-11-06T08:14:00.000Z");
+    expect((await readSyncState(db, "azureDevOps", "Phoenix"))?.cursor).toBe("2026-11-06T08:14:00.000Z");
   });
 });
 
@@ -259,7 +328,7 @@ describe("the cursor", () => {
       pages: () => [{ ...page(fakeItem(1, { updatedAt: "2026-11-05T12:00:00.000Z" })), asOf: "2026-11-05T11:30:00.000Z" }],
     });
     await syncPoll({ db, readers: [reader], now });
-    expect((await readSyncState(db, "azure-devops", "P"))?.cursor).toBe("2026-11-05T11:29:00.000Z");
+    expect((await readSyncState(db, "azureDevOps", "P"))?.cursor).toBe("2026-11-05T11:29:00.000Z");
   });
 
   it("stays put when nothing changed", async () => {
@@ -272,11 +341,11 @@ describe("the cursor", () => {
       },
     });
     await syncPoll({ db, readers: [reader], now });
-    const cursor = (await readSyncState(db, "azure-devops", "P"))?.cursor;
+    const cursor = (await readSyncState(db, "azureDevOps", "P"))?.cursor;
     const summary = await syncPoll({ db, readers: [reader], now });
     expect(summary.changed).toBe(false);
-    expect((await readSyncState(db, "azure-devops", "P"))?.cursor).toBe(cursor);
-    expect((await readSyncState(db, "azure-devops", "P"))?.lastPollAt).toEqual(NOW);
+    expect((await readSyncState(db, "azureDevOps", "P"))?.cursor).toBe(cursor);
+    expect((await readSyncState(db, "azureDevOps", "P"))?.lastPollAt).toEqual(NOW);
   });
 
   it("never goes backwards, for instance when a full sync finishes after a poll", async () => {
@@ -284,13 +353,13 @@ describe("the cursor", () => {
     await syncPoll({ db, readers: [newer], now });
     const older = fakeReader({ pages: () => [page(fakeItem(1, { updatedAt: "2026-11-01T12:00:00.000Z" }))] });
     await syncPoll({ db, readers: [older], now });
-    expect((await readSyncState(db, "azure-devops", "P"))?.cursor).toBe("2026-11-05T11:59:00.000Z");
+    expect((await readSyncState(db, "azureDevOps", "P"))?.cursor).toBe("2026-11-05T11:59:00.000Z");
   });
 
   it("doesn't move at all when the read fails partway, so nothing is lost", async () => {
     const good = fakeReader({ pages: () => [page(fakeItem(1, { updatedAt: "2026-11-05T12:00:00.000Z" }))] });
     await syncPoll({ db, readers: [good], now });
-    const cursor = (await readSyncState(db, "azure-devops", "P"))?.cursor;
+    const cursor = (await readSyncState(db, "azureDevOps", "P"))?.cursor;
 
     const failing: ToolReader = {
       ...good,
@@ -301,8 +370,8 @@ describe("the cursor", () => {
     };
     const summary = await syncPoll({ db, readers: [failing], now });
     expect(summary.projects[0]?.error).toContain("answered 500");
-    expect((await readSyncState(db, "azure-devops", "P"))?.cursor).toBe(cursor);
-    expect((await readSyncState(db, "azure-devops", "P"))?.lastError).toContain("answered 500");
+    expect((await readSyncState(db, "azureDevOps", "P"))?.cursor).toBe(cursor);
+    expect((await readSyncState(db, "azureDevOps", "P"))?.lastError).toContain("answered 500");
   });
 });
 
@@ -345,28 +414,28 @@ describe("a database failure", () => {
     const message = summary.projects[0]?.error ?? "";
     expect(message).toContain("refuse_all");
     expect(message).not.toContain("private customer text");
-    expect((await readSyncState(db, "azure-devops", "P"))?.lastError).not.toContain("private customer text");
+    expect((await readSyncState(db, "azureDevOps", "P"))?.lastError).not.toContain("private customer text");
   });
 });
 
 describe("items it can't read", () => {
   it("keeps going, says which one in sync_state, and leaves out the content", async () => {
     const reader = fakeReader({
-      pages: () => [{ items: [fakeItem(1)], skipped: [{ externalId: "2", itemId: "ado:2", reason: "Doesn't match, at: fields.status." }], ignored: 0 }],
+      pages: () => [{ items: [fakeItem(1)], skipped: [{ externalId: "2", itemId: "ado:azureDevOps/2", reason: "Doesn't match, at: fields.status." }], ignored: 0 }],
     });
     const summary = await syncPoll({ db, readers: [reader], now });
     expect(summary.projects[0]?.read).toBe(1);
-    expect((await readSyncState(db, "azure-devops", "P"))?.lastError).toBe("Couldn't read 2: Doesn't match, at: fields.status.");
+    expect((await readSyncState(db, "azureDevOps", "P"))?.lastError).toBe("Couldn't read 2: Doesn't match, at: fields.status.");
   });
 
   it("doesn't mark a skipped item removed: it still exists in the tool", async () => {
     await syncFull({ db, readers: [fakeReader({ pages: () => [page(fakeItem(1), fakeItem(2))] })], now });
     const reader = fakeReader({
-      pages: () => [{ items: [fakeItem(1)], skipped: [{ externalId: "2", itemId: "ado:2", reason: "x" }], ignored: 0 }],
+      pages: () => [{ items: [fakeItem(1)], skipped: [{ externalId: "2", itemId: "ado:azureDevOps/2", reason: "x" }], ignored: 0 }],
     });
     const summary = await syncFull({ db, readers: [reader], now });
     expect(summary.projects[0]?.removed).toBe(0);
-    expect((await item("ado:2"))?.removedAt).toBeNull();
+    expect((await item("ado:azureDevOps/2"))?.removedAt).toBeNull();
   });
 });
 
@@ -383,16 +452,16 @@ describe("removed items", () => {
     await syncFull({ db, readers: [reader], now });
     const summary = await syncFull({ db, readers: [reader], now: () => new Date("2026-11-07T03:17:00.000Z") });
     expect(summary.projects[0]?.removed).toBe(1);
-    expect(await item("ado:2")).toMatchObject({ status: "removed", removedAt: new Date("2026-11-07T03:17:00.000Z") });
-    expect((await item("ado:1"))?.removedAt).toBeNull();
+    expect(await item("ado:azureDevOps/2")).toMatchObject({ status: "removed", removedAt: new Date("2026-11-07T03:17:00.000Z") });
+    expect((await item("ado:azureDevOps/1"))?.removedAt).toBeNull();
   });
 
   it("a poll never marks anything removed", async () => {
     const reader = fakeReader({ pages: () => [page(fakeItem(1), fakeItem(2))] });
     await syncFull({ db, readers: [reader], now });
     await syncPoll({ db, readers: [fakeReader({ pages: () => [] })], now });
-    expect((await item("ado:1"))?.removedAt).toBeNull();
-    expect((await item("ado:2"))?.removedAt).toBeNull();
+    expect((await item("ado:azureDevOps/1"))?.removedAt).toBeNull();
+    expect((await item("ado:azureDevOps/2"))?.removedAt).toBeNull();
   });
 
   it("marks nothing removed when the read fails partway", async () => {
@@ -406,32 +475,32 @@ describe("removed items", () => {
     };
     const summary = await syncFull({ db, readers: [failing], now });
     expect(summary.projects[0]?.error).toBe("Connection reset");
-    expect((await item("ado:2"))?.removedAt).toBeNull();
+    expect((await item("ado:azureDevOps/2"))?.removedAt).toBeNull();
   });
 
   it("refuses to mark a whole project removed when a read finds nothing: that's lost access, not deletion", async () => {
     await syncFull({ db, readers: [fakeReader({ pages: () => [page(fakeItem(1), fakeItem(2))] })], now });
     const summary = await syncFull({ db, readers: [fakeReader({ pages: () => [] })], now });
     expect(summary.projects[0]?.error).toContain("Check that the token can still see this project");
-    expect((await item("ado:1"))?.removedAt).toBeNull();
-    expect((await readSyncState(db, "azure-devops", "P"))?.lastError).toContain("found nothing");
+    expect((await item("ado:azureDevOps/1"))?.removedAt).toBeNull();
+    expect((await readSyncState(db, "azureDevOps", "P"))?.lastError).toContain("found nothing");
   });
 
   it("brings an item back when the tool has it again", async () => {
     const reader = twoThenOne();
     await syncFull({ db, readers: [reader], now });
     await syncFull({ db, readers: [reader], now });
-    expect((await item("ado:2"))?.status).toBe("removed");
+    expect((await item("ado:azureDevOps/2"))?.status).toBe("removed");
 
     await syncFull({ db, readers: [fakeReader({ pages: () => [page(fakeItem(1), fakeItem(2))] })], now });
-    expect(await item("ado:2")).toMatchObject({ status: "todo", removedAt: null });
+    expect(await item("ado:azureDevOps/2")).toMatchObject({ status: "todo", removedAt: null });
   });
 
   it("leaves other projects alone", async () => {
     const shop = fakeReader({ pages: () => [page(fakeItem(1))], projects: ["P"] });
     await syncFull({ db, readers: [shop], now });
     await syncFull({ db, readers: [fakeReader({ pages: () => [page({ ...fakeItem(9), workItem: { ...fakeItem(9).workItem, source: { ...fakeItem(9).workItem.source, project: "Q" } } })], projects: ["Q"] })], now });
-    expect((await item("ado:1"))?.removedAt).toBeNull();
+    expect((await item("ado:azureDevOps/1"))?.removedAt).toBeNull();
   });
 });
 
@@ -441,14 +510,14 @@ describe("the catalog", () => {
     const summary = await syncFull({ db, readers: [reader], now });
     expect(summary.projects[0]?.read).toBe(1);
     expect(failureMessage(summary)).toContain("Boards are down");
-    expect(await item("ado:1")).toBeDefined();
+    expect(await item("ado:azureDevOps/1")).toBeDefined();
   });
 
   it("keeps a board it couldn't re-read, with its placements", async () => {
     const readers = fixtureReaders();
     await syncFull({ db, readers, now });
     await rebuildPlacements({ db, readers });
-    expect(await db.select().from(placements).where(eq(placements.boardId, "jira:42"))).not.toEqual([]);
+    expect(await db.select().from(placements).where(eq(placements.boardId, "jira:jira/42"))).not.toEqual([]);
 
     const reader = fakeReader({
       system: "jira",
@@ -456,8 +525,8 @@ describe("the catalog", () => {
       catalog: { boards: [], boardsComplete: false, errors: ["Couldn't read Jira board 42: it's down"] },
     });
     await syncFull({ db, readers: [reader], now });
-    expect(await db.select().from(boards).where(eq(boards.id, "jira:42"))).toHaveLength(1);
-    expect(await db.select().from(placements).where(eq(placements.boardId, "jira:42"))).not.toEqual([]);
+    expect(await db.select().from(boards).where(eq(boards.id, "jira:jira/42"))).toHaveLength(1);
+    expect(await db.select().from(placements).where(eq(placements.boardId, "jira:jira/42"))).not.toEqual([]);
   });
 
   it("deletes a board that left the mapping, with its placements", async () => {
@@ -466,10 +535,10 @@ describe("the catalog", () => {
     await rebuildPlacements({ db, readers });
 
     await syncFull({ db, readers: [fakeReader({ system: "jira", projects: [] })], now });
-    expect(await db.select().from(boards).where(eq(boards.id, "jira:42"))).toEqual([]);
-    expect(await db.select().from(placements).where(eq(placements.boardId, "jira:42"))).toEqual([]);
+    expect(await db.select().from(boards).where(eq(boards.id, "jira:jira/42"))).toEqual([]);
+    expect(await db.select().from(placements).where(eq(placements.boardId, "jira:jira/42"))).toEqual([]);
     // The other tool's board isn't touched.
-    expect(await db.select().from(boards).where(eq(boards.id, "ado:phoenix-phoenix-team-stories"))).toHaveLength(1);
+    expect(await db.select().from(boards).where(eq(boards.id, "ado:azureDevOps/phoenix-phoenix-team-stories"))).toHaveLength(1);
   });
 });
 
@@ -507,21 +576,21 @@ describe("placements.rebuild", () => {
   });
 
   it("places Jira issues from their status", async () => {
-    expect(await placed("jira:SHOP-14")).toMatchObject({ boardId: "jira:42", column: "To Do" });
-    expect(await placed("jira:SHOP-16")).toMatchObject({ column: "In Review" });
+    expect(await placed("jira:jira/SHOP-14")).toMatchObject({ boardId: "jira:jira/42", column: "To Do" });
+    expect(await placed("jira:jira/SHOP-16")).toMatchObject({ column: "In Review" });
   });
 
   it("leaves a Jira issue off the board when its status has no column", async () => {
-    expect(await placed("jira:SHOP-23")).toBeUndefined();
+    expect(await placed("jira:jira/SHOP-23")).toBeUndefined();
   });
 
   it("places Azure DevOps items from the board's own fields", async () => {
-    expect(await placed("ado:1207")).toMatchObject({ boardId: "ado:phoenix-phoenix-team-stories", column: "Dev", doneHalf: false });
-    expect(await placed("ado:1208")).toMatchObject({ column: "Done" });
+    expect(await placed("ado:azureDevOps/1207")).toMatchObject({ boardId: "ado:azureDevOps/phoenix-phoenix-team-stories", column: "Dev" });
+    expect(await placed("ado:azureDevOps/1208")).toMatchObject({ column: "Done" });
   });
 
   it("leaves an item that's never been on the board off it", async () => {
-    expect(await placed("ado:101")).toBeUndefined();
+    expect(await placed("ado:azureDevOps/101")).toBeUndefined();
   });
 
   it("follows a status change, and is safe to run again", async () => {
@@ -529,7 +598,7 @@ describe("placements.rebuild", () => {
     await syncPoll({ db, readers, now }); // SHOP-16 moved to Done.
     await rebuildPlacements({ db, readers });
     await expect(rebuildPlacements({ db, readers })).resolves.toMatchObject({ boards: 2 });
-    expect(await placed("jira:SHOP-16")).toMatchObject({ column: "Done" });
+    expect(await placed("jira:jira/SHOP-16")).toMatchObject({ column: "Done" });
   });
 
   it("takes a removed item off the board", async () => {
@@ -539,14 +608,14 @@ describe("placements.rebuild", () => {
         fakeReader({
           system: "jira",
           projects: ["SHOP"],
-          pages: () => [page({ ...fakeItem(1), workItem: { ...fakeItem(1).workItem, id: "jira:SHOP-1", source: { ...fakeItem(1).workItem.source, system: "jira", project: "SHOP" } } })],
+          pages: () => [page({ ...fakeItem(1), workItem: { ...fakeItem(1).workItem, id: "jira:jira/SHOP-1", source: { ...fakeItem(1).workItem.source, system: "jira", project: "SHOP" } } })],
         }),
       ],
       now,
     });
-    expect((await item("jira:SHOP-14"))?.status).toBe("removed");
+    expect((await item("jira:jira/SHOP-14"))?.status).toBe("removed");
     await rebuildPlacements({ db, readers: fixtureReaders() });
-    expect(await placed("jira:SHOP-14")).toBeUndefined();
+    expect(await placed("jira:jira/SHOP-14")).toBeUndefined();
   });
 });
 
@@ -556,8 +625,8 @@ describe("drafts.reconcile", () => {
     await syncFull({ db, readers, now });
     let ids = 0;
     const clock = { now, newId: (prefix: string) => `${prefix}_${++ids}` };
-    const matching = await saveDrafts(db, { author: "agent", drafts: [{ op: { kind: "update", itemId: "jira:SHOP-16", fields: { title: "Add delivery date to the cart API (renamed)" } } }] }, clock);
-    const stale = await saveDrafts(db, { author: "agent", drafts: [{ op: { kind: "update", itemId: "ado:1300", fields: { title: "Call the carrier's API" } } }] }, clock);
+    const matching = await saveDrafts(db, { author: "agent", drafts: [{ op: { kind: "update", itemId: "jira:jira/SHOP-16", fields: { title: "Add delivery date to the cart API (renamed)" } } }] }, clock);
+    const stale = await saveDrafts(db, { author: "agent", drafts: [{ op: { kind: "update", itemId: "ado:azureDevOps/1300", fields: { title: "Call the carrier's API" } } }] }, clock);
     if (!matching.ok || !stale.ok) throw new Error("The drafts weren't stored.");
 
     expect(await reconcileDrafts({ db })).toEqual({ applied: 0, outOfDate: 0 });
@@ -572,7 +641,7 @@ describe("drafts.reconcile", () => {
 });
 
 describe("a sync's line on the settings page", () => {
-  const project = (overrides: Partial<ProjectResult>): ProjectResult => ({ source: "azure-devops", project: "P", read: 0, changed: 0, removed: 0, forgotten: 0, ignored: 0, skipped: [], notifications: [], ...overrides });
+  const project = (overrides: Partial<ProjectResult>): ProjectResult => ({ source: "azure-devops", connection: "azureDevOps", project: "P", read: 0, changed: 0, removed: 0, forgotten: 0, ignored: 0, skipped: [], notifications: [], ...overrides });
 
   it("adds up the projects it read, and names removals and failures only when there are some", () => {
     expect(syncLine({ projects: [project({ read: 3, changed: 1 }), project({ read: 2 })], catalogErrors: [], changed: true })).toBe("Read 5, changed 1.");

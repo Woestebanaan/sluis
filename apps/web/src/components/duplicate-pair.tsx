@@ -11,11 +11,14 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useChanges } from "@/lib/changes";
+import { useAiOn } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 const VERDICT_LABELS = { duplicate: "Duplicate", overlap: "Overlap", related: "Related", different: "Different" } as const;
 
 export function VerdictBadge({ verdict, confidence, score, scope }: { verdict?: keyof typeof VERDICT_LABELS | undefined; confidence?: number | undefined; score: number; scope?: PairScope | undefined }) {
+  // While AI is off there's no judge to wait for (CLAUDE.md, hard rule 10).
+  const ai = useAiOn();
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       {verdict ? (
@@ -24,7 +27,7 @@ export function VerdictBadge({ verdict, confidence, score, scope }: { verdict?: 
           {confidence !== undefined && <span className="tabular-nums">{Math.round(confidence * 100)}%</span>}
         </Badge>
       ) : (
-        <span title="The AI judge hasn't looked at this pair yet.">{Math.round(score * 100)}% match</span>
+        <span title={ai ? "The AI judge hasn't looked at this pair yet." : "How alike their words are."}>{Math.round(score * 100)}% match</span>
       )}
       {scope && <span>{SCOPE_LABELS[scope]}</span>}
     </span>

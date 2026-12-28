@@ -10,7 +10,8 @@ import type { FetchLike } from "./http";
 
 export interface Exchange {
   request: { method: string; path: string; body?: unknown };
-  response: { status: number; body: unknown };
+  /** `link` is the one header kept: GitHub pages a list with it, and a replay needs the next page's address. */
+  response: { status: number; body: unknown; link?: string };
 }
 
 export interface FixtureFile {
@@ -44,6 +45,9 @@ export function requestKey(method: string, path: string, body: unknown): string 
   const params = new URLSearchParams(query);
   params.delete("fields");
   params.delete("$top");
+  // GitHub's "changed since a day" (github/reader.ts): the day moves with the clock.
+  const q = params.get("q");
+  if (q !== null) params.set("q", q.replace(/updated:>=\d{4}-\d{2}-\d{2}/g, "updated:>=<day>"));
   const search = params.toString();
 
   const shape: Record<string, unknown> = {};
@@ -76,7 +80,7 @@ export function createReplayFetch(exchanges: readonly Exchange[], baseUrl: strin
     if (!answer) {
       return new Response(JSON.stringify({ errorMessages: [`No fixture for ${key}`] }), { status: 404 });
     }
-    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), { status: answer.status });
+    return new Response(answer.body === undefined ? null : JSON.stringify(answer.body), { status: answer.status, ...(answer.link ? { headers: { link: answer.link } } : {}) });
   };
   return Object.assign(replay, { calls });
 }
@@ -99,7 +103,7 @@ export function createRecordingFetch(inner: FetchLike, baseUrl: string, log: Exc
         path: url.startsWith(base) ? url.slice(base.length) : url,
         ...(typeof init.body === "string" ? { body: JSON.parse(init.body) as unknown } : {}),
       },
-      response: { status: response.status, body },
+      response: { status: response.status, body, ...(response.headers.get("link") ? { link: response.headers.get("link") as string } : {}) },
     });
     return response;
   };

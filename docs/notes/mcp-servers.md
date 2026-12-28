@@ -6,15 +6,19 @@ servers looked like when sluis's own SDK talked to them, and where it meets the 
 Asked on 2026-12-14, on the branch `MCP`: "I want sluis to be able to support external MCP
 servers like search MCP servers and playwright mcp for example", and "can you study sluis and
 how you can integrate this?". Read and tried that day, with `@modelcontextprotocol/sdk` 1.32.2
-and `@tanstack/ai` 1.13.1. Nothing of this is built: it's the research for a decision, and
-`PLAN.md` M32 is what it proposes.
+and `@tanstack/ai` 1.13.1.
+
+**Built**: MCP servers I add are in sluis since 0.67.0 (`PLAN.md` M32). `packages/mcp-servers` starts and
+calls them, and `docs/code-map.md` has the rest. What follows is the research before it, as it was
+written: "What sluis has today" is what it had on 2026-12-14, and "In the built app on the Mac" is what
+0.67.0 showed.
 
 The section "After my answers" holds what changed the same day, once I'd read it: servers with
 a command, which sluis starts, the fields' agents as well as the chat, and nothing asked before
 a call. "What it means for sluis" and "Where it meets the rules" are the first proposal, kept
 as it was written; what was measured stands.
 
-## What sluis has today
+## What sluis has today (2026-12-14, before M32)
 
 - **sluis is an MCP server, and not yet a client.** `/agent/mcp` (`apps/agent/src/mcp.ts`)
   offers the agent's tools about work items to another program, stateless, over Streamable

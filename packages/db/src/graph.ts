@@ -1,7 +1,7 @@
 /**
  * The graph a level at a time (PLAN.md milestone 9; the query shapes and their timings at a
  * million items are in docs/notes/graph-scale.md). The tree itself is stored with each item
- * (tree_parent, path, top_id, done_above; migration 0009), so a level is one index range in
+ * (tree_parent, path, top_id; migration 0009), so a level is one index range in
  * the tree's order, and a filtered level is the matches grouped by the card they sit under.
  * The links between the cards on the canvas come separately (readTreeLinks), for its dashed lines.
  *
@@ -14,8 +14,6 @@
  * under a card whose children are all exceptions is read as a level without filters.
  */
 import {
-  compileQuery,
-  draftEdgeChanges,
   draftedItemIds,
   isGroupId,
   isTempId,
@@ -23,15 +21,14 @@ import {
   type ItemFacts,
   overlayDrafts,
   parseGroupId,
+  SOURCE_ORDER,
+  sourceSchema,
   treeGroup,
-  treeLevelRequestSchema,
   treeLevelsRequestSchema,
   treeLinksRequestSchema,
   treeRevealRequestSchema,
-  treeSearchRequestSchema,
   TREE_GROUP_IDS,
   TREE_PAGE,
-  TREE_SEARCH_LIMIT,
   type CompiledQuery,
   type Draft,
   type OverlaidItem,
@@ -39,25 +36,23 @@ import {
   type Source,
   type TreeCard,
   type TreeLevel,
-  type TreeLevelRequest,
   type TreeLevelsRequest,
   type TreeLink,
   type TreeLinks,
   type TreeLinksRequest,
   type TreeReveal,
   type TreeRevealRequest,
-  type TreeSearch,
-  type TreeSearchRequest,
 } from "@planner/core";
-import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
-import { decodeCursor, encodeCursor, StaleRequestError } from "./cursor";
+import { encodeCursor, readCursor, StaleRequestError } from "./cursor";
 import { beforeKey, fromKey, isKey, keyOf, ORDER, ORDER_TUPLE, type Key } from "./card-order";
+import { toolOrder } from "./tool-order";
 import { rowToItem } from "./mapping";
-import { factsAmong, filtersOf, isFiltered, idMatch, itemColumns, loadOpenDrafts, loadRelationsBetween, neighborhood, overlayContext, ownFiltersOf, plannedFilter, possibleDuplicateIds, textQuery, titleMatch } from "./query";
+import { factsAmong, filtersOf, loadOpenDrafts, loadRelationsBetween, overlayContext, ownFiltersOf, plannedFilter, selectItems, viewFiltersOf } from "./query";
 import { rowsOf } from "./raw";
-import { people, sprints, workItems as w } from "./schema";
+import { workItems as w } from "./schema";
 
 // ---------------------------------------------------------------------------
 // The tree's order and its cursor
@@ -85,50 +80,33 @@ export class TreeCursorError extends StaleRequestError {}
 
 const cursorSchema: z.ZodType<Cursor> = z.object({ k: z.custom<Key>(isKey).optional(), o: z.number().int(), t: z.number().int(), i: z.literal(true).optional() });
 
-function readCursor(text: string): Cursor {
-  const cursor = decodeCursor(cursorSchema, text);
-  if (cursor) return cursor;
-  throw new TreeCursorError("That link to more cards doesn't work any more. Open the level again from its parent.");
-}
+const decode = (text: string): Cursor => readCursor(cursorSchema, text, () => new TreeCursorError("That link to more cards doesn't work any more. Open the level again from its parent."));
 
 // ---------------------------------------------------------------------------
-// The view: filters and "Hide done"
+// The view: its filters
 // ---------------------------------------------------------------------------
 
 interface View {
   plan: CompiledQuery;
   aroundIds?: ReadonlySet<string> | undefined;
-  hideDone: boolean;
   /** Anything beyond the default statuses. Without filters a level is a plain index range. */
   filtered: boolean;
-  /** What shows: the items that pass the filters or are exceptions, and with "Hide done" nothing done at or above them. Live items only. */
+  /** What shows: the items that pass the filters or are exceptions. Live items only. */
   match: SQL;
   /** With exceptions: whether an item passes the filters itself, to tell it from an exception. Absent without exceptions, when every match does. */
   passes?: SQL;
-  /** The open drafts, read once for the request and only when something asks. */
-  open: () => Promise<readonly Draft[]>;
+  /** The open drafts, with "Show drafts". */
+  open: readonly Draft[];
   /** Each item card says when the planned work below it starts and ends (the Planning view). */
   spans: boolean;
 }
 
 /** A request's filters as SQL over the tree. The Planning view's critical path reads its items with the same (plan.ts). */
-export async function viewOf(db: Db, query: unknown, hideDone: boolean, spans = false): Promise<View> {
-  const plan = compileQuery(query as Parameters<typeof compileQuery>[0]);
-  let loaded: Promise<readonly Draft[]> | undefined;
-  const open = () => (loaded ??= loadOpenDrafts(db));
-  // With "Show drafts", links a draft adds or removes count, as on the board and in the list.
-  const aroundIds = plan.around ? await neighborhood(db, plan.around, plan.includeDrafts ? draftEdgeChanges(await open()) : undefined) : undefined;
-  const draftedIds = plan.usesDrafted ? draftedItemIds(await open()) : undefined;
-  const ids = { around: aroundIds, drafted: draftedIds, duplicates: await possibleDuplicateIds(db, plan) };
-  const filtered = isFiltered(plan);
-  const match = and(
-    sql`${w.status} <> 'removed'`,
-    sql`${w.topId} IS NOT NULL`,
-    filtersOf(plan, ids),
-    hideDone ? sql`${w.status} <> 'done' AND NOT ${w.doneAbove}` : undefined,
-  )!;
+export async function viewOf(db: Db, query: unknown, spans = false): Promise<View> {
+  const { plan, open, ids, filtered } = await viewFiltersOf(db, query);
+  const match = and(sql`${w.status} <> 'removed'`, sql`${w.topId} IS NOT NULL`, filtersOf(plan, ids))!;
   const passes = filtered && plan.also ? (ownFiltersOf(plan, ids) ?? sql`true`) : undefined;
-  return { plan, aroundIds, hideDone, filtered, match, ...(passes ? { passes } : {}), open, spans };
+  return { plan, aroundIds: ids.around, filtered, match, ...(passes ? { passes } : {}), open, spans };
 }
 
 /**
@@ -137,9 +115,8 @@ export async function viewOf(db: Db, query: unknown, hideDone: boolean, spans = 
  */
 const showsAllUnder = (view: View, parent: string | null): boolean => view.filtered && parent !== null && view.plan.also?.childrenOf.includes(parent) === true;
 
-/** A level without filters: the live cards under `parent` (null: the top level), not done with "Hide done". */
-const plainLevelOf = (view: View, parent: string | null) =>
-  and(sql`${w.status} <> 'removed'`, parent === null ? isNull(w.treeParent) : eq(w.treeParent, parent), view.hideDone ? sql`${w.status} <> 'done'` : undefined)!;
+/** A level without filters: the live cards under `parent` (null: the top level). */
+const plainLevelOf = (parent: string | null) => and(sql`${w.status} <> 'removed'`, parent === null ? isNull(w.treeParent) : eq(w.treeParent, parent))!;
 
 const idList = (ids: readonly string[]) =>
   sql.join(
@@ -152,12 +129,7 @@ const idList = (ids: readonly string[]) =>
 // ---------------------------------------------------------------------------
 
 /** Items as cards show them: without descriptions, with the key for the next page. */
-const selectCards = (db: Db) =>
-  db
-    .select({ ...itemColumns, description: sql<string | null>`NULL`, rankKey: w.rankKey })
-    .from(w)
-    .leftJoin(people, eq(people.id, w.assigneeId))
-    .leftJoin(sprints, eq(sprints.id, w.sprintId));
+const selectCards = (db: Db) => selectItems(db, { omitDescription: true }, { rankKey: w.rankKey });
 
 type CardRow = Awaited<ReturnType<ReturnType<typeof selectCards>["where"]>>[number];
 
@@ -228,8 +200,7 @@ async function spansBelow(db: Db, view: View, ids: readonly string[]): Promise<M
 const countsOf = (view: View, counts: ChildCounts | undefined, matching: number | undefined) => {
   const total = counts?.total ?? 0;
   const done = counts?.done ?? 0;
-  const childTotal = view.hideDone ? total - done : total;
-  return { childCount: view.filtered ? (matching ?? 0) : childTotal, childTotal, rollup: total > 0 ? { done, total } : null };
+  return { childCount: view.filtered ? (matching ?? 0) : total, childTotal: total, rollup: total > 0 ? { done, total } : null };
 };
 
 /** Why a card shows, with filters: it passes them, it's an exception (`shows` without `passes`), or neither: something below it shows. */
@@ -281,7 +252,7 @@ async function groupCards(db: Db, view: View): Promise<TreeCard[]> {
     byId.set(row.id, group);
   }
   const shown = TREE_GROUP_IDS.filter((id) => byId.has(id));
-  // A group can hold tens of thousands of items, so each is counted on a connection of its own.
+  // A group can hold tens of thousands of items, so each is counted in a query of its own.
   const matching = view.filtered ? new Map((await Promise.all(shown.map((id) => matchingChildCounts(db, view, [id])))).flatMap((counts) => [...counts])) : undefined;
   return shown.flatMap((id): TreeCard[] => {
     const group = byId.get(id)!;
@@ -293,40 +264,45 @@ async function groupCards(db: Db, view: View): Promise<TreeCard[]> {
 }
 
 /** How many groups have anything to show without filters: one index probe each. */
-async function shownGroupCount(db: Db, view: View): Promise<number> {
-  const probes = TREE_GROUP_IDS.map(
-    (id) => sql`(SELECT EXISTS (SELECT 1 FROM ${w} WHERE ${w.treeParent} = ${id} AND ${w.status} <> 'removed' ${view.hideDone ? sql`AND ${w.status} <> 'done'` : sql``}))::int`,
-  );
+async function shownGroupCount(db: Db): Promise<number> {
+  const probes = TREE_GROUP_IDS.map((id) => sql`(SELECT EXISTS (SELECT 1 FROM ${w} WHERE ${w.treeParent} = ${id} AND ${w.status} <> 'removed'))::int`);
   const [row] = await rowsOf<{ n: number }>(db, sql`SELECT ${sql.join(probes, sql` + `)} AS n`);
   return Number(row?.n ?? 0);
 }
 
 const systemOfCard = (card: TreeCard): Source => (card.kind === "item" ? card.item.source.system : card.group.system);
 
-/** Whether a top-level page reaches a tool's groups: it ends, or it passes from Jira's items to Azure DevOps'. */
+/** The tools in the order their items come in (SOURCE_ORDER): Jira's first. */
+const TOOLS_IN_ORDER: readonly Source[] = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]);
+
+/** The place among the tools a top-level page starts in: its first card's tool, or the first tool on the first page. */
+const startTool = (start: { key?: Key }): number => start.key?.[0] ?? SOURCE_ORDER[TOOLS_IN_ORDER[0]!];
+
+/** Whether a top-level page reaches a tool's groups: it ends, or it passes from one tool's items to the next tool's. */
 const showsGroups = (page: readonly { source: Source }[], hasMore: boolean, start: { key?: Key }) =>
-  !hasMore || (start.key?.[0] !== true && page.some((row) => row.source === "azure-devops"));
+  !hasMore || page.some((row) => SOURCE_ORDER[row.source] > startTool(start));
 
 /**
- * The top level's order: Jira's items, Jira's groups, Azure DevOps' items, Azure DevOps'
- * groups. Groups come whole, after the last item of their tool, so a page can run a few over.
- * `rows` are the page's items (one more than a page when there are more); `startsAfterJira`:
- * the page starts past Jira's items, so its groups were on an earlier page.
+ * The top level's order, a tool at a time: its items, then its groups; Jira first. Groups come
+ * whole, after the last item of their tool, so a page can run a few over. `items` are the
+ * page's items; `from` is the place among the tools the page starts in (startTool): the groups
+ * of the tools before it were on an earlier page.
  */
-function topLevelPage(items: TreeCard[], hasMore: boolean, groups: TreeCard[], startsAfterJira: boolean): TreeCard[] {
+function topLevelPage(items: TreeCard[], hasMore: boolean, groups: TreeCard[], from: number): TreeCard[] {
   const cards: TreeCard[] = [];
-  let jiraGroupsShown = startsAfterJira;
-  for (const card of items) {
-    if (!jiraGroupsShown && systemOfCard(card) === "azure-devops") {
-      cards.push(...groups.filter((group) => systemOfCard(group) === "jira"));
-      jiraGroupsShown = true;
+  const waiting = TOOLS_IN_ORDER.filter((tool) => SOURCE_ORDER[tool] >= from);
+  /** The groups of every tool whose items end before this place among the tools. */
+  const groupsBefore = (place: number) => {
+    while (waiting.length > 0 && SOURCE_ORDER[waiting[0]!] < place) {
+      const tool = waiting.shift();
+      cards.push(...groups.filter((group) => systemOfCard(group) === tool));
     }
+  };
+  for (const card of items) {
+    groupsBefore(SOURCE_ORDER[systemOfCard(card)]);
     cards.push(card);
   }
-  if (!hasMore) {
-    if (!jiraGroupsShown) cards.push(...groups.filter((group) => systemOfCard(group) === "jira"));
-    cards.push(...groups.filter((group) => systemOfCard(group) === "azure-devops"));
-  }
+  if (!hasMore) groupsBefore(Infinity);
   return cards;
 }
 
@@ -346,7 +322,7 @@ interface Start {
 
 /** A level without filters, or one whose cards all show as exceptions (showsAllUnder): an index range in the tree's order. */
 async function plainLevel(db: Db, view: View, parent: string | null, start: Start): Promise<TreeLevel> {
-  const level = plainLevelOf(view, parent);
+  const level = plainLevelOf(parent);
   const rows = await selectCards(db)
     .where(and(level, start.key ? fromKey(start.key, start.inclusive) : undefined))
     .orderBy(...LEVEL_ORDER)
@@ -359,8 +335,8 @@ async function plainLevel(db: Db, view: View, parent: string | null, start: Star
   let total = start.total;
   if (parent === null) {
     const groups = showsGroups(page, hasMore, start) ? await groupCards(db, view) : [];
-    cards = topLevelPage(items, hasMore, groups, start.key?.[0] === true);
-    total ??= (await countRows(db, level)) + (await shownGroupCount(db, view));
+    cards = topLevelPage(items, hasMore, groups, startTool(start));
+    total ??= (await countRows(db, level)) + (await shownGroupCount(db));
   } else {
     total ??= await countRows(db, level);
   }
@@ -435,7 +411,7 @@ async function filteredLevel(db: Db, view: View, parent: string | null, start: S
 
   // Groups with matches show, so the hits' total counts them already.
   const total = start.total ?? Number(hits.find((hit) => hit.part === "total")?.matches ?? 0);
-  const cards = parent === null ? topLevelPage(items, hasMore, groups, start.key?.[0] === true) : items;
+  const cards = parent === null ? topLevelPage(items, hasMore, groups, startTool(start)) : items;
   const last = page.at(-1);
   return {
     parent,
@@ -470,11 +446,10 @@ interface DraftedTree {
 
 /** Undefined without "Show drafts" or without open drafts. */
 async function draftedTree(db: Db, view: View): Promise<DraftedTree | undefined> {
-  if (!view.plan.includeDrafts) return undefined;
-  const open = await view.open();
+  const { open } = view;
   if (open.length === 0) return undefined;
   const touched = [...draftedItemIds(open)];
-  const rows = touched.length === 0 ? [] : await db.select({ ...itemColumns, treeParent: w.treeParent }).from(w).leftJoin(people, eq(people.id, w.assigneeId)).leftJoin(sprints, eq(sprints.id, w.sprintId)).where(inArray(w.id, touched));
+  const rows = touched.length === 0 ? [] : await selectItems(db, {}, { treeParent: w.treeParent }).where(inArray(w.id, touched));
   const live = rows.filter((row) => row.status !== "removed");
   const liveItems = live.map(rowToItem);
   const overlay = overlayDrafts({ items: liveItems, relations: [] }, open, await overlayContext(db, { items: liveItems, drafts: open }));
@@ -495,7 +470,7 @@ async function draftedTree(db: Db, view: View): Promise<DraftedTree | undefined>
 
 /** Whether a drafted item shows in this view, as the database would decide for a stored one. */
 const draftShows = (view: View, item: OverlaidItem, facts: ItemFacts | undefined) =>
-  item.status !== "removed" && (!view.hideDone || item.status !== "done") && (!view.filtered || matchesQuery(item, view.plan, view.aroundIds, facts));
+  item.status !== "removed" && (!view.filtered || matchesQuery(item, view.plan, view.aroundIds, facts));
 
 /**
  * A page with drafts applied: items drafts move away leave it, drafted values show on the
@@ -537,8 +512,9 @@ function withDrafts(view: View, level: TreeLevel, drafted: DraftedTree): TreeLev
     for (const id of TREE_GROUP_IDS) {
       const added = delta.get(id) ?? 0;
       const group = parseGroupId(id)!;
-      const endsTool = level.next === null || cards.some((card) => systemOfCard(card) === "azure-devops") || group.system === "azure-devops";
-      if (added <= 0 || present.has(id) || !endsTool || (level.next !== null && group.system === "azure-devops")) continue;
+      // The page ends a tool when it's the last, or holds a card of a tool that comes after it.
+      const endsTool = level.next === null || cards.some((card) => SOURCE_ORDER[systemOfCard(card)] > SOURCE_ORDER[group.system]);
+      if (added <= 0 || present.has(id) || !endsTool) continue;
       const types = moved.filter(([, parent]) => parent === id).map(([member]) => drafted.items.get(member)!.source.type);
       const card: TreeCard = { kind: "group", group: treeGroup(group.system, group.kind, types), childCount: added, childTotal: added, rollup: null };
       const after = cards.findLastIndex((other) => systemOfCard(other) === group.system);
@@ -558,16 +534,9 @@ function withDrafts(view: View, level: TreeLevel, drafted: DraftedTree): TreeLev
   };
 }
 
-/** POST /api/tree/level: a page of one level. Throws a ZodError for a bad request and TreeCursorError for a bad `after`. */
-export async function readTreeLevel(db: Db, request: TreeLevelRequest): Promise<TreeLevel> {
-  const { query, hideDone, spans, parent, after } = treeLevelRequestSchema.parse(request);
-  const view = await viewOf(db, query, hideDone, spans);
-  const [level, drafted] = await Promise.all([pageOf(db, view, parent, after), draftedTree(db, view)]);
-  return drafted ? withDrafts(view, level, drafted) : level;
-}
-
+/** A page of one level. Throws TreeCursorError for a bad `after`. */
 function pageOf(db: Db, view: View, parent: string | null, after: string | undefined): Promise<TreeLevel> {
-  const cursor = after ? readCursor(after) : undefined;
+  const cursor = after ? decode(after) : undefined;
   if (cursor && !cursor.k) return Promise.resolve({ parent, cards: [], offset: cursor.o, total: cursor.t, next: null, start: after ?? null, filtered: view.filtered });
   return levelOf(db, view, parent, {
     ...(cursor?.k ? { key: cursor.k } : {}),
@@ -594,41 +563,40 @@ export async function readTreeLinks(db: Db, request: TreeLinksRequest): Promise<
   return { links };
 }
 
-/** POST /api/tree/levels: several pages at once, each as readTreeLevel would give it. */
+/** POST /api/tree/levels: several pages at once. Throws a ZodError for a bad request and TreeCursorError for a bad `after`. */
 export async function readTreeLevels(db: Db, request: TreeLevelsRequest): Promise<TreeLevel[]> {
-  const { query, hideDone, spans, pages } = treeLevelsRequestSchema.parse(request);
-  const view = await viewOf(db, query, hideDone, spans);
+  const { query, spans, pages } = treeLevelsRequestSchema.parse(request);
+  const view = await viewOf(db, query, spans);
   const [drafted, levels] = await Promise.all([draftedTree(db, view), Promise.all(pages.map((page) => pageOf(db, view, page.parent, page.after)))]);
   return drafted ? levels.map((level) => withDrafts(view, level, drafted)) : levels;
 }
 
 // ---------------------------------------------------------------------------
-// Opening the graph at an item, and search
+// Opening the graph at an item
 // ---------------------------------------------------------------------------
 
 interface Placed {
   id: string;
   path: string[];
   status: string;
-  doneAbove: boolean;
   source: Source;
   rankKey: string | null;
   priority: number | null;
   title: string;
 }
 
-/** Where the card with `key` sits among its level's cards. At the top, Jira's groups come before Azure DevOps' items. */
+/** Where the card with `key` sits among its level's cards. At the top, a tool's groups come before the next tool's items. */
 async function positionOf(db: Db, view: View, parent: string | null, key: Key): Promise<number> {
   const before = await countLevelBefore(db, view, parent, key);
-  if (parent !== null || !key[0]) return before;
+  if (parent !== null || key[0] <= startTool({})) return before;
   const groups = await groupCards(db, view);
-  return before + groups.filter((card) => systemOfCard(card) === "jira").length;
+  return before + groups.filter((card) => SOURCE_ORDER[systemOfCard(card)] < key[0]).length;
 }
 
 /** The level's item cards before `key` (all of them without one). */
 async function countLevelBefore(db: Db, view: View, parent: string | null, key: Key | undefined): Promise<number> {
   const before = key ? beforeKey(key) : sql`true`;
-  if (!view.filtered || showsAllUnder(view, parent)) return countRows(db, and(plainLevelOf(view, parent), before)!);
+  if (!view.filtered || showsAllUnder(view, parent)) return countRows(db, and(plainLevelOf(parent), before)!);
   const [row] = await rowsOf<{ n: number }>(
     db,
     sql`WITH hits AS MATERIALIZED (${hitsOf(view, parent)})
@@ -639,7 +607,7 @@ async function countLevelBefore(db: Db, view: View, parent: string | null, key: 
 
 async function readPlaced(db: Db, id: string): Promise<Placed | undefined> {
   const [row] = await db
-    .select({ id: w.id, path: w.path, status: w.status, doneAbove: w.doneAbove, source: w.source, rankKey: w.rankKey, priority: w.priority, title: w.title, topId: w.topId })
+    .select({ id: w.id, path: w.path, status: w.status, source: w.source, rankKey: w.rankKey, priority: w.priority, title: w.title, topId: w.topId })
     .from(w)
     .where(eq(w.id, id));
   return row && row.status !== "removed" && row.topId !== null ? row : undefined;
@@ -650,8 +618,8 @@ async function readPlaced(db: Db, id: string): Promise<Placed | undefined> {
  * Undefined when there's no such item in the tree (removed, or never synced).
  */
 export async function revealInTree(db: Db, request: TreeRevealRequest): Promise<TreeReveal | undefined> {
-  const { query, hideDone, spans, id } = treeRevealRequestSchema.parse(request);
-  const view = await viewOf(db, query, hideDone, spans);
+  const { query, spans, id } = treeRevealRequestSchema.parse(request);
+  const view = await viewOf(db, query, spans);
   const drafted = await draftedTree(db, view);
   // With "Show drafts", the pages are as drafts would make them, as every other page is.
   const shown = (levels: TreeLevel[]) => (drafted ? levels.map((level) => withDrafts(view, level, drafted)) : levels);
@@ -677,8 +645,7 @@ export async function revealInTree(db: Db, request: TreeRevealRequest): Promise<
 
   const target = await readPlaced(db, id);
   if (!target) return undefined;
-  const empty = (hidden: "done" | "filters"): TreeReveal => ({ id, hidden, path: target.path, levels: [] });
-  if (hideDone && (target.status === "done" || target.doneAbove)) return empty("done");
+  const empty = (hidden: "filters"): TreeReveal => ({ id, hidden, path: target.path, levels: [] });
   if (view.filtered) {
     const [row] = await rowsOf<{ n: number }>(db, sql`SELECT count(*)::int AS n FROM ${w} WHERE (${w.id} = ${id} OR ${w.path} @> ARRAY[${id}::text]) AND ${view.match}`);
     if (Number(row?.n ?? 0) === 0) return empty("filters");
@@ -714,10 +681,10 @@ async function levelsDownTo(db: Db, view: View, steps: readonly string[], last?:
 /** The key of the last top-level item of a group's tool (or before it), so a page from it on shows the group. */
 async function lastTopKey(db: Db, view: View, groupId: string): Promise<Key | undefined> {
   const group = parseGroupId(groupId)!;
-  const toolCondition = group.system === "jira" ? sql`${w.source} = 'jira'` : sql`true`;
+  const toolCondition = sql`${toolOrder(w.source)} <= ${SOURCE_ORDER[group.system]}`;
   if (!view.filtered) {
     const [row] = await selectCards(db)
-      .where(and(plainLevelOf(view, null), toolCondition))
+      .where(and(plainLevelOf(null), toolCondition))
       .orderBy(...LEVEL_ORDER.map((expression) => sql`${expression} DESC`))
       .limit(1);
     return row ? keyOf(row) : undefined;
@@ -734,28 +701,4 @@ async function lastTopKey(db: Db, view: View, groupId: string): Promise<Key | un
   );
   const row = rows[0];
   return row ? keyOf({ ...row, rankKey: row.rank_key }) : undefined;
-}
-
-/** Word matches ranked for a search, at most. A word in most items would otherwise rank them all. */
-const SEARCH_RANKED = 1000;
-
-/**
- * POST /api/tree/search: items in this view whose key or words match, with their place in the
- * tree. Key matches first, then by how well the words match among the first SEARCH_RANKED found.
- */
-export async function searchTreeItems(db: Db, request: TreeSearchRequest): Promise<TreeSearch> {
-  const { query, hideDone, text } = treeSearchRequestSchema.parse(request);
-  const view = await viewOf(db, query, hideDone);
-  const byKey = idMatch(text);
-  const keyed = byKey ? await db.select({ id: w.id, path: w.path }).from(w).where(and(view.match, byKey)).orderBy(w.id).limit(TREE_SEARCH_LIMIT) : [];
-  const words = await rowsOf<{ id: string; path: string[] }>(
-    db,
-    sql`SELECT found.id, found.path FROM (
-          SELECT ${w.id} AS id, ${w.path} AS path, ${w.search} AS search FROM ${w}
-          WHERE ${view.match} AND ${or(sql`${w.search} @@ ${textQuery(text)}`, titleMatch(text))} LIMIT ${SEARCH_RANKED}) AS found
-        ORDER BY ts_rank(found.search, ${textQuery(text)}) DESC, found.id LIMIT ${TREE_SEARCH_LIMIT + 1}`,
-  );
-  const seen = new Set(keyed.map((row) => row.id));
-  const matches = [...keyed, ...words.filter((row) => !seen.has(row.id))];
-  return { matches: matches.slice(0, TREE_SEARCH_LIMIT), truncated: matches.length > TREE_SEARCH_LIMIT };
 }

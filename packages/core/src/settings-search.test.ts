@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SETTINGS } from "./settings-list";
+import { SETTINGS_TO_START as SETTINGS } from "./connection-settings";
 import { matchesSearch, searchSettings } from "./settings-search";
 
 describe("searching the settings", () => {
@@ -39,10 +39,10 @@ describe("searching the settings", () => {
 
   it("puts a title's word before an id's, and that before a description's", () => {
     const found = searchSettings(SETTINGS, "token");
-    // The four that are a token come first, in the list's order; the ones that only speak of one after.
-    expect(found.slice(0, 4)).toEqual(["connections.azureDevOps.readToken", "connections.azureDevOps.writeToken", "connections.jira.readToken", "connections.jira.writeToken"]);
+    // The six that are a token come first, in the list's order; the ones that only speak of one after.
+    expect(found.slice(0, 6)).toEqual(["connections.azureDevOps.readToken", "connections.azureDevOps.writeToken", "connections.github.readToken", "connections.github.writeToken", "connections.jira.readToken", "connections.jira.writeToken"]);
     expect(found).toContain("connections.jira.address");
-    expect(found.indexOf("connections.jira.address")).toBeGreaterThan(3);
+    expect(found.indexOf("connections.jira.address")).toBeGreaterThan(5);
   });
 
   it("finds every setting of an area by the area's name", () => {

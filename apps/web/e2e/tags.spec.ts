@@ -3,23 +3,11 @@
  * "tech debt": chips in every view, the tag filter, a chip that filters, and editing an item's
  * tags in the details as a draft that Apply saves.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { API, details, expect, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const search = (value: unknown) => encodeURIComponent(JSON.stringify(value));
 
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
 const rows = (page: Page) => page.locator("[data-row]");
 const filters = (page: Page) => page.getByRole("group", { name: "Filters" });
 /** The filter bar's tags to tick: Filter, then Tags. */
@@ -31,11 +19,11 @@ async function tagPicker(page: Page) {
 }
 /** The list's query, as the address has it. */
 const listQuery = (page: Page) => JSON.parse(new URL(page.url()).searchParams.get("query") ?? "{}") as Record<string, unknown>;
-const labelsOf = async (page: Page, id: string) => ((await (await page.request.get(`${API}/api/items/${id}`)).json()) as { item: { labels: string[] } }).item.labels;
+const labelsOf = async (page: Page, id: string) => ((await (await page.request.get(`${API}/api/items/${encodeURIComponent(id)}`)).json()) as { item: { labels: string[] } }).item.labels;
 
 test("tags show as chips in the list and on board cards, in their board's colors", async ({ page }) => {
   await page.goto("/views/list");
-  const row = page.locator('[data-row="ado:1207"]');
+  const row = page.locator('[data-row="ado:azureDevOps/1207"]');
   await expect(page.getByRole("columnheader", { name: "Tags" })).toBeVisible();
   await expect(row.locator('[data-tag="payments"]')).toBeVisible();
   // The board's tag color (#fbfd52), made light: a pale yellow fill with dark yellow text. A tag without a color is neutral.
@@ -44,8 +32,8 @@ test("tags show as chips in the list and on board cards, in their board's colors
   await expect(row.locator('[data-tag="reliability"]')).not.toHaveCSS("background-color", "rgb(252, 252, 222)");
 
   await page.goto("/views/board");
-  await page.getByRole("list", { name: "In progress, All cards" }).locator('[data-stack="ado:101"]').getByRole("button", { expanded: false }).click();
-  await expect(page.locator('[data-card="ado:1207"] [data-tag="payments"]')).toBeVisible();
+  await page.getByRole("list", { name: "In progress, All cards" }).locator('[data-stack="ado:azureDevOps/101"]').getByRole("button", { expanded: false }).click();
+  await expect(page.locator('[data-card="ado:azureDevOps/1207"] [data-tag="payments"]')).toBeVisible();
 });
 
 test.describe("on the graph", () => {
@@ -55,7 +43,7 @@ test.describe("on the graph", () => {
   test("a node shows its tags and keeps its height", async ({ page }) => {
     await page.goto("/views/graph");
     await page.getByRole("button", { name: "Expand 4 children of #140" }).click();
-    const node = page.locator('[data-node="ado:1230"]');
+    const node = page.locator('[data-node="ado:azureDevOps/1230"]');
     await expect(node.locator('[data-tag="payments"]')).toBeVisible();
     await expect(node.locator('[data-tag="payments"]')).toHaveCSS("background-color", "rgb(252, 252, 222)");
     // Tags take the assignee's name's place; the avatar still names them on hover.
@@ -77,7 +65,7 @@ test.describe("on the graph", () => {
       if (Array.isArray(value)) return value.forEach(relabel);
       if (!value || typeof value !== "object") return;
       const record = value as Record<string, unknown>;
-      if (record.id === "ado:1230" && Array.isArray(record.labels)) record.labels = long;
+      if (record.id === "ado:azureDevOps/1230" && Array.isArray(record.labels)) record.labels = long;
       Object.values(record).forEach(relabel);
     };
     await page.route("**/api/tree/**", async (route) => {
@@ -90,7 +78,7 @@ test.describe("on the graph", () => {
 
     await page.goto("/views/graph");
     await page.getByRole("button", { name: "Expand 4 children of #140" }).click();
-    const node = page.locator('[data-node="ado:1230"]');
+    const node = page.locator('[data-node="ado:azureDevOps/1230"]');
     const [first, second] = [node.locator(`[data-tag="${long[0]}"]`), node.locator(`[data-tag="${long[1]}"]`)];
     // Navy (#00008b) as a pale blue chip with navy text, not a navy chip with black text; purple the same way.
     await expect(first).toHaveCSS("background-color", "rgb(211, 211, 251)");
@@ -117,7 +105,7 @@ test.describe("on the graph", () => {
 
 test("a chip in the list shows only that tag's items, and the filter bar picks any or all of several", async ({ page }) => {
   await page.goto("/views/list");
-  await page.locator('[data-row="jira:SHOP-18"]').getByRole("button", { name: "Show only items tagged coupons" }).click();
+  await page.locator('[data-row="jira:jira/SHOP-18"]').getByRole("button", { name: "Show only items tagged coupons" }).click();
   await expect.poll(() => listQuery(page)).toMatchObject({ labels: ["coupons"] });
   await expect(rows(page)).toHaveCount(3);
   await expect(filters(page).getByRole("button", { name: "Tags: coupons" })).toBeVisible();
@@ -133,7 +121,7 @@ test("a chip in the list shows only that tag's items, and the filter bar picks a
   await expect(rows(page)).toHaveCount(6);
   await picker.getByRole("radio", { name: "all of them" }).click();
   await expect(rows(page)).toHaveCount(1);
-  await expect(page.locator('[data-row="ado:1211"]')).toBeVisible();
+  await expect(page.locator('[data-row="ado:azureDevOps/1211"]')).toBeVisible();
   expect(listQuery(page)).toMatchObject({ labels: ["payments", "refunds"], labelsMatch: "all" });
   await expect(filters(page).getByRole("button", { name: "Tags: all of payments, refunds" })).toBeVisible();
 });
@@ -147,7 +135,7 @@ test("No tags shows the items without any", async ({ page }) => {
 });
 
 test("the details edit tags as chips into a draft: remove, add from those in use, and Apply saves them", async ({ page }) => {
-  await page.goto(`/views/list?focus=${encodeURIComponent("ado:1231")}`);
+  await page.goto(`/views/list?focus=${encodeURIComponent("ado:azureDevOps/1231")}`);
   const field = details(page).locator('[data-field="labels"]');
   await expect(field.locator("[data-tag]")).toHaveText(["checkout", "ux"]);
 
@@ -169,15 +157,15 @@ test("the details edit tags as chips into a draft: remove, add from those in use
   await picker.getByRole("option", { name: /payments/ }).click();
   await page.keyboard.press("Escape");
   await expect(field.locator("[data-tag]")).toHaveText(["checkout", "payments"]);
-  expect(await labelsOf(page, "ado:1231")).toEqual(["checkout", "ux"]);
+  expect(await labelsOf(page, "ado:azureDevOps/1231")).toEqual(["checkout", "ux"]);
 
   await details(page).getByRole("group", { name: "Actions" }).getByRole("button", { name: /^Apply / }).click();
-  await expect.poll(() => labelsOf(page, "ado:1231")).toEqual(["checkout", "payments"]);
+  await expect.poll(() => labelsOf(page, "ado:azureDevOps/1231")).toEqual(["checkout", "payments"]);
   await expect(field).not.toHaveAttribute("data-drafted", "");
 });
 
 test("a chip in the details shows the view with only that tag's items", async ({ page }) => {
-  await page.goto(`/views/board?focus=${encodeURIComponent("ado:1231")}`);
+  await page.goto(`/views/board?focus=${encodeURIComponent("ado:azureDevOps/1231")}`);
   await details(page).locator('[data-field="labels"]').getByRole("button", { name: "Show only items tagged checkout" }).click();
   await expect(page).toHaveURL(/\/views\/board\?/);
   await expect.poll(() => listQuery(page)).toMatchObject({ labels: ["checkout"] });

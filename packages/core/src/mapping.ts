@@ -11,8 +11,9 @@
  * id, and the page shows all of what was found to pick from.
  */
 import { z } from "zod";
+import { SOURCE_LABELS } from "./board";
 import { isTimeZone } from "./dates";
-import { kindSchema, prioritySchema } from "./schemas";
+import { kindSchema, prioritySchema, SOURCE_SLOT, sourceSchema, statusCategorySchema, type Source, type StatusCategory } from "./schemas";
 
 const kindsSchema = z.record(z.string(), kindSchema);
 const fieldId = (what: string) => z.string().trim().min(1, { error: `Name ${what}.` });
@@ -69,10 +70,36 @@ export const adoMappingSchema = z.strictObject({
   boards: z.array(adoBoardRefSchema).default([]),
 });
 
+/**
+ * GitHub's part (PLAN.md M34). Every setting has an answer when it's left out, so a Project is
+ * read before anything is filled in, and before sluis looked in it. The Project's fields for sprints, priority, points and dates
+ * come later, each a step of its own.
+ */
+export const githubMappingSchema = z.strictObject({
+  /** An issue type's name to its kind. A type that isn't named is a task, and Bug a bug (USUAL_KINDS). Its labels say nothing about its kind, as in the other tools (choice 10). */
+  kinds: kindsSchema.default({}),
+  /** A Status option's name to what it means, for an option whose name doesn't say (statusCategoryByName). */
+  statuses: z.record(z.string(), statusCategorySchema).default({}),
+});
+export type GithubMapping = z.output<typeof githubMappingSchema>;
+
+/**
+ * What a Status option means, by its name, until Mapping says otherwise: GitHub's own three are
+ * Todo, In Progress and Done, and a Project's own options are usually named after them. A name
+ * that says nothing is to do, so its cards show as open work rather than as finished.
+ */
+export function statusCategoryByName(name: string): StatusCategory {
+  const words = name.toLowerCase();
+  if (/\b(done|closed|complete|completed|finished|shipped|released|merged)\b/.test(words)) return "done";
+  if (/\b(in progress|progress|doing|review|active|started|ongoing|testing|wip)\b/.test(words)) return "in_progress";
+  return "todo";
+}
+
 /** A tool's part is needed only when that tool is connected, and can be left out otherwise. */
 export const mappingSchema = z.strictObject({
   jira: jiraMappingSchema.optional(),
   azureDevOps: adoMappingSchema.optional(),
+  github: githubMappingSchema.optional(),
   /** The ids of the Jira boards placements and sprints are read from. */
   jiraBoards: z.array(z.number().int().positive()).default([]),
 });
@@ -83,7 +110,7 @@ export type AdoMapping = NonNullable<Mapping["azureDevOps"]>;
 /** No tool has a part, and no board is read: a new installation. */
 export const NO_MAPPING: Mapping = { jiraBoards: [] };
 
-export type MappingPart = "jira" | "azureDevOps";
+export type MappingPart = "jira" | "azureDevOps" | "github";
 
 /** Where the mapping is changed, as every message about it ends. */
 export const SETTINGS_MAPPING = "Settings, under Mapping";
@@ -121,23 +148,68 @@ const adoFoundSchema = z.object({
 });
 export type AdoFound = z.infer<typeof adoFoundSchema>;
 
-export const mappingFoundSchema = z.object({ jira: jiraFoundSchema.optional(), azureDevOps: adoFoundSchema.optional() });
+/** What the connected GitHub Projects have to map: their Status options and the issue types and labels their issues can have. */
+const githubFoundSchema = z.object({
+  ...lookSchema,
+  /** Every Status option's name, over the Projects, in their order. */
+  statuses: z.array(z.string()).default([]),
+  /** The issue types' names. */
+  types: z.array(z.string()).default([]),
+});
+export type GithubFound = z.infer<typeof githubFoundSchema>;
+
+/** What was found in a connection, by its tool: each with the tool it's of. */
+const FOUND_OF = {
+  jira: jiraFoundSchema.extend({ tool: z.literal("jira") }),
+  "azure-devops": adoFoundSchema.extend({ tool: z.literal("azure-devops") }),
+  github: githubFoundSchema.extend({ tool: z.literal("github") }),
+} satisfies Record<Source, z.ZodType>;
+const foundPartSchema = z.discriminatedUnion("tool", [FOUND_OF.jira, FOUND_OF["azure-devops"], FOUND_OF.github]);
+/** What was found in a connection of a tool. */
+export type FoundOf<Tool extends Source = Source> = Extract<z.infer<typeof foundPartSchema>, { tool: Tool }>;
+
+/** What was kept before a connection had a name of its own says no tool: it's of the tool its name is. */
+const withTools = (found: unknown): unknown =>
+  typeof found !== "object" || found === null
+    ? found
+    : Object.fromEntries(
+        Object.entries(found).map(([name, part]: [string, unknown]) => {
+          const tool = sourceSchema.options.find((one) => SOURCE_SLOT[one] === name);
+          return [name, typeof part === "object" && part !== null && !("tool" in part) && tool ? { ...part, tool } : part];
+        }),
+      );
+
+/**
+ * What the worker found in each connection it looked in, by the connection's name (PLAN.md
+ * M40): what its site, organization or Projects have to pick from, and when it looked.
+ */
+export const mappingFoundSchema = z.preprocess(withTools, z.record(z.string(), foundPartSchema));
 export type MappingFound = z.infer<typeof mappingFoundSchema>;
 
-/** Bug is a bug in both tools, whatever level or category its type has: what counts for a tool sluis looked in, until I say otherwise. */
-export const USUAL_KINDS = { Bug: "bug" } as const;
+/** What was found in a connection, when it's of the tool asked for. */
+export function foundIn<Tool extends Source>(found: MappingFound | undefined, connection: string, tool: Tool): FoundOf<Tool> | undefined {
+  const part = found && Object.hasOwn(found, connection) ? found[connection] : undefined;
+  return part?.tool === tool ? (part as FoundOf<Tool>) : undefined;
+}
 
-/** Why a connected tool can't be read or written yet: its part of the mapping is missing. Says what was tried and what to do. */
-export function missingMapping(part: MappingPart, found: MappingFound | undefined): string {
-  const tool = part === "jira" ? "Jira" : "Azure DevOps";
-  const looked = found?.[part];
+/** Bug is a bug in every tool, whatever level or category its type has: what counts for a tool sluis looked in, until I say otherwise. */
+export const USUAL_KINDS = { Bug: "bug" } as const;
+/** Each part's tool by name. */
+export const MAPPING_PART_TOOL: Record<MappingPart, string> = { jira: SOURCE_LABELS.jira, azureDevOps: SOURCE_LABELS["azure-devops"], github: SOURCE_LABELS.github };
+/** What a look that found nothing to map means, by tool. */
+const NOTHING_FOUND: Record<Source, string> = {
+  jira: "sluis found no field named like story points, or no sprint field, on this site",
+  "azure-devops": "sluis found no estimate field it knows on the projects' story type",
+  github: "sluis found no Status field on the Project",
+};
+
+/** Why a connection can't be read or written yet: its part of the mapping is missing. Says what was tried and what to do. `looked` is what was found in it, if sluis looked. */
+export function missingMapping(connection: { title: string; tool: Source }, looked: Pick<FoundOf, "problems"> | undefined): string {
   const why = !looked
     ? "sluis hasn't looked in it yet"
     : looked.problems.length > 0
       ? `sluis looked and couldn't read what it needs: ${looked.problems.join(" ")}`
-      : part === "jira"
-        ? "sluis found no field named like story points, or no sprint field, on this site"
-        : "sluis found no estimate field it knows on the projects' story type";
+      : NOTHING_FOUND[connection.tool];
   // What couldn't be read ends in a full stop of its own.
-  return `${tool}'s fields aren't known yet: ${why.replace(/[.\s]+$/, "")}. Fill them in on ${SETTINGS_MAPPING}.`;
+  return `${connection.title}'s fields aren't known yet: ${why.replace(/[.\s]+$/, "")}. Fill them in on ${SETTINGS_MAPPING}.`;
 }

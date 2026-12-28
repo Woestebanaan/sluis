@@ -20,7 +20,7 @@ const terminal = (over: Partial<Terminal> = {}): Terminal =>
     wantsMe: false,
     ...over,
   });
-const shop14 = { id: "jira:SHOP-14", displayId: "SHOP-14", title: "Show the delivery date", system: "jira", type: "Story", kind: "story" } as const;
+const shop14 = { id: "jira:jira/SHOP-14", displayId: "SHOP-14", title: "Show the delivery date", system: "jira", type: "Story", kind: "story" } as const;
 
 describe("a start", () => {
   it("is a kind and a cluster by name, with nothing else unless I chose it", () => {

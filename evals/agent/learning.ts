@@ -22,16 +22,14 @@
  * the only thing reached.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { conversationSaid, fieldAgentsOf, lookBackChars, memoryLabel, type MemoryProposalRequest, type SkillProposalRequest } from "@planner/core";
+import { errorText, conversationSaid, effortSchema, fieldAgentsOf, lookBackChars, memoryLabel, type MemoryProposalRequest, type SkillProposalRequest } from "@planner/core";
 import type { InternalApi } from "@planner/tools";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { askContext, contextSource } from "../../apps/agent/src/context";
-import { effortSchema } from "../../apps/agent/src/env";
 import { lookBack } from "../../apps/agent/src/look-back";
-import { llamaAdapter } from "../../apps/agent/src/model";
+import { chatModel, fromHere, onlyThese } from "./setup";
 import { casesAfter, checkProposals, knowledgeOfCase, learningCasesSchema, messagesOf, skillAfter, type Checked, type LearningCase, type Proposed } from "./learning-checks";
 
 const { values } = parseArgs({
@@ -48,20 +46,11 @@ const { values } = parseArgs({
   },
 });
 
-const baseUrl = process.env.LLM_BASE_URL;
-const model = process.env.LLM_MODEL;
-if (!baseUrl || !model) {
-  console.error("Set LLM_BASE_URL and LLM_MODEL to the chat model, for example LLM_BASE_URL=http://127.0.0.1:8080/v1 for a llama-server on this machine, and LLM_API_KEY to its key if it asks for one.");
-  process.exit(1);
-}
+const { baseUrl, model, apiKey, adapter } = chatModel();
 const runs = z.coerce.number().int().min(1).max(20).parse(values.runs);
 const reasoningEffort = effortSchema.parse(values.effort ?? process.env.LLM_REASONING_EFFORT ?? "low");
-const only = values.only ? new Set(values.only.split(",")) : undefined;
-// pnpm runs this in evals/agent; a path is meant from where the command was typed.
-const fromHere = (path: string) => resolve(process.env.INIT_CWD ?? process.cwd(), path);
+const only = onlyThese(values.only);
 const cases = learningCasesSchema.parse(parse(readFileSync(fromHere(values.cases), "utf8"))).filter((one) => !only || only.has(one.id));
-const apiKey = process.env.LLM_API_KEY || undefined;
-const adapter = llamaAdapter(baseUrl, model, { apiKey });
 const givenContext = values.context ? z.coerce.number().int().min(4_096).parse(values.context) : undefined;
 // As the agent asks it: what the server says, and CONTEXT_WHEN_UNSAID while it doesn't.
 const context = givenContext ? () => Promise.resolve(givenContext) : contextSource(() => askContext({ baseUrl, model, apiKey }));
@@ -116,7 +105,7 @@ for (const one of cases) {
       await lookBack(apiFor(one, proposed), { adapter, reasoningEffort, context }, { threadId: `eval-${one.id}`, onToolCall: () => void (calls += 1) });
       results.push({ id: one.id, run, ms: Date.now() - started, proposed, calls, checked: checkProposals(proposed, one.expect) });
     } catch (thrown) {
-      const error = thrown instanceof Error ? thrown.message : String(thrown);
+      const error = errorText(thrown);
       results.push({ id: one.id, run, ms: Date.now() - started, proposed, calls, checked: { ok: false, why: error }, error });
     }
     const last = results.at(-1)!;

@@ -1,3 +1,4 @@
+import { ownConnection } from "@planner/core";
 /**
  * The whole recording pipeline, against a fake tool with realistic names: record,
  * scrub, check for leaks, write, then replay the file the way the "recorded" tests
@@ -12,7 +13,7 @@ import { mappingSection, type Mapping } from "./config";
 import { createReplayFetch, type FixtureFile } from "./fixtures";
 import type { FetchLike } from "./http";
 import { createJiraReader } from "./jira/reader";
-import { loadFixtureMapping } from "./readers";
+import { FIXTURE_MAPPING } from "./readers";
 import { recordAdo, recordJira } from "./recording";
 
 const CLOUD_ID = "a436116f-02ce-4520-8fbb-7301462a1674";
@@ -29,6 +30,8 @@ function asRealTool(file: string, replace: [string | RegExp, string][]): Fixture
 }
 
 const REAL_NAMES = ["Sanne de Vries", "Daan Bakker", "Guest User", "Sanne@Example.com", "SANNE@example.com"];
+/** What a custom field is called and what it offers, in fixtures/*.json: teams and customers, in a real site. */
+const FIELD_TEXT = ["Customer impact", "Acceptance notes", "Target quarter", "Kassa", "Catalogus", "Custom.CustomerImpact", "Custom.ReleaseTrain", "Sam de Vries"];
 const CUSTOMER_TEXT = ["Show expected delivery date", "Checkout redesign", "Customers want", "Order on a", "checkout", "payments", "PostNL", "Priya Shah"];
 
 const jiraTool = asRealTool("jira.json", [
@@ -37,6 +40,7 @@ const jiraTool = asRealTool("jira.json", [
   [/\\"SHOP\\"/g, '\\"ACME\\"'],
   [/board\/42/g, "board/42"],
   ["/project/SHOP", "/project/ACME"],
+  ["/createmeta/SHOP/", "/createmeta/ACME/"],
   ["projectKeyOrId=SHOP", "projectKeyOrId=ACME"],
   ["example.atlassian.net", "acme-corp.atlassian.net"],
   ["SHOP board", "ACME Payments Board"],
@@ -66,17 +70,19 @@ function addSingleItemReads(): void {
 }
 addSingleItemReads();
 
-const fixtureMapping = loadFixtureMapping();
 const mapping = {
-  ...fixtureMapping,
-  jira: mappingSection(fixtureMapping, "jira"),
+  ...FIXTURE_MAPPING,
+  jira: mappingSection(FIXTURE_MAPPING, "jira"),
   azureDevOps: {
-    ...mappingSection(fixtureMapping, "azureDevOps"),
+    ...mappingSection(FIXTURE_MAPPING, "azureDevOps"),
     boards: [{ project: "Contoso Web", team: "Team Rocket", backlog: "Stories" }],
   },
 } satisfies Mapping;
 
 const fetchOf = (tool: FixtureFile, base: string): FetchLike => createReplayFetch(tool.exchanges, base);
+
+/** Jira's connection as the recorder is handed it: under the tool's own name. */
+const JIRA = { ...ownConnection("jira"), baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"], mapping: { jiraBoards: [] } };
 
 describe("recording", () => {
   let dir: string;
@@ -87,10 +93,10 @@ describe("recording", () => {
     dir = mkdtempSync(join(tmpdir(), "planner-recording-"));
     vi.spyOn(console, "log").mockImplementation(() => {});
     await expect(
-      recordJira({ baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"] }, mapping, fetchOf(jiraTool, JIRA_BASE), dir),
+      recordJira(JIRA, mapping, fetchOf(jiraTool, JIRA_BASE), dir),
     ).resolves.toBe(true);
     await expect(
-      recordAdo({ org: "contoso-labs", pat: ADO_PAT, projects: ["Contoso Web"] }, mapping, fetchOf(adoTool, ADO_BASE), dir),
+      recordAdo({ ...ownConnection("azure-devops"), org: "contoso-labs", token: ADO_PAT, projects: ["Contoso Web"], mapping: { jiraBoards: [] } }, mapping, fetchOf(adoTool, ADO_BASE), dir),
     ).resolves.toBe(true);
     jiraText = readFileSync(join(dir, "jira.json"), "utf8");
     adoText = readFileSync(join(dir, "azure-devops.json"), "utf8");
@@ -109,6 +115,7 @@ describe("recording", () => {
     ["people", REAL_NAMES],
     ["customer text", CUSTOMER_TEXT],
     ["the sprint and board names people chose", ["ACME Payments Board"]],
+    ["custom fields' names and values", FIELD_TEXT],
   ])("leaves no %s behind", (_, needles) => {
     for (const needle of needles) {
       expect(jiraText).not.toContain(needle);
@@ -131,7 +138,7 @@ describe("recording", () => {
     const reader = () => {
       const file = JSON.parse(jiraText) as FixtureFile;
       const base = "https://example.atlassian.net";
-      return createJiraReader({
+      return createJiraReader({ connection: "jira",
         baseUrl: base,
         email: "fixtures@example.com",
         token: "not-a-token",
@@ -149,13 +156,13 @@ describe("recording", () => {
       expect(pages).toHaveLength(1);
       const items = pages[0]?.items ?? [];
       expect(pages[0]?.skipped).toEqual([]);
-      expect(items.map((item) => item.workItem.id)).toEqual(["jira:SHOP-1", "jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-16"]);
+      expect(items.map((item) => item.workItem.id)).toEqual(["jira:jira/SHOP-1", "jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-16"]);
 
-      const story = items.find((item) => item.workItem.id === "jira:SHOP-14");
-      expect(story?.workItem).toMatchObject({ kind: "story", status: "todo", parentId: "jira:SHOP-1", estimate: { points: 5 }, sprint: { id: "jira:37", name: "Sprint 37" } });
+      const story = items.find((item) => item.workItem.id === "jira:jira/SHOP-14");
+      expect(story?.workItem).toMatchObject({ kind: "story", status: "todo", parentId: "jira:jira/SHOP-1", estimate: { points: 5 }, sprint: { id: "jira:jira/37", name: "Sprint 37" } });
       expect(story?.workItem.title).toBe("Scrubbed text.");
       expect(story?.workItem.source.url).toBe("https://example.atlassian.net/browse/SHOP-14");
-      expect(story?.relations).toContainEqual(expect.objectContaining({ from: "jira:SHOP-14", to: "jira:SHOP-15", type: "blocks" }));
+      expect(story?.relations).toContainEqual(expect.objectContaining({ from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-15", type: "blocks" }));
 
       // ADF still converts, with its structure intact.
       expect(items[0]?.workItem.description).toContain("## Scrubbed text.");
@@ -172,15 +179,51 @@ describe("recording", () => {
       expect(sprints.map((sprint) => sprint.name)).toContain("Sprint 37");
     });
 
+    it("reads the project's own fields, a custom one by its id with stand-ins for its name and values", async () => {
+      const { fields } = await reader().readCatalog();
+      expect(fields.map((read) => read.project)).toEqual(["SHOP"]);
+      const own = fields[0]?.fields ?? [];
+      const team = own.find((field) => field.id === "customfield_10050" && field.type === "Story");
+      expect(team).toMatchObject({ name: expect.stringMatching(/^Field \d+$/), fieldType: "oneOf", options: [{ id: "10300", name: "Option 1" }, { id: "10301", name: "Option 2" }, { id: "10302", name: "Option 3" }] });
+      // Jira's own fields keep their names.
+      expect(own.find((field) => field.id === "components")?.name).toBe("Components");
+    });
+
+    it("reads the issues' own fields' values, an option by the stand-in its field's list gave it and any text as placeholder text", async () => {
+      const { fields } = await reader().readCatalog();
+      const file = JSON.parse(jiraText) as FixtureFile;
+      const withOwn = createJiraReader({ connection: "jira",
+        baseUrl: "https://example.atlassian.net",
+        email: "fixtures@example.com",
+        token: "not-a-token",
+        projects: file.config?.projects ?? [],
+        mapping: file.config?.mapping?.jira ?? mapping.jira,
+        boards: [],
+        ownFields: async (project) => fields.find((read) => read.project === project)?.fields ?? [],
+        fetch: createReplayFetch(file.exchanges, "https://example.atlassian.net"),
+        sleep: async () => {},
+      });
+      const items = [];
+      for await (const page of withOwn.readItems("SHOP", null)) items.push(...page.items);
+      const story = items.find((item) => item.workItem.id === "jira:jira/SHOP-14")?.workItem.fields;
+      expect(story).toMatchObject({
+        "jira:jira/customfield_10050": { id: "10300", name: "Option 1" },
+        "jira:jira/customfield_10051": { id: "10312", name: "Option 3" },
+        "jira:jira/customfield_10058": "Scrubbed text.",
+        "jira:jira/components": [{ id: "10100", name: "Option 1" }],
+      });
+      expect(story?.["jira:jira/customfield_10057"]).toEqual([{ id: expect.stringMatching(/^person\d+@example\.com$/), name: expect.stringMatching(/^Person \d+$/) }]);
+    });
+
     it("reads one issue", async () => {
-      await expect(reader().readItem("SHOP-1")).resolves.toMatchObject({ workItem: { id: "jira:SHOP-1" } });
+      await expect(reader().readItem("SHOP-1")).resolves.toMatchObject({ workItem: { id: "jira:jira/SHOP-1" } });
     });
   });
 
   describe("replaying an Azure DevOps recording", () => {
     const reader = () => {
       const file = JSON.parse(adoText) as FixtureFile;
-      return createAdoReader({
+      return createAdoReader({ connection: "azureDevOps",
         org: "example",
         pat: "not-a-token",
         projects: file.config?.projects ?? [],
@@ -196,22 +239,22 @@ describe("recording", () => {
       for await (const page of reader().readItems("Phoenix", null)) pages.push(page);
       const items = pages.flatMap((page) => page.items);
       expect(pages.flatMap((page) => page.skipped)).toEqual([]);
-      expect(items.map((item) => item.workItem.id)).toEqual(["ado:101", "ado:1207", "ado:1208", "ado:1300", "ado:1301", "ado:1402"]);
+      expect(items.map((item) => item.workItem.id)).toEqual(["ado:azureDevOps/101", "ado:azureDevOps/1207", "ado:azureDevOps/1208", "ado:azureDevOps/1300", "ado:azureDevOps/1301", "ado:azureDevOps/1402"]);
 
-      const story = items.find((item) => item.workItem.id === "ado:1207");
+      const story = items.find((item) => item.workItem.id === "ado:azureDevOps/1207");
       expect(story?.workItem).toMatchObject({
         kind: "story",
         status: "in_progress",
-        parentId: "ado:101",
+        parentId: "ado:azureDevOps/101",
         priority: 1,
         estimate: { points: 5 },
-        sprint: { id: "ado:Phoenix\\Sprint 12", name: "Sprint 12" },
+        sprint: { id: "ado:azureDevOps/Phoenix\\Sprint 12", name: "Sprint 12" },
         // checkout and q4. The board's tag colors were recorded first and name checkout too: the same alias.
         labels: ["label-1", "label-3"],
       });
       expect(story?.workItem.source.url).toBe("https://dev.azure.com/example/Phoenix/_workitems/edit/1207");
       expect(story?.workItem.description).toContain("Scrubbed text.");
-      expect(story?.relations).toContainEqual(expect.objectContaining({ from: "ado:1207", to: "ado:1208", type: "blocks" }));
+      expect(story?.relations).toContainEqual(expect.objectContaining({ from: "ado:azureDevOps/1207", to: "ado:azureDevOps/1208", type: "blocks" }));
       // Board positions survive, because placements read them.
       expect((story?.raw as { fields: Record<string, unknown> }).fields["WEF_ABC_Kanban.Column"]).toBe("Dev");
     });
@@ -219,12 +262,44 @@ describe("recording", () => {
     it("reads the catalog, with the team's name replaced in the mapping too", async () => {
       const { errors, boards } = await reader().readCatalog();
       expect(errors).toEqual([]);
-      expect(boards[0]?.id).toBe("ado:phoenix-team-1-stories");
+      expect(boards[0]?.id).toBe("ado:azureDevOps/phoenix-team-1-stories");
       expect(boards[0]?.config).toMatchObject({ project: "Phoenix", team: "Team 1", backlog: "Stories" });
     });
 
+    it("reads the project's own fields, an organization's one under a stand-in for its name", async () => {
+      const { fields } = await reader().readCatalog();
+      const own = fields[0]?.fields.filter((field) => field.type === "User Story") ?? [];
+      expect(own.map((field) => field.id)).toContain("Microsoft.VSTS.Common.AcceptanceCriteria");
+      const impact = own.find((field) => field.id.startsWith("Custom.") && field.options?.length === 3);
+      expect(impact).toMatchObject({ id: expect.stringMatching(/^Custom\.Field\d+$/), name: expect.stringMatching(/^Field \d+$/), fieldType: "oneOf" });
+      expect(impact?.options?.map((option) => option.name)).toEqual(["Option 1", "Option 2", "Option 3"]);
+    });
+
+    it("keeps an organization's field's value on a work item under its stand-in, an option as its field's list named it", async () => {
+      const { fields } = await reader().readCatalog();
+      const own = fields[0]?.fields ?? [];
+      const file = JSON.parse(adoText) as FixtureFile;
+      const withOwn = createAdoReader({ connection: "azureDevOps",
+        org: "example",
+        pat: "not-a-token",
+        projects: file.config?.projects ?? [],
+        mapping: file.config?.mapping?.azureDevOps ?? mapping.azureDevOps,
+        ownFields: async () => own,
+        fetch: createReplayFetch(file.exchanges, "https://dev.azure.com/example"),
+        sleep: async () => {},
+      });
+      const items = [];
+      for await (const page of withOwn.readItems("Phoenix", null)) items.push(...page.items);
+      const values = items.find((item) => item.workItem.id === "ado:azureDevOps/1207")?.workItem.fields ?? {};
+      const team = own.find((field) => field.type === "User Story" && field.options?.[0]?.name === "Option 1" && `ado:azureDevOps/${field.id}` in values);
+      expect(team).toBeDefined();
+      expect(Object.values(values)).toEqual(expect.arrayContaining([{ id: "Option 1", name: "Option 1" }, false]));
+      // Azure DevOps' own fields that aren't kept for sluis stay out of a recording, values and all.
+      expect(Object.keys(values).every((key) => key.startsWith("ado:azureDevOps/Custom.Field"))).toBe(true);
+    });
+
     it("reads one work item", async () => {
-      await expect(reader().readItem("101")).resolves.toMatchObject({ workItem: { id: "ado:101" } });
+      await expect(reader().readItem("101")).resolves.toMatchObject({ workItem: { id: "ado:azureDevOps/101" } });
     });
   });
 });
@@ -237,7 +312,7 @@ describe("what it refuses", () => {
 
     // A real project name inside the settings the file carries, where the scrubber doesn't reach.
     const ok = await recordJira(
-      { baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"] },
+      JIRA,
       { ...mapping, jiraBoards: [], jira: { ...mapping.jira, kinds: { "ACME Special": "bug" } } },
       fetchOf(jiraTool, JIRA_BASE),
       dir,
@@ -256,7 +331,7 @@ describe("the other tool's names", () => {
   it("stay out of each recording's settings", async () => {
     const dir = mkdtempSync(join(tmpdir(), "planner-recording-"));
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    await recordJira({ baseUrl: JIRA_BASE, email: "me@acme-corp.com", token: JIRA_TOKEN, projects: ["ACME"] }, mapping, fetchOf(jiraTool, JIRA_BASE), dir);
+    await recordJira(JIRA, mapping, fetchOf(jiraTool, JIRA_BASE), dir);
     log.mockRestore();
     const text = readFileSync(join(dir, "jira.json"), "utf8");
     expect(text).not.toContain("Team Rocket");

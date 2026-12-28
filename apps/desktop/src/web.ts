@@ -15,13 +15,11 @@ import { proxy } from "hono/proxy";
 
 const LOCAL_NAMES = ["127.0.0.1", "localhost"];
 
-/** Only requests that name this app: 127.0.0.1 or localhost on its port, or a name I allowed (SLUIS_HOSTS). */
-export function requireOwnHost(port: () => number, extraHosts: readonly string[]): MiddlewareHandler {
+/** Only requests that name this app: 127.0.0.1 or localhost on its port. */
+export function requireOwnHost(port: () => number): MiddlewareHandler {
   return async (c, next) => {
     const host = (c.req.header("host") ?? "").toLowerCase();
-    const name = host.replace(/:\d+$/, "");
-    const own = LOCAL_NAMES.some((local) => host === `${local}:${port()}`);
-    if (!own && !extraHosts.includes(host) && !extraHosts.includes(name)) {
+    if (!LOCAL_NAMES.some((local) => host === `${local}:${port()}`)) {
       return c.json({ error: `This is sluis on this machine, and it only answers to 127.0.0.1:${port()}. Open http://127.0.0.1:${port()} instead.` }, 421);
     }
     return next();

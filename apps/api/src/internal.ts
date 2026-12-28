@@ -1,12 +1,12 @@
 /**
- * The internal port (8081), for the agent only (PLAN.md section 9): reads, and drafts
+ * The internal port (8781), for the agent only (PLAN.md section 9): reads, and drafts
  * the agent proposes. Every route needs the `x-agent-token` header, which only the agent and
  * the app that started it hold.
  *
  * There is deliberately no route here that applies a change, edits an item, decides on
  * duplicates or starts a sync, and none may be added (CLAUDE.md, hard rules 1 and 3). Changing
  * a draft that waits is drafting too: it changes nothing until I apply it. Nor can the agent
- * subscribe a device or send a notification: it can only say that a turn ended unseen, and the
+ * send a notification: it can only say that a turn ended unseen, and the
  * api decides from that turn's drafts (milestone 16). It reads the memories, what the agent knows
  * for its prompt and the fields' for a field's button and for `remember`, through what the api
  * hands it and never the file itself (hard rule 8: memories.jsonc is in the data folder), and
@@ -48,12 +48,18 @@
  * to read, never the store, so nothing here writes settings.jsonc, and no token is in what it
  * reads: a secret is said by its name. A change it proposes to one is checked, kept with the values
  * in use, and waits for my Apply on the public port (settings-routes.ts); no route here writes one.
+ *
+ * While AI is off, every route here but the chat model's answers that it's off (CLAUDE.md, hard
+ * rule 10): the agent answers nothing then, and sluis's own MCP endpoint offers nothing.
  */
 import { timingSafeEqual } from "node:crypto";
 import {
+  AI_IS_OFF,
+  aiOn,
+  aiSettingsOf,
+  settingsOf,
   AGENT_SETTINGS_SECTIONS,
   checkSettingsProposal,
-  DEFAULT_SETTINGS,
   proposalLineWords,
   readSettingsInputSchema,
   settingsProposalRequestSchema,
@@ -70,7 +76,6 @@ import {
   analyzeRequestSchema,
   countRequestSchema,
   draftEditSchema,
-  AGENT_NAMES,
   agentNameSchema,
   FIELD_AGENTS,
   fieldAgentPressAt,
@@ -88,9 +93,7 @@ import {
   MemoriesFileError,
   memoryNameSchema,
   memoryProposalRequestSchema,
-  mcpNotOnText,
   mcpReleaseSchema,
-  NO_MEMORIES,
   type AgentName,
   type MemoriesAccess,
   queryOfAgent,
@@ -112,6 +115,11 @@ import {
   type SkillProposalResponse,
   type SkillRead,
   type SkillsAccess,
+  connectedTools,
+  toolsInUse,
+  type AgentMeta,
+  ITEM_ID_EXAMPLES_OR,
+  queryProblem,
 } from "@planner/core";
 import {
   agentBatchNotice,
@@ -144,66 +152,66 @@ import {
   countSkillLoad,
   proposeSkillChange,
   readLookBack,
+  itemIdNow,
 } from "@planner/db";
 import { exceptionAttributes, log as defaultLog, traceRequests, type Meter, type Tracer } from "@planner/telemetry";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { readAgentSettings, type SettingsStateForAgent } from "./agent-settings";
+import { tellPages } from "./events";
 import { newId } from "./ids";
-import { jsonBody } from "./input";
+import { fieldOf, jsonBody } from "./input";
 import { SyncUnavailableError, type NotificationQueue, type ScanRequester } from "./jobs";
 
 export interface InternalDeps {
   db: Db;
   tracer?: Tracer;
   meter?: Meter;
-  /** AGENT_INTERNAL_TOKEN. */
+  /** The agent's token: the desktop app makes one at each start (apps/desktop/src/desktop.ts), and Playwright's api reads AGENT_INTERNAL_TOKEN. */
   token: string;
   /**
    * What opens the chat model's key for /internal/settings/model (the "settings" key). The agent gets
    * the chat model's key from here and no other secret: no token of Jira or Azure DevOps
    * (CLAUDE.md, hard rule 3). The settings it reads name a secret, never hold one (M33).
    */
-  keys?: SettingsKeys;
+  keys: SettingsKeys;
   /**
    * The settings in use, to read: who I am in the tools, the chat model, whether duplicate
    * detection is on. The agent's port never sees the settings file or its store, and nothing
-   * here changes a setting. Without it, every setting is at its default.
+   * here changes a setting.
    */
-  values?: () => SettingsValues;
+  values: () => SettingsValues;
   /**
    * Where each setting's value is from, what waits for my yes and what's wrong in the file, to
    * read for `read_settings` (M33): the store's state, handed in, never the store itself.
-   * Without it, every value counts as its default's and the file has nothing wrong.
    */
-  settingsState?: () => SettingsStateForAgent;
+  settingsState: () => SettingsStateForAgent;
   /** CONNECTORS_MODE=fixtures: the reading says the connections aren't used. */
-  sampleData?: boolean;
+  sampleData: boolean;
   /**
    * The memories, which are a file in the data folder (packages/memories): read here, and
-   * changed only by a proposal that comes in while I've switched asking off. Without it, every
-   * memory is as sluis comes with it and a proposal is refused.
+   * changed only by a proposal that comes in while I've switched asking off.
    */
-  memories?: MemoriesAccess;
+  memories: MemoriesAccess;
   /**
    * The skills, which are folders in the data folder (packages/skills; PLAN.md M29): those that
    * are on are read here, and one is written only by a proposal that comes in while I've
-   * switched asking off. Where they are isn't said. Without it, the agent has none.
+   * switched asking off. Where they are isn't said.
    */
-  skills?: SkillsAccess;
-  /** Queues the scan analyze_item asks for, and reads how it's going. Without it, analyze_item says the worker isn't there. */
-  scans?: ScanRequester;
+  skills: SkillsAccess;
+  /** Queues the scan analyze_item asks for, and reads how it's going. */
+  scans: ScanRequester;
   /** How long analyze_item waits for its scan. */
   scanWaitMs?: number;
   clock?: Clock;
   log?: (message: string) => void;
-  /** Queues the agent kind's notification. Without it, an unseen turn is noted and nothing is sent. */
-  notifications?: NotificationQueue;
+  /** Queues the agent kind's notification. */
+  notifications: NotificationQueue;
   /**
    * The MCP servers' tools that are on, and a call of one (PLAN.md M32): apps/api/src/mcp-servers'
-   * own, handed in, since this port may not reach that part. Without it, the agent has none.
+   * own, handed in, since this port may not reach that part.
    */
-  mcp?: {
+  mcp: {
     agentTools(): Promise<AgentMcpTool[]>;
     agentCall(call: AgentMcpCall, signal?: AbortSignal): Promise<AgentMcpAnswer>;
     release(holder: string): void;
@@ -211,10 +219,9 @@ export interface InternalDeps {
   /**
    * A terminal's screen, read once for each yes (PLAN.md M33): a read that waits for my click in
    * the app's own window, and the wait for it. apps/api/src/terminals' own, handed in as
-   * functions, since this port may not reach that part (hard rules 8 and 9). Without it, a read
-   * is refused.
+   * functions, since this port may not reach that part (hard rules 8 and 9).
    */
-  terminalReads?: {
+  terminalReads: {
     ask(request: TerminalReadRequest): Promise<TerminalReadAnswer | { error: string; status: 404 | 409 }>;
     wait(id: string, ms: number, signal?: AbortSignal): Promise<TerminalReadAnswer | { error: string; status: 404 | 409 }>;
     cancel(id: string): void;
@@ -234,6 +241,9 @@ function requireAgentToken(expected: string): MiddlewareHandler {
   };
 }
 
+/** Where the agent asks which chat model there is: the one route that answers while AI is off. */
+const MODEL_ROUTE = "/internal/settings/model";
+
 /** A scan takes about 10 seconds with the judge; when the chat model is busy, longer. */
 const SCAN_WAIT_MS = 45_000;
 const SCAN_POLL_MS = 500;
@@ -244,16 +254,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   const log = deps.log ?? ((message: string) => defaultLog.info(message));
   if (deps.token.length < 16) throw new Error("AGENT_INTERNAL_TOKEN is too short to be safe. Use a random value of 32 bytes or more.");
 
-  const values = deps.values ?? (() => DEFAULT_SETTINGS);
-  const memories: MemoriesAccess = deps.memories ?? {
-    read: () => Promise.resolve(NO_MEMORIES),
-    update: () => Promise.reject(new MemoriesFileError("This api has no memories to change.")),
-  };
-  const skills: SkillsAccess = deps.skills ?? {
-    list: () => Promise.resolve([]),
-    read: () => Promise.resolve({ problem: "This api has no skills." }),
-    change: () => Promise.reject(new SkillsFolderError("This api has no skills to change.")),
-  };
+  const { values, memories, skills } = deps;
   /** The skills that are on and can be used. */
   const skillsOn = async () => {
     const on = new Set(values()["ai.skills.on"]);
@@ -265,9 +266,15 @@ export function createInternalApp(deps: InternalDeps): Hono {
   const app = new Hono();
   if (deps.tracer) app.use("*", traceRequests(deps.tracer, deps.meter));
   app.use("*", requireAgentToken(deps.token));
+  // While AI is off this port answers only which chat model there is, which tells the agent it's off (CLAUDE.md, hard rule 10).
+  app.use("*", async (c, next) => (c.req.path === MODEL_ROUTE || aiOn(aiSettingsOf(values())) ? next() : c.json({ error: AI_IS_OFF }, 409)));
 
   // Who's asking ("me" in the agent's queries and its catalog) is whom the settings page names: the read tokens' owner, unless I chose someone.
-  app.get("/internal/meta", async (c) => c.json(await agentMeta(db, myIdsOf(values()))));
+  // With the tools in use, which the settings and the projects say together: the prompt speaks only of those (PLAN.md M40, part 2).
+  app.get("/internal/meta", async (c) => {
+    const meta = await agentMeta(db, myIdsOf(values()));
+    return c.json({ ...meta, tools: toolsInUse(connectedTools(values()), meta.projects.map((project) => project.source)) } satisfies AgentMeta);
+  });
 
   // The kinds of terminal, while terminals are on (PLAN.md M31): the agent then has the tool that proposes one. Their names and commands, never their secrets.
   app.get("/internal/terminal-kinds", (c) => {
@@ -288,11 +295,12 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.post("/internal/settings/proposals", async (c) => {
     const body = await jsonBody(c, settingsProposalRequestSchema, "proposed change to the settings");
     if ("response" in body) return body.response;
-    const checked = checkSettingsProposal(body.value.changes, values(), deps.settingsState?.().withoutFile ?? DEFAULT_SETTINGS, deps.settingsState?.().variables);
+    const state = deps.settingsState();
+    const checked = checkSettingsProposal(body.value.changes, values(), state.withoutFile, state.variables);
     if ("problem" in checked) return c.json({ error: checked.problem }, 400);
     const kept = await proposeSettings(db, { lines: checked.lines, reason: body.value.reason.trim(), threadId: body.value.threadId }, clock.now());
     if ("problem" in kept) return c.json({ error: kept.problem }, 409);
-    return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map(proposalLineWords) });
+    return c.json({ id: kept.proposal.id, lines: kept.proposal.lines.map((line) => proposalLineWords(line, settingsOf(values()))) });
   });
 
   // A terminal's screen, read once for each yes (PLAN.md M33). The read waits for my Allow this once
@@ -300,17 +308,15 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.post("/internal/terminal-reads", async (c) => {
     const body = await jsonBody(c, terminalReadRequestSchema, "read of a terminal");
     if ("response" in body) return body.response;
-    if (!deps.terminalReads) return c.json({ error: "sluis reads no terminal's screen here." }, 409);
     const asked = await deps.terminalReads.ask(body.value);
     return "error" in asked ? c.json({ error: asked.error }, asked.status) : c.json(asked);
   });
   app.post("/internal/terminal-reads/:id/wait", async (c) => {
-    if (!deps.terminalReads) return c.json({ error: "sluis reads no terminal's screen here." }, 409);
     const answer = await deps.terminalReads.wait(c.req.param("id"), deps.terminalReadWaitMs ?? TERMINAL_READ_POLL_MS, c.req.raw.signal);
     return "error" in answer ? c.json({ error: answer.error }, answer.status) : c.json(answer);
   });
   app.post("/internal/terminal-reads/:id/cancel", (c) => {
-    deps.terminalReads?.cancel(c.req.param("id"));
+    deps.terminalReads.cancel(c.req.param("id"));
     return c.json({ cancelled: true });
   });
 
@@ -318,35 +324,28 @@ export function createInternalApp(deps: InternalDeps): Hono {
   app.get("/internal/sluis-mcp-tools", (c) => c.json({ off: values()["ai.mcp.sluisToolsOff"] }));
 
   // The MCP servers' tools I switched on, each as I saw it, for the chat's and the fields' agents (M32).
-  app.get("/internal/mcp-tools", async (c) => c.json({ tools: deps.mcp ? await deps.mcp.agentTools() : [] }));
+  app.get("/internal/mcp-tools", async (c) => c.json({ tools: await deps.mcp.agentTools() }));
   // A call of one, if it's on now. The call ends when the agent stops waiting for it (Stop, or its turn ended).
   app.post("/internal/mcp-calls", async (c) => {
     const body = await jsonBody(c, agentMcpCallSchema, "call");
     if ("response" in body) return body.response;
-    if (!deps.mcp) return c.json({ text: mcpNotOnText(body.value.server, body.value.tool), failed: true });
     return c.json(await deps.mcp.agentCall(body.value, c.req.raw.signal));
   });
   // A turn or a press ended: the servers it held go to the next in line.
   app.post("/internal/mcp-holds/release", async (c) => {
     const body = await jsonBody(c, mcpReleaseSchema, "release");
     if ("response" in body) return body.response;
-    deps.mcp?.release(body.value.holder);
+    deps.mcp.release(body.value.holder);
     return c.json({ released: true });
   });
 
   // The chat model I set on the settings page (PLAN.md milestone 24): its address, its name, how
   // much it thinks and its key. The agent has no database, so it asks here before each answer.
-  app.get("/internal/settings/model", async (c) => c.json(await readAgentModel(db, deps.keys ?? {}, values())));
-
-  const memoryFieldOf = (c: Context) => {
-    const field = fieldNameSchema.safeParse(c.req.param("field"));
-    if (field.success) return { field: field.data };
-    return { response: c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${fieldNameSchema.options.join(", ")}.` }, 404) };
-  };
+  app.get(MODEL_ROUTE, async (c) => c.json(await readAgentModel(db, deps.keys, values())));
 
   /** The field of a press: one whose agent suggests a value. The two it writes have their own routes on the agent. */
   const suggestedFieldOf = (c: Context) => {
-    const named = memoryFieldOf(c);
+    const named = fieldOf(c, fieldNameSchema);
     if ("response" in named || isSuggestedField(named.field)) return named as { field: SuggestedField } | { response: Response };
     return { response: c.json({ error: `${FIELD_AGENTS[named.field].label}'s agent writes its text where the field is edited. It has no value to suggest.` }, 409) };
   };
@@ -355,9 +354,8 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // whether fields have their agents at all (the setting "Field agents"), and the rules of the
   // memories it follows. The New item dialog's two agents too. Read only.
   app.get("/internal/memories/:field", async (c) => {
-    const named = agentNameSchema.safeParse(c.req.param("field"));
-    if (!named.success) return c.json({ error: `There's no field "${c.req.param("field")}" to have a memory. The fields are: ${AGENT_NAMES.join(", ")}.` }, 404);
-    return c.json(await fieldAgent(named.data));
+    const named = fieldOf(c, agentNameSchema);
+    return "response" in named ? named.response : c.json(await fieldAgent(named.field));
   });
 
   // What the agent knows, every field with its agent, and the agent's changes that want looking
@@ -379,7 +377,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const press = await readFieldPress(db, named.field, body.value);
     if (!press.ok) return c.json({ error: press.error }, press.status);
-    const serverToolsOn = ((await deps.mcp?.agentTools()) ?? []).length > 0;
+    const serverToolsOn = (await deps.mcp.agentTools()).length > 0;
     // An unsaved item is the New item dialog's: its own agent for the field when it has one (PLAN.md M35), else the item's.
     const agent = fieldAgentPressAt(await memories.read(), named.field, "newItem" in body.value ? "newItem" : "item", values()["ai.memories.enabled"]);
     return c.json({ agent, ...press.value, calls: fieldAgentCalls(values()["ai.memories.fieldAgentCalls"], serverToolsOn) });
@@ -390,12 +388,12 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // agent at many items (PLAN.md M30), which drafts what it writes through POST /internal/drafts
   // as any of the agent's drafts. Read only.
   app.post("/internal/field-agents/:field/text", async (c) => {
-    const named = memoryFieldOf(c);
+    const named = fieldOf(c, fieldNameSchema);
     if ("response" in named) return named.response;
     if (isSuggestedField(named.field)) return c.json({ error: `${FIELD_AGENTS[named.field].label}'s agent suggests a value: it's pressed through …/press, not given a text.` }, 409);
     const body = await jsonBody(c, fieldTextRequestSchema, "item");
     if ("response" in body) return body.response;
-    const text = await readWrittenFieldText(db, named.field, body.value.itemId);
+    const text = await readWrittenFieldText(db, named.field, await itemIdNow(db, body.value.itemId));
     if (!text.ok) return c.json({ error: text.error }, text.status);
     return c.json({ agent: await fieldAgent(named.field), ...text.value });
   });
@@ -424,10 +422,11 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if (!kind) {
       return c.json({ error: kinds.length > 0 ? `There's no pod named ${body.value.kind}. The pods are ${kinds.map((one) => one.name).join(", ")}.` : "No pod is set up: the person adds one in Settings, under Terminals." }, 404);
     }
-    if (body.value.itemId && !(await agentItem(db, body.value.itemId))) {
-      return c.json({ error: `There's no item ${body.value.itemId}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.` }, 404);
+    const about = body.value.itemId === undefined ? undefined : await itemIdNow(db, body.value.itemId);
+    if (about && !(await agentItem(db, about))) {
+      return c.json({ error: `There's no item ${about}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.` }, 404);
     }
-    const proposed = await proposeTerminal(db, { ...body.value, kind: kind.name }, clock.now());
+    const proposed = await proposeTerminal(db, { ...body.value, ...(about ? { itemId: about } : {}), kind: kind.name }, clock.now());
     if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
     const { id, itemId } = proposed.proposal;
     return c.json({ id, kind: kind.name, ...(itemId ? { item: itemId } : {}) });
@@ -453,11 +452,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
       throw error;
     }
     if ("problem" in proposed) return c.json({ error: proposed.problem }, 409);
-    try {
-      await notifyEvent(db, { type: "memories.changed" });
-    } catch (error) {
-      log(`Couldn't announce the agent's change to a memory: ${safeErrorText(error)}`);
-    }
+    await tellPages(() => notifyEvent(db, { type: "memories.changed" }), "Couldn't announce the agent's change to a memory", log);
     const { id, field, label, words, status } = proposed.change;
     return c.json({ id, field, label, words, waits: status === "waiting" });
   });
@@ -492,13 +487,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     return c.json({ name, ...(file ? { file } : {}), text: read.text, files: skill.files } satisfies SkillRead);
   });
 
-  const announceSkills = async () => {
-    try {
-      await notifyEvent(db, { type: "skills.changed" });
-    } catch (error) {
-      log(`Couldn't announce a change to the skills: ${safeErrorText(error)}`);
-    }
-  };
+  const announceSkills = () => tellPages(() => notifyEvent(db, { type: "skills.changed" }), "Couldn't announce a change to the skills", log);
 
   // A skill the chat agent writes, or a change to one (`propose_skill`): kept as it's shown, waiting
   // for my click on the public port. Written here only while I've switched asking off. It's never
@@ -533,15 +522,16 @@ export function createInternalApp(deps: InternalDeps): Hono {
 
   /**
    * The agent's query as a Query: its `where`, written as text, read with every person and
-   * sprint the sync has (PLAN.md M22, part 4). A text that isn't conditions comes back as the
-   * problem in words, for the model to fix.
+   * sprint the sync has (PLAN.md M22, part 4), and its `connections` with the ones that are read
+   * (PLAN.md M40). A text that isn't conditions, or a connection that isn't one, comes back as
+   * the problem in words, for the model to fix.
    */
   const queryOf = async (c: Context, input: AgentQuery): Promise<{ query: Query } | { response: Response }> => {
     try {
-      return { query: queryOfAgent(input, input.where?.trim() ? await agentNames(db, myIdsOf(values())) : {}) };
+      return { query: queryOfAgent(input, input.where?.trim() || (input.connections ?? []).length > 0 ? await agentNames(db, myIdsOf(values())) : {}) };
     } catch (error) {
       if (!(error instanceof QueryTextError)) throw error;
-      return { response: c.json({ error: `That where isn't right: ${error.message}` }, 400) };
+      return { response: c.json({ error: queryProblem(error) }, 400) };
     }
   };
 
@@ -566,10 +556,10 @@ export function createInternalApp(deps: InternalDeps): Hono {
   });
 
   app.get("/internal/items/:id", async (c) => {
-    const item = await agentItem(db, c.req.param("id"));
+    const item = await agentItem(db, await itemIdNow(db, c.req.param("id")));
     // A draft item that's gone was discarded: there's nothing to search for.
     if (!item && isTempId(c.req.param("id"))) return c.json({ error: `There's no draft item ${c.req.param("id")}: its draft was discarded, or never made. list_drafts shows the drafts that wait.` }, 404);
-    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.` }, 404);
+    if (!item) return c.json({ error: `There's no item ${c.req.param("id")}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.` }, 404);
     return c.json(item);
   });
 
@@ -590,7 +580,6 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const { id } = body.value;
     if (!(await agentItemPairs(db, id))) return c.json({ error: `There's no item ${id}.` }, 404);
-    if (!deps.scans) return c.json({ error: "The worker isn't connected to this planner's api, so it can't scan for duplicates. Say so." }, 503);
     let note: string | undefined;
     try {
       const asked = Date.now();
@@ -619,7 +608,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
   // The drafts that wait for me, to read. Applying or discarding them is mine, in the app.
   app.get("/internal/drafts", async (c) => {
     const itemId = c.req.query("item");
-    return c.json(await agentDrafts(db, itemId ? { itemId } : {}));
+    return c.json(await agentDrafts(db, itemId ? { itemId: await itemIdNow(db, itemId) } : {}));
   });
 
   // Drafts, with the agent as author. They change nothing until I apply them in the app.
@@ -631,11 +620,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     const ops = await withoutAgentNoOps(db, body.value.ops);
     const saved = await saveDrafts(db, { author: "agent", batchId, threadId, summary, drafts: ops.map((op) => ({ op, reason })) }, clock);
     if (!saved.ok) return c.json({ ok: false, problems: saved.problems });
-    try {
-      await notifyEvent(db, { type: "drafts.changed" });
-    } catch (error) {
-      log(`Couldn't announce the agent's drafts: ${safeErrorText(error)}`);
-    }
+    await tellPages(() => notifyEvent(db, { type: "drafts.changed" }), "Couldn't announce the agent's drafts", log);
     const { entries } = await draftEntries(db, saved.drafts);
     return c.json({ ok: true, batchId: saved.batchId, drafts: entries.map((entry) => ({ id: entry.id, summary: entry.summary })) });
   });
@@ -647,11 +632,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const edited = await editDraftWith(db, c.req.param("id"), body.value);
     if (!edited.ok) return c.json({ error: edited.error }, edited.status);
-    try {
-      await notifyEvent(db, { type: "drafts.changed" });
-    } catch (error) {
-      log(`Couldn't announce the agent's change to a draft: ${safeErrorText(error)}`);
-    }
+    await tellPages(() => notifyEvent(db, { type: "drafts.changed" }), "Couldn't announce the agent's change to a draft", log);
     const { entries } = await draftEntries(db, [edited.value]);
     const { op } = edited.value;
     const itemId = op.kind === "create" ? op.tempId : targetItemId(op);
@@ -666,7 +647,7 @@ export function createInternalApp(deps: InternalDeps): Hono {
     if ("response" in body) return body.response;
     const { batchId, threadId } = body.value;
     const notice = await agentBatchNotice(db, batchId, threadId);
-    if (!notice || !deps.notifications) return c.json({ notified: false });
+    if (!notice) return c.json({ notified: false });
     try {
       await deps.notifications.queueNotification({ kind: "agent", batchId, ...notice }, `agent:${batchId}`);
     } catch (error) {

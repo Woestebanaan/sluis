@@ -62,7 +62,7 @@ describe("readActivity", () => {
   it("says what a version from the tool changed", async () => {
     const original = sampleItems[1]!;
     const changed = renamed(original, "rev-2", "2030-01-01T00:00:00.000Z");
-    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date(changed.updatedAt));
+    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date(changed.updatedAt), "poll");
 
     const [entry] = (await read({ limit: 1 })).entries;
     expect(entry).toMatchObject({
@@ -90,7 +90,7 @@ describe("readActivity", () => {
       response: null,
     });
     // The re-sync after the apply stores the version the change produced.
-    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date(changed.updatedAt));
+    await upsertSyncedItems(db(), [{ workItem: changed, relations: [], raw: {}, people: [], sprints: [] }], new Date(changed.updatedAt), "apply");
 
     const { entries } = await read();
     const about = entries.filter((entry) => entry.item?.id === original.id);
@@ -144,7 +144,7 @@ describe("readActivity", () => {
   });
 
   it("names no item that isn't here, and still lists the entry", async () => {
-    await db().insert(drafts).values({ id: "gone", batchId: "b1", author: "me", reason: "", op: { kind: "delete", itemId: "jira:GONE-1" }, state: "discarded", createdAt: new Date("2030-01-01T00:00:00.000Z") });
+    await db().insert(drafts).values({ id: "gone", batchId: "b1", author: "me", reason: "", op: { kind: "delete", itemId: "jira:jira/GONE-1" }, state: "discarded", createdAt: new Date("2030-01-01T00:00:00.000Z") });
     const [entry] = (await read({ limit: 1 })).entries;
     expect(entry).toMatchObject({ kind: "dropped", key: "draft:gone" });
     expect(entry?.item).toBeUndefined();
@@ -197,15 +197,15 @@ describe("the activity page's search", () => {
   const ids = (entries: ActivityPage["entries"]) => entries.map((entry) => entry.item?.id).sort();
 
   it("keeps what happened to the items whose title has every word, on every page", async () => {
-    expect(ids((await readAll(1, "coupon")).entries)).toEqual(["ado:1216", "jira:SHOP-18", "jira:SHOP-25"]);
-    expect(ids((await readAll(2, "Expired   CODES")).entries)).toEqual(["ado:1216", "jira:SHOP-18"]);
+    expect(ids((await readAll(1, "coupon")).entries)).toEqual(["ado:azureDevOps/1216", "jira:jira/SHOP-18", "jira:jira/SHOP-25"]);
+    expect(ids((await readAll(2, "Expired   CODES")).entries)).toEqual(["ado:azureDevOps/1216", "jira:jira/SHOP-18"]);
     expect((await readAll(5, "nothing like this")).entries).toEqual([]);
   });
 
   it("finds items by the start of their id, with or without the #", async () => {
-    expect(ids((await readAll(10, "shop-1")).entries)).toEqual(["jira:SHOP-1", "jira:SHOP-14", "jira:SHOP-15", "jira:SHOP-18"]);
-    expect(ids((await readAll(10, "#1207")).entries)).toEqual(["ado:1207"]);
-    expect(ids((await readAll(10, "1207")).entries)).toEqual(["ado:1207"]);
+    expect(ids((await readAll(10, "shop-1")).entries)).toEqual(["jira:jira/SHOP-1", "jira:jira/SHOP-14", "jira:jira/SHOP-15", "jira:jira/SHOP-18"]);
+    expect(ids((await readAll(10, "#1207")).entries)).toEqual(["ado:azureDevOps/1207"]);
+    expect(ids((await readAll(10, "1207")).entries)).toEqual(["ado:azureDevOps/1207"]);
   });
 
   it("takes % and _ in the search as they are", async () => {

@@ -8,17 +8,15 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, settingsProposalSchema, settingsViewSchema } from "@planner/core";
-import { confirmedSettings, proposeSettings, readFoundSettings, readSettingsProposal, resetData, saveDetectedMe, saveMappingFound, saveNamedSecret, seedSampleData, upsertPeople, type Db, type SettingsKeys } from "@planner/db";
+import { connectedOf, connectionNameOf, DEFAULT_SETTINGS, foundIn, metaSchema, SETTINGS_FILE_SHAPE, settingsFileOf, settingsFor, settingsProposalSchema, settingsViewSchema } from "@planner/core";
+import { confirmedSettings, proposeSettings, readFoundSettings, readSettingsProposal, resetData, saveDetectedMe, saveMappingFound, saveNamedSecret, seedSampleData, upsertPeople, upsertSyncedItems, type Db, type SettingsKeys } from "@planner/db";
+import { sampleItems } from "@planner/core/sample";
 import { createTestDb } from "@planner/db/test-support";
 import { openSettingsStore, readSettingsText, type SettingsStore } from "@planner/settings";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
+import { AI_ON, testAppDeps } from "./test-support";
 
-const env: ApiEnv = {};
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 
 let db: Db;
@@ -43,13 +41,11 @@ afterEach(async () => {
   await close();
 });
 
-function app(options: { keys?: SettingsKeys; sampleData?: boolean; followed?: () => Promise<void>; open?: (file: string) => Promise<void>; send?: typeof fetch } = {}) {
+function app(options: { keys?: SettingsKeys; sampleData?: boolean; followed?: () => Promise<void>; open?: (file: string) => Promise<void>; send?: typeof fetch; ai?: boolean } = {}) {
   return createPublicApp({
-    db,
-    env,
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued", stop: async () => {} },
-    applier: createApplier({ db, writers: {}, log: () => {} }),
+    ...testAppDeps(db),
+    // AI on, with the file's values: the agent's proposals answer only then (CLAUDE.md, hard rule 10).
+    ...(options.ai ? { values: () => ({ ...store.state().values, ...AI_ON }) } : {}),
     settings: {
       keys: options.keys ?? keys,
       sampleData: options.sampleData ?? false,
@@ -67,16 +63,16 @@ const viewOf = async (response: Response) => settingsViewSchema.parse(await resp
 const change = (body: unknown, target = app()) => send(target, "PATCH", "/api/settings", body);
 const refusal = async (response: Response) => (await response.json()) as { error: string; fields?: Record<string, string> };
 
-/** The lines settings.jsonc holds now, without the one that names its schema. Nothing while there's no file. */
+/** The lines settings.jsonc holds now, each by its id though a connection's is inside the list of connections, without the one that names its schema. Nothing while there's no file. */
 function lines(): Record<string, unknown> {
   if (!existsSync(store.file)) return {};
-  const { $schema: _schema, ...rest } = readSettingsText(readFileSync(store.file, "utf8")).values;
+  const { $schema: _schema, ...rest } = readSettingsText(readFileSync(store.file, "utf8"), undefined, SETTINGS_FILE_SHAPE).values;
   return rest;
 }
 
-/** Writes the file as an editor would, outside the app's window, and has the store read it. */
+/** Writes the file as an editor would, outside the app's window, and has the store read it: a text as it's given, lines by id each where the file has it. */
 async function writeOutside(content: Record<string, unknown> | string): Promise<void> {
-  writeFileSync(store.file, typeof content === "string" ? content : JSON.stringify(content, null, 2));
+  writeFileSync(store.file, typeof content === "string" ? content : JSON.stringify(settingsFileOf(content), null, 2));
   await store.reload();
 }
 
@@ -122,7 +118,7 @@ describe("GET /api/settings", () => {
   it("says what sluis found in a tool, where a value is from, and what counts without the file", async () => {
     await saveMappingFound(
       db,
-      { jira: { at: "2030-01-01T00:00:00.000Z", problems: [], storyPoints: [{ id: "customfield_10028", name: "Story Points" }], sprint: [{ id: "customfield_10020", name: "Sprint" }], rank: [], startDate: [], boards: [{ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" }] } },
+      { jira: { tool: "jira", at: "2030-01-01T00:00:00.000Z", problems: [], storyPoints: [{ id: "customfield_10028", name: "Story Points" }], sprint: [{ id: "customfield_10020", name: "Sprint" }], rank: [], startDate: [], boards: [{ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" }] } },
       new Date(),
     );
     await saveDetectedMe(db, "jira", "sanne@example.com", new Date());
@@ -131,7 +127,7 @@ describe("GET /api/settings", () => {
     const found = await viewOf(await send(app(), "GET", "/api/settings"));
     expect(found.values).toMatchObject({ "mapping.jira.storyPointsField": "customfield_10028", "mapping.jira.sprintField": "customfield_10020", "connections.jira.me": "sanne@example.com", "mapping.jira.boards": [] });
     expect(found.from).toMatchObject({ "mapping.jira.storyPointsField": "found", "connections.jira.me": "found", "mapping.jira.boards": "default" });
-    expect(found.mappingFound.jira?.boards).toEqual([{ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" }]);
+    expect(foundIn(found.mappingFound, "jira", "jira")?.boards).toEqual([{ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" }]);
 
     // What I choose counts over what was found, which stays what Reset puts back.
     const chosen = await viewOf(await change({ set: { "mapping.jira.storyPointsField": "customfield_10016", "mapping.jira.boards": [43] } }));
@@ -255,8 +251,9 @@ describe("PATCH /api/settings", () => {
   });
 
   it("takes as me only someone the sync has seen, and whoever the read token belongs to once I let go", async () => {
-    await upsertPeople(db, [{ id: "sanne@example.com", name: "Sanne", jiraAccountId: "abc" }, { id: "daan@example.com", name: "Daan", adoUniqueName: "daan@example.com" }]);
-    await saveDetectedMe(db, "azure-devops", "daan@example.com", new Date());
+    await upsertPeople(db, [{ id: "sanne@example.com", name: "Sanne", account: "abc" }], { source: "jira", connection: "jira" });
+    await upsertPeople(db, [{ id: "daan@example.com", name: "Daan", account: "daan@example.com" }], { source: "azure-devops", connection: "azureDevOps" });
+    await saveDetectedMe(db, "azureDevOps", "daan@example.com", new Date());
     store.found(await readFoundSettings(db));
 
     const stranger = await change({ set: { "connections.jira.me": "stranger@example.com", "connections.azureDevOps.me": "sanne@example.com" } });
@@ -282,11 +279,120 @@ describe("PATCH /api/settings", () => {
     const response = await change({ set: { "connections.azureDevOps.organization": "other", "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } });
     expect(response.status).toBe(409);
     const { error, fields } = await refusal(response);
-    expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To switch organizations, reset the work items first, in Settings, under About\. Nothing was saved\.$/);
+    expect(error).toMatch(/work items read from the organization "example"\..*those of "other" would take their place\. To read "other" as well, add a connection for it, in Settings, under Connections\. To switch this one, reset the work items first, in Settings, under About\. Nothing was saved\.$/);
     expect(Object.keys(fields ?? {})).toEqual(["connections.azureDevOps.organization"]);
     expect(lines()).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] });
     // The same organization written another way is no other one, and its projects are mine to change.
     expect((await change({ set: { "connections.azureDevOps.organization": "Example", "connections.azureDevOps.projects": ["Phoenix", "Griffin"] } })).status).toBe(200);
+  });
+
+  it("adds a connection under a name of my own with its tool, checks its lines as that tool's, and takes it away with all of them (M40)", async () => {
+    await upsertPeople(db, [{ id: "sanne@example.com", name: "Sanne", account: "abc" }], { source: "jira", connection: "work" });
+    const work = { "connections.work.tool": "jira", "connections.work.title": "Work", "connections.work.address": "https://example.atlassian.net/", "connections.work.email": "me@example.com", "connections.work.projects": ["SHOP"] };
+    const added = await viewOf(await change({ set: work }));
+    expect(added.connections).toEqual([
+      { name: "azureDevOps", tool: "azure-devops", title: "Azure DevOps" },
+      { name: "github", tool: "github", title: "GitHub" },
+      { name: "work", tool: "jira", title: "Work" },
+    ]);
+    expect(added.values).toMatchObject({ "connections.work.tool": "jira", "connections.work.address": "https://example.atlassian.net", "connections.work.readToken": "${secret:work.read}" });
+    expect(added.values).not.toHaveProperty(["connections.jira.tool"]);
+    expect(lines()).toEqual({ ...work, "connections.work.address": "https://example.atlassian.net" });
+    // The app reads it as Jira's connection.
+    expect(((await (await send(app(), "GET", "/api/secrets")).json()) as { secrets: { name: string }[] }).secrets.map((secret) => secret.name)).toEqual(expect.arrayContaining(["work.read", "work.write"]));
+
+    // Each line by its own check, said under the setting; who I am is someone the sync has seen.
+    const wrong = await change({ set: { "connections.work.address": "not an address", "connections.work.me": "stranger@example.com" } });
+    expect(wrong.status).toBe(400);
+    expect(Object.keys((await refusal(wrong)).fields ?? {})).toEqual(["connections.work.address"]);
+    const stranger = await change({ set: { "connections.work.me": "stranger@example.com" } });
+    expect((await refusal(stranger)).fields).toEqual({ "connections.work.me": "That isn't someone the sync has seen. Pick a person from the list, which fills once the connection has been read." });
+    expect((await change({ set: { "connections.work.me": "sanne@example.com" } })).status).toBe(200);
+    expect(((await (await send(app(), "GET", "/api/meta")).json()) as { me: string[] }).me).toEqual(["sanne@example.com"]);
+
+    // Its site is read once: Jira's own connection to it is refused, under the setting that says the site. A connection stays its tool's.
+    const second = await change({ set: jira });
+    expect(second.status).toBe(409);
+    expect(await refusal(second)).toEqual({
+      error: "Work is a connection to this site already, and one site is read once. Add the project to Work instead. Nothing was saved.",
+      fields: { "connections.jira.address": "Work is a connection to this site already, and one site is read once. Add the project to Work instead." },
+    });
+    expect((await refusal(await change({ set: { "connections.work.tool": "github" } }))).error).toBe("work is a connection of Jira, and stays one. Add another connection for GitHub, under another name. Nothing was saved.");
+    expect((await refusal(await change({ set: { "connections.side.projects": ["acme/1"] } }))).fields).toEqual({ "connections.side.projects": "There's no connection side. Add it first, in Settings, under Connections." });
+    expect((await refusal(await change({ set: { "connections.Side.tool": "github" } }))).fields).toEqual({
+      "connections.Side.tool": '"Side" can\'t be a connection\'s name. A connection\'s name is lower-case letters, digits and hyphens, starting with a letter, 40 at most, and no tool\'s name: work, client-acme.',
+    });
+
+    // Its tool line can't go alone: every line of it goes, as Remove connection sends them.
+    expect((await refusal(await change({ reset: ["connections.work.tool"] }))).error).toMatch(/^The connection work doesn't say which tool it's of, so none of its lines are read\./);
+    const gone = await viewOf(await change({ reset: Object.keys(settingsFor(added.connections)).filter((id) => connectionNameOf(id) === "work") }));
+    expect(gone.connections.map((connection) => connection.name)).toEqual(["azureDevOps", "github", "jira"]);
+    expect(lines()).toEqual({});
+  });
+
+  /** An item as a sync of the connection `name` stores it. */
+  const storedIn = (name: string, number: number) => {
+    const { parentId: _parent, assignee: _assignee, sprint: _sprint, ...alone } = sampleItems.find((item) => item.id === "ado:azureDevOps/1207")!;
+    return upsertSyncedItems(db, [{ workItem: { ...alone, id: `ado:${name}/${number}`, source: { ...alone.source, externalId: String(number) } }, relations: [], raw: {}, people: [], sprints: [] }], new Date(), "poll", name);
+  };
+
+  it("guards the organization of each Azure DevOps connection by the items read from it, under whatever name it has", async () => {
+    await change({ set: { "connections.ops.tool": "azure-devops", "connections.ops.organization": "example", "connections.ops.projects": ["Phoenix"] } });
+    // Another connection's items are no reason to keep this one's organization.
+    await seedSampleData(db);
+    expect((await change({ set: { "connections.ops.organization": "elsewhere" } })).status).toBe(200);
+    await storedIn("ops", 7);
+    const response = await change({ set: { "connections.ops.organization": "other" } });
+    expect(response.status).toBe(409);
+    const { error, fields } = await refusal(response);
+    expect(Object.keys(fields ?? {})).toEqual(["connections.ops.organization"]);
+    expect(error).toMatch(/^sluis holds 1 work items read from the organization "elsewhere"\..*To read "other" as well, add a connection for it, in Settings, under Connections\./);
+    expect(lines()["connections.ops.organization"]).toBe("elsewhere");
+  });
+
+  it("takes a second organization as a second connection, read beside the first (several of one tool)", async () => {
+    await change({ set: { "connections.ops.tool": "azure-devops", "connections.ops.organization": "example", "connections.ops.projects": ["Phoenix"] } });
+    await storedIn("ops", 7);
+    // Added in the window.
+    const added = await change({ set: { "connections.beta.tool": "azure-devops", "connections.beta.organization": "other", "connections.beta.projects": ["Griffin"] } });
+    expect(added.status).toBe(200);
+    // And written in the file: my yes to its tool and organization counts, whatever the first one holds.
+    await writeOutside({ ...lines(), "connections.alpha.tool": "azure-devops", "connections.alpha.organization": "third", "connections.alpha.projects": ["Griffin"] });
+    expect(connectedOf(store.state().values).map((one) => one.name)).toEqual(["beta", "ops"]);
+    const yes = await send(app(), "POST", "/api/settings/confirm", { lines: { "connections.alpha.tool": "azure-devops", "connections.alpha.organization": "third" } });
+    expect(yes.status).toBe(200);
+    expect(connectedOf(store.state().values).map((one) => [one.name, "org" in one ? one.org : null])).toEqual([
+      ["alpha", "third"],
+      ["beta", "other"],
+      ["ops", "example"],
+    ]);
+  });
+
+  it("refuses a second connection to a site another one is of, under the setting that says the site (M40, choice 4)", async () => {
+    await change({ set: jira });
+    const twin = { "connections.work.tool": "jira", "connections.work.address": "https://EXAMPLE.atlassian.net/", "connections.work.email": "me@example.com", "connections.work.projects": ["OPS"] };
+    const response = await change({ set: twin });
+    expect(response.status).toBe(409);
+    const { error, fields } = await refusal(response);
+    expect(Object.keys(fields ?? {})).toEqual(["connections.work.address"]);
+    expect(error).toMatch(/Jira/);
+    expect(error).toMatch(/Nothing was saved\.$/);
+    expect(lines()).toEqual(jira);
+    // Another site of the same tool is one more connection, and so is the same organization's name in another tool.
+    expect((await change({ set: { ...twin, "connections.work.address": "https://work.atlassian.net" } })).status).toBe(200);
+    // Moving the first to the second's site is refused the same way, under its own setting.
+    const moved = await change({ set: { "connections.jira.address": "https://work.atlassian.net/" } });
+    expect(moved.status).toBe(409);
+    expect(Object.keys((await refusal(moved)).fields ?? {})).toEqual(["connections.jira.address"]);
+    // Two organizations of Azure DevOps: the same one twice is refused, by its name however it's written.
+    await change({ set: { "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"] } });
+    const again = await change({ set: { "connections.ops.tool": "azure-devops", "connections.ops.organization": "Example", "connections.ops.projects": ["Griffin"] } });
+    expect(again.status).toBe(409);
+    expect(Object.keys((await refusal(again)).fields ?? {})).toEqual(["connections.ops.organization"]);
+    // GitHub has no site of its own to say twice: two accounts' connections are both taken.
+    expect((await change({ set: { "connections.github.projects": ["acme/1"] } })).status).toBe(200);
+    expect((await change({ set: { "connections.mine.tool": "github", "connections.mine.projects": ["acme/1", "me/2"] } })).status).toBe(200);
+    expect(connectedOf(store.state().values).map((one) => one.name)).toEqual(["jira", "work", "azureDevOps", "github", "mine"]);
   });
 
   it("lets what follows the settings follow before it answers, and is saved even when that fails", async () => {
@@ -797,15 +903,16 @@ describe("asking a model server which effort levels a model has", () => {
 });
 
 describe("the token dates", () => {
-  it("reach the banner through meta: the earlier of a tool's two, each the day its secret has", async () => {
+  it("reach the banner through meta: the earlier of a connection's two, each the day its secret has", async () => {
     await change({ set: jira });
     await saveNamedSecret(db, keys, { name: "jira.read", use: "read", value: "not-a-token", expiresAt: "2027-03-01" }, new Date());
     await saveNamedSecret(db, keys, { name: "jira.write", use: "write", value: "not-a-write-token", expiresAt: "2027-01-15" }, new Date());
-    expect(((await (await send(app(), "GET", "/api/meta")).json()) as { tokenExpiry: unknown }).tokenExpiry).toEqual({ jira: "2027-01-15", azureDevOps: null });
+    const days = async () => metaSchema.parse(await (await send(app(), "GET", "/api/meta")).json()).connections.map((one) => [one.name, one.tokenExpiry]);
+    expect(await days()).toEqual([["jira", "2027-01-15"]]);
     // Another secret named for reading: its day counts, and the first one's no longer does.
     await saveNamedSecret(db, keys, { name: "work.jira", use: "read", value: "not-a-token", expiresAt: "2026-12-24" }, new Date());
     await change({ set: { "connections.jira.readToken": "${secret:work.jira}" } });
-    expect(((await (await send(app(), "GET", "/api/meta")).json()) as { tokenExpiry: unknown }).tokenExpiry).toEqual({ jira: "2026-12-24", azureDevOps: null });
+    expect(await days()).toEqual([["jira", "2026-12-24"]]);
   });
 });
 
@@ -826,26 +933,26 @@ describe("a change to the settings the agent proposed (PLAN.md M33)", () => {
       { id: "terminals.removeAfterHours", before: 12, after: 48 },
       { id: "planning.days", before: DEFAULT_SETTINGS["planning.days"], after: "working" },
     ]);
-    const shown = await proposalOf(await send(app(), "GET", `/api/settings/proposals/${id}`));
+    const shown = await proposalOf(await send(app({ ai: true }), "GET", `/api/settings/proposals/${id}`));
     expect(shown).toMatchObject({ id, status: "open", reason: expect.stringContaining("two days") });
     expect(shown.lines[0]).toEqual({ id: "terminals.removeAfterHours", before: 12, after: 48, title: "Remove an ended terminal after", section: "terminals", now: 12, changed: false });
 
-    const applied = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    const applied = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect(applied.status).toBe(200);
     expect(await proposalOf(applied)).toMatchObject({ status: "applied", decidedAt: expect.any(String), lines: [{ now: 48, changed: true }, { now: "working" }] });
     expect(lines()).toEqual({ "terminals.removeAfterHours": 48, "planning.days": "working" });
     // What follows the settings followed before the answer, as after PATCH.
     expect(followed).toBe(1);
     // Once: a second Apply and a Don't apply change nothing.
-    const again = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    const again = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect([again.status, (await refusal(again)).error]).toEqual([409, "It was applied already."]);
-    expect((await send(app(), "POST", `/api/settings/proposals/${id}/decline`)).status).toBe(409);
+    expect((await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/decline`)).status).toBe(409);
   });
 
   it("takes a line out for a reset", async () => {
     await change({ set: { "terminals.removeAfterHours": 12, "planning.days": "working" } });
     const id = await proposed([{ id: "terminals.removeAfterHours", before: 12, after: 24, reset: true }]);
-    expect((await send(app(), "POST", `/api/settings/proposals/${id}/apply`)).status).toBe(200);
+    expect((await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`)).status).toBe(200);
     expect(lines()).toEqual({ "planning.days": "working" });
   });
 
@@ -855,8 +962,8 @@ describe("a change to the settings the agent proposed (PLAN.md M33)", () => {
       { id: "planning.days", before: DEFAULT_SETTINGS["planning.days"], after: "working" },
     ]);
     await change({ set: { "terminals.removeAfterHours": 6 } });
-    expect((await proposalOf(await send(app(), "GET", `/api/settings/proposals/${id}`))).lines[0]).toMatchObject({ now: 6, changed: true });
-    const refused = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    expect((await proposalOf(await send(app({ ai: true }), "GET", `/api/settings/proposals/${id}`))).lines[0]).toMatchObject({ now: 6, changed: true });
+    const refused = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect(refused.status).toBe(409);
     expect((await refusal(refused)).error).toBe("Remove an ended terminal after changed since the agent proposed this: it's 6 now, and was 24. Nothing was changed. Ask the agent again, or change it in Settings.");
     expect(lines()).toEqual({ "terminals.removeAfterHours": 6 });
@@ -867,7 +974,7 @@ describe("a change to the settings the agent proposed (PLAN.md M33)", () => {
   it("applies nothing when the whole change is refused, and says it under the setting's name", async () => {
     // Kept by hand: a value core's check would refuse, as a setting's list could have changed since.
     const id = await proposed([{ id: "planning.days", before: DEFAULT_SETTINGS["planning.days"], after: "most" }]);
-    const refused = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    const refused = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect(refused.status).toBe(400);
     expect((await refusal(refused)).error).toMatch(/^Count the critical path in: .+ Nothing was changed\.$/);
     expect(lines()).toEqual({});
@@ -875,15 +982,25 @@ describe("a change to the settings the agent proposed (PLAN.md M33)", () => {
 
   it("says no on my Don't apply, after which it can't be applied", async () => {
     const id = await proposed([{ id: "terminals.removeAfterHours", before: 24, after: 48 }]);
-    expect(await proposalOf(await send(app(), "POST", `/api/settings/proposals/${id}/decline`))).toMatchObject({ status: "declined" });
-    const refused = await send(app(), "POST", `/api/settings/proposals/${id}/apply`);
+    expect(await proposalOf(await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/decline`))).toMatchObject({ status: "declined" });
+    const refused = await send(app({ ai: true }), "POST", `/api/settings/proposals/${id}/apply`);
     expect([refused.status, (await refusal(refused)).error]).toEqual([409, "You said not to apply it, so it can't be applied. Ask the agent again."]);
     expect(lines()).toEqual({});
   });
 
   it("says a proposal a reset took isn't kept anymore", async () => {
-    const response = await send(app(), "GET", "/api/settings/proposals/spr_gone");
+    const response = await send(app({ ai: true }), "GET", "/api/settings/proposals/spr_gone");
     expect([response.status, (await refusal(response)).error]).toEqual([404, "That change to the settings isn't kept anymore: a reset took it, or another data folder is open."]);
+  });
+
+  it("isn't shown or applied while AI is off (CLAUDE.md, hard rule 10)", async () => {
+    const id = await proposed([{ id: "terminals.removeAfterHours", before: DEFAULT_SETTINGS["terminals.removeAfterHours"], after: 48 }]);
+    for (const [method, path] of [["GET", `/api/settings/proposals/${id}`], ["POST", `/api/settings/proposals/${id}/apply`], ["POST", `/api/settings/proposals/${id}/decline`]] as const) {
+      const response = await send(app(), method, path);
+      expect([method, path, response.status]).toEqual([method, path, 409]);
+      expect((await refusal(response)).error).toMatch(/^AI is off/);
+    }
+    expect(lines()).toEqual({});
   });
 });
 

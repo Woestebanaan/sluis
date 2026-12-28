@@ -3,7 +3,7 @@
  * opens with, and saving one after each answer, so a reload or another window picks it up.
  * The sidebar shows them (components/agent-sidebar.tsx).
  */
-import { chatIdSchema, chatTitle, fieldQuestionTitle, memoryTalkTitle, type ChatMessage, type ChatThread } from "@planner/core";
+import { errorText, chatIdSchema, chatTitle, fieldQuestionTitle, memoryTalkTitle, type ChatMessage, type ChatThread } from "@planner/core";
 import type { UIMessage } from "@tanstack/ai-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -12,14 +12,11 @@ import { api, ApiError } from "./api";
 import { fieldQuestionIn } from "./field-question";
 import { talkOf } from "./memory-talk";
 import { queryKeys } from "./queries";
-import { remembered } from "./remembered";
+import { remembered, rememberedAs } from "./remembered";
 
 export const THREAD_KEY = "planner.chat.thread";
 
 const newThreadId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `thread-${Date.now().toString(36)}`);
-
-/** What an error says; anything else thrown, as text. */
-export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export interface Conversation {
   threadId: string;
@@ -35,26 +32,15 @@ export const fromStored = (thread: ChatThread): Conversation => ({ threadId: thr
 
 /**
  * The conversation this browser has open, and the newest save of any conversation it had seen
- * then (the api's time, so the devices' clocks don't matter). A bare id is from before.
+ * then (the api's time, so this window's clock doesn't matter). A bare id is from before.
  */
 const chosenSchema = z.object({ id: chatIdSchema, seen: z.string() });
 function rememberedChoice(): z.infer<typeof chosenSchema> | null {
-  return remembered(
-    THREAD_KEY,
-    (text) => {
-      if (chatIdSchema.safeParse(text).success) return { id: text, seen: "" };
-      try {
-        return chosenSchema.parse(JSON.parse(text));
-      } catch {
-        return null;
-      }
-    },
-    null,
-  );
+  return rememberedAs(THREAD_KEY, chosenSchema) ?? remembered(THREAD_KEY, (text) => (chatIdSchema.safeParse(text).success ? { id: text, seen: "" } : undefined), null);
 }
 
 /**
- * The conversation used last on any device: the newest stored one, unless this browser opened
+ * The conversation used last in any window: the newest stored one, unless this browser opened
  * or started one after that was saved. `seen` is the newest save there was. A problem never
  * stops a new conversation.
  */
@@ -96,7 +82,7 @@ export function conversationTitle(messages: readonly UIMessage[]): string {
 /**
  * Saves the conversation once the agent is done answering, one save at a time, in order.
  * What it started with isn't saved again, so opening a conversation doesn't move it up the
- * history; nor is what came from another device (`adopted`). `onSaved` gets the stored copy's
+ * history; nor is what came from another window (`adopted`). `onSaved` gets the stored copy's
  * time, `onSaving` each save as it starts, and `pending` says whether one is still on its way;
  * `settled` waits for those that are.
  *
@@ -142,7 +128,7 @@ export function useSavedConversation(threadId: string, messages: readonly UIMess
     onSaving(queue.current);
   }, [messages, busy, threadId, onSaved, onSaving, client]);
 
-  /** Messages from another device's save: they're stored already. */
+  /** Messages from another window's save: they're stored already. */
   const adopted = useCallback((next: readonly UIMessage[]) => {
     saved.current = JSON.stringify(next);
   }, []);

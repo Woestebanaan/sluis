@@ -6,23 +6,13 @@
  * has no such route: the agent can't choose what I hear about.
  */
 import type { Hono } from "hono";
-import { SyncUnavailableError, type NotificationQueue } from "./jobs";
+import type { NotificationQueue } from "./jobs";
 
 export interface NotificationRouteDeps {
-  /** The worker's notify queue. Without it there's no test. */
-  notifications?: NotificationQueue | undefined;
+  /** The notify queue. */
+  notifications: NotificationQueue;
 }
 
-const NO_QUEUE = "This api isn't connected to the worker's job queue, so it can't send a test. Check that the worker runs, then try again.";
-
 export function registerNotificationRoutes(app: Hono, deps: NotificationRouteDeps): void {
-  app.post("/api/settings/notifications/test", async (c) => {
-    if (!deps.notifications) return c.json({ error: NO_QUEUE }, 503);
-    try {
-      return c.json({ status: await deps.notifications.queueNotification({ kind: "test" }) }, 202);
-    } catch (error) {
-      if (error instanceof SyncUnavailableError) return c.json({ error: error.message }, 503);
-      throw error;
-    }
-  });
+  app.post("/api/settings/notifications/test", async (c) => c.json({ status: await deps.notifications.queueNotification({ kind: "test" }) }, 202));
 }

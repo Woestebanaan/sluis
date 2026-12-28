@@ -295,6 +295,55 @@
       "when": 1797695284537,
       "tag": "0041_network_none_is_an_empty_list",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797722553823,
+      "tag": "0042_tool_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797722554823,
+      "tag": "0043_item_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797722555823,
+      "tag": "0044_third_tool",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798014492689,
+      "tag": "0045_hide_done_gone",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798064959310,
+      "tag": "0046_done_half_valid_to_gone",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798317142571,
+      "tag": "0047_connection_in_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798322719282,
+      "tag": "0048_person_accounts",
+      "breakpoints": true
     }
   ]
 }

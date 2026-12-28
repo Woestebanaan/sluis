@@ -2,7 +2,7 @@ import { mcpCallProblemText, mcpNotOnText, mcpResultText } from "@planner/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { takeFieldRunProgress, useFieldRunProgress } from "@/lib/field-run-progress";
-import { settingsProposalIdsOf, StepLine, stepOf, terminalProposalIdsOf, type ToolCall } from "./agent-steps";
+import { proposalIdsOf, StepLine, stepOf, type ToolCall } from "./agent-steps";
 
 /** A run of a field's agent as the conversation holds it: running, or ended with what it answered. */
 const runCall = (output?: unknown): ToolCall =>
@@ -10,7 +10,7 @@ const runCall = (output?: unknown): ToolCall =>
     type: "tool-call",
     id: "call_1_0",
     name: "run_field_agent",
-    arguments: JSON.stringify({ field: "title", itemIds: ["jira:SHOP-14", "jira:SHOP-15", "ado:1207"] }),
+    arguments: JSON.stringify({ field: "title", itemIds: ["jira:jira/SHOP-14", "jira:jira/SHOP-15", "ado:azureDevOps/1207"] }),
     state: output === undefined ? "input-complete" : "complete",
     ...(output === undefined ? {} : { output }),
   }) as ToolCall;
@@ -49,6 +49,13 @@ describe("the step of a change to a memory (PLAN.md M30)", () => {
     expect(stepOf(rememberCall({ action: "add", field: "title" })).text).toBe("Proposing a change to a memory…");
   });
 
+  it("shows whole what a call proposed, and nothing for a look at the memories or a call that still runs", () => {
+    const proposed = rememberCall({ action: "add", field: "title", text: "Titles are in Dutch." }, { id: "mch_1", field: "title", label: "Title", change: "…", waits: true, note: "" });
+    expect(proposalIdsOf([proposed, rememberCall({ action: "show" }, { memories: [{ label: "Title" }] }), rememberCall({ action: "add", field: "title" })], "remember")).toEqual(["mch_1"]);
+    // Another tool's proposals aren't this one's.
+    expect(proposalIdsOf([proposed], "propose_skill")).toEqual([]);
+  });
+
   it("says what the agent knows itself as its own, not as a field's", () => {
     const known = { id: "mch_3", field: "knowledge", label: "General knowledge", change: "…", note: "" };
     const proposed = stepOf(rememberCall({ action: "add", field: "knowledge", text: "Sprints run two weeks." }, { ...known, waits: true }));
@@ -71,12 +78,12 @@ describe("the step of a run of a field's agent at many items (PLAN.md M30)", () 
   });
 
   it("says what it drafted and what else came of it, with the way to the drafts", () => {
-    const many = stepOf(runCall(ended([{ itemId: "jira:SHOP-14" }, { itemId: "jira:SHOP-15" }], { asked: [{ itemId: "ado:1207", question: "Which one?" }] })));
+    const many = stepOf(runCall(ended([{ itemId: "jira:jira/SHOP-14" }, { itemId: "jira:jira/SHOP-15" }], { asked: [{ itemId: "ado:azureDevOps/1207", question: "Which one?" }] })));
     expect(many.text).toBe("Ran Title's agent at 3 items: drafted 2, 1 question");
     expect(many.link).toEqual({ to: "/activity", label: "See the drafts" });
-    const one = stepOf(runCall(ended([{ itemId: "jira:SHOP-14" }], { nothing: [{ itemId: "x", why: "Fits." }], notRun: ["y"] })));
+    const one = stepOf(runCall(ended([{ itemId: "jira:jira/SHOP-14" }], { nothing: [{ itemId: "x", why: "Fits." }], notRun: ["y"] })));
     expect(one.text).toBe("Ran Title's agent at 3 items: drafted 1, 1 with nothing to suggest, 1 not run");
-    expect(one.link).toEqual({ focusId: "jira:SHOP-14", label: "Open" });
+    expect(one.link).toEqual({ focusId: "jira:jira/SHOP-14", label: "Open" });
     expect(stepOf(runCall(ended([]))).link).toBeUndefined();
   });
 
@@ -110,16 +117,16 @@ describe("the step of a terminal the agent proposed (PLAN.md M31)", () => {
       type: "tool-call",
       id: "call_2_0",
       name: "propose_terminal",
-      arguments: JSON.stringify({ task: "Fix it.", kind: "Claude Code", itemId: "jira:SHOP-14" }),
+      arguments: JSON.stringify({ task: "Fix it.", kind: "Claude Code", itemId: "jira:jira/SHOP-14" }),
       state: output === undefined ? "input-complete" : "complete",
       ...(output === undefined ? {} : { output }),
     }) as ToolCall;
 
   it("says it waits for my Start, and the card goes under the answer by the proposal's id", () => {
     expect(stepOf(proposeCall()).text).toBe("Proposing a terminal…");
-    const proposed = proposeCall({ id: "tpr_1", kind: "Claude Code", item: "jira:SHOP-14", note: "" });
+    const proposed = proposeCall({ id: "tpr_1", kind: "Claude Code", item: "jira:jira/SHOP-14", note: "" });
     expect(stepOf(proposed).text).toBe("Proposed a Claude Code terminal for SHOP-14: it waits for your Start");
-    expect(terminalProposalIdsOf([proposed, proposeCall({ error: "Terminals are switched off." })])).toEqual(["tpr_1"]);
+    expect(proposalIdsOf([proposed, proposeCall({ error: "Terminals are switched off." })], "propose_terminal")).toEqual(["tpr_1"]);
   });
 });
 
@@ -141,7 +148,7 @@ describe("the step of a change to the settings the agent proposed (PLAN.md M33)"
     const refused = proposeCall({ error: "Nothing was proposed. terminals.removeAfterHours is 48 already." });
     // A refusal shows in its own words, as every tool's does.
     expect(stepOf(refused)).toMatchObject({ text: "Nothing was proposed. terminals.removeAfterHours is 48 already.", tone: "problem" });
-    expect(settingsProposalIdsOf([proposed, refused])).toEqual(["spr_1"]);
+    expect(proposalIdsOf([proposed, refused], "propose_settings")).toEqual(["spr_1"]);
   });
 });
 

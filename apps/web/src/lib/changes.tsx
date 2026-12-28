@@ -30,19 +30,16 @@ interface About {
 export type ChangeOutcome =
   | Extract<ApplyResult, { status: "applied" | "failed" | "skipped" }>
   | ({ status: "discarded"; draftId: string } & About)
-  /** The request itself didn't work: offline, signed out, or the api refused it. */
+  /** The request itself didn't work: sluis didn't answer, or the api refused it. */
   | { status: "error"; error: string };
 
 type Conflict = Extract<ApplyResult, { status: "conflict" }>;
 
 interface SubmitOptions {
   baseRevision?: string;
-  reason?: string;
-  /** Puts it back the way it was. Offered on the toast once the change is applied. */
-  undo?: () => void;
 }
 
-interface DraftOptions extends Omit<SubmitOptions, "undo"> {
+interface DraftOptions extends SubmitOptions {
   /** Offers Apply on the "Saved as a draft" toast, for a draft that's mine to confirm at once, such as a move on the graph. */
   offerApply?: boolean;
   /** After Apply on that toast, with how it went. */
@@ -127,7 +124,7 @@ function targetOf(outcome: ChangeOutcome): ToastTarget | undefined {
 
 /**
  * The message is a link stretched over the whole toast, so a click anywhere on it opens
- * what it's about. Undo and the close button sit above it (index.css).
+ * what it's about. Apply and the close button sit above it (index.css).
  */
 const MESSAGE_LINK =
   "block outline-none hover:text-foreground hover:underline underline-offset-2 after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50";
@@ -154,7 +151,7 @@ function Description({ summary, detail, tone, target, toastId }: { summary?: str
 }
 
 /** What a toast says once a change has an outcome. */
-function outcomeToast(outcome: ChangeOutcome, toastId: string, undo: (() => void) | undefined): ToastOptions {
+function outcomeToast(outcome: ChangeOutcome, toastId: string): ToastOptions {
   const target = targetOf(outcome);
   const where = "system" in outcome ? place(outcome.system) : undefined;
   const summary = "summary" in outcome ? outcome.summary : undefined;
@@ -168,17 +165,6 @@ function outcomeToast(outcome: ChangeOutcome, toastId: string, undo: (() => void
         description: describe(outcome.note),
         timeout: outcome.note ? 10_000 : 6_000,
         priority: "low",
-        ...(undo
-          ? {
-              actionProps: {
-                children: "Undo",
-                onClick: () => {
-                  toast.close(toastId);
-                  undo();
-                },
-              },
-            }
-          : {}),
       };
     case "failed":
       return { type: "error", title: where ? `${where} didn't take this change` : "This change didn't go through", description: describe(outcome.error, "error"), timeout: 0, priority: "high" };
@@ -207,17 +193,17 @@ class ChangeToast {
     this.id = null;
   }
 
-  finish(outcome: ChangeOutcome, undo?: () => void) {
-    if (this.id) toast.update(this.id, outcomeToast(outcome, this.id, undo));
-    else showOutcome(outcome, undo);
+  finish(outcome: ChangeOutcome) {
+    if (this.id) toast.update(this.id, outcomeToast(outcome, this.id));
+    else showOutcome(outcome);
   }
 }
 
 /** A toast for an outcome, with no "Saving…" toast before it. */
-function showOutcome(outcome: ChangeOutcome, undo?: () => void) {
+function showOutcome(outcome: ChangeOutcome) {
   // The id has to exist before the toast's link can close it, so it's added first and filled in.
   const id = toast.add({ type: outcome.status === "error" || outcome.status === "failed" ? "error" : "info", title: "", timeout: 0 });
-  toast.update(id, outcomeToast(outcome, id, undo));
+  toast.update(id, outcomeToast(outcome, id));
 }
 
 const savingTitle = (system: Source | "app") => `Saving to ${place(system)}…`;
@@ -312,7 +298,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     };
 
     return {
-      async submit(op, { undo, ...options } = {}) {
+      async submit(op, options = {}) {
         const shown = new ChangeToast(savingTitle(systemOfOp(op)));
         let outcome: ChangeOutcome;
         try {
@@ -320,7 +306,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         } catch (error) {
           outcome = errorOutcome(error);
         }
-        shown.finish(outcome, undo);
+        shown.finish(outcome);
         return outcome;
       },
       async saveDraft(op, { offerApply = false, onApplied, ...options } = {}) {

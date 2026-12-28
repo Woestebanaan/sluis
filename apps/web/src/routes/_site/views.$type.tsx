@@ -16,7 +16,7 @@ import { ViewToolsContext } from "@/components/view-tools";
 import { WorkItemGraph } from "@/components/work-item-graph/work-item-graph";
 import { ProblemNotice } from "@/components/problem-notice";
 import { Button } from "@/components/ui/button";
-import { parseViewSearch, rememberedFilters, rememberedTools, rememberTools, rememberView, toolsIn, toSearch, viewTypeSchema, type ViewSearch, type ViewType } from "@/lib/view-spec";
+import { parseViewSearch, rememberedFilters, rememberedTools, rememberFilters, rememberTools, toolsIn, toSearch, viewTypeSchema, type ViewSearch } from "@/lib/view-spec";
 
 /** Whether a view was opened yet since the page loaded. */
 let opened = false;
@@ -61,16 +61,16 @@ function ViewPage() {
       </ProblemNotice>
     );
   }
-  return <ViewContent type={type} spec={parsed.spec} />;
+  return <ViewContent spec={parsed.spec} />;
 }
 
-function ViewContent({ type, spec }: { type: ViewType; spec: ViewSpec }) {
+function ViewContent({ spec }: { spec: ViewSpec }) {
   const navigate = useNavigate();
   const search = useMemo(() => toSearch(spec), [spec]);
   // The place on the filter bar's line where the view under it puts its own tools.
   const [tools, setTools] = useState<HTMLElement | null>(null);
 
-  useEffect(() => rememberView(type, search), [type, search]);
+  useEffect(() => rememberFilters(spec.query), [spec.query]);
 
   // `replace`: for what a view changes on its own, such as an exception for an item it was asked to show, so Back skips it.
   const update = useCallback(

@@ -3,9 +3,11 @@
  * way the activity, the toasts and the agent's answers say it.
  */
 import { dayText, END_DATE_LABELS } from "../dates";
-import { displayId, PRIORITY_LABELS, SOURCE_LABELS } from "../board";
-import type { Draft, DraftOp, DraftTarget, EditableFields, Person, Relation, Source, SprintRef, WorkItem } from "../schemas";
+import { displayId, displayIdOf, PRIORITY_LABELS, SOURCE_LABELS, STATE_WORD } from "../board";
+import { systemOfItemId, type Draft, type DraftOp, type DraftTarget, type EditableFields, type Person, type Relation, type Source, type SprintRef, type WorkItem } from "../schemas";
 import { DUPLICATE_PAIR_SEPARATOR } from "../duplicates";
+import { TOOLS } from "../tools";
+import { listWords } from "../words";
 
 export interface CopyContext {
   /** Items the drafts refer to, for titles and URLs. */
@@ -14,19 +16,8 @@ export interface CopyContext {
   sprints?: ReadonlyMap<string, SprintRef>;
 }
 
-const NEW_ITEM_NAMES: Record<Source, string> = { jira: "issue", "azure-devops": "work item" };
-const STATE_WORD: Record<Source, string> = { jira: "status", "azure-devops": "state" };
-const LINK_WORD: Record<Source, string> = { jira: "a remote link", "azure-devops": "a hyperlink" };
-
-const systemOfId = (id: string): Source | undefined =>
-  id.startsWith("jira:") ? "jira" : id.startsWith("ado:") ? "azure-devops" : undefined;
-
 /** "SHOP-14" or "#1207" from an item id. Anything else, such as a URL or a draft's temp id, as it is. */
-function shortId(id: string): string {
-  if (id.startsWith("jira:")) return id.slice("jira:".length);
-  if (id.startsWith("ado:")) return `#${id.slice("ado:".length)}`;
-  return id;
-}
+const shortId = displayIdOf;
 
 /** Writes one op as words. */
 class Phrases {
@@ -68,7 +59,7 @@ class Phrases {
 
   /** "Jira SHOP-14" for an item in a tool; a URL as it is. */
   private linkTarget(to: string): string {
-    const system = systemOfId(to);
+    const system = systemOfItemId(to);
     return system ? `${SOURCE_LABELS[system]} ${shortId(to)}` : to;
   }
 
@@ -77,12 +68,12 @@ class Phrases {
   }
 
   addLink(relation: Relation, system: Source): string {
-    const what = relation.type === "link" ? LINK_WORD[system] : `a "${relation.type}" link`;
+    const what = relation.type === "link" ? TOOLS[system].words.addressLink : `a "${relation.type}" link`;
     return this.withComment(`add ${what} to ${this.linkTarget(relation.to)}`, relation);
   }
 
   removeLink(relation: Relation, system: Source): string {
-    const what = relation.type === "link" ? LINK_WORD[system].replace(/^a /, "the ") : `the "${relation.type}" link`;
+    const what = relation.type === "link" ? TOOLS[system].words.addressLink.replace(/^a /, "the ") : `the "${relation.type}" link`;
     return `remove ${what} to ${this.linkTarget(relation.to)}`;
   }
 
@@ -90,7 +81,7 @@ class Phrases {
   changeOnItem(op: DraftOp, system: Source): string {
     switch (op.kind) {
       case "update":
-        return joinClauses(this.fields(op.fields, system));
+        return listWords(this.fields(op.fields, system)) || "no changes";
       case "move":
         return `move to column ${op.column}`;
       case "rank":
@@ -121,12 +112,6 @@ function commentQuote(body: string): string {
   return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line;
 }
 
-/** "a", "a and b", "a, b and c". */
-function joinClauses(parts: string[]): string {
-  if (parts.length <= 1) return parts[0] ?? "no changes";
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-}
-
 /** The item a draft is about, by its id. */
 function itemOf({ op }: Draft): string {
   switch (op.kind) {
@@ -149,12 +134,12 @@ function itemOf({ op }: Draft): string {
 }
 
 function newItemLine(op: Extract<DraftOp, { kind: "create" }>, target: DraftTarget, phrases: Phrases): string {
-  const head = `New ${NEW_ITEM_NAMES[target.system]} in ${target.project}`;
+  const head = `New ${TOOLS[target.system].words.item} in ${target.project}`;
   const { title, parentId, ...rest } = op.fields;
   const details = phrases.fields(rest, target.system);
   const parent = parentId ? `, parent ${shortId(parentId)}` : "";
   const files = op.attachments?.length ? [op.attachments.length === 1 ? `attach "${op.attachments[0]!.name}"` : `attach ${op.attachments.length} files`] : [];
-  const more = details.length + files.length > 0 ? `; ${joinClauses([...details, ...files])}` : "";
+  const more = details.length + files.length > 0 ? `; ${listWords([...details, ...files])}` : "";
   return `${head} (${target.type}): "${title}"${parent}${more}.`;
 }
 
@@ -189,7 +174,7 @@ function describe(draft: Draft, context: CopyContext, phrases: Phrases): string 
     case "add-attachment": {
       const id = itemOf(draft);
       const item = context.items.get(id);
-      const system = item?.source.system ?? systemOfId(id) ?? "jira";
+      const system = item?.source.system ?? systemOfItemId(id) ?? "jira";
       const title = item ? ` ${item.title}` : "";
       return `${itemName(id, context)}${title}: ${phrases.changeOnItem(op, system)}.`;
     }

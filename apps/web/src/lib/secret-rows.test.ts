@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, type SecretView, type SettingsValues } from "@planner/core";
 import { describe, expect, it } from "vitest";
-import { daysLeft, secretsToMind, soonWords } from "./secret-rows";
+import { secretsToMind, soonWords } from "./secret-rows";
 
 const NOW = new Date("2026-12-11T15:30:00.000Z");
 
@@ -15,16 +15,6 @@ const CONNECTED: SettingsValues = {
   "connections.azureDevOps.organization": "example",
   "connections.azureDevOps.projects": ["Phoenix"],
 };
-
-describe("daysLeft", () => {
-  it("counts whole days to a day, which is good through that day", () => {
-    expect(["2026-12-20", "2026-12-12", "2026-12-11", "2026-12-10", "2027-03-12"].map((day) => daysLeft(day, NOW))).toEqual([9, 1, 0, -1, 91]);
-  });
-
-  it("has nothing to say of what isn't a day", () => {
-    expect(daysLeft("soon", NOW)).toBeUndefined();
-  });
-});
 
 describe("soonWords", () => {
   it("says how near a day is once it's within two weeks, and nothing before", () => {

@@ -5,33 +5,53 @@
  * changes to one want looking at; memories-page.tsx), as icons with their names in a tooltip;
  * at its bottom, Settings (settings-page.tsx), with how many skills the agent wrote want looking at
  * (PLAN.md M29). Filters carry over from view to view, and the selected item to every page,
- * so the details stay open.
+ * so the details stay open. Each tooltip has the page's shortcut (Settings, Keyboard
+ * shortcuts; command-menu.tsx has what it does). Clicking the page that's open leaves it for the
+ * start page (start-page.tsx), as VS Code's empty window shows when nothing is open.
  */
-import { Link, useLocation } from "@tanstack/react-router";
-import { isWaitingDraft, terminalsWantingMe } from "@planner/core";
-import { ChartGantt, History, List, Network, NotebookPen, Settings, SquareKanban, SquareTerminal, type LucideIcon } from "lucide-react";
-import { useMemo, type ReactElement } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { isWaitingDraft, shortcutAria, shortcutWords, terminalsWantingMe, type ShortcutPage } from "@planner/core";
+import { History, NotebookPen, Settings, SquareTerminal } from "lucide-react";
+import { useMemo, type MouseEvent, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCurrentQuery, useCurrentView } from "@/lib/current-view";
 import { useFocusId } from "@/lib/details";
+import { isMac } from "@/lib/keys";
 import { useAiOn, useDrafts, useMemories, useSkills, useTerminals, useTerminalsOn } from "@/lib/queries";
 import { partSearch } from "@/lib/settings-sections";
-import { rememberedTools, VIEW_LABELS, VIEW_TYPES, type ViewType } from "@/lib/view-spec";
+import { useShortcuts } from "@/lib/shortcuts";
+import { rememberedTools, VIEW_TYPES, VIEWS } from "@/lib/view-spec";
 
-const VIEW_ICONS: Record<ViewType, LucideIcon> = { graph: Network, board: SquareKanban, list: List, plan: ChartGantt };
-
-/** One icon in the menu. `link` is the page's Link, with its icon. */
-function MenuItem({ label, current, link }: { label: string; current: boolean; link: ReactElement }) {
+/** One icon in the menu. `link` is the page's Link, with its icon. `stays`: a click on it while its page is open still follows the link. */
+function MenuItem({ page, label, current, stays = false, link }: { page: ShortcutPage; label: string; current: boolean; stays?: boolean; link: ReactElement }) {
+  const shortcuts = useShortcuts()[page];
+  const navigate = useNavigate();
+  // The page that's open: a plain click leaves it, and the start page shows. With ⌘ or Ctrl the browser opens the link as ever.
+  const leave = (event: MouseEvent) => {
+    if (!current || stays || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void navigate({ to: "/" });
+  };
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button asChild variant={current ? "secondary" : "ghost"} size="icon" className={current ? undefined : "text-muted-foreground"}>
+        <Button
+          asChild
+          variant={current ? "secondary" : "ghost"}
+          size="icon"
+          className={current ? undefined : "text-muted-foreground"}
+          onClick={leave}
+          aria-keyshortcuts={shortcutAria(shortcuts, isMac())}
+        >
           {link}
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
+      <TooltipContent side="right">
+        {label}
+        {shortcuts.length > 0 && ` (${shortcutWords(shortcuts, isMac())})`}
+      </TooltipContent>
     </Tooltip>
   );
 }
@@ -63,11 +83,12 @@ export function NavMenu() {
   return (
     <nav aria-label="Menu" className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-sidebar py-2">
       {VIEW_TYPES.map((type) => {
-        const Icon = VIEW_ICONS[type];
+        const { icon: Icon, label, page } = VIEWS[type];
         return (
           <MenuItem
             key={type}
-            label={VIEW_LABELS[type]}
+            page={page}
+            label={label}
             current={current === type}
             link={
               <Link
@@ -75,7 +96,7 @@ export function NavMenu() {
                 params={{ type }}
                 // Filters and the selected item carry over. Everything else belongs to the view it was set on, which opens with it as I left it.
                 search={{ ...rememberedTools(type), ...(Object.keys(query).length > 0 ? { query } : {}), ...focus }}
-                aria-label={VIEW_LABELS[type]}
+                aria-label={label}
                 aria-current={current === type ? "page" : undefined}
               >
                 <Icon />
@@ -89,7 +110,7 @@ export function NavMenu() {
       <Separator className="my-1 w-6!" />
       <TerminalsItem focus={focus} current={pathname === "/terminals"} />
       <MemoriesItem focus={focus} current={pathname === "/memories"} />
-      {/* At the bottom. Install only while the browser offers it. */}
+      {/* At the bottom. */}
       <div className="mt-auto flex flex-col items-center gap-1">
         <SettingsItem current={pathname === "/settings"} />
       </div>
@@ -103,12 +124,15 @@ export function NavMenu() {
  * Without the selected item: Settings isn't about an item, so its details close. Back brings it back.
  */
 function SettingsItem({ current }: { current: boolean }) {
-  const waiting = useSkills({ enabled: useAiOn() }).data?.fromAgent.length;
+  const waiting = useSkills().data?.fromAgent.length;
   const label = !waiting ? "Settings" : `Settings: ${waiting} ${waiting === 1 ? "skill" : "skills"} from the agent ${waiting === 1 ? "wants" : "want"} looking at`;
   return (
     <MenuItem
+      page="settings"
       label={label}
       current={current}
+      // With skills waiting the click goes to them, also from another part of Settings.
+      stays={Boolean(waiting)}
       link={
         <Link to="/settings" search={waiting ? partSearch("ai", "skills") : {}} aria-label={label} aria-current={current ? "page" : undefined} className="relative">
           <Settings />
@@ -131,6 +155,7 @@ function TerminalsItem({ focus, current }: { focus: { focus?: string }; current:
   const label = !wantMe ? "Terminals" : `Terminals: ${wantMe} ${wantMe === 1 ? "wants" : "want"} you`;
   return (
     <MenuItem
+      page="terminals"
       label={label}
       current={current}
       link={
@@ -146,13 +171,18 @@ function TerminalsItem({ focus, current }: { focus: { focus?: string }; current:
 /**
  * Memories (PLAN.md M30), with how many of the chat agent's changes to one want looking at: the
  * ones it proposed that I haven't decided on, and the ones it saved while asking was off that I
- * haven't seen. Live updates refresh the memories, so it follows a proposal.
+ * haven't seen. Live updates refresh the memories, so it follows a proposal. Not there while AI
+ * is off, as nothing of AI is (CLAUDE.md, hard rule 10).
  */
 function MemoriesItem({ focus, current }: { focus: { focus?: string }; current: boolean }) {
+  const ai = useAiOn();
   const waiting = useMemories().data?.fromAgent.length;
+  // Not there while AI is off (CLAUDE.md, hard rule 10).
+  if (!ai) return null;
   const label = !waiting ? "Memories" : `Memories: ${waiting} ${waiting === 1 ? "change" : "changes"} from the agent ${waiting === 1 ? "wants" : "want"} looking at`;
   return (
     <MenuItem
+      page="memories"
       label={label}
       current={current}
       link={
@@ -175,6 +205,7 @@ function ActivityItem({ focus, current }: { focus: { focus?: string }; current: 
   const label = !waiting ? "Activity" : `Activity: ${waiting} ${waiting === 1 ? "draft" : "drafts"} waiting for you`;
   return (
     <MenuItem
+      page="activity"
       label={label}
       current={current}
       link={

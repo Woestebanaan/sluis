@@ -20,7 +20,7 @@ const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_00
 function seen(overrides: Partial<SyncObservation> & { assigneeId?: string; updatedAt?: string } = {}): SyncObservation {
   const { assigneeId = "me@example.com", updatedAt = minutesAgo(1), ...rest } = overrides;
   return {
-    item: { id: "ado:1207", title: "Show the delivery date", status: "in_progress", assigneeId, updatedAt },
+    item: { id: "ado:azureDevOps/1207", title: "Show the delivery date", status: "in_progress", assigneeId, updatedAt },
     isNew: false,
     assigneeBefore: "sanne@example.com",
     changedBy: { id: "priya@example.com", name: "Priya Shah" },
@@ -33,7 +33,7 @@ const spot = (observations: SyncObservation[], changedHere: string[] = []) => sp
 
 describe("spotting notifications in a sync", () => {
   it("finds an item assigned to me by someone else", () => {
-    expect(spot([seen()])).toEqual([{ kind: "assigned", itemId: "ado:1207", title: "Show the delivery date", by: "Priya Shah" }]);
+    expect(spot([seen()])).toEqual([{ kind: "assigned", itemId: "ado:azureDevOps/1207", title: "Show the delivery date", by: "Priya Shah" }]);
   });
 
   it("finds a new item someone else made for me", () => {
@@ -47,7 +47,7 @@ describe("spotting notifications in a sync", () => {
   it("leaves out an item that was mine already, isn't mine, or is removed", () => {
     expect(spot([seen({ assigneeBefore: "me@example.com" })])).toEqual([]);
     expect(spot([seen({ assigneeId: "sanne@example.com" })])).toEqual([]);
-    expect(spot([seen({ item: { id: "ado:1", title: "x", status: "removed", assigneeId: "me@example.com", updatedAt: minutesAgo(1) } })])).toEqual([]);
+    expect(spot([seen({ item: { id: "ado:azureDevOps/1", title: "x", status: "removed", assigneeId: "me@example.com", updatedAt: minutesAgo(1) } })])).toEqual([]);
   });
 
   it("leaves out what's a day old: an item's first read, or a long outage", () => {
@@ -56,18 +56,18 @@ describe("spotting notifications in a sync", () => {
 
   it("takes a change sluis made lately as mine when the tool doesn't say who", () => {
     const { changedBy: _, ...unknown } = seen();
-    expect(spot([unknown], ["ado:1207"])).toEqual([]);
-    expect(spot([unknown])).toEqual([{ kind: "assigned", itemId: "ado:1207", title: "Show the delivery date" }]);
+    expect(spot([unknown], ["ado:azureDevOps/1207"])).toEqual([]);
+    expect(spot([unknown])).toEqual([{ kind: "assigned", itemId: "ado:azureDevOps/1207", title: "Show the delivery date" }]);
   });
 
   it("finds someone else's comment on mine, the newest of them, with its first words", () => {
     const comments = [
-      { id: "ado:1207/1", author: { id: "priya@example.com", name: "Priya Shah" }, body: "First **one**", createdAt: minutesAgo(5) },
-      { id: "ado:1207/2", author: { id: "me@example.com", name: "Me" }, body: "Mine", createdAt: minutesAgo(4) },
-      { id: "ado:1207/3", author: { id: "tom@example.com", name: "Tom" }, body: "Can we ship it [today](https://x)?", createdAt: minutesAgo(3) },
+      { id: "ado:azureDevOps/1207/1", author: { id: "priya@example.com", name: "Priya Shah" }, body: "First **one**", createdAt: minutesAgo(5) },
+      { id: "ado:azureDevOps/1207/2", author: { id: "me@example.com", name: "Me" }, body: "Mine", createdAt: minutesAgo(4) },
+      { id: "ado:azureDevOps/1207/3", author: { id: "tom@example.com", name: "Tom" }, body: "Can we ship it [today](https://x)?", createdAt: minutesAgo(3) },
     ];
     expect(spot([seen({ assigneeBefore: "me@example.com", newComments: comments })])).toEqual([
-      { kind: "comment", itemId: "ado:1207", title: "Show the delivery date", by: "Tom", commentId: "ado:1207/3", words: "Can we ship it today?", count: 2 },
+      { kind: "comment", itemId: "ado:azureDevOps/1207", title: "Show the delivery date", by: "Tom", commentId: "ado:azureDevOps/1207/3", words: "Can we ship it today?", count: 2 },
     ]);
   });
 
@@ -85,7 +85,7 @@ describe("spotting notifications in a sync", () => {
 
 describe("what a notification shows", () => {
   const off = { commentPreview: false };
-  const comment: NotifyJob = { kind: "comment", itemId: "ado:1207", title: "Show the delivery date", by: "Tom", commentId: "c3", words: "Can we ship it today?", count: 1 };
+  const comment: NotifyJob = { kind: "comment", itemId: "ado:azureDevOps/1207", title: "Show the delivery date", by: "Tom", commentId: "c3", words: "Can we ship it today?", count: 1 };
 
   it("says a terminal rang, ended or didn't start, and opens it", () => {
     const of = (what: "bell" | "ended" | "failed", code?: number) => notificationOf(notifyJobSchema.parse({ kind: "terminal", terminalId: "ab12cd34ef", name: "SHOP-14 · Claude Code", what, ...(code === undefined ? {} : { code }) }), off);
@@ -96,12 +96,12 @@ describe("what a notification shows", () => {
   });
 
   it("says who assigned which item, with its title, and opens it", () => {
-    expect(notificationOf({ kind: "assigned", itemId: "jira:SHOP-14", title: "Delivery date", by: "Priya Shah" }, off)).toEqual({
+    expect(notificationOf({ kind: "assigned", itemId: "jira:jira/SHOP-14", title: "Delivery date", by: "Priya Shah" }, off)).toEqual({
       kind: "assigned",
       title: "Priya Shah assigned you SHOP-14",
       body: "Delivery date",
-      tag: "item:jira:SHOP-14",
-      open: { to: "item", id: "jira:SHOP-14" },
+      tag: "item:jira:jira/SHOP-14",
+      open: { to: "item", id: "jira:jira/SHOP-14" },
     });
   });
 
@@ -112,11 +112,11 @@ describe("what a notification shows", () => {
   });
 
   it("uses one tag per item, so the second about it replaces the first", () => {
-    expect(notificationOf(comment, off).tag).toBe(notificationOf({ kind: "assigned", itemId: "ado:1207", title: "x" }, off).tag);
+    expect(notificationOf(comment, off).tag).toBe(notificationOf({ kind: "assigned", itemId: "ado:azureDevOps/1207", title: "x" }, off).tag);
   });
 
   it("points the agent's drafts at their one item, or at the drafts", () => {
-    expect(notificationOf({ kind: "agent", batchId: "b", count: 1, itemId: "ado:7" }, off).open).toEqual({ to: "item", id: "ado:7" });
+    expect(notificationOf({ kind: "agent", batchId: "b", count: 1, itemId: "ado:azureDevOps/7" }, off).open).toEqual({ to: "item", id: "ado:azureDevOps/7" });
     expect(notificationOf({ kind: "agent", batchId: "b", count: 3, summary: "Close the done ones" }, off)).toMatchObject({ title: "The agent drafted 3 changes", body: "For: Close the done ones", open: { to: "drafts" } });
   });
 
@@ -135,8 +135,8 @@ describe("what a notification shows", () => {
   });
 
   it("reads ids the way I do", () => {
-    expect(itemRef("ado:1207")).toBe("#1207");
-    expect(itemRef("jira:SHOP-14")).toBe("SHOP-14");
+    expect(itemRef("ado:azureDevOps/1207")).toBe("#1207");
+    expect(itemRef("jira:jira/SHOP-14")).toBe("SHOP-14");
   });
 });
 
@@ -145,10 +145,10 @@ describe("Settings, Notifications", () => {
 
   it("lets a kind that's off stay quiet, and a test always show", () => {
     const off: NotificationSettings = { kinds: { assigned: false, comment: false, agent: false, sync: false, terminal: false }, commentPreview: false };
-    expect(notificationWanted({ kind: "assigned", itemId: "jira:SHOP-14", title: "Delivery date" }, off)).toBe(false);
+    expect(notificationWanted({ kind: "assigned", itemId: "jira:jira/SHOP-14", title: "Delivery date" }, off)).toBe(false);
     expect(notificationWanted({ kind: "sync", reason: "failing", tool: "jira", project: "SHOP", polls: 3 }, off)).toBe(false);
     expect(notificationWanted({ kind: "test" }, off)).toBe(true);
-    expect(notificationWanted({ kind: "assigned", itemId: "jira:SHOP-14", title: "Delivery date" }, { kinds: all, commentPreview: false })).toBe(true);
+    expect(notificationWanted({ kind: "assigned", itemId: "jira:jira/SHOP-14", title: "Delivery date" }, { kinds: all, commentPreview: false })).toBe(true);
   });
 
   it("has a test that says what it is and opens the app", () => {
@@ -159,7 +159,7 @@ describe("Settings, Notifications", () => {
   });
 
   it("opens only an item, the drafts or the app", () => {
-    expect(notificationTargetSchema.safeParse({ to: "item", id: "ado:1207" }).success).toBe(true);
+    expect(notificationTargetSchema.safeParse({ to: "item", id: "ado:azureDevOps/1207" }).success).toBe(true);
     expect(notificationTargetSchema.safeParse({ to: "drafts" }).success).toBe(true);
     for (const target of [{ to: "item" }, { to: "item", id: "" }, { to: "settings" }, { to: "app", url: "https://example.com" }, { to: "item", id: "x".repeat(201) }]) {
       expect(notificationTargetSchema.safeParse(target).success, JSON.stringify(target)).toBe(false);
@@ -181,15 +181,15 @@ describe("token warnings", () => {
   it("warn within a week of running out, for each token", () => {
     const jobs = tokenWarnings(
       [
-        { tool: "azure-devops", token: "read", date: "2026-11-20" },
-        { tool: "azure-devops", token: "write", date: "2027-02-10" },
-        { tool: "jira", token: "read", date: "2026-11-12" },
+        { connection: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", token: "read", date: "2026-11-20" },
+        { connection: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", token: "write", date: "2027-02-10" },
+        { connection: "work", title: "Work", tool: "jira", token: "read", date: "2026-11-12" },
       ],
       NOW,
     );
     expect(jobs).toEqual([
-      { kind: "sync", reason: "token", tool: "azure-devops", token: "read", date: "2026-11-20", daysLeft: 7 },
-      { kind: "sync", reason: "token", tool: "jira", token: "read", date: "2026-11-12", daysLeft: -1 },
+      { kind: "sync", reason: "token", tool: "azure-devops", connection: "azureDevOps", title: "Azure DevOps", token: "read", date: "2026-11-20", daysLeft: 7 },
+      { kind: "sync", reason: "token", tool: "jira", connection: "work", title: "Work", token: "read", date: "2026-11-12", daysLeft: -1 },
     ]);
     for (const job of jobs) expect(notifyJobSchema.parse(job)).toEqual(job);
   });

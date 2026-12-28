@@ -34,8 +34,9 @@
  * that decide where a token is sent, what a change of mine writes, or what the agent may save without asking, which aren't used until I
  * say so here; and what's wrong in the file, each with its line.
  *
- * - Connections: Jira and Azure DevOps with their projects, and which secrets hold their tokens
- *   (connection-settings.tsx).
+ * - Connections: a list of the ones I set up, each unfolding to its settings: where it is, its
+ *   projects, and which secrets hold its tokens; and, last in it, New connection, which adds one
+ *   (connection-settings.tsx, add-connection.tsx).
  * - Mapping: which of each tool's fields mean what, and which boards are read
  *   (mapping-settings.tsx). The worker finds most of it; this is where it's changed.
  * - AI: whether it's on (off until I turn it on, and then with a chat model), the chat and
@@ -43,9 +44,12 @@
  *   duplicate detection runs (ai-settings.tsx). Its icon is the agent's own. Skills and MCP
  *   servers were sections of their own until 2026-12-18 ("Move skills and mcp under AI in the
  *   settings page") and are under AI everywhere since: here, in a new settings.jsonc and in
- *   the command menu, which has a command for a section and none for a part of one.
+ *   the command menu, which has a command for a section and none for a part of one. While AI
+ *   is off, what's for a model isn't there: not in the section, its parts, the Changed list or
+ *   the search (core's isAiOnlySetting; CLAUDE.md, hard rule 10).
  * - Terminals (PLAN.md M31): the switch for terminals as a whole, the clusters, the kinds of
  *   terminal and how long an ended one stays (terminals/terminal-settings.tsx).
+ * - Keyboard shortcuts: the keys that open each page, and every other shortcut's (shortcut-settings.tsx).
  * - Planning: how the critical path counts days.
  * - Notifications: which kinds sluis tells me about, as the system's own notifications, and
  *   whether a comment's first words show (notification-settings.tsx; M27, step 8).
@@ -61,10 +65,10 @@
  *   button that opens a dialog to clear what sluis keeps, the parts I pick or all of it
  *   (reset-settings.tsx), only in the desktop app, whose api has the reset route.
  */
-import { connectedTools, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingIdNow, SETTINGS, type SettingId, type SettingsValues, type SettingsView } from "@planner/core";
+import { aiOn, aiSettingsOf, ALL_TOOLS, CONNECTIONS_KEY, isAiOnlyPart, isAiOnlySetting, matchesSearch, RENAMED_COPY_FILE, searchSettings, SETTING_SECTION_LABELS, settingFilePlaceWords, settingIdNow, type ConnectionRef, type SettingId, type SettingsValues, type SettingsView, connectedOf } from "@planner/core";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Bell, Bot, ChartGantt, Info, KeyRound, PencilLine, Plug, Search, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, ChartGantt, Info, Keyboard, KeyRound, PencilLine, Plug, Shuffle, SquareTerminal, Timer, TriangleAlert, Variable, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AiSettings } from "@/components/ai-settings";
 import { ConnectionSettings } from "@/components/connection-settings";
@@ -73,8 +77,10 @@ import { JobSettings } from "@/components/job-settings";
 import { MappingSettings } from "@/components/mapping-settings";
 import { NotificationSettings } from "@/components/notification-settings";
 import { ResetDone, ResetRow } from "@/components/reset-settings";
+import { SearchBox } from "@/components/search-box";
 import { NewSecretButton, SecretSettings } from "@/components/secret-settings";
 import { Setting } from "@/components/setting";
+import { ShortcutSettings } from "@/components/shortcut-settings";
 import { TerminalSettings } from "@/components/terminals/terminal-settings";
 import { MarkedSetting } from "@/components/setting-row";
 import { UpdateModeRow, VersionWithUpdates } from "@/components/update-settings";
@@ -82,13 +88,12 @@ import { VariableActions, VariableSettings } from "@/components/variable-setting
 import { WaitingSettings } from "@/components/waiting-settings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { dateTime, errorMessage } from "@/lib/format";
-import { useRenameSettingLines, useSecrets, useSettings } from "@/lib/queries";
+import { useAiOn, useConnections, useRenameSettingLines, useSecrets, useSettings, useSettingsList } from "@/lib/queries";
 import { secretsToMind } from "@/lib/secret-rows";
-import { changedBySection, changedCount, fileProblems, valuesOf } from "@/lib/setting-rows";
+import { changedBySection, changedCount, fileProblems, isOfNoConnection, isRow, listOf, settingOfId, valuesOf } from "@/lib/setting-rows";
 import { ANCHOR, isListSection, LIST_SECTIONS, partAnchor, partsOf, sectionAnchor, sectionOf, SETTINGS_SECTIONS, type SettingsSection } from "@/lib/settings-sections";
 
 /** A part of a section: a heading in it that the menu lists under the section. A tool's settings, a model's, the skills. */
@@ -104,11 +109,13 @@ interface Section {
   description?: string;
   /** More words the search finds the section by, for what it holds that isn't in the list of settings. */
   words?: string;
+  /** And those it's found by only while AI is on, for what it holds that's for a model (CLAUDE.md, hard rule 10). */
+  aiWords?: string;
   /**
    * Its parts as they show now, when that's fewer than its settings' ids name (lib/settings-sections.ts,
    * partsOf; components/settings-part.tsx gives each its place).
    */
-  parts?: (values: SettingsValues) => Part[];
+  parts?: (values: SettingsValues, connections: readonly ConnectionRef[]) => Part[];
   /** What's beside its title. */
   action?: () => ReactNode;
   content: () => ReactNode;
@@ -119,7 +126,9 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.connections,
     icon: Plug,
     title: "Connections",
-    description: "Where sluis reads your work. A token is kept in Secrets: its row here says which secret it is, and takes the token.",
+    description: "Where sluis reads your work.",
+    // The page has the list itself, so the menu doesn't repeat it.
+    parts: () => [],
     content: () => <ConnectionSettings />,
   },
   mapping: {
@@ -127,10 +136,10 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Shuffle,
     title: "Mapping",
     description: "Which of your tools' fields hold what, and which boards are read. sluis fills this in from the tool; change it when it guessed wrong, which reads everything again.",
-    // A tool's mapping shows once the tool is connected.
-    parts: (values) => {
-      const connected = connectedTools(values);
-      return partsOf("mapping").filter(({ key }) => (key === "jira" ? connected.jira : connected.azureDevOps));
+    // A connection's mapping shows once it's connected, each its own.
+    parts: (values, connections) => {
+      const connected = new Set(connectedOf(values).map((one) => one.name));
+      return partsOf("mapping", connections.filter((connection) => connected.has(connection.name)));
     },
     content: () => <MappingSettings />,
   },
@@ -139,8 +148,10 @@ const SECTIONS: Record<SettingsSection, Section> = {
     icon: Bot,
     title: "AI",
     description: "The models sluis asks, and what its agents know and can use. AI is on while a chat model is set, and off without one.",
-    words:
+    aiWords:
       "memories memories.jsonc general knowledge field agents skill skills SKILL.md instructions learn how to steps command mcp model context protocol server servers tools playwright browser search",
+    // While AI is off, only the chat model and duplicate detection (hard rule 10).
+    parts: (values, connections) => partsOf("ai", connections).filter(({ key }) => aiOn(aiSettingsOf(values)) || !isAiOnlyPart("ai", key)),
     content: () => <AiSettings />,
   },
   terminals: {
@@ -150,6 +161,14 @@ const SECTIONS: Record<SettingsSection, Section> = {
     description: "A terminal is a shell in a short-lived container on a Kubernetes cluster, started for a task. It gets only what you add.",
     words: "terminal terminals container cluster kubernetes minikube namespace shell claude code qwen harness",
     content: () => <TerminalSettings />,
+  },
+  shortcuts: {
+    label: SETTING_SECTION_LABELS.shortcuts,
+    icon: Keyboard,
+    title: "Keyboard shortcuts",
+    description: "Select a shortcut to press other keys for it. A page's keys pressed again go to the start page.",
+    words: "shortcut shortcuts hotkey hotkeys keybinding keybindings key keys keyboard",
+    content: () => <ShortcutSettings />,
   },
   planning: {
     label: SETTING_SECTION_LABELS.planning,
@@ -169,7 +188,7 @@ const SECTIONS: Record<SettingsSection, Section> = {
     label: SETTING_SECTION_LABELS.jobs,
     icon: Timer,
     title: "Background jobs",
-    description: "What sluis does on its own, and when. A job only reads from Jira and Azure DevOps.",
+    description: `What sluis does on its own, and when. A job only reads from ${ALL_TOOLS}.`,
     content: () => <JobSettings />,
   },
   variables: {
@@ -305,6 +324,7 @@ export function SettingsPage() {
   const current = search.section ?? SETTINGS_SECTIONS[0];
   const view = useSettings().data;
   const values = valuesOf(view);
+  const connections = useConnections();
   const secrets = useSecrets().data?.secrets;
   const [typed, setTyped] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
@@ -372,7 +392,7 @@ export function SettingsPage() {
           {...{ [BAR]: "" }}
           className="sticky top-0 z-20 -mx-4 -my-2 flex items-center gap-2 bg-background px-4 py-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-background after:to-transparent"
         >
-          <SearchBox value={typed} onChange={setTyped} />
+          <SearchBox value={typed} onChange={setTyped} placeholder="Search settings" label="Search settings" clear="Clear the search" className="flex-1" />
           <Toggle
             variant="outline"
             size="sm"
@@ -408,7 +428,7 @@ export function SettingsPage() {
               {SETTINGS_SECTIONS.map((key) => {
                 const { label, icon: Icon, parts } = SECTIONS[key];
                 const active = key === marked;
-                const shown = active && showingList ? (parts?.(values) ?? partsOf(key)) : [];
+                const shown = active && showingList ? (parts?.(values, connections) ?? partsOf(key, connections)) : [];
                 return (
                   <Fragment key={key}>
                     {/* What isn't a setting is under a line: Variables, Secrets and About. */}
@@ -551,58 +571,33 @@ function SectionBlock({ section }: { section: SettingsSection }) {
   );
 }
 
-function SearchBox({ value, onChange }: { value: string; onChange: (text: string) => void }) {
-  return (
-    <InputGroup className="flex-1">
-      <InputGroupAddon>
-        <Search aria-hidden />
-      </InputGroupAddon>
-      <InputGroupInput
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && value) {
-            event.preventDefault();
-            onChange("");
-          }
-        }}
-        placeholder="Search settings"
-        aria-label="Search settings"
-        // The browser's own clear button would sit beside this one.
-        className="[&::-webkit-search-cancel-button]:appearance-none"
-        autoComplete="off"
-        spellCheck={false}
-      />
-      {value && (
-        <InputGroupAddon align="inline-end">
-          <InputGroupButton size="icon-xs" aria-label="Clear the search" title="Clear the search" onClick={() => onChange("")}>
-            <X />
-          </InputGroupButton>
-        </InputGroupAddon>
-      )}
-    </InputGroup>
-  );
-}
-
 /**
- * The lines of settings.jsonc under an id their setting had before (M36): still read, and one
- * click gives each its id of today in place, with a copy of the file as it was kept beside it.
+ * The lines of settings.jsonc under an id their setting had before (M36), and a connection's
+ * written as lines of their own, as they were before the list of connections (M40, choice 3):
+ * still read, and one click gives each its id of today in place and writes a connection's inside
+ * the list, with a copy of the file as it was kept beside it.
  */
 function RenamedLines({ view }: { view: SettingsView }) {
   const rename = useRenameSettingLines();
   const titleId = useId();
   const renamed = view.problems.flatMap((problem) => {
-    const now = problem.kind === "renamed" && problem.id ? settingIdNow(problem.id) : undefined;
+    const now = problem.kind === "renamed" && problem.id ? settingIdNow(problem.id, listOf(view)) : undefined;
     return problem.id && now ? [{ from: problem.id, to: now, line: problem.line }] : [];
   });
-  if (renamed.length === 0) return null;
+  const moved = view.problems.flatMap((problem) => (problem.kind === "moved" && problem.id ? [{ from: problem.id, to: settingFilePlaceWords(problem.id), line: problem.line }] : []));
+  const lines = [...renamed, ...moved].sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
+  if (lines.length === 0) return null;
+  const [one, more] = moved.length === 0 ? ["a new name", "new names"] : renamed.length === 0 ? ["a new place", "new places"] : ["a new name or place", "new names or places"];
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-2 rounded-lg border p-4 text-sm">
       <h2 id={titleId} className="font-medium">
-        {renamed.length === 1 ? "A line of settings.jsonc has a new name" : `${renamed.length} lines of settings.jsonc have new names`}
+        {lines.length === 1 ? `A line of settings.jsonc has ${one}` : `${lines.length} lines of settings.jsonc have ${more}`}
       </h2>
-      <p className="text-muted-foreground">They still work. Rename them gives each its new name, where it is, with its value and its comment.</p>
+      <p className="text-muted-foreground">
+        {moved.length === 0
+          ? "They still work. Rename them gives each its new name, where it is, with its value and its comment."
+          : `They still work. Rename them writes a connection's lines inside "${CONNECTIONS_KEY}", each under its connection and with its value${renamed.length === 0 ? "" : ", and gives the others their new names"}.`}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" disabled={rename.isPending} onClick={() => rename.mutate()}>
           {rename.isPending ? "Renaming…" : "Rename them"}
@@ -611,11 +606,13 @@ function RenamedLines({ view }: { view: SettingsView }) {
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer select-none">More</summary>
         <p className="mt-1">
-          The ids now say where Settings shows each setting. A copy of the file as it was stays beside it, as {RENAMED_COPY_FILE}. A line whose new name is in the file too is taken
-          out, since the new one counts.
+          {moved.length === 0
+            ? "The ids now say where Settings shows each setting."
+            : `A connection's settings are one list in the file now, "${CONNECTIONS_KEY}", with each connection under its name. A comment at the end of a line that moves isn't taken along.`}{" "}
+          A copy of the file as it was stays beside it, as {RENAMED_COPY_FILE}. A line whose new name is in the file too is taken out, since the new one counts.
         </p>
-        <ul aria-label="Lines with a new name" className="mt-1 flex flex-col gap-0.5">
-          {renamed.map(({ from, to, line }) => (
+        <ul aria-label={moved.length === 0 ? "Lines with a new name" : "Lines with a new name or place"} className="mt-1 flex flex-col gap-0.5">
+          {lines.map(({ from, to, line }) => (
             <li key={`${from} ${line ?? ""}`}>
               {line !== undefined && <span>Line {line}: </span>}
               <code className="font-mono">{from}</code> → <code className="font-mono">{to}</code>
@@ -656,10 +653,12 @@ function FileProblems({ view }: { view: SettingsView }) {
  * changed settings that have them.
  */
 function ChangedSettings({ view, query }: { view: SettingsView | undefined; query: string }) {
+  const ai = useAiOn();
   if (!view) return <Skeleton className="h-72" aria-label="Loading the settings" />;
-  const found = query ? new Set<string>(searchSettings(SETTINGS, query)) : null;
+  const found = query ? new Set<string>(searchSettings(listOf(view), query)) : null;
   const groups = changedBySection(view)
-    .map((group) => ({ ...group, ids: group.ids.filter((id) => !found || found.has(id)) }))
+    // A setting for a model isn't there while AI is off (hard rule 10), changed or not.
+    .map((group) => ({ ...group, ids: group.ids.filter((id) => (!found || found.has(id)) && (ai || !isAiOnlySetting(id))) }))
     .filter((group) => group.ids.length > 0);
   const count = groups.reduce((sum, group) => sum + group.ids.length, 0);
   const description =
@@ -692,8 +691,12 @@ function ChangedSettings({ view, query }: { view: SettingsView | undefined; quer
  * and its row there.
  */
 function SearchResults({ query, onOpen }: { query: string; onOpen: () => void }) {
-  const sections = SETTINGS_SECTIONS.filter((key) => matchesSearch(`${SECTIONS[key].label} ${SECTIONS[key].title} ${SECTIONS[key].description ?? ""} ${SECTIONS[key].words ?? ""}`, query));
-  const settings = searchSettings(SETTINGS, query);
+  const ai = useAiOn();
+  const sections = SETTINGS_SECTIONS.filter((key) => matchesSearch(`${SECTIONS[key].label} ${SECTIONS[key].title} ${SECTIONS[key].description ?? ""} ${SECTIONS[key].words ?? ""} ${ai ? (SECTIONS[key].aiWords ?? "") : ""}`, query));
+  const list = useSettingsList();
+  const view = useSettings().data;
+  // Only what shows as a row, so nothing of a tool without a connection; and what's for a model isn't found while AI is off (hard rule 10).
+  const settings = (searchSettings(list, query) as SettingId[]).filter((id) => isRow(id) && !isOfNoConnection(id, view) && (ai || !isAiOnlySetting(id)));
   const count = sections.length + settings.length;
   // The section before the setting in the address, whichever was there before; an item that's open stays open.
   const to =
@@ -723,7 +726,7 @@ function SearchResults({ query, onOpen }: { query: string; onOpen: () => void })
             );
           })}
           {settings.map((id) => {
-            const { title, description } = SETTINGS[id];
+            const { title, description } = settingOfId(id, list);
             const section = sectionOf(id);
             return (
               <li key={id}>

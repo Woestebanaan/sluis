@@ -1,10 +1,10 @@
 /** Query keys and the hooks shared across the app. */
-import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, sluisToolsOn, terminalsOn, type AgentName, type AgentPlace, type FieldAgent, type FieldName, type SettingId, type SettingsView } from "@planner/core";
+import { AGENT_NAMES, agentAt, agentServing, FIELD_AGENTS, mcpToolsOf, OWN_CONNECTIONS, sluisToolsOn, terminalsOn, type AgentName, type AgentPlace, type ConnectionRef, type FieldAgent, type FieldName, type SettingId, type SettingList, type SettingsView } from "@planner/core";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { api } from "./api";
 import { remember, remembered } from "./remembered";
-import { settingOf, type SettingState } from "./setting-rows";
+import { listOf, settingOf, type SettingState } from "./setting-rows";
 
 export const queryKeys = {
   meta: ["meta"] as const,
@@ -40,8 +40,12 @@ export const queryKeys = {
   version: ["version"] as const,
 };
 
+/** What the sync knows, and every field with its agent and its memory: each asked in one way, whoever reads a part of it. */
+const META = { queryKey: queryKeys.meta, queryFn: api.meta };
+const MEMORIES = { queryKey: queryKeys.memories, queryFn: api.memories };
+
 export function useMeta() {
-  return useQuery({ queryKey: queryKeys.meta, queryFn: api.meta });
+  return useQuery(META);
 }
 
 /** What the api last said about AI, kept in this window for a load that's still asking. */
@@ -53,7 +57,7 @@ const AI_KEY = "planner.ai";
  * this window, so a load doesn't show the agent a moment later; off when it never said.
  */
 export function useAiOn(): boolean {
-  const said = useQuery({ queryKey: queryKeys.meta, queryFn: api.meta, select: (meta) => meta.ai }).data;
+  const said = useQuery({ ...META, select: (meta) => meta.ai }).data;
   useEffect(() => {
     if (said !== undefined) remember(AI_KEY, said ? "on" : "off");
   }, [said]);
@@ -64,26 +68,31 @@ export function useAiOn(): boolean {
 const FIELD_AGENTS_KEY = "planner.fieldAgents";
 const FIELDS_WITH_A_MEMORY = AGENT_NAMES.filter((field) => FIELD_AGENTS[field].fromStart).join(",");
 
-/** Every field with its agent and its memory, for the Memories page. Read again when one changes, here or in another window (live-updates.ts). */
+/**
+ * Every field with its agent and its memory, for the Memories page. Read again when one changes, here or in another window (live-updates.ts).
+ * Not asked while AI is off, when the api has no memories to give (CLAUDE.md, hard rule 10), nor are the skills, the MCP servers and what the agent proposed below.
+ */
 export function useMemories() {
-  return useQuery({ queryKey: queryKeys.memories, queryFn: api.memories });
+  return useQuery({ ...MEMORIES, enabled: useAiOn() });
 }
 
 /** A terminal the chat agent proposed, as it is now (the card in its conversation, and New terminal from it). Not asked again when it's gone. */
 export function useTerminalProposal(id: string | undefined) {
-  return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined, retry: false });
+  const ai = useAiOn();
+  return useQuery({ queryKey: queryKeys.terminalProposal(id ?? ""), queryFn: () => api.terminalProposal(id ?? ""), enabled: id !== undefined && ai, retry: false });
 }
 
-/** A change to the settings the chat agent proposed, as it is now (the card in its conversation). Not asked again when it's gone. */
 /**
  * The reads of a terminal's screen the agent asked for (PLAN.md M33), for their cards: read again
  * when the terminals change, which a read that starts waiting says, and every two seconds while a
  * card's call waits, in case that word didn't come.
  */
 export function useTerminalReads(waiting: boolean) {
-  return useQuery({ queryKey: queryKeys.terminalReads, queryFn: api.terminalReads, refetchInterval: waiting ? 2000 : false, retry: false });
+  const ai = useAiOn();
+  return useQuery({ queryKey: queryKeys.terminalReads, queryFn: api.terminalReads, refetchInterval: waiting ? 2000 : false, retry: false, enabled: ai });
 }
 
+/** A change to the settings the chat agent proposed, as it is now (the card in its conversation). Not asked again when it's gone. */
 export function useSettingsProposal(id: string) {
   return useQuery({ queryKey: queryKeys.settingsProposal(id), queryFn: () => api.settingsProposal(id), retry: false });
 }
@@ -95,7 +104,8 @@ export function useMemoryChange(id: string) {
 
 /** The skills folder with every skill in it, and what the chat agent wrote that wants looking at (PLAN.md M29). Read again when one changes (live-updates.ts); the folder isn't watched, so what I put in it shows at the next look. */
 export function useSkills(options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: queryKeys.skills, queryFn: api.skills, enabled: options.enabled ?? true });
+  const ai = useAiOn();
+  return useQuery({ queryKey: queryKeys.skills, queryFn: api.skills, enabled: (options.enabled ?? true) && ai });
 }
 
 /** One skill the chat agent wrote or changed, as it is now (the card in its conversation). Not asked again when it's gone. */
@@ -113,8 +123,7 @@ export function useSkillChange(id: string) {
 export function useFieldAgentOn(field: AgentName): boolean {
   const ai = useAiOn();
   const said = useQuery({
-    queryKey: queryKeys.memories,
-    queryFn: api.memories,
+    ...MEMORIES,
     enabled: ai,
     staleTime: Infinity,
     select: (view) => (view.agentsOn ? view.fields.filter((one) => one.memory?.on).map((one) => one.field).join(",") : ""),
@@ -133,7 +142,7 @@ export function useFieldAgentOn(field: AgentName): boolean {
  */
 export function useFieldAgent(field: AgentName): FieldAgent | null {
   const ai = useAiOn();
-  const view = useQuery({ queryKey: queryKeys.memories, queryFn: api.memories, enabled: ai, staleTime: Infinity }).data;
+  const view = useQuery({ ...MEMORIES, enabled: ai, staleTime: Infinity }).data;
   if (!ai || !view?.agentsOn) return null;
   return view.fields.find((one) => one.field === field) ?? null;
 }
@@ -190,6 +199,16 @@ export function useJobs() {
  */
 export function useSettings() {
   return useQuery({ queryKey: queryKeys.settings, queryFn: api.settings });
+}
+
+/** Every setting there is with the connections there are (core's connection-settings.ts). Those of a new sluis until the api has said. */
+export function useSettingsList(): SettingList {
+  return listOf(useSettings().data);
+}
+
+/** The connections there are, each with its tool and what it's called. Each tool's own until the api has said. */
+export function useConnections(): readonly ConnectionRef[] {
+  return useSettings().data?.connections ?? OWN_CONNECTIONS;
 }
 
 /**
@@ -269,29 +288,25 @@ async function showSettings(client: QueryClient, view: SettingsView): Promise<vo
   void client.invalidateQueries({ queryKey: queryKeys.memories });
 }
 
-/**
- * Says yes to lines of settings.jsonc that were changed outside sluis and wait for it: each by
- * its id, with what the line said when the page showed it. Refused when a line says something
- * else by now; the page then reads what it says now, so the next yes is to that.
- */
-export function useConfirmSettings() {
+/** A change to lines of settings.jsonc as they stand in the file: the page shows what the file says after, and after a refusal reads what it says now. */
+function useChangeLines<Lines>(send: (lines: Lines) => Promise<SettingsView>) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: api.confirmSettings,
+    mutationFn: send,
     onSuccess: (view) => showSettings(client, view),
     onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
   });
 }
 
+/**
+ * Says yes to lines of settings.jsonc that were changed outside sluis and wait for it: each by
+ * its id, with what the line said when the page showed it. Refused when a line says something
+ * else by now; the page then reads what it says now, so the next yes is to that.
+ */
+export const useConfirmSettings = () => useChangeLines(api.confirmSettings);
+
 /** Rename them (M36): the lines of settings.jsonc under an earlier id get their ids of today, and the page shows what the file says after. */
-export function useRenameSettingLines() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: api.renameSettingLines,
-    onSuccess: (view) => showSettings(client, view),
-    onError: () => void client.invalidateQueries({ queryKey: queryKeys.settings, exact: true }),
-  });
-}
+export const useRenameSettingLines = () => useChangeLines(api.renameSettingLines);
 
 /** How often kubectl's files are read again while a context is waited for: the one Make it ready's second line adds. */
 const WAITING_FOR_A_CONTEXT_MS = 3000;
@@ -350,10 +365,13 @@ export function useChangeVariable() {
   });
 }
 
-/** Settings › AI › MCP servers: each server with how it is now and its tools, and the calls the agents made. */
-/** The MCP servers I added (M32). `enabled`: the chat's panel asks only when a step is a server's call. */
+/**
+ * The MCP servers I added (M32), for Settings › AI › MCP servers: each server with how it is now and its
+ * tools, and the calls the agents made. `enabled`: the chat's panel asks only when a step is a server's call.
+ */
 export function useMcpServers(options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers, enabled: options.enabled ?? true });
+  const ai = useAiOn();
+  return useQuery({ queryKey: queryKeys.mcpServers, queryFn: api.mcpServers, enabled: (options.enabled ?? true) && ai });
 }
 
 /**

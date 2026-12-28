@@ -2,16 +2,36 @@
  * Reads from Jira Cloud (PLAN.md section 8). Used by the worker. Only reads:
  * see readOnlyPosts below, and http.ts.
  *
- * Details checked against Atlassian's OpenAPI specs are in docs/notes/jira-read-api.md.
+ * Details checked against Atlassian's OpenAPI specs are in docs/notes/jira-read-api.md, and for a
+ * project's own fields (PLAN.md M35) in docs/notes/tool-fields.md.
  */
-import { SETTINGS_CONNECTIONS, SETTINGS_MAPPING, type BoardSnapshot, type ItemPage, type PersonSighting, type SprintSighting, type SyncedItem, type ToolCatalog, type TypeSnapshot } from "@planner/core";
+import {
+  errorText,
+  SETTINGS_CONNECTIONS,
+  SETTINGS_MAPPING,
+  type BoardSnapshot,
+  type ItemPage,
+  type PersonSighting,
+  type ProjectToolFields,
+  type SprintSighting,
+  type SyncedItem,
+  type ToolCatalog,
+  type ToolField,
+  type TypeSnapshot,
+} from "@planner/core";
 import { z } from "zod";
 import type { JiraMapping } from "../config";
-import { basicAuth, createHttpClient, ToolRequestError, type FetchLike, type HttpClient } from "../http";
-import { checkList, errorText, plainMappingError, sprintStateOf, type Discovery, type FoundInJira, type ToolReader } from "../reader";
-import { jiraCommentPageSchema, jiraCommentsIncomplete, jiraFieldList, jiraIssueSchema, jiraPerson, jiraTimestamp, kindOf, mapIssue, mapJiraComments, statusCategoryOf } from "./map";
+import { basicAuth, createHttpClient, once, ToolRequestError, type FetchLike, type HttpClient } from "../http";
+import { checkList, plainMappingError, type Discovery, type FoundInJira, type ToolReader } from "../reader";
+import type { OwnFields } from "../own-fields";
+import { createMetaFieldsSchema, createMetaTypesSchema, jiraToolField } from "./fields";
+import { jiraCommentPageSchema, jiraCommentsIncomplete, jiraFieldList, jiraId, jiraIssueSchema, jiraPerson, kindOf, mapIssue, mapJiraComments, sprintSighting, statusCategoryOf } from "./map";
 
 export interface JiraReaderOptions {
+  /** The connection's name: its items' ids say it. */
+  connection: string;
+  /** Each project's own fields as the catalog last kept them (PLAN.md M35): asked for with each issue, and mapped by kind. */
+  ownFields?: OwnFields;
   baseUrl: string;
   email: string;
   token: string;
@@ -118,7 +138,7 @@ function columnCategory(statusIds: readonly string[], categories: ReadonlyMap<st
 }
 
 export function createJiraReader(options: JiraReaderOptions): ToolReader {
-  const { mapping, projects } = options;
+  const { mapping, projects, connection } = options;
   const now = options.now ?? (() => new Date());
   const pageSize = options.pageSize ?? 100;
   const http: HttpClient = createHttpClient({
@@ -132,22 +152,14 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
     ...(options.sleep ? { sleep: options.sleep } : {}),
   });
   const fields = jiraFieldList(mapping);
+  /** The fields asked for with an issue: the mapping's, and the project's own. */
+  const withOwn = (own: readonly ToolField[]) => [...new Set([...fields, ...own.map((field) => field.id)])];
 
-  let siteUrl: Promise<string> | undefined;
   /**
    * Scoped tokens call the API gateway, so issue links have to be built from the
    * site's own address, which Jira reports. Atlassian documents no scope for this call.
    */
-  const getSiteUrl = () => {
-    siteUrl ??= http.get("/rest/api/3/serverInfo", serverInfoSchema).then(
-      (info) => info.displayUrl || info.baseUrl,
-      (error: unknown) => {
-        siteUrl = undefined;
-        throw error;
-      },
-    );
-    return siteUrl;
-  };
+  const getSiteUrl = once(() => http.get("/rest/api/3/serverInfo", serverInfoSchema).then((info) => info.displayUrl || info.baseUrl));
 
   /**
    * Which issues changed since `since`. JQL reads dates in the token owner's profile
@@ -189,15 +201,36 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
    */
   async function completeComments(raw: unknown, item: SyncedItem): Promise<void> {
     if (!jiraCommentsIncomplete(raw)) return;
-    const key = item.workItem.source.externalId;
-    const comments: NonNullable<SyncedItem["comments"]> = [];
-    for (let startAt = 0; ; ) {
-      const page = await http.get(`/rest/api/3/issue/${encode(key)}/comment?startAt=${startAt}&maxResults=100&orderBy=created`, jiraCommentPageSchema);
-      comments.push(...mapJiraComments(page.comments, item.workItem.id));
-      startAt += page.comments.length;
-      if (page.comments.length === 0 || startAt >= (page.total ?? 0)) break;
+    const path = `/rest/api/3/issue/${encode(item.workItem.source.externalId)}/comment`;
+    item.comments = mapJiraComments(await allPages(path, jiraCommentPageSchema, (page) => page.comments, "&maxResults=100&orderBy=created"), item.workItem.id);
+  }
+
+  /** Every item of a list Jira pages by `startAt`, up to its `total`: 200 at a time, the most createmeta gives, unless `size` says otherwise. */
+  async function allPages<S extends z.ZodType, T>(path: string, schema: S, itemsOf: (page: z.output<S>) => T[], size = "&maxResults=200"): Promise<T[]> {
+    const all: T[] = [];
+    for (;;) {
+      const page = await http.get(`${path}?startAt=${all.length}${size}`, schema);
+      const items = itemsOf(page);
+      all.push(...items);
+      if (items.length === 0 || all.length >= ((page as { total?: number | null }).total ?? 0)) return all;
     }
-    item.comments = comments;
+  }
+
+  /**
+   * A project's own fields (PLAN.md M35): each issue type's create screen, from the createmeta
+   * calls (docs/notes/tool-fields.md), without sluis's twelve. Needs the token owner's Create
+   * issues permission in the project.
+   */
+  async function readFields(project: string): Promise<{ fields: ToolField[]; types: number }> {
+    const base = `/rest/api/3/issue/createmeta/${encode(project)}/issuetypes`;
+    const types = await allPages(base, createMetaTypesSchema, (page) => page.issueTypes ?? page.createMetaIssueType ?? []);
+    const perType = await Promise.all(
+      types.map(async (type) => {
+        const metas = await allPages(`${base}/${encode(type.id)}`, createMetaFieldsSchema, (page) => page.fields ?? page.results ?? []);
+        return metas.flatMap((meta) => jiraToolField(meta, { project, type: type.name }, mapping) ?? []);
+      }),
+    );
+    return { fields: perType.flat(), types: types.length };
   }
 
   type ProjectStatuses = z.infer<typeof projectStatusesSchema>;
@@ -260,16 +293,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
       try {
         for (let startAt = 0, done = false; !done; ) {
           const page = await http.get(`/rest/agile/1.0/board/${boardId}/sprint?startAt=${startAt}&maxResults=50`, sprintPageSchema);
-          for (const sprint of page.values) {
-            sprints.push({
-              id: `jira:${sprint.id}`,
-              source: "jira",
-              name: sprint.name,
-              ...(sprint.startDate ? { start: jiraTimestamp(sprint.startDate) } : {}),
-              ...(sprint.endDate ? { end: jiraTimestamp(sprint.endDate) } : {}),
-              ...sprintStateOf(sprint.state),
-            });
-          }
+          sprints.push(...page.values.map((one) => sprintSighting(one, connection)));
           startAt += page.values.length;
           done = page.isLast === true || page.values.length === 0;
         }
@@ -280,7 +304,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
 
     return {
       board: {
-        id: `jira:${boardId}`,
+        id: jiraId(connection, String(boardId)),
         source: "jira",
         name: board.name,
         config: {
@@ -300,12 +324,14 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
 
   return {
     system: "jira",
+    connection,
     projects,
     ...(options.doneDays === undefined ? {} : { doneDays: options.doneDays }),
 
     async *readItems(project: string, since: Date | null): AsyncIterable<ItemPage> {
-      const context = { siteUrl: await getSiteUrl(), mapping };
-      const body = { jql: changedJql(project, since), fields, maxResults: pageSize };
+      const own = (await options.ownFields?.(project)) ?? [];
+      const context = { connection, siteUrl: await getSiteUrl(), mapping, own };
+      const body = { jql: changedJql(project, since), fields: withOwn(own), maxResults: pageSize };
       for await (const page of searchPages(body, searchPageSchema)) {
         const items: SyncedItem[] = [];
         const skipped: ItemPage["skipped"] = [];
@@ -317,7 +343,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
           } catch (error) {
             const key = (raw as { key?: unknown } | null)?.key;
             const externalId = typeof key === "string" ? key : "(no key)";
-            skipped.push({ externalId, itemId: `jira:${externalId}`, reason: plainMappingError("Jira's", error) });
+            skipped.push({ externalId, itemId: jiraId(connection, externalId), reason: plainMappingError("Jira's", error) });
           }
         }
         // JQL also matches a project's name, but everything else here goes by its key. Carrying on
@@ -331,10 +357,12 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
     },
 
     async readItem(externalId: string): Promise<SyncedItem | null> {
+      // The key's project, which is the issue's unless it moved: then it's dropped below anyway.
+      const own = (await options.ownFields?.(externalId.replace(/-\d+$/, ""))) ?? [];
       const [context, raw] = await Promise.all([
-        getSiteUrl().then((url) => ({ siteUrl: url, mapping })),
+        getSiteUrl().then((url) => ({ connection, siteUrl: url, mapping, own })),
         http.getOrNull(
-          `/rest/api/3/issue/${encode(externalId)}?fields=${encode(fields.join(","))}`,
+          `/rest/api/3/issue/${encode(externalId)}?fields=${encode(withOwn(own).join(","))}`,
           jiraIssueSchema,
         ),
       ]);
@@ -362,6 +390,20 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
         )
       ).flat();
 
+      // Each project's own fields, read whole or not kept: a project that fails keeps what it had.
+      const fields = (
+        await Promise.all(
+          projects.map(async (project): Promise<ProjectToolFields | null> => {
+            try {
+              return { source: "jira", project, fields: (await readFields(project)).fields };
+            } catch (error) {
+              errors.push(`Couldn't read the fields of Jira project ${project}: ${errorText(error)}`);
+              return null;
+            }
+          }),
+        )
+      ).filter((read) => read !== null);
+
       const boards: BoardSnapshot[] = [];
       const sprints: SprintSighting[] = [];
       let boardsComplete = true;
@@ -377,7 +419,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
           errors.push(`Couldn't read Jira board ${options.boards[index]}: ${errorText(result.reason)}`);
         }
       }
-      return { types, boards, sprints, boardsComplete, errors };
+      return { types, fields, boards, sprints, boardsComplete, errors };
     },
 
     // "Get current user": the account the email and token of the connection belong to.
@@ -402,9 +444,8 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
       return counts;
     },
 
-    async discover(): Promise<Discovery> {
+    async discover({ mappingOnly = false } = {}): Promise<Discovery> {
       const { checks, check } = checkList();
-      const mappingHints: string[] = [];
       const found: FoundInJira = { storyPoints: [], sprint: [], rank: [], startDate: [], boards: [] };
       const option = (field: { id: string; name: string }) => ({ id: field.id, name: field.name });
 
@@ -419,16 +460,8 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
         const sprintField = fieldList.find((field) => field.schema?.custom === SPRINT_FIELD_TYPE);
         const rankField = fieldList.find((field) => field.schema?.custom === RANK_FIELD_TYPE);
         const pointFields = fieldList.filter((field) => /story ?points?/i.test(field.name));
-        mappingHints.push("jira:");
-        if (pointFields.length === 0) mappingHints.push("  # No field named like story points was found. Leave the default, or pick your estimate field.");
-        for (const field of pointFields.slice(1)) mappingHints.push(`  # Also found: ${field.id} ("${field.name}")`);
-        if (pointFields[0]) mappingHints.push(`  storyPointsField: ${pointFields[0].id}   # "${pointFields[0].name}"`);
-        if (sprintField) mappingHints.push(`  sprintField: ${sprintField.id}`);
-        if (rankField) mappingHints.push(`  rankField: ${rankField.id}`);
         // The timeline's own start date: a date picker with that name (docs/notes/dates.md).
         const startFields = fieldList.filter((field) => field.schema?.custom === DATE_FIELD_TYPE && /^start ?date$/i.test(field.name));
-        if (startFields[0]) mappingHints.push(`  startDateField: ${startFields[0].id}   # "${startFields[0].name}"`);
-        for (const field of startFields.slice(1)) mappingHints.push(`  # Also found: ${field.id} ("${field.name}")`);
         found.storyPoints = pointFields.map(option);
         found.sprint = sprintField ? [option(sprintField)] : [];
         found.rank = rankField ? [option(rankField)] : [];
@@ -450,7 +483,6 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
       // Listing projects is only a help here, so a token that can't do it just skips this.
       const visible = await http.get("/rest/api/3/project/search?maxResults=100", projectListSchema).catch(() => undefined);
 
-      const boardHints: string[] = [];
       for (const project of projects) {
         if (visible && !visible.values.some((candidate) => candidate.key === project)) {
           const named = visible.values.find(
@@ -471,6 +503,14 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
           async () => (await readTypes(project)).length,
           (count) => `${count} issue types`,
         );
+        if (!mappingOnly) {
+          await check(
+            `Read the fields of ${project}`,
+            () => readFields(project),
+            ({ fields: found, types }) => `${new Set(found.map((field) => field.id)).size} fields of its own on ${types} issue types`,
+            "Without it, the project's own fields don't show in sluis. Reading them needs the Create issues permission in the project.",
+          );
+        }
         await check(
           `Search issues in ${project}`,
           () => http.post("/rest/api/3/search/jql", { jql: `project = "${project}"`, fields, maxResults: 1 }, searchPageSchema),
@@ -482,12 +522,10 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
           (list) => `${list.values.length} boards`,
         );
         for (const board of boards?.values ?? []) {
-          boardHints.push(`  # ${board.id}: "${board.name}" (${board.type}, ${project})`);
           // A board that spans two connected projects is listed under the first.
           if (!found.boards.some((known) => known.id === board.id)) found.boards.push({ id: board.id, name: board.name, type: board.type, project });
         }
       }
-      if (boardHints.length > 0) mappingHints.push("jiraBoards: []   # pick from these:", ...boardHints);
 
       const categories = options.boards.length > 0 ? await readStatusCategories().catch(() => new Map<string, string>()) : new Map<string, string>();
       for (const boardId of options.boards) {
@@ -498,7 +536,7 @@ export function createJiraReader(options: JiraReaderOptions): ToolReader {
         );
       }
 
-      return { checks, mappingHints, found: { jira: found } };
+      return { checks, found: { jira: found } };
     },
   };
 }

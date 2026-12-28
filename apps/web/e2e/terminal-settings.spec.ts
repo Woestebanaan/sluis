@@ -7,24 +7,11 @@
  * ended terminal stays. Each is a line of settings.jsonc, which the tests read as it is on disk.
  * No sign-in and no secret's value is anywhere on the page.
  */
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, expect, settingRow as row, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const ADDRESS = "https://pretend.example.com:6443";
 
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-/** A setting's row, by its id. */
-const row = (page: Page, id: string) => page.getByRole("main").locator(`[data-setting="${id}"]`);
 const saved = (page: Page, id: string) => row(page, id).getByRole("status");
 const context = (page: Page, name: string) => row(page, "terminals.clusters.contexts").locator(`[data-context="${name}"]`);
 const contextSwitch = (page: Page, name: string) => page.getByRole("switch", { name: `Terminals on ${name}`, exact: true });

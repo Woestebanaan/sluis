@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AGENT_SETTING_TEXT_MAX, agentMayPropose, agentSettingsOverviewSchema, agentSettingsReading, agentSettingsSectionSchema, checkSettingsProposal, proposalLineWords, settingPlace, settingsProposalView, settingValueWords, type AgentSettingsFacts } from "./agent-settings";
-import { DEFAULT_SETTINGS } from "./settings-values";
+import { settingsOf } from "./connection-settings";
+import { DEFAULT_SETTINGS, readSettings } from "./settings-values";
 
 const now = new Date("2026-12-18T12:00:00.000Z");
 
@@ -33,7 +34,7 @@ const QWEN = {
 describe("what the agent reads of its settings (PLAN.md M33)", () => {
   it("without a section, says each section with what's wrong in it, and nothing where nothing is", () => {
     const reading = agentSettingsOverviewSchema.parse(agentSettingsReading(facts()));
-    expect(reading.sections.map((one) => one.section)).toEqual(["connections", "mapping", "ai", "terminals", "planning", "notifications", "jobs"]);
+    expect(reading.sections.map((one) => one.section)).toEqual(["connections", "mapping", "ai", "terminals", "shortcuts", "planning", "notifications", "jobs"]);
     expect(reading.sections.every((one) => one.wrong.length === 0)).toBe(true);
     expect(reading.sections.find((one) => one.section === "connections")?.settings).toBeGreaterThan(5);
     expect(reading.file).toEqual([]);
@@ -78,6 +79,8 @@ describe("what the agent reads of its settings (PLAN.md M33)", () => {
     expect(address).toEqual({ id: "connections.jira.address", title: "Jira's address", part: "Jira", value: "https://shop.atlassian.net", from: "file", onlyThePerson: true });
     expect(reading.settings.find((setting) => setting.id === "connections.jira.projects")?.onlyThePerson).toBeUndefined();
     expect(reading.found).toContain("No project has been read yet.");
+    // On sample data it says so, of every tool sluis reads (M34).
+    expect(agentSettingsSectionSchema.parse(agentSettingsReading(facts({ sampleData: true }), "connections")).found).toContain("sluis runs on sample data: the connections aren't used, and nothing is read from Jira, Azure DevOps or GitHub.");
   });
 
   it("gives a kind's config file as it is, so a wrong address in it shows, and cuts a long text", () => {
@@ -170,6 +173,23 @@ describe("what the agent may propose of its settings (PLAN.md M33)", () => {
     expect(JSON.stringify(reading)).toContain("${variable:model.host}: the person's own.");
     expect(JSON.stringify(reading)).toContain("${variable:machine.user}");
     expect(JSON.stringify(reading)).not.toMatch(/models\.example\.com|sanne/);
+  });
+
+  it("knows a connection under a name of my own by the settings its tool gives it, and can't propose one into being (M40)", () => {
+    const work = readSettings({ file: { "connections.work.tool": "jira", "connections.work.title": "Work", "connections.work.address": "https://shop.atlassian.net", "connections.work.projects": ["SHOP"] } }).values;
+    const reading = agentSettingsSectionSchema.parse(agentSettingsReading(facts({ values: work, from: { "connections.work.address": "file" } }), "connections"));
+    expect(reading.settings.find((setting) => setting.id === "connections.work.address")).toEqual({ id: "connections.work.address", title: "Work's address", part: "Work", value: "https://shop.atlassian.net", from: "file", onlyThePerson: true });
+    expect(reading.settings.some((setting) => setting.id.startsWith("connections.jira."))).toBe(false);
+    // Which projects it reads is the agent's to propose, as for any connection; where it is, and which tool it's of, is mine.
+    expect(checkSettingsProposal([{ id: "connections.work.projects", value: ["SHOP", "OPS"] }], work, work)).toEqual({ lines: [{ id: "connections.work.projects", before: ["SHOP"], after: ["SHOP", "OPS"] }] });
+    expect(checkSettingsProposal([{ id: "connections.work.tool", value: "github" }], work, work)).toMatchObject({ problem: expect.stringContaining("Work: tool (connections.work.tool) is one only the person changes") });
+    // A connection that isn't there has no settings: adding one is mine to do, in the window.
+    expect(checkSettingsProposal([{ id: "connections.side.tool", value: "github" }, { id: "connections.side.projects", value: ["acme/1"] }], work, work)).toEqual({
+      problem: "Nothing was proposed. There's no setting connections.side.tool. Use an id as read_settings gives it. There's no setting connections.side.projects. Use an id as read_settings gives it.",
+    });
+    expect(settingPlace("connections.work.address", settingsOf(work))).toEqual({ section: "connections", setting: "connections.work.address" });
+    expect(settingPlace("connections.work.address")).toBeUndefined();
+    expect(proposalLineWords({ id: "connections.work.projects", before: ["SHOP"], after: [] }, settingsOf(work)).title).toBe("Work projects");
   });
 
   it("keeps nothing when a line is refused, and says every problem", () => {

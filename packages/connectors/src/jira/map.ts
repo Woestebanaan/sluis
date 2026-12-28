@@ -1,6 +1,6 @@
-/** Turns Jira's issue responses into the domain model (PLAN.md section 8). */
+/** Turns Jira's issue responses into the domain model (PLAN.md section 8), with a project's own fields' values (M35). */
 import {
-  emailFromPersonId,
+  personById,
   isDay,
   normalizeRelation,
   SETTINGS_MAPPING,
@@ -16,7 +16,14 @@ import {
   type ItemAttachment,
   type ItemComment,
   type SyncedItem,
+  type ToolField,
+  type ToolFieldValue,
+  toolId,
 } from "@planner/core";
+import { ownFieldValues } from "../own-fields";
+
+/** The id of something of Jira's in a connection: an issue by its key, a sprint and a board by their number (core's ids.ts). */
+export const jiraId = (connection: string, own: string): string => toolId("jira", connection, own);
 import { sprintStateOf } from "../reader";
 import { z } from "zod";
 import type { JiraMapping } from "../config";
@@ -239,7 +246,7 @@ function personOf(user: z.output<typeof userSchema>): PersonSighting {
   return {
     id: email || `jira-account:${user.accountId}`,
     name: user.displayName ?? user.accountId,
-    jiraAccountId: user.accountId,
+    account: user.accountId,
   };
 }
 
@@ -249,9 +256,9 @@ function pickSprint(sprints: z.output<typeof sprintFieldSchema>) {
   return byState("active")[0] ?? byState("future")[0] ?? byState("closed").at(-1) ?? sprints.at(-1);
 }
 
-function sprintSighting(sprint: z.output<typeof sprintFieldSchema>[number]): SprintSighting {
+export function sprintSighting(sprint: z.output<typeof sprintFieldSchema>[number], connection: string): SprintSighting {
   return {
-    id: `jira:${sprint.id}`,
+    id: jiraId(connection, String(sprint.id)),
     source: "jira",
     name: sprint.name,
     ...(sprint.startDate ? { start: jiraTimestamp(sprint.startDate) } : {}),
@@ -265,13 +272,14 @@ function sprintSighting(sprint: z.output<typeof sprintFieldSchema>[number]): Spr
  * `outwardIssue` with the type's outward text, so on A, `outwardIssue: B` with
  * "Blocks" reads "A blocks B". Types we don't model become `relates`.
  */
-function mapLink(key: string, link: z.output<typeof linkSchema>): Relation | undefined {
+function mapLink(key: string, link: z.output<typeof linkSchema>, connection: string): Relation | undefined {
   const type = LINK_TYPES[link.type.name] ?? "relates";
-  const self = `jira:${key}`;
+  const self = jiraId(connection, key);
+  // A link is between two issues of one site, so the other end is of this connection too.
   const ends = link.outwardIssue
-    ? { from: self, to: `jira:${link.outwardIssue.key}` }
+    ? { from: self, to: jiraId(connection, link.outwardIssue.key) }
     : link.inwardIssue
-      ? { from: `jira:${link.inwardIssue.key}`, to: self }
+      ? { from: jiraId(connection, link.inwardIssue.key), to: self }
       : undefined;
   if (!ends) return undefined;
   return normalizeRelation({
@@ -282,16 +290,78 @@ function mapLink(key: string, link: z.output<typeof linkSchema>): Relation | und
 }
 
 export interface JiraMapContext {
+  /** The connection the issue is read from, by its name: it's in the ids (core's ids.ts). */
+  connection: string;
   /** Where people open issues: https://example.atlassian.net, also when API calls go through the gateway. */
   siteUrl: string;
   mapping: JiraMapping;
+  /** The project's own fields, as the catalog last kept them (own-fields.ts). Without them an issue has no `fields`. */
+  own?: readonly ToolField[];
+}
+
+const choiceSchema = z.looseObject({ id: z.union([z.string(), z.number()]), value: z.string().nullish(), name: z.string().nullish() });
+const cascadeSchema = z.looseObject({ value: z.string(), child: z.looseObject({ value: z.string() }).nullish() });
+
+/** An option by its `value`, a version or a component by its `name`. */
+function choiceOf(raw: unknown): { id: string; name: string } | undefined {
+  const parsed = choiceSchema.safeParse(raw);
+  const name = parsed.success ? (parsed.data.value ?? parsed.data.name) : undefined;
+  return parsed.success && name ? { id: String(parsed.data.id), name } : undefined;
+}
+
+function personChoiceOf(raw: unknown): { id: string; name: string } | undefined {
+  const parsed = userSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const person = personOf(parsed.data);
+  return { id: person.id, name: person.name };
+}
+
+const listOf = <T>(raw: unknown, one: (value: unknown) => T | undefined): T[] | undefined => (Array.isArray(raw) ? raw.flatMap((value) => one(value) ?? []) : undefined);
+
+/** One of an issue's own fields' value, by the field's kind; undefined for a value of another shape. */
+const jiraFieldValue = (connection: string) => (field: ToolField, raw: unknown): ToolFieldValue | undefined => {
+  switch (field.fieldType) {
+    case "text":
+      return typeof raw === "string" ? raw : undefined;
+    case "longText":
+      return typeof raw === "string" ? raw : adfToMarkdown(raw);
+    case "number":
+      return typeof raw === "number" ? raw : undefined;
+    case "date":
+      return typeof raw === "string" && isDay(raw.slice(0, 10)) ? raw.slice(0, 10) : undefined;
+    case "dateTime":
+      return typeof raw === "string" && !Number.isNaN(Date.parse(raw.replace(/([+-]\d{2})(\d{2})$/, "$1:$2"))) ? jiraTimestamp(raw) : undefined;
+    case "yesNo":
+      return typeof raw === "boolean" ? raw : undefined;
+    case "oneOf":
+      return choiceOf(raw);
+    case "severalOf":
+      return listOf(raw, choiceOf);
+    case "person":
+      return personChoiceOf(raw);
+    case "people":
+      return listOf(raw, personChoiceOf);
+    case "item": {
+      const parsed = z.looseObject({ key: z.string() }).safeParse(raw);
+      return parsed.success ? jiraId(connection, parsed.data.key) : undefined;
+    }
+    case "tags":
+      return listOf(raw, (value) => (typeof value === "string" ? value : undefined));
+    case "other": {
+      // A cascading select as "Europe › Netherlands", anything else that's plain as it is.
+      const cascade = cascadeSchema.safeParse(raw);
+      if (cascade.success) return cascade.data.child ? `${cascade.data.value} › ${cascade.data.child.value}` : cascade.data.value;
+      return typeof raw === "string" || typeof raw === "number" ? String(raw) : choiceOf(raw)?.name;
+    }
+  }
 }
 
 /** Maps one raw issue. Throws a plain message when it can't be read, naming the field but not its value. */
 export function mapIssue(raw: unknown, context: JiraMapContext): SyncedItem {
   const issue = jiraIssueSchema.parse(raw);
   const { fields } = issue;
-  const { mapping, siteUrl } = context;
+  const { mapping, siteUrl, connection } = context;
+  const id = jiraId(connection, issue.key);
   const extra = fields as Record<string, unknown>;
 
   const assignee = fields.assignee ? personOf(fields.assignee) : undefined;
@@ -304,9 +374,9 @@ export function mapIssue(raw: unknown, context: JiraMapContext): SyncedItem {
     if (!parsed.success) {
       throw new Error(`Field ${mapping.sprintField} doesn't hold sprints. Pick Jira's sprint field on ${SETTINGS_MAPPING}.`);
     }
-    sprints.push(...parsed.data.map(sprintSighting));
+    sprints.push(...parsed.data.map((one) => sprintSighting(one, connection)));
     const picked = pickSprint(parsed.data);
-    if (picked) sprint = { id: `jira:${picked.id}`, name: picked.name };
+    if (picked) sprint = { id: jiraId(connection, String(picked.id)), name: picked.name };
   }
 
   const points = extra[mapping.storyPointsField];
@@ -323,23 +393,16 @@ export function mapIssue(raw: unknown, context: JiraMapContext): SyncedItem {
   const dayOf = (value: unknown) => (typeof value === "string" && isDay(value.slice(0, 10)) ? value.slice(0, 10) : undefined);
   const startDate = mapping.startDateField ? dayOf(extra[mapping.startDateField]) : undefined;
   const endDate = dayOf(extra.duedate);
+  const own = ownFieldValues(connection, context.own, fields.issuetype.name, extra, jiraFieldValue(connection));
 
   const workItem = workItemSchema.parse({
-    id: `jira:${issue.key}`,
+    id,
     kind: kindOf(fields.issuetype, mapping),
     title: fields.summary,
     ...(description ? { description } : {}),
     status: statusCategoryOf(fields.status.statusCategory.key),
-    ...(fields.parent ? { parentId: `jira:${fields.parent.key}` } : {}),
-    ...(assignee
-      ? {
-          assignee: {
-            id: assignee.id,
-            name: assignee.name,
-            ...(emailFromPersonId(assignee.id) ? { email: assignee.id } : {}),
-          },
-        }
-      : {}),
+    ...(fields.parent ? { parentId: jiraId(connection, fields.parent.key) } : {}),
+    ...(assignee ? { assignee: personById(assignee.id, assignee.name) } : {}),
     ...(priority ? { priority } : {}),
     ...(sprint ? { sprint } : {}),
     ...(typeof rank === "string" && rank ? { rank } : {}),
@@ -347,6 +410,7 @@ export function mapIssue(raw: unknown, context: JiraMapContext): SyncedItem {
     labels: fields.labels ?? [],
     ...(startDate ? { startDate } : {}),
     ...(endDate ? { endDate } : {}),
+    ...(own ? { fields: own } : {}),
     createdAt: jiraTimestamp(fields.created),
     updatedAt,
     source: {
@@ -362,13 +426,13 @@ export function mapIssue(raw: unknown, context: JiraMapContext): SyncedItem {
 
   return {
     workItem,
-    relations: (fields.issuelinks ?? []).flatMap((link) => mapLink(issue.key, link) ?? []),
+    relations: (fields.issuelinks ?? []).flatMap((link) => mapLink(issue.key, link, connection) ?? []),
     raw,
     people: assignee ? [assignee] : [],
     sprints,
     // Only when the read asked for it: otherwise the stored discussion stays.
-    ...(fields.comment ? { comments: mapJiraComments(fields.comment.comments, `jira:${issue.key}`) } : {}),
+    ...(fields.comment ? { comments: mapJiraComments(fields.comment.comments, id) } : {}),
     // The same for its files: an issue read without the field keeps the stored ones.
-    ...(fields.attachment ? { attachments: mapJiraAttachments(fields.attachment, `jira:${issue.key}`) } : {}),
+    ...(fields.attachment ? { attachments: mapJiraAttachments(fields.attachment, id) } : {}),
   };
 }

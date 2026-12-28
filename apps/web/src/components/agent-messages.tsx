@@ -12,7 +12,7 @@ import { namedSkillSchema, screenContextSchema, type ScreenContext } from "@plan
 import type { UIMessage } from "@tanstack/ai-react";
 import { BookMarked, Eye, EyeOff, Loader2, Pencil } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isServerCall, memoryChangeIdsOf, settingsProposalIdsOf, skillChangeIdsOf, StepLine, stepOf, terminalProposalIdsOf, type Part, type ToolCall } from "@/components/agent-steps";
+import { isServerCall, proposalIdsOf, StepLine, stepOf, type Part, type ToolCall } from "@/components/agent-steps";
 import { SettingsProposalCard } from "@/components/settings-proposal";
 import { MemoryChangeCard } from "@/components/memory-change";
 import { SkillChangeCard } from "@/components/skills/skill-change";
@@ -58,15 +58,15 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
         </div>
       ))}
       {/* Under the answer, where my click belongs: what it proposed for a field's memory, whole. */}
-      {memoryChangeIdsOf(steps).map((id) => (
+      {proposalIdsOf(steps, "remember").map((id) => (
         <MemoryChangeCard key={id} id={id} />
       ))}
       {/* And a skill it wrote or changed, whole, with the same click and the one that switches it on. */}
-      {skillChangeIdsOf(steps).map((id) => (
+      {proposalIdsOf(steps, "propose_skill").map((id) => (
         <SkillChangeCard key={id} id={id} />
       ))}
       {/* And a change to the settings, whole, with my Apply. */}
-      {settingsProposalIdsOf(steps).map((id) => (
+      {proposalIdsOf(steps, "propose_settings").map((id) => (
         <SettingsProposalCard key={id} id={id} />
       ))}
       {/* And a terminal's screen it asked to read, with my Allow this once: it waits for that click (M33). */}
@@ -76,7 +76,7 @@ export function AssistantMessage({ message, thinking }: { message: UIMessage; th
           <TerminalReadCard key={call.id} call={call} />
         ))}
       {/* And a terminal it proposed, whole, with the way to start it: New terminal, where my Start is. */}
-      {terminalProposalIdsOf(steps).map((id) => (
+      {proposalIdsOf(steps, "propose_terminal").map((id) => (
         <TerminalProposalCard key={id} id={id} />
       ))}
       {thinking && (

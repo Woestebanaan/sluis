@@ -103,15 +103,13 @@ export interface ReportFacts {
 }
 
 const SYSTEMS: Record<TitleBar, string> = { mac: "macOS", windows: "Windows", linux: "Linux" };
-const TOOLS: readonly Source[] = ["jira", "azure-devops"];
-const WRITABLE: Record<Source, keyof Meta["writable"]> = { jira: "jira", "azure-devops": "azureDevOps" };
 const onOff = (on: boolean) => (on ? "on" : "off");
 
 /** One tool's line: how many projects it reads and whether changes can be applied, never their names. */
 function toolLine(meta: Meta, tool: Source): string {
   const projects = meta.projects.filter((project) => project.source === tool).length;
-  const writes = meta.writable[WRITABLE[tool]];
-  if (projects === 0 && !writes) return `${SOURCE_LABELS[tool]}: not connected`;
+  const writes = meta.connections.some((connection) => connection.tool === tool && connection.writable);
+  if (projects === 0 && !writes) return `${SOURCE_LABELS[tool]}: nothing read yet`;
   return `${SOURCE_LABELS[tool]}: ${projects} ${projects === 1 ? "project" : "projects"}, ${writes ? "with" : "no"} write token`;
 }
 
@@ -134,7 +132,7 @@ export function technicalDetails(facts: ReportFacts): string {
     `- Time zone: ${facts.timeZone}`,
   ];
   if (meta) {
-    lines.push(`- ${TOOLS.map((tool) => toolLine(meta, tool)).join("; ")}`);
+    lines.push(`- ${meta.tools.length > 0 ? meta.tools.map((tool) => toolLine(meta, tool)).join("; ") : "No tool connected"}`);
     lines.push(`- AI: ${onOff(meta.ai)}; duplicate detection: ${onOff(meta.duplicates)}`);
     lines.push(`- Last sync: ${lastSyncAt(meta) ?? "none yet"}`);
   } else {

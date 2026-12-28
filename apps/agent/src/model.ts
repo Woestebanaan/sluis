@@ -116,8 +116,14 @@ export interface ChatModelInUse {
 /** Which model answers now. Null: no chat model is set, so AI is off. Throws when that can't be found out. */
 export type ModelSource = () => Promise<ChatModelInUse | null>;
 
+/** What the agent says when the api, which knows the model, the memories and the items, doesn't answer. */
+export const API_AWAY = "The agent can't reach the planner's api right now. Try again in a minute.";
+
 /** What the agent says while AI is off, which it is until a chat model is set. */
 export const AI_OFF = `AI is off, so the agent doesn't answer. It's on once a chat model is set in ${SETTINGS_AI}: the address of a llama.cpp server, and the model it serves.`;
+
+/** What sluis's own MCP endpoint says while AI is off (CLAUDE.md, hard rule 10). */
+export const MCP_AI_OFF = `AI is off in sluis, so its MCP server isn't there. It's on once a chat model is set in ${SETTINGS_AI}.`;
 
 /**
  * The chat model the settings page names, asked from the api before each answer, so a model I

@@ -9,7 +9,8 @@
  * a name (secrets.ts), and the page learns only whether one is saved.
  */
 import { z } from "zod";
-import type { Mapping, MappingFound } from "./mapping";
+import type { FoundOf, Mapping } from "./mapping";
+import type { Source } from "./schemas";
 
 // ---------------------------------------------------------------------------
 // The connections
@@ -33,7 +34,7 @@ export const jiraConnectionSchema = z.object({
     .min(1, { error: "Name at least one Jira project, by its key, such as SHOP." })
     .transform(unique),
 });
-export type JiraConnection = z.infer<typeof jiraConnectionSchema>;
+type JiraConnection = z.infer<typeof jiraConnectionSchema>;
 
 export const adoConnectionSchema = z.object({
   /** The organization's name: the part after dev.azure.com/. */
@@ -43,7 +44,29 @@ export const adoConnectionSchema = z.object({
     .min(1, { error: "Name at least one Azure DevOps project." })
     .transform(unique),
 });
-export type AdoConnection = z.infer<typeof adoConnectionSchema>;
+type AdoConnection = z.infer<typeof adoConnectionSchema>;
+
+/** A GitHub Project as sluis names one: its owner and number, "acme/1". */
+const GITHUB_PROJECT = /^([A-Za-z0-9][A-Za-z0-9-]*)\/(\d+)$/;
+/** A Project's address on github.com, an organization's or a person's, with whatever follows it (a view, a query). */
+const GITHUB_PROJECT_ADDRESS = /^https:\/\/github\.com\/(?:orgs|users)\/([A-Za-z0-9][A-Za-z0-9-]*)\/projects\/(\d+)(?:[/?#].*)?$/;
+
+/** A Project by its owner and number, or by its address, which is kept as the owner and number. */
+const githubProject = text.transform((value, context) => {
+  const match = GITHUB_PROJECT.exec(value) ?? GITHUB_PROJECT_ADDRESS.exec(value);
+  if (match?.[1] && match[2]) return `${match[1]}/${Number(match[2])}`;
+  context.addIssue({ code: "custom", message: "Give a Project by its owner and number, such as acme/1, or paste its address from github.com." });
+  return z.NEVER;
+});
+
+/**
+ * GitHub's connection: the Projects sluis reads (PLAN.md M34, choice 1), each as its owner and
+ * number. github.com only, so there's no address to set.
+ */
+export const githubConnectionSchema = z.object({
+  projects: z.array(githubProject).min(1, { error: "Name at least one GitHub Project." }).transform(unique),
+});
+type GithubConnection = z.infer<typeof githubConnectionSchema>;
 
 // ---------------------------------------------------------------------------
 // AI: whether it's on, and the models
@@ -186,18 +209,35 @@ export const llamaPropsSchema = z.object({
  */
 export type SettingsKeyName = "settings" | "write";
 
+/** Where a connection of each tool is, and what it reads there. */
+export interface ConnectionPlace {
+  jira: JiraConnection;
+  "azure-devops": AdoConnection;
+  github: GithubConnection;
+}
+
+/**
+ * A connection that's connected (PLAN.md M40): its name in settings.jsonc, what it's called,
+ * the tool it's of, and where that is. What the readers and the writers are built from, one
+ * for each.
+ */
+export type Connected<Tool extends Source = Source> = { [One in Tool]: { name: string; title: string; tool: One } & ConnectionPlace[One] }[Tool];
+
+/**
+ * A connection with its token of one kind, its own mapping and what sluis found in it: the
+ * token is missing when none is saved or this process can't open it, and the mapping has its
+ * tool's part once the fields that tool can't do without are known.
+ */
+export type ConnectionAccess<Tool extends Source = Source> = Connected<Tool> & { token?: string; mapping: Mapping; found?: FoundOf };
+
 /**
  * The connections with one kind of token opened: the read tokens for the worker, the write
- * tokens for the api's apply routes. A tool that isn't connected is left out; `token` is missing
+ * tokens for the api's apply routes. One that isn't connected is left out; `token` is missing
  * when none is saved or this process can't open it, and `problems` says which and what to do.
  */
 export interface ToolAccess {
-  jira?: { baseUrl: string; email: string; projects: string[]; token?: string };
-  azureDevOps?: { org: string; projects: string[]; token?: string };
-  /** The mapping saved on the settings page. Without it no connected tool has a part. */
-  mapping?: Mapping;
-  /** What the worker found in the tools, for saying why a part is missing. */
-  mappingFound?: MappingFound;
+  /** The connections that are read, several of a tool side by side, each with its token where one opened. */
+  connections: ConnectionAccess[];
   problems: string[];
 }
 
@@ -229,4 +269,7 @@ export type AgentModel = z.infer<typeof agentModelSchema>;
 /** Where to add what's missing, as every message about a missing connection or model ends. */
 export const SETTINGS_CONNECTIONS = "Settings, under Connections";
 export const SETTINGS_AI = "Settings, under AI";
+
+/** What a route says that is for a model while AI is off (CLAUDE.md, hard rule 10): it isn't there until a chat model is set. */
+export const AI_IS_OFF = `AI is off, so this isn't there. It's on once a chat model is set in ${SETTINGS_AI}: its address and its name.`;
 export const SETTINGS_SECRETS = "Settings, under Secrets";

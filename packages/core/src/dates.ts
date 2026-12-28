@@ -5,12 +5,13 @@
  * zone and every date are arguments.
  */
 import type { Source, SprintRef } from "./schemas";
+import { byTool } from "./tools";
 
 /** What the tool calls an item's start. */
 export const START_DATE_LABEL = "Start date";
 
-/** What the tool calls an item's end: Azure DevOps' Target Date, Jira's Due date. */
-export const END_DATE_LABELS: Record<Source, string> = { "azure-devops": "Target date", jira: "Due date" };
+/** What the tool calls an item's end: Azure DevOps' Target Date, Jira's Due date. A GitHub Project names its date fields itself, so there it's sluis's own word. */
+export const END_DATE_LABELS: Record<Source, string> = byTool((tool) => tool.words.endDate);
 
 /**
  * The calendar day a moment falls on in a time zone: "2026-11-18T23:00:00Z" is 19 November in
@@ -47,7 +48,17 @@ export function isDay(text: string): boolean {
 // Days as numbers, for the Planning view's axis and the room between items
 // ---------------------------------------------------------------------------
 
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
+
+/**
+ * Whole days from today, by the calendar in UTC, until a day such as 2027-03-01: 0 on the day
+ * itself, less after it. To a moment, part of a day counts as a whole one. Nothing for text that
+ * is neither.
+ */
+export function daysUntil(day: string, now: Date): number | undefined {
+  const then = Date.parse(day.length === 10 ? `${day}T00:00:00.000Z` : day);
+  return Number.isNaN(then) ? undefined : Math.ceil((then - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / DAY_MS);
+}
 
 /** A day as a whole number, one apart for days that follow each other. */
 export function dayNumber(day: string): number {
@@ -150,3 +161,6 @@ export function midnightInTimeZone(day: string, timeZone: string): string {
   // A day whose midnight a clock change skips: its first moment is close enough, and reads back as that day.
   return new Date(utcMidnight).toISOString();
 }
+
+/** A token or a secret that runs out within this many days is said so: on the page, in a notification and to the agent. */
+export const RUNS_OUT_SOON_DAYS = 14;

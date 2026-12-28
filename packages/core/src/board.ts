@@ -8,31 +8,35 @@
  * group cards by tool, project, assignee, parent or priority instead.
  */
 
-import type { GroupBy, Kind, Priority, Source, StatusCategory, ItemStatus, WorkItem } from "./schemas";
+import { z } from "zod";
+import { externalIdOf, idParts } from "./ids";
+import { SOURCE_SLOT, sourceSchema, statusCategorySchema, type GroupBy, type Kind, type Priority, type Source, type StatusCategory, type ItemStatus, type WorkItem } from "./schemas";
+import { byTool, TOOLS } from "./tools";
+import { listWords } from "./words";
 
 // ---------------------------------------------------------------------------
 // Native boards and placements (read models, rebuilt from each tool)
 // ---------------------------------------------------------------------------
 
 /** Where an item sits on one native board. Computed by the worker's placements.rebuild job. */
-export interface Placement {
-  itemId: string;
-  boardId: string;
+export const placementSchema = z.object({
+  itemId: z.string(),
+  boardId: z.string(),
   /** Native column. Jira: derived from status. Azure DevOps: the board's column field. */
-  column: string;
-  /** Azure DevOps split columns: true when the card is in the column's Done half. */
-  doneHalf?: boolean;
-}
+  column: z.string(),
+});
+export type Placement = z.infer<typeof placementSchema>;
 
-export interface NativeBoard {
-  id: string;
-  system: Source;
-  name: string;
+export const nativeBoardSchema = z.object({
+  id: z.string(),
+  system: sourceSchema,
+  name: z.string(),
   /** Columns in board order, each with the status category its states belong to. */
-  columns: { name: string; category: StatusCategory }[];
+  columns: z.array(z.object({ name: z.string(), category: statusCategorySchema })),
   /** The board in its tool, when the sync knows it: the board's toolbar links its name there. */
-  url?: string;
-}
+  url: z.string().optional(),
+});
+export type NativeBoard = z.infer<typeof nativeBoardSchema>;
 
 // ---------------------------------------------------------------------------
 // Unified board configuration
@@ -42,7 +46,6 @@ export interface UnifiedColumn {
   id: string;
   title: string;
   category: StatusCategory;
-  wipLimit?: number;
 }
 
 export interface UnifiedBoardConfig {
@@ -90,10 +93,8 @@ export function unifiedConfigFor(boards: readonly NativeBoard[], options: { stat
   };
 }
 
-export const SOURCE_LABELS: Record<Source, string> = {
-  jira: "Jira",
-  "azure-devops": "Azure DevOps",
-};
+/** What each tool is called. The tables below are each tool's own description, by the tool's name (tools/, PLAN.md M40). */
+export const SOURCE_LABELS: Record<Source, string> = byTool((tool) => tool.label);
 
 export const KIND_LABELS: Record<Kind, string> = {
   epic: "Epic",
@@ -117,11 +118,79 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   4: "Low",
 };
 
-/** "SHOP-14" for Jira, "#1207" for Azure DevOps. */
-export function displayId(item: WorkItem): string {
-  return item.source.system === "azure-devops"
-    ? `#${item.source.externalId}`
-    : item.source.externalId;
+/** What each tool calls where an item stands, and the sprint it's in. */
+export const STATE_WORD: Record<Source, string> = byTool((tool) => tool.words.state);
+export const SPRINT_WORD: Record<Source, string> = byTool((tool) => tool.words.sprint);
+/** What each tool calls a link to a web address, as its own link type. GitHub has none: an issue's links are to other issues. */
+export const WEB_LINK_TYPE: Record<Source, string | null> = byTool((tool) => tool.links.toAddress);
+
+/** "SHOP-14" for Jira, "#1207" for Azure DevOps, "owner/repo#12" for GitHub. */
+export function displayId(item: Pick<WorkItem, "source">): string {
+  return TOOLS[item.source.system].id.shown(item.source.externalId);
+}
+
+/** The same from an item's id alone ("jira:work/SHOP-14", "ado:azureDevOps/1207", "gh:owner/repo#12"): without its connection, as its tool writes it. Anything else, such as an address or a draft's new item, as it is. */
+export function displayIdOf(itemId: string): string {
+  const parts = idParts(itemId);
+  return parts ? TOOLS[parts.tool].id.shown(parts.own) : itemId;
+}
+
+/** The connection in a sprint group's key: the one said, else the one under the tool's own name, and none where the tool's ids are no connection's. */
+const groupConnection = (system: Source, connection: string | undefined): string | undefined => (TOOLS[system].id.ofConnection ? (connection ?? SOURCE_SLOT[system]) : undefined);
+/** A sprint group's key: its tool, its connection where the tool's sprints are one's, and its project where they're one project's. */
+const groupKey = (...parts: (string | undefined)[]): string => parts.filter((part) => part !== undefined).join(":");
+
+/**
+ * Whose a sprint is, as a key and a name: all of a Jira site's projects share its sprints, and
+ * an Azure DevOps iteration is one project's, which its id starts with. sprintGroupKeyOf gives
+ * an item's. A GitHub iteration is one Project's too; none is read yet (PLAN.md M34, after the
+ * first version), and its id will start with its Project as Azure DevOps' does.
+ *
+ * Two connections of a tool are two sites with sprints of their own (PLAN.md M40), so the key
+ * says the connection. With `connections`, the ones there are, the name says what the sprint's
+ * connection is called while its tool has more than one.
+ */
+export function sprintGroup(sprint: { id: string; source: Source }, connections: readonly { name: string; tool: Source; title: string }[] = []): { key: string; label: string } {
+  const connection = groupConnection(sprint.source, idParts(sprint.id)?.connection);
+  const ofTool = connections.filter((one) => one.tool === sprint.source);
+  const title = ofTool.length > 1 ? ofTool.find((one) => one.name === connection)?.title : undefined;
+  switch (sprint.source) {
+    case "jira":
+      return { key: groupKey("jira", connection), label: title ?? SOURCE_LABELS.jira };
+    case "azure-devops":
+    case "github": {
+      const project = externalIdOf(sprint.id).split("\\")[0] ?? "";
+      const name = project || SOURCE_LABELS[sprint.source];
+      return { key: groupKey(sprint.source, connection, project), label: title === undefined ? name : `${name} · ${title}` };
+    }
+  }
+}
+
+/** The sprints' group an item's project is in: sprintGroup's key. */
+export function sprintGroupKeyOf(source: Pick<WorkItem["source"], "system" | "project" | "connection">): string {
+  const connection = groupConnection(source.system, source.connection);
+  switch (source.system) {
+    case "jira":
+      return groupKey("jira", connection);
+    case "azure-devops":
+    case "github":
+      return groupKey(source.system, connection, source.project);
+  }
+}
+
+/**
+ * Whether a sprint can hold a project's items. Jira's sprints are its site's, and an Azure
+ * DevOps iteration belongs to one project, which its id starts with.
+ */
+export function sprintIsFor(sprint: { id: string; source: Source }, system: Source, project: string): boolean {
+  if (sprint.source !== system) return false;
+  switch (system) {
+    case "jira":
+      return true;
+    case "azure-devops":
+    case "github":
+      return externalIdOf(sprint.id).startsWith(`${project}\\`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -229,7 +298,14 @@ function compareRank(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-const SYSTEM_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1 };
+/** The order the tools come in wherever they're shown side by side: Jira's first. */
+export const SOURCE_ORDER: Record<Source, number> = byTool((tool) => tool.order);
+
+const TOOLS_IN_ORDER = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]).map((tool) => SOURCE_LABELS[tool]);
+/** The tools in a sentence that's about every one: "Jira, Azure DevOps and GitHub". */
+export const ALL_TOOLS = listWords(TOOLS_IN_ORDER, "and");
+/** The tools in a sentence that's about whichever: "Jira, Azure DevOps or GitHub". */
+export const ANY_TOOL = listWords(TOOLS_IN_ORDER, "or");
 
 /**
  * Each tool's items together, in the tool's own order, which is its rank. Ranks from
@@ -237,7 +313,7 @@ const SYSTEM_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1 };
  * follow, by priority, then title.
  */
 export function compareItems(a: WorkItem, b: WorkItem): number {
-  const bySystem = SYSTEM_ORDER[a.source.system] - SYSTEM_ORDER[b.source.system];
+  const bySystem = SOURCE_ORDER[a.source.system] - SOURCE_ORDER[b.source.system];
   if (bySystem !== 0) return bySystem;
   if (a.rank && b.rank) {
     const byRank = compareRank(a.rank, b.rank);
@@ -318,15 +394,9 @@ export function buildBoard(
 // ---------------------------------------------------------------------------
 
 interface MovePlan {
-  itemId: string;
-  system: Source;
   boardId: string;
-  /** Native column before the move. Used to put the card back when the write fails. */
-  fromColumn: string;
   /** Native column to write. The first native column that maps to the target. */
   toColumn: string;
-  /** Unified column id the card was dropped in. */
-  columnId: string;
 }
 
 export type MoveResult =
@@ -345,19 +415,12 @@ export function planMove(card: BoardCard, columnId: string, config: UnifiedBoard
   if (!toColumn) {
     return {
       kind: "blocked",
-      reason: `${card.board.name} has no column that maps to ${target.title}. Add a column on that board or an entry in columnMap.`,
+      reason: `${card.board.name} has no column that counts as ${target.title}, so this card can't go there. Add such a column to that board in ${SOURCE_LABELS[card.item.source.system]}.`,
     };
   }
 
   return {
     kind: "ok",
-    plan: {
-      itemId: card.item.id,
-      system: card.item.source.system,
-      boardId: card.board.id,
-      fromColumn: card.placement.column,
-      toColumn,
-      columnId,
-    },
+    plan: { boardId: card.board.id, toColumn },
   };
 }

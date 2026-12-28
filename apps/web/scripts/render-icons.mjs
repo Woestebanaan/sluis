@@ -4,8 +4,8 @@
  * fills its 1024 box). It's the one drawing everywhere since 2026-12-18 ("use the desktop icon
  * everywhere"); until then the web's mark was a drawing of its own, a navy wave on a coral sky.
  * From it come the Mac's icon.png beside it (milestone 25), public/app-icon.svg (a copy as it is,
- * which the top bar shows, components/logo.tsx, and the title bar on Windows and Linux,
- * components/window-buttons.tsx), public/favicon.svg and docs/logo.svg (the drawing with its
+ * which the top bar and the start page show, components/logo.tsx, and the title bar on Windows and
+ * Linux, components/window-buttons.tsx), public/favicon.svg and docs/logo.svg (the drawing with its
  * corners cut round). Run it after changing icon.svg:
  *
  *   pnpm --filter @planner/web exec node scripts/render-icons.mjs
@@ -43,8 +43,8 @@ const mac =
   `<defs><clipPath id="tile"><rect x="${macEdge}" y="${macEdge}" width="${MAC.tile}" height="${MAC.tile}" rx="${MAC.corner * MAC.tile}"/></clipPath></defs>` +
   `<g clip-path="url(#tile)">${macDrawing.replace("<svg ", `<svg x="${macEdge}" y="${macEdge}" `).replace(/width="1024" height="1024"/, `width="${MAC.tile}" height="${MAC.tile}"`)}</g></svg>`;
 
-/** The desktop app's icon for the top bar in a browser (components/logo.tsx) and the title bar on
- * Windows and Linux (components/window-buttons.tsx, TitleBarMark): icon.svg as it is, with a line
+/** The desktop app's icon for the top bar in a browser and the start page (components/logo.tsx) and
+ * the title bar on Windows and Linux (components/window-buttons.tsx, TitleBarMark): icon.svg as it is, with a line
  * that says where it comes from. The web may not import the desktop's files (dependency-cruiser's
  * desktop-is-a-leaf), so it gets a copy. */
 const appIcon = `${macDrawing.replace(/^<svg[^>]*>/, (open) => `${open}\n  <!-- The desktop app's icon, a copy of apps/desktop/shell/src-tauri/icons/icon.svg for the top bar and the title bar. Written by scripts/render-icons.mjs. -->`)}\n`;

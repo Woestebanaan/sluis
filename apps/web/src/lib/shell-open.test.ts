@@ -8,18 +8,18 @@ describe("a click on a notification, as the shell hands it to the page", () => {
     const target = new EventTarget();
     const went: unknown[] = [];
     listenForOpen(target as unknown as Window, (where) => went.push(where));
-    open(target, { to: "item", id: "jira:SHOP-14" });
+    open(target, { to: "item", id: "jira:jira/SHOP-14" });
     open(target, { to: "drafts" });
     open(target, { to: "app" });
     open(target, { to: "terminal", id: "ab12cd34ef" });
-    expect(went).toEqual([{ item: "jira:SHOP-14" }, { open: "drafts" }, { terminal: "ab12cd34ef" }]);
+    expect(went).toEqual([{ to: "item", id: "jira:jira/SHOP-14" }, { to: "drafts" }, { to: "terminal", id: "ab12cd34ef" }]);
   });
 
   it("goes nowhere for what isn't one of those, and stops listening when asked", () => {
     const target = new EventTarget();
     const went: unknown[] = [];
     const stop = listenForOpen(target as unknown as Window, (where) => went.push(where));
-    for (const detail of [undefined, "ado:7", { to: "item" }, { to: "settings" }, { to: "item", id: "ado:7", url: "https://example.com" }, { to: "terminal", id: "../settings" }]) open(target, detail);
+    for (const detail of [undefined, "ado:azureDevOps/7", { to: "item" }, { to: "settings" }, { to: "item", id: "ado:azureDevOps/7", url: "https://example.com" }, { to: "terminal", id: "../settings" }]) open(target, detail);
     expect(went).toEqual([]);
     stop();
     open(target, { to: "drafts" });

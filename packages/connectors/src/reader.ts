@@ -1,6 +1,6 @@
-/** What the worker needs from either tool. Both readers implement this, and only read. */
+/** What the worker needs from a tool. Each tool's reader implements this, and only reads. */
 import { z } from "zod";
-import { normalizeSprintState, type AdoFound, type ItemPage, type JiraFound, type PersonSighting, type Source, type SprintState, type SyncedItem, type ToolCatalog } from "@planner/core";
+import { errorText, normalizeSprintState, type AdoFound, type GithubFound, type ItemPage, type JiraFound, type PersonSighting, type Source, type SprintState, type SyncedItem, type ToolCatalog } from "@planner/core";
 
 interface CheckLine {
   label: string;
@@ -16,17 +16,18 @@ interface CheckLine {
 /** What a tool offers for the mapping, without when it was looked in: the caller knows the time. */
 export type FoundInJira = Omit<JiraFound, "at" | "problems">;
 export type FoundInAdo = Omit<AdoFound, "at" | "problems">;
+type FoundInGithub = Omit<GithubFound, "at" | "problems">;
 
 export interface Discovery {
   checks: CheckLine[];
-  /** What was found, as lines in mapping.yaml's shape with comments, for `pnpm sync:check` to print. */
-  mappingHints: string[];
-  /** The same as values, for the settings page to offer and for a first mapping (core's mapping.ts). */
-  found: { jira?: FoundInJira; azureDevOps?: FoundInAdo };
+  /** What was found, for the settings page to offer, for a first mapping (core's mapping.ts) and for `pnpm sync:check` to print. */
+  found: { jira?: FoundInJira; azureDevOps?: FoundInAdo; github?: FoundInGithub };
 }
 
 export interface ToolReader {
   readonly system: Source;
+  /** The connection it reads, by its name (PLAN.md M40): what it reads is stored as that connection's, and its ids say it where the tool's own ids are a site's (core's ids.ts). */
+  readonly connection: string;
   readonly projects: readonly string[];
   /**
    * Days a finished item keeps being read (SYNC_DONE_DAYS). Undefined: every finished item. A
@@ -41,8 +42,12 @@ export interface ToolReader {
   readCatalog(): Promise<ToolCatalog>;
   /** Items per type name, counted by the tool. */
   countByType(project: string): Promise<Record<string, number>>;
-  /** Tries every read this reader depends on, and finds the values the mapping needs. */
-  discover(): Promise<Discovery>;
+  /**
+   * Tries every read this reader depends on, and finds the values the mapping needs. With
+   * `mappingOnly`, leaves out each project's own fields (PLAN.md M35), which the mapping doesn't
+   * use and the full sync reads anyway.
+   */
+  discover(options?: { mappingOnly?: boolean }): Promise<Discovery>;
   /**
    * Whose token this reader reads with, as the person the sync stores for them, so the app knows
    * who "me" is without being told (docs/notes/who-am-i.md). Undefined when the tool doesn't say:
@@ -50,11 +55,6 @@ export interface ToolReader {
    * knowing is no reason to fail a sync.
    */
   whoAmI(): Promise<PersonSighting | undefined>;
-}
-
-/** The message of anything thrown. Connector errors are already written for people. */
-export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

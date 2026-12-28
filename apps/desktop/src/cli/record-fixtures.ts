@@ -8,7 +8,8 @@
  * titles, descriptions and tags, and refuses to write a file its leak check flags,
  * but only you know which other words in there are sensitive.
  */
-import { errorText, fixturePath, liveConfig, readerEnvSchema, recordAdo, recordJira, type FetchLike } from "@planner/connectors";
+import { errorText } from "@planner/core";
+import { fixturePath, liveConfig, readerEnvSchema, recordAdo, recordJira, type FetchLike, type ReadyConnection } from "@planner/connectors";
 import { readToolAccess, safeErrorText } from "@planner/db";
 import { openDataFolder } from "./data-folder";
 
@@ -26,15 +27,26 @@ async function main(): Promise<boolean> {
     await close();
   }
   for (const problem of config.problems) console.error(problem);
-  const { jira, azureDevOps, mapping } = config;
+  const { connections } = config;
   const realFetch: FetchLike = (url, init) => fetch(url, init);
   const dir = fixturePath("recorded/");
-  let ok = Boolean(jira || azureDevOps);
-  for (const [name, record] of [
-    ["Jira", jira && (() => recordJira(jira, mapping, realFetch, dir))],
-    ["Azure DevOps", azureDevOps && (() => recordAdo(azureDevOps, mapping, realFetch, dir))],
-  ] as const) {
-    if (!record) continue;
+  /** Records a connection's tool, where there's a recorder for it: none for GitHub yet. */
+  const recorderOf = (connection: ReadyConnection): (() => Promise<boolean>) | undefined => {
+    switch (connection.tool) {
+      case "jira":
+        return () => recordJira(connection, connection.mapping, realFetch, dir);
+      case "azure-devops":
+        return () => recordAdo(connection, connection.mapping, realFetch, dir);
+      case "github":
+        return undefined;
+    }
+  };
+  const records = connections.flatMap((connection) => {
+    const record = recorderOf(connection);
+    return record ? [{ name: connection.title, record }] : [];
+  });
+  let ok = records.length > 0;
+  for (const { name, record } of records) {
     console.log(`Recording ${name}...`);
     try {
       ok = (await record()) && ok;

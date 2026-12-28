@@ -2,19 +2,19 @@ import type { ItemPage, SyncedItem } from "@planner/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createReplayFetch, loadFixtureFile } from "../fixtures";
 import type { FetchLike } from "../http";
+import type { OwnFields } from "../own-fields";
 import type { ToolReader } from "../reader";
 import { mappingSection } from "../config";
-import { loadFixtureMapping } from "../readers";
+import { FIXTURE_MAPPING } from "../readers";
 import { jiraTimestamp, kindOf } from "./map";
 import { createJiraReader } from "./reader";
 
 const BASE = "https://example.atlassian.net";
-const fixtureMapping = loadFixtureMapping();
-const mapping = { ...fixtureMapping, jira: mappingSection(fixtureMapping, "jira") };
+const mapping = { ...FIXTURE_MAPPING, jira: mappingSection(FIXTURE_MAPPING, "jira") };
 const fixture = loadFixtureFile("jira.json");
 const NOW = new Date("2026-11-06T10:00:00.000Z");
 
-function setup(overrides: { boards?: number[]; baseUrl?: string; fetch?: FetchLike; doneDays?: number } = {}) {
+function setup(overrides: { boards?: number[]; baseUrl?: string; fetch?: FetchLike; doneDays?: number; ownFields?: OwnFields } = {}) {
   const sent: { url: string; method: string; body: { jql?: string; fields?: string[]; maxResults?: number; nextPageToken?: string } }[] = [];
   const replay = createReplayFetch(fixture.exchanges, overrides.baseUrl ?? BASE);
   const fetch: FetchLike = (url, init) => {
@@ -25,12 +25,13 @@ function setup(overrides: { boards?: number[]; baseUrl?: string; fetch?: FetchLi
     });
     return (overrides.fetch ?? replay)(url, init);
   };
-  const reader = createJiraReader({
+  const reader = createJiraReader({ connection: "jira",
     baseUrl: overrides.baseUrl ?? BASE,
     email: "me@example.com",
     token: "not-a-token",
     projects: ["SHOP"],
     ...(overrides.doneDays === undefined ? {} : { doneDays: overrides.doneDays }),
+    ...(overrides.ownFields ? { ownFields: overrides.ownFields } : {}),
     mapping: mapping.jira,
     boards: overrides.boards ?? [42],
     fetch,
@@ -85,12 +86,12 @@ describe("reading all issues", () => {
   it("maps the common fields", () => {
     const { workItem } = item("SHOP-14");
     expect(workItem).toMatchObject({
-      id: "jira:SHOP-14",
+      id: "jira:jira/SHOP-14",
       kind: "story",
       title: "Show expected delivery date in the cart",
       description: "Customers want to know when it arrives.",
       status: "todo",
-      parentId: "jira:SHOP-1",
+      parentId: "jira:jira/SHOP-1",
       priority: 3,
       estimate: { points: 5, remainingHours: 2 },
       startDate: "2026-11-09",
@@ -138,13 +139,13 @@ describe("reading all issues", () => {
   it("uses the lowercased email as the person's id", () => {
     const { workItem, people } = item("SHOP-1");
     expect(workItem.assignee).toEqual({ id: "sanne@example.com", name: "Sanne de Vries", email: "sanne@example.com" });
-    expect(people).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries", jiraAccountId: "5b10a2844c20165700ede21g" }]);
+    expect(people).toEqual([{ id: "sanne@example.com", name: "Sanne de Vries", account: "5b10a2844c20165700ede21g" }]);
   });
 
   it("falls back to the account id when Jira hides the email", () => {
     const { workItem, people } = item("SHOP-14");
     expect(workItem.assignee).toEqual({ id: "jira-account:70121:hidden-email", name: "Daan Bakker" });
-    expect(people[0]?.jiraAccountId).toBe("70121:hidden-email");
+    expect(people[0]?.account).toBe("70121:hidden-email");
   });
 
   it("handles missing optional fields", () => {
@@ -166,20 +167,20 @@ describe("reading all issues", () => {
 
   it("picks the active sprint, and reports every sprint it sees", () => {
     const { workItem, sprints } = item("SHOP-14");
-    expect(workItem.sprint).toEqual({ id: "jira:37", name: "Sprint 37" });
-    expect(sprints.map((sprint) => sprint.id)).toEqual(["jira:36", "jira:37", "jira:38"]);
+    expect(workItem.sprint).toEqual({ id: "jira:jira/37", name: "Sprint 37" });
+    expect(sprints.map((sprint) => sprint.id)).toEqual(["jira:jira/36", "jira:jira/37", "jira:jira/38"]);
     expect(sprints[1]).toMatchObject({ state: "active", start: "2026-10-15T08:00:00.000Z" });
   });
 
   it("picks the latest closed sprint when no other is left", () => {
-    expect(item("SHOP-15").workItem.sprint).toEqual({ id: "jira:36", name: "Sprint 36" });
+    expect(item("SHOP-15").workItem.sprint).toEqual({ id: "jira:jira/36", name: "Sprint 36" });
   });
 
   describe("links", () => {
     it("reads an outward link as this issue doing the verb", () => {
       expect(item("SHOP-14").relations).toContainEqual({
-        from: "jira:SHOP-14",
-        to: "jira:SHOP-15",
+        from: "jira:jira/SHOP-14",
+        to: "jira:jira/SHOP-15",
         type: "blocks",
         source: { system: "jira", rawType: "Blocks", linkId: "20001" },
       });
@@ -188,8 +189,8 @@ describe("reading all issues", () => {
     it("reads an inward link as the other issue doing the verb", () => {
       expect(item("SHOP-15").relations).toEqual([
         {
-          from: "jira:SHOP-14",
-          to: "jira:SHOP-15",
+          from: "jira:jira/SHOP-14",
+          to: "jira:jira/SHOP-15",
           type: "blocks",
           source: { system: "jira", rawType: "Blocks", linkId: "20001" },
         },
@@ -200,12 +201,12 @@ describe("reading all issues", () => {
       const key = (r: SyncedItem["relations"][number]) => `${r.from}|${r.type}|${r.to}`;
       const fromLeft = item("SHOP-14").relations.map(key);
       const fromRight = item("SHOP-23").relations.map(key);
-      expect(fromLeft).toContain("jira:SHOP-14|relates|jira:SHOP-23");
-      expect(fromRight).toContain("jira:SHOP-14|relates|jira:SHOP-23");
+      expect(fromLeft).toContain("jira:jira/SHOP-14|relates|jira:jira/SHOP-23");
+      expect(fromRight).toContain("jira:jira/SHOP-14|relates|jira:jira/SHOP-23");
     });
 
     it("keeps links to projects we don't read", () => {
-      expect(item("SHOP-14").relations).toContainEqual(expect.objectContaining({ from: "jira:SHOP-14", to: "jira:OTHER-5", type: "clones" }));
+      expect(item("SHOP-14").relations).toContainEqual(expect.objectContaining({ from: "jira:jira/SHOP-14", to: "jira:jira/OTHER-5", type: "clones" }));
     });
 
     it("maps types we don't model to relates, keeping the raw name", () => {
@@ -281,9 +282,9 @@ describe("an issue it can't read", () => {
       url.endsWith("/serverInfo") ? new Response(JSON.stringify({ baseUrl: BASE })) : new Response(JSON.stringify(page));
     const { reader } = setup({ fetch });
     const [first] = await collect(reader, null);
-    expect(first?.items.map((item) => item.workItem.id)).toEqual(["jira:SHOP-16"]);
+    expect(first?.items.map((item) => item.workItem.id)).toEqual(["jira:jira/SHOP-16"]);
     expect(first?.skipped).toEqual([
-      { externalId: "SHOP-1", itemId: "jira:SHOP-1", reason: expect.stringContaining("fields.status") },
+      { externalId: "SHOP-1", itemId: "jira:jira/SHOP-1", reason: expect.stringContaining("fields.status") },
     ]);
     expect(first?.skipped[0]?.reason).not.toContain("private customer text");
   });
@@ -314,7 +315,7 @@ describe("reading one issue", () => {
   it("returns the issue", async () => {
     const { reader } = setup();
     const item = await reader.readItem("SHOP-16");
-    expect(item?.workItem.id).toBe("jira:SHOP-16");
+    expect(item?.workItem.id).toBe("jira:jira/SHOP-16");
   });
 
   it("gives null when it no longer exists", async () => {
@@ -356,7 +357,7 @@ describe("the catalog", () => {
     const { reader } = setup();
     const { boards } = await reader.readCatalog();
     expect(boards).toHaveLength(1);
-    expect(boards[0]).toMatchObject({ id: "jira:42", source: "jira", name: "SHOP board" });
+    expect(boards[0]).toMatchObject({ id: "jira:jira/42", source: "jira", name: "SHOP board" });
     expect(boards[0]?.config).toEqual(expect.objectContaining({ tool: "jira", type: "scrum", projects: ["SHOP"] }));
     // A link to the board on the site Jira reports, with its project so Jira shows the board's sidebar.
     expect(boards[0]?.config.url).toBe(`${BASE}/secure/RapidBoard.jspa?rapidView=42&projectKey=SHOP`);
@@ -374,9 +375,9 @@ describe("the catalog", () => {
     const { reader } = setup();
     const { sprints } = await reader.readCatalog();
     expect(sprints.map((sprint) => [sprint.id, sprint.state])).toEqual([
-      ["jira:36", "closed"],
-      ["jira:37", "active"],
-      ["jira:38", "future"],
+      ["jira:jira/36", "closed"],
+      ["jira:jira/37", "active"],
+      ["jira:jira/38", "future"],
     ]);
   });
 
@@ -396,9 +397,127 @@ describe("the catalog", () => {
   it("reports a board it can't read, and still returns everything else", async () => {
     const { reader } = setup({ boards: [42, 404] });
     const { boards, types, errors } = await reader.readCatalog();
-    expect(boards.map((board) => board.id)).toEqual(["jira:42"]);
+    expect(boards.map((board) => board.id)).toEqual(["jira:jira/42"]);
     expect(types.length).toBeGreaterThan(0);
     expect(errors).toEqual([expect.stringContaining("Couldn't read Jira board 404")]);
+  });
+});
+
+describe("a project's own fields (PLAN.md M35)", () => {
+  const fieldsOf = async (reader: ToolReader, type: string) => {
+    const { fields } = await reader.readCatalog();
+    return (fields[0]?.fields ?? []).filter((field) => field.type === type);
+  };
+
+  it("reads each issue type's create screen, without sluis's twelve or what it keeps elsewhere", async () => {
+    const { reader } = setup();
+    const { fields, errors } = await reader.readCatalog();
+    expect(errors).toEqual([]);
+    expect(fields.map(({ source, project }) => [source, project])).toEqual([["jira", "SHOP"]]);
+    expect(new Set(fields[0]?.fields.map((field) => field.type))).toEqual(new Set(["Epic", "Story", "Bug", "Sub-task"]));
+
+    const story = (await fieldsOf(reader, "Story")).map((field) => field.id);
+    expect(story).toEqual(["reporter", "customfield_10050", "components", "fixVersions", "customfield_10051", "customfield_10052", "customfield_10057", "customfield_10058"]);
+    // The summary, the description, the estimate, the sprint, the start: the mapping's. Links and files: kept elsewhere.
+    for (const ours of ["summary", "description", "customfield_10016", "customfield_10020", "customfield_10015", "issuelinks", "attachment", "issuetype", "project"]) expect(story).not.toContain(ours);
+  });
+
+  it("knows each field's kind, what it offers and whether sluis may draft a value for it", async () => {
+    const { reader } = setup();
+    const story = await fieldsOf(reader, "Story");
+    const field = (id: string) => story.find((one) => one.id === id);
+    expect(field("customfield_10050")).toEqual({
+      source: "jira",
+      project: "SHOP",
+      type: "Story",
+      id: "customfield_10050",
+      name: "Team",
+      fieldType: "oneOf",
+      toolType: "option select",
+      options: [
+        { id: "10300", name: "Kassa" },
+        { id: "10301", name: "Catalogus" },
+        { id: "10302", name: "Platform" },
+      ],
+      writable: true,
+      required: false,
+    });
+    expect(field("customfield_10051")).toMatchObject({ fieldType: "oneOf", options: [{ name: "Low" }, { name: "Medium" }, { name: "High" }] });
+    expect(field("customfield_10052")).toMatchObject({ fieldType: "longText", options: null });
+    expect(field("customfield_10057")).toMatchObject({ fieldType: "people", writable: true });
+    expect(field("customfield_10058")).toMatchObject({ fieldType: "text" });
+    expect(field("components")).toMatchObject({ fieldType: "severalOf", options: [{ id: "10100", name: "Checkout" }, { id: "10101", name: "Catalog" }, { id: "10102", name: "Payments" }] });
+    expect(field("reporter")).toMatchObject({ fieldType: "person", required: true });
+
+    const bug = await fieldsOf(reader, "Bug");
+    expect(bug.find((one) => one.id === "customfield_10054")).toMatchObject({ name: "Severity", required: true, fieldType: "oneOf" });
+    expect(bug.find((one) => one.id === "environment")).toMatchObject({ fieldType: "longText" });
+    // A cascading select has no form here, so it's shown and not drafted.
+    expect((await fieldsOf(reader, "Epic")).find((one) => one.id === "customfield_10059")).toMatchObject({ fieldType: "other", writable: false });
+  });
+
+  it("reads a create screen page by page", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const screen = fixture.exchanges.find((exchange) => exchange.request.path.includes("/issuetypes/10001?"))?.response.body as { fields: unknown[] };
+    const fetch: FetchLike = async (url, init) => {
+      if (!url.includes("/issuetypes/10001?")) return replay(url, init);
+      const startAt = Number(new URL(url).searchParams.get("startAt"));
+      return new Response(JSON.stringify({ fields: screen.fields.slice(startAt, startAt + 5), startAt, maxResults: 5, total: screen.fields.length }));
+    };
+    const { reader, sent } = setup({ fetch });
+    expect((await fieldsOf(reader, "Story")).map((field) => field.id)).toContain("customfield_10058");
+    expect(sent.filter((request) => request.url.includes("/issuetypes/10001?")).map((request) => new URL(request.url).searchParams.get("startAt"))).toEqual(["0", "5", "10", "15", "20"]);
+  });
+
+  it("keeps a project's fields as they were when reading them fails, and says why", async () => {
+    const replay = createReplayFetch(fixture.exchanges, BASE);
+    const fetch: FetchLike = async (url, init) =>
+      url.includes("/createmeta/") ? new Response(JSON.stringify({ errorMessages: ["You don't have permission"] }), { status: 403 }) : replay(url, init);
+    const { reader } = setup({ fetch });
+    const { fields, types, errors } = await reader.readCatalog();
+    expect(fields).toEqual([]);
+    expect(types.length).toBe(4);
+    expect(errors).toEqual([expect.stringContaining("Couldn't read the fields of Jira project SHOP")]);
+  });
+});
+
+describe("a project's own fields' values (PLAN.md M35)", () => {
+  /** The fixtures' own catalog, as the worker would hand it over from tool_fields. */
+  const catalogOwnFields = async (): Promise<OwnFields> => {
+    const { fields } = await setup().reader.readCatalog();
+    return async (project) => fields.find((read) => read.project === project)?.fields ?? [];
+  };
+
+  it("asks for them with the issues and maps each by its kind", async () => {
+    const { reader, sent } = setup({ ownFields: await catalogOwnFields() });
+    const items = (await collect(reader, null)).flatMap((page) => page.items);
+    expect(sent.find((request) => request.url.endsWith("/search/jql"))?.body.fields).toEqual(expect.arrayContaining(["summary", "customfield_10050", "components", "customfield_10057"]));
+
+    const story = items.find((item) => item.workItem.id === "jira:jira/SHOP-14")?.workItem;
+    expect(story?.fields).toEqual({
+      "jira:jira/customfield_10050": { id: "10300", name: "Kassa" },
+      "jira:jira/customfield_10051": { id: "10312", name: "High" },
+      "jira:jira/customfield_10058": "https://example.com/designs/delivery-date",
+      "jira:jira/customfield_10057": [{ id: "priya@example.com", name: "Priya Shah" }],
+      "jira:jira/components": [{ id: "10100", name: "Checkout" }],
+    });
+    const bug = items.find((item) => item.workItem.id === "jira:jira/SHOP-15")?.workItem;
+    expect(bug?.fields).toEqual({ "jira:jira/customfield_10054": { id: "10341", name: "Major" }, "jira:jira/environment": "Safari 18 on a Mac" });
+    // An issue whose type has fields, none with a value: an empty dictionary, not a missing one.
+    expect(items.find((item) => item.workItem.id === "jira:jira/SHOP-1")?.workItem.fields).toEqual({});
+  });
+
+  it("asks for them when it reads one issue, by its key's project", async () => {
+    const { reader, sent } = setup({ ownFields: await catalogOwnFields() });
+    await reader.readItem("SHOP-16");
+    expect(decodeURIComponent(sent.find((request) => request.url.includes("/issue/SHOP-16"))?.url ?? "")).toContain("customfield_10050");
+  });
+
+  it("reads no values for a project whose fields weren't read yet, and leaves the item without them", async () => {
+    const { reader, sent } = setup({ ownFields: async () => [] });
+    const items = (await collect(reader, null)).flatMap((page) => page.items);
+    expect(items.every((item) => item.workItem.fields === undefined)).toBe(true);
+    expect(sent.find((request) => request.url.endsWith("/search/jql"))?.body.fields).not.toContain("customfield_10050");
   });
 });
 
@@ -418,7 +537,7 @@ describe("the simple boards of team-managed projects", () => {
     const { reader } = setup({ fetch: asSimpleBoard(answer) });
     const { sprints, errors } = await reader.readCatalog();
     expect(errors).toEqual([]);
-    expect(sprints).toContainEqual({ id: "jira:2", source: "jira", name: "Sprint 0", state: "active" });
+    expect(sprints).toContainEqual({ id: "jira:jira/2", source: "jira", name: "Sprint 0", state: "active" });
   });
 
   it("treats Jira's 400 as no sprints, for a board with sprints switched off", async () => {
@@ -443,7 +562,7 @@ describe("the simple boards of team-managed projects", () => {
 describe("a project's name where the connection wants its key", () => {
   const replay = createReplayFetch(fixture.exchanges, BASE);
   const reader = (projects: string[], overrides: { fetch?: FetchLike } = {}) =>
-    createJiraReader({
+    createJiraReader({ connection: "jira",
       baseUrl: BASE,
       email: "me@example.com",
       token: "not-a-token",
@@ -497,24 +616,23 @@ describe("counting", () => {
 });
 
 describe("discover", () => {
-  it("checks access and suggests the values the mapping needs", async () => {
+  it("says how many fields of its own a project has", async () => {
     const { reader } = setup();
-    const { checks, mappingHints } = await reader.discover();
-    expect(checks.filter((check) => !check.ok)).toEqual([]);
-    const text = mappingHints.join("\n");
-    expect(text).toContain('storyPointsField: customfield_10016   # "Story point estimate"');
-    expect(text).toContain('# Also found: customfield_10028 ("Story Points")');
-    expect(text).toContain("sprintField: customfield_10020");
-    expect(text).toContain("rankField: customfield_10019");
-    // The timeline's date picker, not Plans' "Target start".
-    expect(text).toContain('startDateField: customfield_10015   # "Start date"');
-    expect(text).not.toContain("customfield_10022");
-    expect(text).toContain('# 43: "SHOP support" (kanban, SHOP)');
+    const { checks } = await reader.discover();
+    expect(checks).toContainEqual(expect.objectContaining({ label: "Read the fields of SHOP", ok: true, detail: "12 fields of its own on 4 issue types" }));
   });
 
-  it("hands what it found over as values too, for the settings page and a first mapping", async () => {
+  it("leaves the fields out when only the mapping's values are wanted, which the full sync looks for after reading them", async () => {
+    const { reader, sent } = setup();
+    const { checks } = await reader.discover({ mappingOnly: true });
+    expect(checks.map((check) => check.label)).not.toContain("Read the fields of SHOP");
+    expect(sent.some((request) => request.url.includes("/createmeta/"))).toBe(false);
+  });
+
+  it("checks access, and hands over what the mapping needs, for the settings page and a first mapping", async () => {
     const { reader } = setup();
-    const { found } = await reader.discover();
+    const { checks, found } = await reader.discover();
+    expect(checks.filter((check) => !check.ok)).toEqual([]);
     expect(found.jira).toMatchObject({
       storyPoints: [
         { id: "customfield_10016", name: "Story point estimate" },
@@ -522,8 +640,10 @@ describe("discover", () => {
       ],
       sprint: [{ id: "customfield_10020", name: expect.any(String) }],
       rank: [{ id: "customfield_10019", name: expect.any(String) }],
+      // The timeline's date picker, not Plans' "Target start".
       startDate: [{ id: "customfield_10015", name: "Start date" }],
     });
+    expect(JSON.stringify(found)).not.toContain("customfield_10022");
     expect(found.jira?.boards).toContainEqual({ id: 43, name: "SHOP support", type: "kanban", project: "SHOP" });
     expect(found.azureDevOps).toBeUndefined();
   });
@@ -538,7 +658,7 @@ describe("discover", () => {
   });
 
   it("flags a field id in the mapping that doesn't exist on this site", async () => {
-    const reader = createJiraReader({
+    const reader = createJiraReader({ connection: "jira",
       baseUrl: BASE,
       email: "me@example.com",
       token: "not-a-token",

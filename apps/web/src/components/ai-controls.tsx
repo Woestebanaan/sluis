@@ -15,15 +15,16 @@
  * agent counts a question's model calls, the cut of a tool's result and compaction with (PLAN.md
  * M32). A server that doesn't say gets the agent's own count, CONTEXT_WHEN_UNSAID.
  */
+import { numberText } from "@/lib/format";
 import { CONTEXT_WHEN_UNSAID, JUDGE_OFF, USUAL_EFFORTS } from "@planner/core";
 import { useState } from "react";
+import { HINT_LINK } from "@/components/link-style";
 import { TextControl, type SettingControlProps } from "@/components/setting-row";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useModelEfforts, useModelList, useSavedKey, type Levels } from "@/lib/model-server";
 import { useSetting } from "@/lib/queries";
 
 const hint = "text-xs text-muted-foreground";
-const hintButton = "rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 /**
  * A model's name: a choice from the server's own list when it gave one, and typed otherwise, or
@@ -67,7 +68,7 @@ export function ModelControl(props: SettingControlProps) {
         </Select>
         <p className={hint}>
           From the server's own list.{" "}
-          <button type="button" className={hintButton} onClick={() => setTyping(true)}>
+          <button type="button" className={HINT_LINK} onClick={() => setTyping(true)}>
             Type a name instead
           </button>
         </p>
@@ -94,7 +95,7 @@ export function ModelControl(props: SettingControlProps) {
         {listed && (
           <>
             {" "}
-            <button type="button" className={hintButton} onClick={() => setTyping(false)}>
+            <button type="button" className={HINT_LINK} onClick={() => setTyping(false)}>
               Choose from the server's list
             </button>
           </>
@@ -105,7 +106,7 @@ export function ModelControl(props: SettingControlProps) {
   );
 }
 
-const tokens = (count: number) => `${count.toLocaleString("en-US")} tokens`;
+const tokens = (count: number) => `${numberText(count)} tokens`;
 
 /** Under the chat model's name: the context the agent counts with, as the server says it, or what it counts when the server doesn't. */
 function ModelContext({ levels }: { levels: Levels }) {
@@ -139,7 +140,7 @@ const effortWord = (effort: string) => EFFORT_WORDS.get(effort) ?? effort;
 function EffortSource({ levels, onLoad }: { levels: Levels; onLoad: () => void }) {
   if (levels.state === "none") return null;
   const loadButton = (label: string) => (
-    <button type="button" className={hintButton} onClick={onLoad}>
+    <button type="button" className={HINT_LINK} onClick={onLoad}>
       {label}
     </button>
   );

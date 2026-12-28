@@ -6,7 +6,9 @@ they need from the database.
 
 ## Setup
 
-- **Data:** `pnpm db:seed:scale` (`packages/db/src/seed-scale.ts`), 1,000,002 items: Jira 7,500
+- **Data:** the generator in `packages/db/src/seed-scale.ts`, run then as `pnpm db:seed:scale` on a
+  Postgres server. That command went with the server in M27; `pnpm --filter @planner/desktop seed:scale
+  --items N` runs the same generator on a data folder, always with boards and 250 drafts. 1,000,002 items: Jira 7,500
   epics, 225,001 stories, 149,998 sub-tasks and 117,501 bugs over 20 projects; Azure DevOps 2,000
   epics, 18,000 features, 200,001 user stories, 180,001 tasks and 100,000 bugs over 20 projects.
   Projects differ in size up to 15 times; parents are picked with a skew (the biggest Jira epic
@@ -150,9 +152,10 @@ items (generator v2, 491,462 open):
 
 - **The tree is kept by triggers, not by the sync's code.** Migration 0009 adds `tree_parent`
   (the card's parent in the graph: a stored live parent, a group, or null at the top), `path`,
-  `top_id`, `done_above` (something above is done, for "Hide done" with filters) and a generated
+  `top_id`, `done_above` (something above is done, for "Hide done" with filters; dropped by
+  migration 0045 on 2026-12-23, long after "Hide done" went) and a generated
   `rank_key`. Statement-level triggers on `work_items` call `work_items_tree_refresh` for the
-  items whose parent, status, kind or tool changed, new ones, and the children of deleted ones,
+  items whose parent, kind or tool changed, that were removed or came back, new ones, and the children of deleted ones,
   with their subtrees, top down from a stored parent's own path. So every writer keeps the tree:
   a sync, the re-sync after an apply, the seeds and the tests. A loop of parents is cut at the
   item with the lowest id in it (buildTree cuts at the first in backlog order). The first fill on
@@ -185,7 +188,7 @@ unless it says otherwise):
 | Filtered top level: open items / all of Azure DevOps / the word "checkout" | 288 / 462 / 697 ms | 32 KB |
 | A filtered branch, any of these filters | 4–5 ms | |
 | `POST /api/tree/reveal`: a deep item (4 levels) / a bug 69,666 cards into its group | 131 / 254 ms | 56–65 KB |
-| `POST /api/tree/search`: "checkout" with each match's place / a key | 13 / 3 ms | 6 KB |
+| A search for "checkout" with each match's place / for a key (a route of its own then, `POST /api/tree/search`, since removed) | 13 / 3 ms | 6 KB |
 
 The milestone's targets (top level under 1 s, a branch under 300 ms, search under 500 ms, a
 filtered top level under 1 s) hold for all of them. Still warm-cache numbers: the chart now gives

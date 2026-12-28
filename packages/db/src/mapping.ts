@@ -1,5 +1,5 @@
 /** Converts between database rows and the domain model. */
-import { draftSchema, emailFromPersonId, type Draft, type Person, type Relation, type ViewItem, type WorkItem } from "@planner/core";
+import { draftSchema, personById, type Draft, type Relation, type ViewItem, type WorkItem } from "@planner/core";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 import type { drafts, relations, workItems } from "./schema";
 
@@ -46,10 +46,12 @@ export function rowToRelation(row: {
   };
 }
 
-export function itemToRow(item: WorkItem): WorkItemInsert {
+/** An item as its row. `connection` is the one it was read from, by its name. */
+export function itemToRow(item: WorkItem, connection: string): WorkItemInsert {
   return {
     id: item.id,
     source: item.source.system,
+    connection,
     project: item.source.project,
     externalId: item.source.externalId,
     url: item.source.url,
@@ -69,6 +71,7 @@ export function itemToRow(item: WorkItem): WorkItemInsert {
     remainingHours: item.estimate?.remainingHours ?? null,
     startDate: item.startDate ?? null,
     endDate: item.endDate ?? null,
+    fields: item.fields ?? null,
     createdAt: new Date(item.createdAt),
     updatedAt: new Date(item.updatedAt),
     revision: item.source.revision,
@@ -77,7 +80,7 @@ export function itemToRow(item: WorkItem): WorkItemInsert {
 
 /** A work_items row with its assignee and sprint names joined on. */
 export interface ItemRow
-  extends Omit<InferSelectModel<typeof workItems>, "raw" | "search" | "syncedAt" | "removedAt" | "rankKey" | "treeParent" | "path" | "topId" | "doneAbove" | "boardId" | "boardColumn"> {
+  extends Omit<InferSelectModel<typeof workItems>, "raw" | "fields" | "search" | "syncedAt" | "removedAt" | "rankKey" | "treeParent" | "path" | "topId" | "boardId" | "boardColumn"> {
   assigneeName: string | null;
   sprintName: string | null;
   /** The sprint's first and last day ("2026-11-02"), when a reader joins them on (itemColumns does). */
@@ -87,11 +90,6 @@ export interface ItemRow
 
 /** A view's item without its description: views show titles, and the details read the item whole. */
 export const withoutDescription = ({ description: _description, ...item }: ViewItem): ViewItem => item;
-
-export function personFromRow(id: string, name: string): Person {
-  const email = emailFromPersonId(id);
-  return { id, name, ...(email ? { email } : {}) };
-}
 
 export function rowToItem(row: ItemRow): WorkItem {
   const estimate = {
@@ -106,7 +104,7 @@ export function rowToItem(row: ItemRow): WorkItem {
     status: row.status,
     ...(row.parentId !== null ? { parentId: row.parentId } : {}),
     // A sync can see an assignee or sprint before its table is refreshed. Show the id until then.
-    ...(row.assigneeId !== null ? { assignee: personFromRow(row.assigneeId, row.assigneeName ?? row.assigneeId) } : {}),
+    ...(row.assigneeId !== null ? { assignee: personById(row.assigneeId, row.assigneeName ?? row.assigneeId) } : {}),
     ...(row.priority !== null ? { priority: row.priority } : {}),
     ...(row.sprintId !== null
       ? { sprint: { id: row.sprintId, name: row.sprintName ?? row.sprintId, ...(row.sprintStart ? { start: row.sprintStart } : {}), ...(row.sprintEnd ? { end: row.sprintEnd } : {}) } }
@@ -120,6 +118,7 @@ export function rowToItem(row: ItemRow): WorkItem {
     updatedAt: row.updatedAt.toISOString(),
     source: {
       system: row.source,
+      connection: row.connection,
       project: row.project,
       externalId: row.externalId,
       url: row.url,

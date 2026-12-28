@@ -2,7 +2,7 @@
  * An item picked by searching: a parent or a child in an item's details, or the item a link goes
  * to (item-links.tsx). A combobox, the way shadcn builds one from a Popover and a Command: the
  * trigger opens a search field with the items that can go there, from the api. They're in the
- * tool and project given, of the kinds given, or anywhere in either tool without them; typing
+ * tool and project given, of the kinds given, or anywhere in any tool without them; typing
  * finds an item by its key ("SHOP-1", "#101") or the words in its title or description. Before
  * typing, the most recently changed come first. PickedItem is what a field's button shows.
  */
@@ -69,7 +69,7 @@ export function ItemSearch({
   trigger: ReactNode;
   /** The search field's name, such as "Search for a parent". */
   label: string;
-  /** Where to search; left out, both tools. */
+  /** Where to search; left out, every tool. */
   system?: Source | undefined;
   project?: string | undefined;
   /** The kinds that can go there; left out, all of them. */
@@ -124,7 +124,7 @@ export function ItemSearch({
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-72 p-0">
         <Command shouldFilter={false}>
-          <CommandInput placeholder={`ID or words, in ${project ?? (system ? SOURCE_LABELS[system] : "either tool")}`} value={text} onValueChange={setText} aria-label={label} />
+          <CommandInput placeholder={`ID or words, in ${project ?? (system ? SOURCE_LABELS[system] : "any tool")}`} value={text} onValueChange={setText} aria-label={label} />
           <CommandList>
             <CommandEmpty>{waiting ? "Searching…" : found.isError ? "The search didn't work. Try again." : empty}</CommandEmpty>
             {candidates.length > 0 && (

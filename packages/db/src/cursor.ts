@@ -22,3 +22,10 @@ export function decodeCursor<T>(schema: z.ZodType<T>, text: string): T | null {
     return null;
   }
 }
+
+/** The cursor a page's `after` holds. Throws what `stale` makes when this api didn't make it: the view's own error, which says how to load the view again. */
+export function readCursor<T>(schema: z.ZodType<T>, text: string, stale: () => StaleRequestError): T {
+  const cursor = decodeCursor(schema, text);
+  if (cursor === null) throw stale();
+  return cursor;
+}

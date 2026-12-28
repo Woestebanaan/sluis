@@ -3,23 +3,9 @@
  * attached at once to an item in its tool, one the tool refuses waiting to try again, and a draft
  * item's files kept here until Apply creates the item. Each test starts from the sample data.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { API, details, expect, test, toast } from "./support";
 
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
-
-const details = (page: Page) => page.getByRole("complementary", { name: "Work item details" });
-const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="toast"]').filter({ hasText: text });
 const files = (page: Page) => details(page).getByRole("list", { name: "Attachments" }).getByRole("listitem");
 const png = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]) });
 
@@ -29,7 +15,7 @@ async function openAttachments(page: Page, id: string) {
 }
 
 test("an item's files link to its tool, and a file I add goes to the tool at once", async ({ page }) => {
-  await openAttachments(page, "ado:1207");
+  await openAttachments(page, "ado:azureDevOps/1207");
   await expect(files(page)).toHaveCount(1);
   const synced = files(page).first().getByRole("link", { name: "declined-payment.png" });
   await expect(synced).toHaveAttribute("href", /^https:\/\/dev\.azure\.com\/example\/_apis\/wit\/attachments\/.+fileName=declined-payment\.png$/);
@@ -44,7 +30,7 @@ test("an item's files link to its tool, and a file I add goes to the tool at onc
 });
 
 test("a file the tool doesn't take waits, outlined with the tool's words, to try again or discard", async ({ page }) => {
-  await openAttachments(page, "jira:SHOP-14");
+  await openAttachments(page, "jira:jira/SHOP-14");
   await details(page).getByLabel("Files to attach").setInputFiles({ name: "setup.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
   const waiting = files(page).filter({ hasText: "setup.exe" });
   await expect(waiting).toContainText("The pretend Jira doesn't take programs like setup.exe.");
@@ -60,7 +46,7 @@ test("a file the tool doesn't take waits, outlined with the tool's words, to try
 
 test("a draft item keeps its files here until Apply creates it, and then they're in the tool", async ({ page }) => {
   await page.goto("/views/list");
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
   const dialog = page.getByRole("dialog", { name: "New item" });
   await dialog.getByRole("textbox", { name: "Title" }).fill("Pay with stored cards");
@@ -93,7 +79,7 @@ test("a draft item keeps its files here until Apply creates it, and then they're
 async function openNewItem(page: Page) {
   await page.addInitScript(() => localStorage.setItem("planner.newItem.last", JSON.stringify({ system: "azure-devops", project: "Phoenix", type: "User Story" })));
   await page.goto("/views/list");
-  await page.getByRole("button", { name: "Search or run a command" }).click();
+  await page.locator('[data-slot="top-bar"]').getByRole("button", { name: "Search or run a command" }).click();
   await page.getByRole("dialog", { name: "Search or run a command" }).getByRole("option", { name: "New item" }).click();
   const dialog = page.getByRole("dialog", { name: "New item" });
   await expect(dialog).toContainText("Azure DevOps · Phoenix");
@@ -152,7 +138,7 @@ test("an image pasted into New item's description goes in at the cursor, shows, 
 });
 
 test("an image pasted into an item's description is drafted with it, and Apply sends both", async ({ page, request }) => {
-  await page.goto("/views/list?focus=ado%3A1207");
+  await page.goto("/views/list?focus=ado%3AazureDevOps%2F1207");
   await details(page).getByRole("tab", { name: "Description", exact: true }).click();
   await details(page).getByRole("button", { name: /^(Edit the description|No description\. Click to add one\.)$/ }).click();
   const editor = details(page).getByRole("textbox", { name: "Description" });
@@ -166,7 +152,7 @@ test("an image pasted into an item's description is drafted with it, and Apply s
 
   await details(page).getByRole("group", { name: "Actions" }).getByRole("button", { name: /^Apply / }).click();
   await expect(toast(page, "Changed in Azure DevOps")).toBeVisible();
-  const sent = (await (await request.get(`${API}/api/items/ado%3A1207`)).json()) as { item: { description: string } };
+  const sent = (await (await request.get(`${API}/api/items/ado%3AazureDevOps%2F1207`)).json()) as { item: { description: string } };
   expect(sent.item.description).toMatch(/!\[image\.png\]\(https:\/\/dev\.azure\.com\/pretend\/[^)]+\)$/);
   // The tool has it now, so this app's copy is gone.
   expect((await request.get(`${API}${stored}`)).status()).toBe(404);
@@ -188,7 +174,7 @@ const copyImage = async (page: Page) => {
 };
 
 test("the description's editor stays open while I'm in another window, to paste what I copied there", async ({ page }) => {
-  await page.goto("/views/list?focus=ado%3A1207");
+  await page.goto("/views/list?focus=ado%3AazureDevOps%2F1207");
   await details(page).getByRole("tab", { name: "Description", exact: true }).click();
   await details(page).getByRole("button", { name: /^(Edit the description|No description\. Click to add one\.)$/ }).click();
   const editor = details(page).getByRole("textbox", { name: "Description" });
@@ -204,7 +190,7 @@ test("the description's editor stays open while I'm in another window, to paste 
 });
 
 test("an image pasted while the description only shows, or dropped on it, opens the editor with it at the end", async ({ page }) => {
-  await page.goto("/views/list?focus=ado%3A1207");
+  await page.goto("/views/list?focus=ado%3AazureDevOps%2F1207");
   await details(page).getByRole("tab", { name: "Description", exact: true }).click();
   await copyImage(page);
   await page.keyboard.press("ControlOrMeta+v");
@@ -239,7 +225,7 @@ test("an image pasted while the description only shows, or dropped on it, opens 
 });
 
 test("an image pasted into another field isn't the description's", async ({ page }) => {
-  await page.goto("/views/list?focus=ado%3A1207");
+  await page.goto("/views/list?focus=ado%3AazureDevOps%2F1207");
   await details(page).getByRole("tab", { name: "Description", exact: true }).click();
   await copyImage(page);
   const panel = page.getByRole("complementary", { name: "Agent" });
@@ -254,29 +240,29 @@ test("an image pasted into another field isn't the description's", async ({ page
 });
 
 test("what I typed in a description is kept when the details go to another item without a click", async ({ page, request }) => {
-  await page.goto("/views/list?focus=ado%3A1220");
+  await page.goto("/views/list?focus=ado%3AazureDevOps%2F1220");
   await expect(details(page)).toContainText("1220");
   // The way a notification's click or a link in the app does it, without a page load.
   await page.evaluate(() => {
-    history.pushState(null, "", "/views/list?focus=ado%3A1207");
+    history.pushState(null, "", "/views/list?focus=ado%3AazureDevOps%2F1207");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await expect(page).toHaveURL(/focus=ado(%3A|:)1207/);
+  await expect(page).toHaveURL(/focus=ado(%3A|:)azureDevOps(%2F|\/)1207/);
   await details(page).getByRole("tab", { name: "Description", exact: true }).click();
   await details(page).getByRole("button", { name: /^(Edit the description|No description\. Click to add one\.)$/ }).click();
   await details(page).getByRole("textbox", { name: "Description" }).fill("Typed before the notification.");
   await leaveWindow(page);
   await page.evaluate(() => history.back());
-  await expect(page).toHaveURL(/focus=ado(%3A|:)1220/);
+  await expect(page).toHaveURL(/focus=ado(%3A|:)azureDevOps(%2F|\/)1220/);
   const drafted = async () => {
     const { drafts } = (await (await request.get(`${API}/api/drafts?state=open`)).json()) as { drafts: { op: { itemId?: string; fields?: { description?: string } } }[] };
     return drafts.filter((draft) => draft.op.fields?.description === "Typed before the notification.").map((draft) => draft.op.itemId);
   };
-  await expect.poll(drafted).toEqual(["ado:1207"]);
+  await expect.poll(drafted).toEqual(["ado:azureDevOps/1207"]);
 });
 
 test("Jira's descriptions take no images from here, and say to add a file instead", async ({ page }) => {
-  await page.goto("/views/list?focus=jira%3ASHOP-14");
+  await page.goto("/views/list?focus=jira%3Ajira%2FSHOP-14");
   await details(page).getByRole("tab", { name: "Description", exact: true }).click();
   await details(page).getByRole("button", { name: /^(Edit the description|No description\. Click to add one\.)$/ }).click();
   const editor = details(page).getByRole("textbox", { name: "Description" });

@@ -10,6 +10,7 @@ import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { dateTime, timeAgo } from "@/lib/format";
+import { useShortcutListener } from "@/lib/shortcuts";
 import { useSyncNow } from "@/lib/sync-now";
 import { drawsWindowButtons, titleBar } from "@/lib/title-bar";
 import { cn } from "@/lib/utils";
@@ -77,6 +78,8 @@ function SyncStatus() {
 export function TopBar() {
   const bar = titleBar();
   const buttons = drawsWindowButtons(bar);
+  // The bar is on every page, so what listens for every shortcut is here.
+  useShortcutListener();
   return (
     // In the desktop app's title bar (index.css), the bar and its parts are smaller, as in code-server.
     <header

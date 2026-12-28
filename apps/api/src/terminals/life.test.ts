@@ -16,6 +16,7 @@ import { proposeTerminal, readTerminalManifest, readTerminalProposal, saveNamedS
 import { createTestDb } from "@planner/db/test-support";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { answerErrors } from "../errors";
 import { createEventHub } from "../events";
 import { createTerminals, TERMINALS_OFF, type Terminals, type TerminalsDeps } from "./life";
 import type { McpAnswer } from "./mcp";
@@ -30,6 +31,9 @@ const NO_IMAGE: TerminalProfile = { ...SHELL, name: "No image", image: "docker.i
 const ON: Partial<SettingsValues> = {
   "terminals.clusters.contexts": [{ name: "sluis-pretend", server: ADDRESS }],
   "terminals.pods": [SHELL, HARNESS, NO_IMAGE],
+  // AI on: off, a terminal gets no MCP server and no proposal of the agent's is started (CLAUDE.md, hard rule 10).
+  "ai.chat.address": "http://localhost:8080/v1",
+  "ai.chat.model": "qwen",
 };
 
 let db: Db;
@@ -91,8 +95,8 @@ function world(clusters: Clusters = pretendClusters(), heartbeatMs = 60_000, mcp
   const notifications = { queueNotification: async (job: NotifyJob, key?: string) => (queued.push({ job, ...(key ? { key } : {}) }), "queued" as const) };
   const life = createTerminals({ db, clusters, values: () => ({ ...DEFAULT_SETTINGS, ...settings }), keys, events, lookEveryMs: 5, tryAgainMs: [20, 60, 400], underWay: (work) => void under.push(work), guarded: () => [{ path: path.join(mine, "data"), what: "sluis's data folder" }], notifications , ...(mcp ? { mcp } : {}), ...(servers ? { servers } : {}), ...(valuesFor ? { valuesFor } : {}), ...(copiesAskBytes ? { copiesAskBytes } : {}) });
   made.push(life);
-  const app = new Hono();
-  registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), sampleData: true, clusters, life, heartbeatMs });
+  const app = new Hono().onError(answerErrors);
+  registerTerminalRoutes(app, { values: () => ({ ...DEFAULT_SETTINGS, ...settings }), clusters, life, heartbeatMs });
   const json = (method: string, path: string, body?: unknown) => app.request(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
   const start = (body: Record<string, unknown> = {}) => json("POST", "/api/terminals", { kind: "Shell", context: "sluis-pretend", ...body });
   const started = async (body: Record<string, unknown> = {}): Promise<Terminal> => {
@@ -166,9 +170,9 @@ describe("a start", () => {
     expect([kind.status, await kind.json()]).toEqual([404, { error: "There's no pod named Nothing. Settings, under Terminals, lists the pods." }]);
     const context = await start({ context: "pretend" });
     expect([context.status, await context.json()]).toEqual([409, { error: "pretend isn't a cluster you switched on. Switch it on in Settings, under Terminals." }]);
-    const item = await start({ itemId: "jira:NONE-1" });
+    const item = await start({ itemId: "jira:jira/NONE-1" });
     expect(item.status).toBe(404);
-    expect(((await item.json()) as { error: string }).error).toContain("There's no synced item with the id jira:NONE-1");
+    expect(((await item.json()) as { error: string }).error).toContain("There's no synced item with the id jira:jira/NONE-1");
     const shape = await start({ command: "rm -rf /" });
     expect(shape.status).toBe(400);
   });
@@ -303,8 +307,8 @@ describe("a start", () => {
     await seedSampleData(db);
     const { clusters, specs } = keeping();
     const { started, until, type, screenUntil, json } = world(clusters);
-    const terminal = await started({ itemId: "jira:SHOP-14" });
-    expect(terminal.item).toMatchObject({ id: "jira:SHOP-14", displayId: "SHOP-14", system: "jira" });
+    const terminal = await started({ itemId: "jira:jira/SHOP-14" });
+    expect(terminal.item).toMatchObject({ id: "jira:jira/SHOP-14", displayId: "SHOP-14", system: "jira" });
     expect(terminal.hasTask).toBe(true);
     expect(specs[0]?.command).toBe("bash");
     await until(terminal.id, (now) => now.state === "running");
@@ -322,7 +326,7 @@ describe("a start", () => {
   it("has my own words first in the task's file, and with nothing else they're its task", async () => {
     await seedSampleData(db);
     const { started, until, type, screenUntil, json } = world();
-    const onItem = await started({ itemId: "jira:SHOP-14", words: "  Start with the cart page.  " });
+    const onItem = await started({ itemId: "jira:jira/SHOP-14", words: "  Start with the cart page.  " });
     const both = ((await (await json("GET", `/api/terminals/${onItem.id}/task`)).json()) as { text: string }).text;
     expect(both.indexOf("## In their words\n\nStart with the cart page.")).toBeGreaterThan(0);
     expect(both.indexOf("# The task: SHOP-14")).toBeGreaterThan(both.indexOf("Start with the cart page."));
@@ -388,12 +392,12 @@ describe("a start", () => {
   it("from the agent's proposal: its text, read where it's kept, goes in before the item's, and it's started once", async () => {
     await seedSampleData(db);
     const { started, start, until, type, screenUntil, json } = world();
-    const made = await proposeTerminal(db, { task: "Find why the checkout rounds the total wrong.", kind: "Shell", itemId: "jira:SHOP-14" }, new Date());
+    const made = await proposeTerminal(db, { task: "Find why the checkout rounds the total wrong.", kind: "Shell", itemId: "jira:jira/SHOP-14" }, new Date());
     if (!("proposal" in made)) throw new Error(made.problem);
     const { id } = made.proposal;
     expect(await (await json("GET", `/api/terminals/proposals/${id}`)).json()).toMatchObject({ id, status: "waiting", item: { displayId: "SHOP-14" } });
 
-    const terminal = await started({ itemId: "jira:SHOP-14", proposal: id });
+    const terminal = await started({ itemId: "jira:jira/SHOP-14", proposal: id });
     const task = (await (await json("GET", `/api/terminals/${terminal.id}/task`)).json()) as { text: string };
     expect(task.text.indexOf("## What it's for\n\nFind why the checkout rounds the total wrong.")).toBeGreaterThan(0);
     expect(task.text.indexOf("# The task: SHOP-14")).toBeGreaterThan(task.text.indexOf("What it's for"));
@@ -1065,6 +1069,26 @@ describe("sluis's MCP server in a terminal (PLAN.md M31)", () => {
     expect(kept.specs[1]?.secrets.SLUIS_MCP_TOKEN).toBe(kept.specs[0]?.secrets.SLUIS_MCP_TOKEN);
   });
 
+  it("is refused at a start while AI is off, as is a start from the agent's proposal, and nothing starts (CLAUDE.md, hard rule 10)", async () => {
+    settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP], "ai.chat.model": undefined };
+    const { asked, answer } = server();
+    const kept = keeping();
+    const w = world(kept.clusters, 60_000, answer);
+    const response = await w.start({ kind: "With MCP", mcp: TICKED });
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { error: string }).error).toBe("AI is off, so a terminal gets no MCP servers. Untick them for this start, or set a chat model in Settings, under AI. Nothing was started.");
+    const made = await proposeTerminal(db, { task: "Look at the board.", kind: "Shell" }, new Date());
+    if (!("proposal" in made)) throw new Error(made.problem);
+    const proposed = await w.start({ kind: "Shell", proposal: made.proposal.id });
+    expect(proposed.status).toBe(409);
+    expect(((await proposed.json()) as { error: string }).error).toMatch(/^AI is off/);
+    expect(kept.specs).toEqual([]);
+    expect(await w.list()).toEqual([]);
+    expect(asked).toEqual([]);
+    // Without MCP servers and a proposal a terminal starts as ever: a terminal is a shell, not a model's.
+    expect((await w.start({ kind: "Shell" })).status).toBe(201);
+  });
+
   it("is refused at a start that ticks a tool of it I switched off in Settings, and nothing starts", async () => {
     settings = { ...ON, "terminals.pods": [SHELL, WITH_MCP], "ai.mcp.sluisToolsOff": ["propose_changes", "edit_draft"] };
     const { asked, answer } = server();
@@ -1198,10 +1222,11 @@ describe("a terminal's screen, read by the agent once for each yes (PLAN.md M33)
   const values = () => ({ ...DEFAULT_SETTINGS, ...settings });
   /** A world with the reads, and the routes that answer them as the app's own window does. */
   const reading = (waitMs = 60_000) => {
-    const w = world();
+    const clusters = pretendClusters();
+    const w = world(clusters);
     const reads = createTerminalReads({ life: w.life, values, waitMs });
-    const app = new Hono();
-    registerTerminalRoutes(app, { values, sampleData: true, life: w.life, reads });
+    const app = new Hono().onError(answerErrors);
+    registerTerminalRoutes(app, { values, clusters, life: w.life, reads });
     return { ...w, reads, app };
   };
 

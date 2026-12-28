@@ -20,9 +20,9 @@
  *                             with a Developer ID, notarized by Apple, and in a disk image too
  *                             (disk-image.mjs)
  *   pnpm desktop:app windows  on Linux (or a Mac with the same tools): Windows' installer, by
- *                             cross-compiling with cargo-xwin, as CI does on the ARC runners
- *   pnpm desktop:app linux    on Linux, x86_64: a .deb, an .rpm and an AppImage, as CI does on
- *                             the ARC runners
+ *                             cross-compiling with cargo-xwin, as CI does (windows.yml)
+ *   pnpm desktop:app linux    on Linux, x86_64: a .deb, an .rpm and an AppImage, as CI does
+ *                             (linux.yml)
  *
  *   --compile-only, after windows or linux: everything up to Tauri's bundling, without the update
  *   key: the shell compiled, and its tests run where they can, exactly as the full build would,

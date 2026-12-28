@@ -8,7 +8,8 @@
  * each of the three is a part of the section, as its settings' ids name it (M36): the page's menu
  * and the command bar bring its row into view. The scan
  * of every open item says how far it got while it runs, and has Stop. Every job only reads from
- * the tools.
+ * the tools. The embeddings job is a model's, so it isn't there while AI is off (CLAUDE.md, hard
+ * rule 10); the scans compare words then.
  */
 import { SYNC_EVERY_MINUTES, isRunnableJob, isStoppableJob, type JobKey, type JobStatus, type JobsOverview, type ScheduledJob, type SettingId, type SettingPart, type StoppableJob } from "@planner/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -28,11 +29,13 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { dateTime, dayKey, errorMessage, timeAgo, timeOfDay } from "@/lib/format";
 import { JOB_TRIGGERS, JOB_WORDS } from "@/lib/jobs";
-import { queryKeys, useChangeSettings, useJobs, useSetting } from "@/lib/queries";
+import { queryKeys, useAiOn, useChangeSettings, useJobs, useSetting } from "@/lib/queries";
 import { CHOICE_LABELS } from "@/lib/setting-rows";
 
 const AFTER_A_SYNC: JobKey[] = ["placements", "reconcile", "embeddings"];
 const WHEN_ASKED: JobKey[] = ["scanItem", "scanAll", "notify"];
+/** The jobs that are a model's: not there while AI is off. */
+const AI_JOBS: readonly JobKey[] = ["embeddings"];
 /** The jobs that have nothing to do while duplicate detection is off. */
 const DUPLICATE_JOBS: readonly JobKey[] = ["embeddings", "scanItem", "scanAll"];
 
@@ -73,7 +76,7 @@ function nextWords(iso: string, now: number): string {
 /** How the job is doing: running, waiting, or how its last run went; and when it runs next. */
 function JobState({ status, now }: { status: JobStatus | undefined; now: number }) {
   if (!status) return null;
-  const { running, queued, last, next } = status;
+  const { running, queued, retryAt, last, next } = status;
   const lines: ReactNode[] = [];
   if (running) {
     lines.push(
@@ -106,6 +109,8 @@ function JobState({ status, now }: { status: JobStatus | undefined; now: number 
   } else if (!running) {
     lines.push(<span key="never">No run recorded yet.</span>);
   }
+  // Once a run I started went well, the next try is only a sync more.
+  if (retryAt && !running && queued === 0 && last?.outcome !== "succeeded") lines.push(<span key="retry">Tries again by itself {nextWords(retryAt, now)}.</span>);
   if (next && !running) lines.push(<span key="next">Next run {nextWords(next, now)}.</span>);
   return <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">{lines}</div>;
 }
@@ -166,7 +171,9 @@ function JobRow({
   part?: string;
 }) {
   const words = JOB_WORDS[job];
-  const busy = Boolean(status?.running) || (status?.queued ?? 0) > 0;
+  // A run that failed and waits for its next try doesn't keep me from starting one now. The scan of every
+  // open item is one run over many steps, so a step's next try is the run still going, and can be stopped.
+  const busy = Boolean(status?.running) || (status?.queued ?? 0) > 0 || (isStoppableJob(job) && status?.retryAt !== undefined);
   return (
     <Item role="listitem" variant="outline" size="sm" className="items-start" data-job={job} {...(part ? { id: partAnchor("jobs", part), [ANCHOR]: "" } : {})}>
       <ItemMedia variant="icon">
@@ -212,7 +219,7 @@ function ScheduleControls({ job, timeZone }: { job: ScheduledJob; timeZone: stri
   const change = useChangeSettings();
   const onMark = useSettingMark<HTMLSpanElement>(ids.on);
   const whenMark = useSettingMark<HTMLSpanElement>(ids.when);
-  const label = job === "poll" ? "Sync changes" : JOB_WORDS[job].name;
+  const label = JOB_WORDS[job].name;
   // What's being saved shows at once; a change that's refused goes back to what's saved, and says why.
   const sending = change.isPending ? change.variables.set : undefined;
   const sent = <T,>(setting: SettingId, saved: T): T => (sending && Object.hasOwn(sending, setting) ? (sending[setting] as T) : saved);
@@ -333,6 +340,7 @@ function Group({ title, jobs, overview, now }: { title: string; jobs: JobKey[]; 
 
 export function JobSettings() {
   const jobs = useJobs();
+  const ai = useAiOn();
   const overview = jobs.data;
   const now = useNow(overview?.jobs.some((job) => job.running) ?? false);
   if (!overview) {
@@ -343,7 +351,7 @@ export function JobSettings() {
     <div className="flex flex-col gap-6">
       {!overview.connected && <Problem text={`${NOT_CONNECTED} Check that the worker runs.`} />}
       <Scheduled overview={overview} now={now} />
-      <Group title="After a sync" jobs={AFTER_A_SYNC} overview={overview} now={now} />
+      <Group title="After a sync" jobs={AFTER_A_SYNC.filter((job) => ai || !AI_JOBS.includes(job))} overview={overview} now={now} />
       <Group title="When asked" jobs={WHEN_ASKED} overview={overview} now={now} />
     </div>
   );

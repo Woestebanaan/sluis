@@ -13,6 +13,19 @@ export type JobKey = keyof typeof JOB_QUEUES;
 export const JOB_KEYS = Object.keys(JOB_QUEUES) as JobKey[];
 const jobKeySchema = z.enum(JOB_KEYS as [JobKey, ...JobKey[]]);
 
+/** What each job is called, wherever sluis names one: the settings page, the activity, what the agent reads of the settings. */
+export const JOB_NAMES: Record<JobKey, string> = {
+  poll: "Sync changes",
+  full: "Nightly full sync",
+  placements: "Board places",
+  reconcile: "Drafts check",
+  embeddings: "Duplicate search index",
+  scanItem: "Duplicate scans",
+  scanAll: "Scan every open item",
+  notify: "Notifications",
+  notifyDaily: "Daily check",
+};
+
 /**
  * The jobs I can start from the settings page. A duplicate scan is of one item, and a
  * notification is about something, so those two start where they belong instead; the scan of
@@ -89,8 +102,10 @@ const jobStatusSchema = z.object({
   key: jobKeySchema,
   /** Since when it runs, if it does now, and how far it got, for a job that says so as it goes. */
   running: z.object({ since: z.string(), progress: z.string().optional() }).optional(),
-  /** Runs waiting for the worker: at most one for most jobs. */
+  /** Runs waiting for the worker: at most one for most jobs. One that failed and waits to be tried again isn't among them. */
   queued: z.number().int().nonnegative(),
+  /** When a run that failed is tried again by itself. Until then the job can be started as if nothing waits. */
+  retryAt: z.string().optional(),
   /** The last run that finished. */
   last: jobRunSchema.optional(),
   /** When the schedule starts it next. */

@@ -3,20 +3,21 @@
  * removing one each make a draft of their own, which Apply in the header sends to the tool with
  * the item's other drafts. A link a draft adds has the dashed outline drafts have, one a draft
  * removes is struck through, and Keep beside either discards that draft, so the tool keeps what
- * it has. A link to an item in the other tool is kept in this app (neither tool can link to the
- * other's items), and is drafted the same way. A link this app keeps between two items of one
+ * it has. A link to an item in another tool, or in another connection of its own tool (PLAN.md
+ * M40: two sites), is kept in this app (neither can link to the other's items), and is drafted
+ * the same way. A link this app keeps between two items of one
  * tool, as "Same work" made them before it drafted the tool's own link, says so, and a button
  * beside it drafts it into the tool; once applied, the copy here goes.
  *
  * A linked item shows as a child does in Parent and children: its state the way its tool shows it,
  * and under the title whether the link is kept in this app and its comment. Add a link picks the
- * other item by searching both tools, the way a parent or a child is picked (parent-search.tsx),
+ * other item by searching every tool, the way a parent or a child is picked (parent-search.tsx),
  * without the item itself and the items it already has that link with.
  */
 import {
-  buildGraph,
+  acrossConnections,
+  ANY_TOOL,
   connectionsOf,
-  EDGE_META,
   overlayDrafts,
   relationKey,
   SOURCE_LABELS,
@@ -52,7 +53,7 @@ const LINK_DRAFTS: ReadonlySet<string> = new Set(["add-link", "local-link", "rem
 
 export interface LinksShown {
   /** Links to other items, by kind, as connectionsOf groups them. */
-  groups: ConnectionGroup[];
+  groups: ConnectionGroup<OverlaidRelation>[];
   /** Web links. */
   web: OverlaidRelation[];
   count: number;
@@ -69,8 +70,7 @@ export function linksOf(detail: ItemDetail, waiting: readonly ItemDraftRow[] | n
     .filter((row) => LINK_DRAFTS.has(row.op.kind))
     .map((row) => ({ id: row.id, batchId: "", author: row.author === "agent" ? "agent" : "me", createdAt: row.createdAt, reason: row.reason, op: row.op, state: "open" }));
   const relations: OverlaidRelation[] = drafts.length > 0 ? overlayDrafts({ items: [], relations: detail.relations }, drafts).relations : detail.relations;
-  const own = new Set([EDGE_META["possible-duplicate"].outgoing, EDGE_META.parent.outgoing, EDGE_META.parent.incoming]);
-  const groups = connectionsOf(buildGraph([item, ...linked], relations), item.id).filter((group) => !own.has(group.label));
+  const groups = connectionsOf(item, linked, relations);
   const web = relations.filter((relation) => relation.type === "link");
   return { groups, web, count: groups.reduce((total, group) => total + group.items.length, 0) + web.length };
 }
@@ -181,17 +181,16 @@ export function Links({ links, drafts }: { links: LinksShown; drafts: ItemDrafts
           {groups.map((group) => (
             <section key={group.label} className="flex flex-col gap-1">
               <h4 className="px-2 text-xs font-medium text-muted-foreground">{group.label}</h4>
-              {group.items.map(({ item: other, edge }) => {
-                const relation = edge.relation as OverlaidRelation | undefined;
+              {group.items.map(({ item: other, relation, crossTool }) => {
                 const label = `${group.label} ${shownId(other)}`;
-                const kept = keptHere(relation, other, edge.crossTool, label);
+                const kept = keptHere(relation, other, crossTool, label);
                 return (
-                  <div key={edge.id} {...marked(relation)}>
+                  <div key={other.id} {...marked(relation)}>
                     {/* As the children are shown: the state the way its tool shows it, and under the title what's said about the link. */}
                     <ItemLink
                       item={other}
-                      struck={relation?.draft?.change === "removed"}
-                      detail={[edge.crossTool ? "Cross-tool, kept in this app" : (kept?.detail ?? ""), relation?.comment ?? ""].filter(Boolean).join(" · ") || null}
+                      struck={relation.draft?.change === "removed"}
+                      detail={[crossTool ? (acrossConnections(relation.from, relation.to) ? "Between two connections, kept in this app" : "Cross-tool, kept in this app") : (kept?.detail ?? ""), relation.comment ?? ""].filter(Boolean).join(" · ") || null}
                       badge={<StateBadge item={other} className="shrink-0" />}
                       action={kept ? kept.action : action(relation, label)}
                     />
@@ -267,9 +266,7 @@ const LINK_KINDS: Record<string, LinkKind> = {
 function linkedWith(links: LinksShown, itemId: string, kind: LinkKind): Set<string> {
   const ids = new Set<string>();
   for (const group of links.groups) {
-    for (const { item: other, edge } of group.items) {
-      const relation = edge.relation as OverlaidRelation | undefined;
-      if (!relation) continue;
+    for (const { item: other, relation } of group.items) {
       const [from, to] = kind.reversed ? [other.id, itemId] : [itemId, other.id];
       if (relationKey(relation) === relationKey({ ...relation, from, to, type: kind.type })) ids.add(other.id);
     }
@@ -294,7 +291,9 @@ function LinkForm({ drafts, links, onDone }: { drafts: ItemDrafts; links: LinksS
   const linked = linkedWith(links, item.id, chosen);
   // The other item, unless it already has this link (after the kind changed).
   const target = other && !linked.has(other.id) ? other : null;
-  const crossTool = target !== null && target.source.system !== system;
+  // Another tool's item, or one of another connection of this tool: two sites either way.
+  const otherSite = target !== null && target.source.system === system && acrossConnections(item.id, target.id);
+  const crossTool = target !== null && (target.source.system !== system || otherSite);
 
   /** The link as a draft, or null after saying what's wrong with it. */
   const linkOp = (): DraftOpInput | null => {
@@ -371,13 +370,15 @@ function LinkForm({ drafts, links, onDone }: { drafts: ItemDrafts; links: LinksS
             }}
             trigger={
               <Button id={`${formId}-item`} type="button" variant="outline" role="combobox" className={PICKER_BUTTON} autoFocus>
-                <PickedItem item={target} placeholder="Find an item in Jira or Azure DevOps" />
+                <PickedItem item={target} placeholder={`Find an item in ${ANY_TOOL}`} />
               </Button>
             }
           />
           {crossTool && (
             <p className="text-xs text-muted-foreground">
-              {shownId(target)} is in {SOURCE_LABELS[target.source.system]}, so the link is kept in this app: Jira and Azure DevOps can't link to each other's items.
+              {otherSite
+                ? `${shownId(target)} is in another connection of ${SOURCE_LABELS[system]}, so the link is kept in this app: two connections can't link to each other's items.`
+                : `${shownId(target)} is in ${SOURCE_LABELS[target.source.system]}, so the link is kept in this app: ${SOURCE_LABELS[system]} and ${SOURCE_LABELS[target.source.system]} can't link to each other's items.`}
             </p>
           )}
         </div>

@@ -6,7 +6,7 @@
  * searches for one to move under it. The parent has its agent as a field in Fields has (PLAN.md
  * M30, field-suggestion.tsx): its button, what a press gives, and the + or the balloon.
  */
-import { compareItems, isWaitingDraft, SOURCE_LABELS, type DraftRow, type ItemDetail, type Kind, type WorkItem } from "@planner/core";
+import { compareItems, displayIdOf, isWaitingDraft, PARENT_RULES, SOURCE_LABELS, type DraftRow, type ItemDetail, type Kind, type WorkItem } from "@planner/core";
 import { cn } from "cn";
 import { Plus, Search, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -22,7 +22,6 @@ import { StateBadge } from "@/components/tool-style";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { FocusLink, type HierarchyView } from "@/lib/details";
-import { itemRefText } from "@/lib/editing";
 import type { ItemDrafts } from "@/lib/item-drafts";
 import { childChoice } from "@/lib/new-item";
 import { useMeta } from "@/lib/queries";
@@ -85,7 +84,8 @@ export function Hierarchy({ item, hierarchy, edit, parentDraft }: { item: WorkIt
   const rows = [...children, ...leaving].sort(compareItems);
   const tool = SOURCE_LABELS[item.source.system];
   const busy = edit?.drafts.busy ?? false;
-  const search = { system: item.source.system, project: item.source.project };
+  // A parent or a child is looked for where the tool takes one from: the item's own project, or any of the tool's.
+  const search = { system: item.source.system, ...(PARENT_RULES[item.source.system].sameProject ? { project: item.source.project } : {}) };
   const { data: meta } = useMeta();
   const [creating, setCreating] = useState(false);
   // As a graph card's +: only where a type of its project can go under it.
@@ -136,7 +136,7 @@ export function Hierarchy({ item, hierarchy, edit, parentDraft }: { item: WorkIt
             {parent ? (
               <ItemLink item={parent} detail={null} badge={<StateBadge item={parent} className="shrink-0" />} />
             ) : parentId ? (
-              <p className="px-2 text-sm text-muted-foreground">{itemRefText(parentId)}, which isn't in this view</p>
+              <p className="px-2 text-sm text-muted-foreground">{displayIdOf(parentId)}, which isn't in this view</p>
             ) : (
               <p className="px-2 text-sm text-muted-foreground">No parent</p>
             )}

@@ -11,6 +11,7 @@ import { systemPrompt } from "./prompt";
 const NOW = new Date("2026-12-12T09:00:00.000Z");
 const TODAY = "2026-12-14";
 const META: AgentMeta = {
+  tools: ["jira", "azure-devops", "github"],
   projects: [{ source: "jira", key: "SHOP", types: [{ name: "Story", kind: "story", states: ["To Do", "Done"] }] }],
   boards: [],
   sprints: [],
@@ -124,6 +125,28 @@ describe("the system prompt's memories", () => {
   });
 });
 
+describe("the tools the system prompt names (PLAN.md M34)", () => {
+  it("names every tool sluis reads, with how each writes an id, and never two of them as if they were all", () => {
+    expect(before).toContain("You help plan work that lives in Jira, Azure DevOps and GitHub.");
+    expect(before).toContain("A draft changes nothing in Jira, Azure DevOps or GitHub until the person applies it in the app");
+    expect(before).toContain("jira:jira/SHOP-14 is Jira issue SHOP-14, ado:azureDevOps/1207 is Azure DevOps work item #1207, gh:acme/shop#12 is GitHub issue acme/shop#12.");
+    expect(before).toContain("The tools can't link to each other's items.");
+    expect(before).not.toMatch(/Jira (and|or) Azure DevOps|both tools/);
+  });
+
+  it("says what holds for GitHub alone: what of an issue is changed from here, and what a draft waits for in vain", () => {
+    expect(before).toContain("- A GitHub issue is changed from this app in part: its title, description, labels, type, assignees, status and parent.");
+    expect(before).toContain("a new issue needs a parent, which says its repository, and none is deleted from here. A draft for one of those waits like any other, but applying it is refused: say so when you draft one.");
+    expect(before).toContain("links: blocks, relates, duplicates, clones (Jira only), tests (Azure DevOps only) and web links (not GitHub).");
+  });
+
+  it("lists a person no tool can assign as in none of them", () => {
+    const prompt = systemPrompt({ ...META, people: [{ id: "new@example.com", name: "New Person", tools: [] }, { id: "sanne@example.com", name: "Sanne de Vries", tools: ["jira", "github"] }] }, TODAY);
+    expect(prompt).toContain("- new@example.com: New Person (none)");
+    expect(prompt).toContain("- sanne@example.com: Sanne de Vries (Jira, GitHub)");
+  });
+});
+
 describe("the system prompt's part on this app's settings (PLAN.md M33)", () => {
   it("says the agent reads them, proposes a change for the person's Apply or opens a row, and changes none, before the terminals' part", () => {
     const prompt = systemPrompt(META, TODAY, [{ name: "Qwen Code", command: "qwen" }]);
@@ -137,3 +160,58 @@ describe("the system prompt's part on this app's settings (PLAN.md M33)", () => 
     expect(before).toContain("This app's settings:");
   });
 });
+
+describe("the system prompt's tools", () => {
+  it("names the tools in use, and one alone without a word about tools together (PLAN.md M40, part 2)", () => {
+    const one = systemPrompt({ ...META, tools: ["jira"] }, TODAY);
+    expect(one.startsWith("You help plan work that lives in Jira. This app shows its work items,")).toBe(true);
+    expect(one).toContain("A draft changes nothing in Jira until the person applies it");
+    expect(one).not.toContain("Azure DevOps");
+    expect(one).not.toContain("GitHub");
+    // Its ids, its links, and what holds for it alone; nothing between tools.
+    expect(one).toContain("An id names its tool: jira:jira/SHOP-14 is Jira issue SHOP-14. Use these ids in tool calls, and write SHOP-14 to the person.");
+    expect(one).toContain("links: blocks, relates, duplicates, clones and web links.");
+    expect(one).toContain("unless its state is one already. Jira only changes the type when the new type has the issue's status.\n");
+    expect(one).not.toContain("link to each other's items");
+    expect(one).toContain("status is todo, in_progress, done or removed.\n\nViews:");
+
+    const other = systemPrompt({ ...META, tools: ["azure-devops"], projects: [] }, TODAY);
+    expect(other).toContain("ado:azureDevOps/1207 is Azure DevOps work item #1207. Use these ids in tool calls, and write #1207 to the person.");
+    expect(other).toContain("links: blocks, relates, duplicates, tests and web links.");
+    expect(other).toContain("unless its state is one already.\n");
+    expect(other).not.toContain("Jira");
+
+    const two = systemPrompt({ ...META, tools: ["jira", "github"] }, TODAY);
+    expect(two.startsWith("You help plan work that lives in Jira and GitHub. This app shows the tools' work items together,")).toBe(true);
+    expect(two).toContain("A draft changes nothing in Jira or GitHub until");
+    expect(two).not.toContain("Azure DevOps");
+    expect(two).toContain("links: blocks, relates, duplicates, clones (Jira only) and web links (Jira only).");
+    expect(two).toContain("- The tools can't link to each other's items.");
+    expect(two).toContain("- A GitHub issue is changed from this app in part");
+  });
+
+  it("names every tool while none is in use", () => {
+    expect(systemPrompt({ ...META, tools: [] }, TODAY).startsWith("You help plan work that lives in Jira, Azure DevOps and GitHub. This app shows its work items,")).toBe(true);
+  });
+});
+
+describe("the projects in the system prompt, where a tool is read through several connections (PLAN.md M40)", () => {
+  const story = [{ name: "Story", kind: "story" as const, states: ["To Do", "Done"] }];
+  const project = (connection: string, key: string) => ({ source: "jira" as const, connection, key, types: story });
+
+  it("says each project's connection, and that a new item's target takes it", () => {
+    const prompt = systemPrompt({ ...META, projects: [project("jira", "SHOP"), project("work", "SHOP"), { source: "azure-devops", connection: "azureDevOps", key: "Phoenix", types: story }] }, TODAY);
+    expect(prompt).toContain('A project that says a connection is read through it: give that as "connection" in a new item\'s target.');
+    expect(prompt).toContain("- Jira SHOP (connection jira):");
+    expect(prompt).toContain("- Jira SHOP (connection work):");
+    // A tool with one connection says none.
+    expect(prompt).toContain("- Azure DevOps Phoenix:");
+  });
+
+  it("says no connection while each tool has one", () => {
+    const prompt = systemPrompt({ ...META, projects: [project("work", "SHOP"), project("work", "OPS")] }, TODAY);
+    expect(prompt).not.toContain("connection");
+    expect(prompt).toContain("- Jira SHOP:");
+  });
+});
+

@@ -1,7 +1,8 @@
 # Refactor backlog
 
-Found in the audit of 2026-11-14 and still open after the pass of 2026-11-15, each with why it
-was left. Each says where to start and what would prove it. Take one at a time, and delete its
+Known slow or tangled spots that are still open, each with why it was left. The first are from the
+audit of 2026-11-14; later ones say when they were added. Each says where to start and what would
+prove it. Take one at a time, and delete its
 entry when it's done.
 
 ## Performance
@@ -21,9 +22,9 @@ entry when it's done.
   (`cancelRefetch: false`) can show old data when that request started before the change was
   stored, and skipping the event for a moment loses another tab's change. A clean fix needs the
   event to say which change it is about, so the tab that made it can ignore it.
-- **Both tools sync one after the other.** `syncPoll` and `syncFull` in `apps/worker/src/jobs.ts`
-  could run the readers together. No gain while only Azure DevOps is on, and two tools storing
-  at once both match people by email in `people`, which would need a look first.
+- **The tools sync one after the other.** `syncProjects` in `apps/worker/src/jobs.ts`, the loop
+  `syncPoll` and `syncFull` share, could run the readers together. No gain while one tool is connected, and tools storing at
+  once all match people by email in `people`, which would need a look first.
 - **An apply reads the item's discussion twice** (`applier.ts`, the conflict check and then the
   writer's own read), and all boards up to three times. Left: it's one request and two small
   queries a click, in the apply path and the writers, where a change needs the most care.
@@ -31,7 +32,7 @@ entry when it's done.
   `placementsForItem` exists for one item. Left: the placements queue holds one waiting job, so
   the changed ids can't ride on it, and doing it inside the poll changes the order of what
   follows a sync (reconcile, embeddings, the announcement). Measure a rebuild on the real data
-  first (the job logs its counts, not its time). On the desktop spike (M25) the cost is everyone's, not only the worker's: one connection, so at a million items every page waits its turn for the 25 s this takes, and each rebuild grows the folder (`docs/notes/desktop.md`).
+  first (the job logs its counts, not its time). In the desktop app the cost is everyone's, not only the job's: one connection, so at a million items every page waits its turn for the 25 s this takes, and each rebuild grows the folder (`docs/notes/desktop.md`).
 - **A reveal under a broad filter groups the top level's matches twice.** Measured on 2026-11-23
   at a million items (`docs/notes/graph-scale.md`, "Exceptions and conditions"): opening the graph
   at an item takes 842 ms with "all bugs" on and 1.7 s with a word, against 74 and 80 ms without
@@ -67,12 +68,10 @@ entry when it's done.
 
 ## Simpler
 
-- **`usePageQueue` (`apps/web/src/lib/page-queue.ts`) keeps an old oddity**: pages asked for
-  before the first look has loaded stay marked as under way and are never asked for again.
-  True of the board and the list before they shared it.
 - **Leave alone**: `sendWrite` is nearly the same in both writers, but sharing it would put write
   code in a third file, against hard rule 2.
 
-- The tree routes (`/api/tree/*`, `packages/db/src/graph.ts`, `treeLevelsRequestSchema`) still take `hideDone`, and `work_items.done_above` is still kept by triggers, though nothing sends it since the graph's "Hide done" went (2026-11-16). Remove both together, with a migration for the column.
-
-- The index `work_items_card_parent_idx` (`packages/db/src/schema.ts`) only served the board's lanes by parent, taken out on 2026-11-26; the stacks read `tree_parent` through other indexes. Drop it with a migration, after checking with EXPLAIN that the stacks' queries (`ancestorsOf`) don't use it.
+- **Leave alone**: the index `work_items_card_parent_idx` (`packages/db/src/schema.ts`) was made
+  for the board's lanes by parent, taken out on 2026-11-26, but the board's counts and its stacks
+  read it: without it a count of one tool's cards takes four to six times as long (measured
+  2026-12-23: `docs/notes/board-list-scale.md`, "The index by parent").

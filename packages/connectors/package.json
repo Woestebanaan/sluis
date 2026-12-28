@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./jira/writer": "./src/jira/writer.ts",
     "./azure-devops/writer": "./src/azure-devops/writer.ts",
+    "./github/writer": "./src/github/writer.ts",
     "./fixtures": "./src/fixtures.ts"
   },
   "scripts": {
@@ -17,7 +18,6 @@
     "@planner/core": "workspace:*",
     "marked": "catalog:",
     "turndown": "catalog:",
-    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

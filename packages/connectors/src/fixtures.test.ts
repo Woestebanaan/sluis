@@ -1,12 +1,13 @@
+import { mappingFor } from "./test-access";
 import { existsSync } from "node:fs";
-import type { ItemPage } from "@planner/core";
+import type { ItemPage, ToolAccess } from "@planner/core";
 import { describe, expect, it } from "vitest";
 import { createAdoReader } from "./azure-devops/reader";
-import { createRecordingFetch, createReplayFetch, fixturePath, loadFixtureFile, requestKey, type Exchange } from "./fixtures";
+import { createRecordingFetch, createReplayFetch, fixturePath, loadFixtureFile, requestKey, type Exchange, type FixtureFile } from "./fixtures";
 import { createJiraReader } from "./jira/reader";
 import type { ToolReader } from "./reader";
 import { mappingSection } from "./config";
-import { createFixtureReaders, createReaders, loadFixtureMapping } from "./readers";
+import { createFixtureReaders, createReaders, FIXTURE_MAPPING } from "./readers";
 
 describe("requestKey", () => {
   it("ignores page sizes and field lists", () => {
@@ -71,7 +72,7 @@ describe("recording", () => {
 
 describe("CONNECTORS_MODE=fixtures", () => {
   it("builds both readers with no settings and no token", () => {
-    const { readers, mode } = createReaders({ problems: [] }, { CONNECTORS_MODE: "fixtures" });
+    const { readers, mode } = createReaders({ connections: [], problems: [] }, { CONNECTORS_MODE: "fixtures" });
     expect(mode).toBe("fixtures");
     expect(readers.map((reader) => reader.system)).toEqual(["jira", "azure-devops"]);
   });
@@ -87,8 +88,30 @@ describe("CONNECTORS_MODE=fixtures", () => {
     }
   });
 
+  it("builds one reader in live mode for each connection, on that connection's own projects (M40)", () => {
+    const access: ToolAccess = {
+      connections: [
+        { name: "ops", title: "Ops", tool: "azure-devops", org: "example", projects: ["Phoenix"], token: "not-a-token", mapping: mappingFor("azure-devops", FIXTURE_MAPPING) },
+        // A second one of the same tool is read beside it, with a mapping of its own.
+        { name: "ops-two", title: "Ops two", tool: "azure-devops", org: "elsewhere", projects: ["Atlas"], token: "not-a-token", mapping: mappingFor("azure-devops", FIXTURE_MAPPING) },
+        { name: "side", title: "Side projects", tool: "github", projects: ["acme/1"], token: "not-a-token", mapping: mappingFor("github", FIXTURE_MAPPING) },
+        // One without a token is read by nothing, and the others are.
+        { name: "jira", title: "Jira", tool: "jira", baseUrl: "https://example.atlassian.net", email: "me@example.com", projects: ["SHOP"], mapping: mappingFor("jira", FIXTURE_MAPPING) },
+      ],
+      problems: ["Jira has no read token, so nothing can be read from it. Save one in Settings, under Secrets, as jira.read."],
+    };
+    const { readers, mode, problems } = createReaders(access, {});
+    expect(mode).toBe("live");
+    expect(readers.map((reader) => [reader.connection, reader.system, reader.projects])).toEqual([
+      ["ops", "azure-devops", ["Phoenix"]],
+      ["ops-two", "azure-devops", ["Atlas"]],
+      ["side", "github", ["acme/1"]],
+    ]);
+    expect(problems).toEqual(access.problems);
+  });
+
   it("has no reader in live mode until a tool is connected, and says where to connect one", () => {
-    const { readers, mode, problems } = createReaders({ problems: [] }, {});
+    const { readers, mode, problems } = createReaders({ connections: [], problems: [] }, {});
     expect(mode).toBe("live");
     expect(readers).toEqual([]);
     expect(problems[0]).toMatch(/Nothing is connected yet.*Settings, under Connections/);
@@ -104,10 +127,10 @@ describe.skipIf(!existsSync(fixturePath("recorded/jira.json")))("recorded Jira r
   const load = () => {
     const file = loadFixtureFile("recorded/jira.json");
     const base = "https://example.atlassian.net";
-    const mapping = file.config?.mapping ?? loadFixtureMapping();
+    const mapping = file.config?.mapping ?? FIXTURE_MAPPING;
     return {
       file,
-      reader: createJiraReader({
+      reader: createJiraReader({ connection: "jira",
         baseUrl: base,
         email: "fixtures@example.com",
         token: "not-a-token",
@@ -126,19 +149,21 @@ describe.skipIf(!existsSync(fixturePath("recorded/jira.json")))("recorded Jira r
   });
 
   it("reads the catalog", async () => {
-    const { reader } = load();
-    const { errors, types } = await reader.readCatalog();
-    expect(errors).toEqual([]);
+    const { reader, file } = load();
+    const { errors, types, fields } = await reader.readCatalog();
+    expect(withoutUnrecordedFields(errors, file)).toEqual([]);
     expect(types.length).toBeGreaterThan(0);
+    if (hasFieldCalls(file)) expect(fields.length).toBe(reader.projects.length);
   });
 });
 
 describe.skipIf(!existsSync(fixturePath("recorded/azure-devops.json")))("recorded Azure DevOps responses", () => {
   const load = () => {
     const file = loadFixtureFile("recorded/azure-devops.json");
-    const mapping = file.config?.mapping ?? loadFixtureMapping();
+    const mapping = file.config?.mapping ?? FIXTURE_MAPPING;
     return {
-      reader: createAdoReader({
+      file,
+      reader: createAdoReader({ connection: "azureDevOps",
         org: "example",
         pat: "not-a-token",
         projects: file.config?.projects ?? [],
@@ -156,14 +181,23 @@ describe.skipIf(!existsSync(fixturePath("recorded/azure-devops.json")))("recorde
   });
 
   it("reads the catalog", async () => {
-    const { reader } = load();
-    const { errors, types, boards } = await reader.readCatalog();
-    expect(errors).toEqual([]);
+    const { reader, file } = load();
+    const { errors, types, boards, fields } = await reader.readCatalog();
+    expect(withoutUnrecordedFields(errors, file)).toEqual([]);
+    if (hasFieldCalls(file)) expect(fields.length).toBe(reader.projects.length);
     expect(types.length).toBeGreaterThan(0);
     expect(types.every((type) => type.states.length > 0)).toBe(true);
     expect(boards.every((board) => board.config.columns.length > 0)).toBe(true);
   });
 });
+
+/** Whether a recording has the calls for a project's own fields (PLAN.md M35), which recordings made before them lack. */
+const hasFieldCalls = (file: FixtureFile) => file.exchanges.some(({ request }) => /\/createmeta\/|\/_apis\/wit\/fields\?/.test(request.path));
+
+/** The catalog's errors, without those of the field calls when the recording was made before them: `pnpm fixtures:record` adds them. */
+function withoutUnrecordedFields(errors: string[], file: FixtureFile): string[] {
+  return hasFieldCalls(file) ? errors : errors.filter((error) => !/^Couldn't read the (fields of|organization's fields)/.test(error));
+}
 
 async function expectFirstPagesMap(reader: ToolReader): Promise<void> {
   expect(reader.projects.length).toBeGreaterThan(0);

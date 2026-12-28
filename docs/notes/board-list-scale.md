@@ -7,8 +7,9 @@ and what they need from the database.
 ## Setup
 
 - **Data:** the million items of `docs/notes/graph-scale.md` (1,000,002 items over 40 projects),
-  with boards from `pnpm db:seed:scale --boards-only --raw-bytes 2000 --drafts 50`
-  (`seedScaleBoards` in `packages/db/src/seed-scale.ts`): 83 boards (one per Jira project and a
+  with boards from `pnpm db:seed:scale --boards-only --raw-bytes 2000 --drafts 50`, the generator as it
+  was run then (`graph-scale.md`, Data; `seedScaleBoards` in `packages/db/src/seed-scale.ts`, with 2,000
+  bytes of raw response an item and 50 drafts of each kind): 83 boards (one per Jira project and a
   second "program" board on the three biggest; a Stories board with lanes and a split Resolved
   column, a Features board and an Epics board per Azure DevOps project), 954,328 placements,
   806,946 items with a card and 183,206 on no board (Azure DevOps tasks, and 1% of Jira items in
@@ -210,7 +211,7 @@ With `stacks: true` each cell page also reads its cards' parents (by primary key
 cell's cards under each (`parentsOf`, on `work_items_card_parent_idx`: tree parent, board, column).
 With filters, two more queries: which of those parents pass the filters themselves, and how many
 of each one's cards in the column the filters hide ("Show 3 that don't match").
-Measured on a fresh million (`pnpm db:seed:scale --boards --raw-bytes 2000 --drafts 50`: 806,931
+Measured on a fresh million (the same generator, as `pnpm db:seed:scale --boards --raw-bytes 2000 --drafts 50` then: 806,931
 cards, 83 boards, 250 drafts), PostgreSQL 17.12 with the settings above, at the db functions
 (`readBoard`, `readBoardPages`), median of three after a warm-up. The biggest cell (To do, no lanes)
 holds 393,346 cards; its 10th page names 19 parents, the biggest with 304 cards there.
@@ -247,3 +248,45 @@ stack. The same database and method as above:
 
 Lanes by assignee pay most: every lane now counts its items on no board too. All within milestone
 11's budgets (a first look under a second, a page under 300 ms).
+
+## The index by parent (2026-12-23)
+
+`work_items_card_parent_idx` (tree parent, board, column; only cards) was made for the board's
+lanes by parent, which were taken out on 2026-11-26. The question was whether it could go. It
+can't: the board still uses it, for two other things.
+
+Measured on the desktop app's database (PGlite 0.5.15, its own settings) with 100,005 generated
+items (`pnpm --filter @planner/desktop seed:scale --items 100000`: 80,732 cards on 83 boards,
+18,293 items on no board, 250 open drafts), on a shared machine with 4 cores. 276 calls of
+`readBoard`, `readBoardPages` and `revealOnBoard` (15 sets of filters, each without lanes, by
+assignee and by priority, without and with stacks, with a next page and a Go to) and four of the
+list and the graph, which send 3,337 different statements. Each was explained with the index,
+after `DROP INDEX`, and with the index made again; the 93 whose plan used it, all the board's,
+were run with `EXPLAIN (ANALYZE, BUFFERS)`, the median
+of five after a warm-up. The index is 2.2 MB there, the smallest of the cards' three
+(`work_items_card_assignee_idx` 5.7 MB, `work_items_card_idx` 15.8 MB).
+
+| Statement | With | Without | The plan without it |
+|---|---:|---:|---|
+| Cards per (board, column), no filter: the first look's totals | 54.5 ms | 61.5 ms | index-only scan of `work_items_card_assignee_idx` |
+| The same, one tool's items (Jira; Azure DevOps), with drafts shown | 75.6; 57.9 ms | 285.6; 261.0 ms | a scan of the whole table |
+| The same by priority, one tool's items | 80.3; 58.0 ms | 316.5; 382.2 ms | a scan of the whole table |
+| The same, updated in the last 7 days | 19.9 ms | 27.6 ms | `work_items_card_assignee_idx` |
+| The same, one project | 14.5 ms | 15.3 ms | the project's index alone |
+| Lanes by assignee, updated in the last 7 days | 29.8 ms | 43.6 ms | `work_items_card_assignee_idx` |
+| Lanes by assignee, one tool's items | 82.2 ms | 86.6 ms | `work_items_card_idx` |
+| The stacks' hidden children of a page's parents (`ancestorsOf`), 81 statements | 20.0 ms together, 2.0 ms at most | 25.6 ms together, 2.2 ms at most | `work_items_tree_idx`, with `work_items_card_idx` in a few |
+
+- **As the smallest index that holds exactly the cards.** A count over the cards reads it
+  alone, and a count under a filter joins it to the filter's index (a `BitmapAnd`) to leave out
+  what has no card. Without it the planner takes the next smallest where that's still cheaper,
+  and for a filter that half the items pass it reads the whole table instead: four to six times
+  as long, each of five runs.
+- **For what the stacks need by parent.** The children the filters hide are read by tree parent
+  and then by the cell's boards and columns, which is this index's order. Without it they come
+  from `work_items_tree_idx`: under a millisecond more.
+
+A whole call varied more from run to run than the index changes it (the two runs with the index
+differ by 14% at the median; all the calls took 101.2 s with it, 101.2 s without and 107.2 s with
+it again), so the statements' own times are what to read. It stays; its comment in
+`packages/db/src/schema.ts` says what for.

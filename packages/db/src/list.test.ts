@@ -119,9 +119,9 @@ describe("the list a page at a time, on the sample data", () => {
 
   it("lists exceptions with what the filters find, and reads a where as the query does", async () => {
     const queries: Query[] = [
-      { kinds: ["bug"], also: { ids: ["jira:SHOP-14"], childrenOf: ["jira:SHOP-26", "group:azure-devops:story"] } },
+      { kinds: ["bug"], also: { ids: ["jira:jira/SHOP-14"], childrenOf: ["jira:jira/SHOP-26", "group:azure-devops:story"] } },
       { where: { or: [{ field: "assignee", in: ["sanne@example.com"] }, { not: { field: "tool", in: ["jira"] } }] } },
-      { sources: ["jira"], where: { not: { field: "tag", in: ["ux"] } }, also: { ids: ["ado:100"] } },
+      { sources: ["jira"], where: { not: { field: "tag", in: ["ux"] } }, also: { ids: ["ado:azureDevOps/100"] } },
       // What the links and the dates say: blocked items, and what's past its last day.
       { where: { field: "blocked", is: true } },
       { status: ["todo", "in_progress"], where: { or: [{ field: "blocking", is: true }, { field: "end", compare: "<", day: "2026-02-14" }] } },
@@ -191,32 +191,32 @@ describe("the list a page at a time, on the sample data", () => {
   it("ranks word matches, an item's own key first", async () => {
     const list = await readList(db, { query: { text: "SHOP-14" } });
     expect(list.order).toBe("relevance");
-    expect(list.pages[0]!.rows[0]!.id).toBe("jira:SHOP-14");
+    expect(list.pages[0]!.rows[0]!.id).toBe("jira:jira/SHOP-14");
   });
 
   it("shows drafted values in place, and puts what only a draft makes match first", async () => {
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
     await db.insert(drafts).values([
-      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-27", fields: { title: "Retitled in a draft" } }, state: "open" },
-      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:1207", fields: { state: "Closed" } }, state: "open" },
+      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-27", fields: { title: "Retitled in a draft" } }, state: "open" },
+      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:azureDevOps/1207", fields: { state: "Closed" } }, state: "open" },
     ]);
     const done = items.filter((item) => item.status === "done");
     const list = await readList(db, { query: { status: ["done"], includeDrafts: true } });
     expect(list.total).toBe(done.length + 1);
-    expect(list.pages[0]!.rows[0]).toMatchObject({ id: "ado:1207", status: "done", draft: { changed: ["state"] } });
+    expect(list.pages[0]!.rows[0]).toMatchObject({ id: "ado:azureDevOps/1207", status: "done", draft: { changed: ["state"] } });
 
     const all = await readList(db, { query: { includeDrafts: true } });
     const ids = all.pages[0]!.rows.map((row) => row.id);
-    expect(ids.indexOf("jira:SHOP-27")).toBe(items.findIndex((item) => item.id === "jira:SHOP-27"));
-    expect(all.pages[0]!.rows.find((row) => row.id === "jira:SHOP-27")?.title).toBe("Retitled in a draft");
+    expect(ids.indexOf("jira:jira/SHOP-27")).toBe(items.findIndex((item) => item.id === "jira:jira/SHOP-27"));
+    expect(all.pages[0]!.rows.find((row) => row.id === "jira:jira/SHOP-27")?.title).toBe("Retitled in a draft");
 
     // #1207 is blocked by #1215. A row a draft changed is checked in memory, where its links are read for it.
     const blocked = await readList(db, { query: { includeDrafts: true, where: { field: "blocked", is: true } } });
-    expect(blocked.pages[0]!.rows.map((row) => row.id).sort()).toEqual(["ado:1207", "ado:1211", "ado:1230", "jira:SHOP-14", "jira:SHOP-21"]);
+    expect(blocked.pages[0]!.rows.map((row) => row.id).sort()).toEqual(["ado:azureDevOps/1207", "ado:azureDevOps/1211", "ado:azureDevOps/1230", "jira:jira/SHOP-14", "jira:jira/SHOP-21"]);
     expect(blocked.total).toBe(5);
 
     const open = await readList(db, { query: { status: ["todo", "in_progress"], includeDrafts: true } });
-    expect(open.pages[0]!.rows.some((row) => row.id === "ado:1207")).toBe(false);
+    expect(open.pages[0]!.rows.some((row) => row.id === "ado:azureDevOps/1207")).toBe(false);
     expect(open.total).toBe(items.filter((item) => item.status !== "done").length - 1);
   });
 
@@ -225,29 +225,29 @@ describe("the list a page at a time, on the sample data", () => {
     expect(empty.total).toBe(0);
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
     await db.insert(drafts).values([
-      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-27", fields: { title: "Retitled in a draft" } }, state: "open" },
-      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:1207", fields: { state: "Closed" } }, state: "open" },
-      { id: "d3", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:1198", fields: { title: "Applied long ago" } }, state: "applied" },
+      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-27", fields: { title: "Retitled in a draft" } }, state: "open" },
+      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:azureDevOps/1207", fields: { state: "Closed" } }, state: "open" },
+      { id: "d3", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:azureDevOps/1198", fields: { title: "Applied long ago" } }, state: "applied" },
     ]);
     const list = await readList(db, { query: { drafted: true } });
     expect(list.total).toBe(2);
-    expect(list.pages[0]!.rows.map((row) => row.id).sort()).toEqual(["ado:1207", "jira:SHOP-27"]);
+    expect(list.pages[0]!.rows.map((row) => row.id).sort()).toEqual(["ado:azureDevOps/1207", "jira:jira/SHOP-27"]);
 
     const grouped = await readList(db, { groupBy: "status", query: { drafted: true } });
     const done = grouped.groups!.groups.find((group) => group.key === "v:done")!;
     expect(done.count).toBe(1);
     const rows = (await readListPages(db, { groupBy: "status", query: { drafted: true }, pages: [{ kind: "rows", group: "v:done" }] })).pages[0]!;
-    expect(rows.rows.map((row) => row.id)).toEqual(["ado:1207"]);
+    expect(rows.rows.map((row) => row.id)).toEqual(["ado:azureDevOps/1207"]);
   });
 
   it("moves a drafted row to the group its draft puts it in", async () => {
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
-    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:1207", fields: { state: "Closed" } }, state: "open" });
+    await db.insert(drafts).values({ id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:azureDevOps/1207", fields: { state: "Closed" } }, state: "open" });
     const list = await readList(db, { groupBy: "status", query: { includeDrafts: true } });
     const done = list.groups!.groups.find((group) => group.key === "v:done")!;
     expect(done.count).toBe(items.filter((item) => item.status === "done").length + 1);
     const rows = (await readListPages(db, { groupBy: "status", query: { includeDrafts: true }, pages: [{ kind: "rows", group: "v:done" }] })).pages[0]!;
-    expect(rows.rows[0]?.id).toBe("ado:1207");
+    expect(rows.rows[0]?.id).toBe("ado:azureDevOps/1207");
   });
 
   it("says where each item's row is, grouped or not, as the pages put it", async () => {
@@ -277,24 +277,24 @@ describe("the list a page at a time, on the sample data", () => {
     const bugs = { query: { kinds: ["bug" as const] } };
     const story = items.find((item) => item.kind === "story")!;
     expect(await revealInList(db, { ...bugs, itemId: story.id })).toEqual({ found: false, reason: expect.stringContaining("The filters leave it out") });
-    expect(await revealInList(db, { itemId: "jira:NOPE-1" })).toEqual({ found: false, reason: expect.stringContaining("isn't in Jira or Azure DevOps any more") });
+    expect(await revealInList(db, { itemId: "jira:jira/NOPE-1" })).toEqual({ found: false, reason: expect.stringContaining("isn't in Jira, Azure DevOps or GitHub any more") });
 
     await db.insert(draftBatches).values({ id: "b1", author: "me", createdAt: new Date() });
     await db.insert(drafts).values([
-      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:1207", fields: { state: "Closed" } }, state: "open" },
-      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:SHOP-27", fields: { title: "Retitled in a draft" } }, state: "open" },
+      { id: "d1", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "ado:azureDevOps/1207", fields: { state: "Closed" } }, state: "open" },
+      { id: "d2", batchId: "b1", author: "me", reason: "", op: { kind: "update", itemId: "jira:jira/SHOP-27", fields: { title: "Retitled in a draft" } }, state: "open" },
     ]);
     const grouped = { groupBy: "status" as const, query: { includeDrafts: true } };
     // Its draft closes it: first in Done.
-    expect(await revealInList(db, { ...grouped, itemId: "ado:1207" })).toEqual({ found: true, group: "v:done", index: 0 });
+    expect(await revealInList(db, { ...grouped, itemId: "ado:azureDevOps/1207" })).toEqual({ found: true, group: "v:done", index: 0 });
     // A new title keeps it in its stored place, under the drafted row that arrives there.
-    const shop27 = items.find((item) => item.id === "jira:SHOP-27")!;
+    const shop27 = items.find((item) => item.id === "jira:jira/SHOP-27")!;
     const group = `v:${shop27.status}`;
     const first = (await readListPages(db, { ...grouped, pages: [{ kind: "rows", group }] })).pages[0]!;
-    const index = (await wholeRows(db, grouped, first)).indexOf("jira:SHOP-27");
-    expect(await revealInList(db, { ...grouped, itemId: "jira:SHOP-27" })).toEqual({ found: true, group, index });
+    const index = (await wholeRows(db, grouped, first)).indexOf("jira:jira/SHOP-27");
+    expect(await revealInList(db, { ...grouped, itemId: "jira:jira/SHOP-27" })).toEqual({ found: true, group, index });
     // Its draft takes it out of what's still open.
-    expect(await revealInList(db, { query: { status: ["todo", "in_progress"], includeDrafts: true }, itemId: "ado:1207" })).toEqual({ found: false, reason: expect.stringContaining("Its drafts take it out") });
+    expect(await revealInList(db, { query: { status: ["todo", "in_progress"], includeDrafts: true }, itemId: "ado:azureDevOps/1207" })).toEqual({ found: false, reason: expect.stringContaining("Its drafts take it out") });
   });
 
   it("refuses a cursor or a group it didn't make", async () => {

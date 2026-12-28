@@ -12,7 +12,8 @@
  * Pure like the rest of core: the sync, the api and the worker hand everything in, the time too.
  */
 import { z } from "zod";
-import { SOURCE_LABELS } from "./board";
+import { displayIdOf, SOURCE_LABELS } from "./board";
+import { DAY_MS } from "./dates";
 import type { ItemStatus, Source } from "./schemas";
 import { sourceSchema } from "./schemas";
 import { expiringTokens } from "./sync";
@@ -55,7 +56,7 @@ export const SYNC_FAILURES_TO_NOTIFY = 3;
 /** How close a token's expiry has to be for the sync kind to say so. */
 const TOKEN_WARNING_DAYS = 7;
 /** What a sync finds older than this is news no more: a first read of an item, or a poll that was down a long time. */
-export const NOTIFY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const NOTIFY_MAX_AGE_MS = DAY_MS;
 
 // ---------------------------------------------------------------------------
 // What happened, as the worker's notify job carries it
@@ -91,11 +92,15 @@ export const notifyJobSchema = z.discriminatedUnion("kind", [
   }),
   // Both sync reasons in a union of their own: one union can't hold two options with the same kind.
   z.discriminatedUnion("reason", [
-    z.object({ kind: z.literal("sync"), reason: z.literal("failing"), tool: sourceSchema, project: z.string(), polls: z.number().int().positive() }),
+    // `connection`: the one whose project it is, by its name (PLAN.md M40). A job from before it says none: its tool's own.
+    z.object({ kind: z.literal("sync"), reason: z.literal("failing"), tool: sourceSchema, connection: z.string().optional(), project: z.string(), polls: z.number().int().positive() }),
     z.object({
       kind: z.literal("sync"),
       reason: z.literal("token"),
       tool: sourceSchema,
+      /** The connection the token is of, by its name, and what it's called (PLAN.md M40). A job from before them says neither: its tool's own. */
+      connection: z.string().optional(),
+      title: z.string().optional(),
       token: z.enum(["read", "write"]),
       date: z.string(),
       daysLeft: z.number().int(),
@@ -136,9 +141,10 @@ export const unseenTurnResponseSchema = z.object({ notified: z.boolean() });
 // ---------------------------------------------------------------------------
 
 /**
- * Where a click goes: `/?item=<id>`, `/?open=drafts` or `/` (apps/web/src/routes/_site/index.tsx),
- * or a terminal, `/terminals?terminal=<id>` (routes/_site/terminals.tsx).
- * The shell hands it to the page in a `sluis:open` event (apps/web/src/lib/shell-open.ts).
+ * Where a click goes: an item, selected in the list; the drafts, on the activity; the app, which
+ * only comes forward; or a terminal, `/terminals?terminal=<id>` (routes/_site/terminals.tsx).
+ * The shell hands it to the page in a `sluis:open` event (apps/web/src/lib/shell-open.ts), and
+ * the page goes there (apps/web/src/main.tsx).
  */
 export const notificationTargetSchema = z.discriminatedUnion("to", [
   z.strictObject({ to: z.literal("item"), id: z.string().min(1).max(200) }),
@@ -162,8 +168,7 @@ export interface NotificationText {
 
 /** An item's id as I read it: #1207 in Azure DevOps, SHOP-14 in Jira. */
 export function itemRef(itemId: string): string {
-  if (itemId.startsWith("ado:")) return `#${itemId.slice(4)}`;
-  return itemId.replace(/^jira:/, "");
+  return displayIdOf(itemId);
 }
 
 function clip(text: string, limit: number): string {
@@ -206,12 +211,12 @@ export function notificationOf(job: NotifyJob, { commentPreview }: { commentPrev
     }
     case "sync":
       if (job.reason === "failing") {
-        return make("Syncing keeps failing", `${SOURCE_LABELS[job.tool]} ${job.project}: the last ${job.polls} reads failed. Open sluis to see why.`, `sync:${job.tool}/${job.project}`, { to: "app" });
+        return make("Syncing keeps failing", `${SOURCE_LABELS[job.tool]} ${job.project}: the last ${job.polls} reads failed. Open sluis to see why.`, `sync:${job.connection ?? job.tool}/${job.project}`, { to: "app" });
       }
       return make(
-        `The ${SOURCE_LABELS[job.tool]} ${job.token} token ${inDays(job.daysLeft)}`,
+        `The ${job.title ?? SOURCE_LABELS[job.tool]} ${job.token} token ${inDays(job.daysLeft)}`,
         job.daysLeft <= 0 ? `It ran out on ${job.date}. Make a new one and save it in Settings.` : `It's good through ${job.date}. Make a new one before then and save it in Settings.`,
-        `token:${job.tool}/${job.token}`,
+        `token:${job.connection ?? job.tool}/${job.token}`,
         { to: "app" },
       );
     case "terminal": {
@@ -322,8 +327,11 @@ export function spotNotifications(observations: readonly SyncObservation[], opti
   return jobs;
 }
 
-/** A token's expiry, as the worker has it from the settings page: which tool, read or write, and the date. */
+/** A token's expiry, as the worker has it from the settings page: which connection's, read or write, and the date. */
 export interface TokenExpiry {
+  /** The connection the token is of, by its name, and what it's called. */
+  connection: string;
+  title: string;
   tool: Source;
   token: "read" | "write";
   date: string;
@@ -333,9 +341,8 @@ export interface TokenExpiry {
 export function tokenWarnings(tokens: readonly TokenExpiry[], now: Date): NotifyJob[] {
   const jobs: NotifyJob[] = [];
   for (const token of tokens) {
-    const dates = { jira: token.tool === "jira" ? token.date : null, azureDevOps: token.tool === "azure-devops" ? token.date : null };
-    for (const found of expiringTokens(dates, now, TOKEN_WARNING_DAYS)) {
-      jobs.push({ kind: "sync", reason: "token", tool: token.tool, token: token.token, date: found.date, daysLeft: found.daysLeft });
+    for (const found of expiringTokens([{ name: token.connection, title: token.title, tool: token.tool, tokenExpiry: token.date }], now, TOKEN_WARNING_DAYS)) {
+      jobs.push({ kind: "sync", reason: "token", tool: token.tool, connection: token.connection, title: token.title, token: token.token, date: found.date, daysLeft: found.daysLeft });
     }
   }
   return jobs;

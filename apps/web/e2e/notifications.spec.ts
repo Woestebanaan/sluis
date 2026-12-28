@@ -6,20 +6,8 @@
  * take itself for the app's window. What the shell does is its own tests' (notifications.rs),
  * and the notify job's and the route the shell waits on are apps/worker's and apps/desktop's.
  */
-import { expect, test, type Page } from "@playwright/test";
-
-const API = "http://127.0.0.1:18080";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
+import type { Page } from "@playwright/test";
+import { API, expect, test } from "./support";
 
 /** As in the app's own window: the shell's invoke is there, and says only what updates need. */
 async function asTheAppsWindow(page: Page) {
@@ -89,8 +77,8 @@ test("a click on a notification opens its item, or the drafts, without loading t
   // Kept on the window, as anything a full load would lose is.
   await page.evaluate(() => Object.assign(window, { stayed: true }));
 
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sluis:open", { detail: { to: "item", id: "ado:1231" } })));
-  await expect(page).toHaveURL(/\/views\/list\?.*focus=ado(%3A|:)1231/);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sluis:open", { detail: { to: "item", id: "ado:azureDevOps/1231" } })));
+  await expect(page).toHaveURL(/\/views\/list\?.*focus=ado(%3A|:)azureDevOps(%2F|\/)1231/);
   await expect(page.getByRole("complementary", { name: "Work item details" })).toContainText("Show expected delivery date in the cart");
 
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sluis:open", { detail: { to: "drafts" } })));

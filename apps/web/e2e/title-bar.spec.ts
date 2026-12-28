@@ -7,7 +7,8 @@
  * its left, and a stand-in for the shell records what the buttons ask, and what a press on the
  * bar asks by the rule of Tauri's own drag script.
  */
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support";
 
 const bar = (page: Page) => page.locator('[data-slot="top-bar"]');
 const search = (page: Page) => bar(page).getByRole("button", { name: /Search or run a command/ });

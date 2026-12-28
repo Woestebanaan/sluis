@@ -1,3 +1,9 @@
+/**
+ * Where the page starts: the query client every request goes through, the router over the file
+ * routes (routes/), the listeners that live as long as the window (errors for a bug report, the
+ * arrows' mark, a notification's click, the system's light or dark), and React's root in
+ * index.html. PLAN.md section 15.
+ */
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
@@ -6,6 +12,7 @@ import { raiseMark } from "./components/nav-history";
 import { ApiError } from "./lib/api";
 import { noteError, watchErrors } from "./lib/recent-errors";
 import { listenForOpen } from "./lib/shell-open";
+import { rememberedTools } from "./lib/view-spec";
 import { routeTree } from "./routeTree.gen";
 import "./index.css";
 
@@ -52,7 +59,18 @@ declare module "@tanstack/react-router" {
 }
 
 // A click on one of sluis's notifications, in the desktop app's window: the shell says where to go (PLAN.md M27, step 8).
-listenForOpen(window, (where) => void ("terminal" in where ? router.navigate({ to: "/terminals", search: { terminal: where.terminal } }) : router.navigate({ to: "/", search: where })));
+listenForOpen(window, (where) => {
+  switch (where.to) {
+    case "item":
+      // The list with the item selected, and the list's tools as I left them.
+      return void router.navigate({ to: "/views/$type", params: { type: "list" }, search: { ...rememberedTools("list"), focus: where.id } });
+    case "drafts":
+      // The activity, where drafts wait.
+      return void router.navigate({ to: "/activity" });
+    case "terminal":
+      return void router.navigate({ to: "/terminals", search: { terminal: where.id } });
+  }
+});
 
 // Follow the system's light or dark setting.
 const scheme = window.matchMedia("(prefers-color-scheme: dark)");

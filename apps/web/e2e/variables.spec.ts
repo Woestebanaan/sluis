@@ -2,19 +2,9 @@
  * Settings › Variables (PLAN.md M38): sluis's own with what they are, one of mine added, named
  * in a setting, changed and taken out, and a kind of terminal that follows this computer by itself.
  */
-import { expect, test } from "@playwright/test";
+import { API, expect, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const ADDRESS = "Chat model: address";
-
-test.beforeEach(async ({ request }) => {
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-// One api serves every spec: the next one finds no variable, no pod and terminals switched off.
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
 
 test("lists this computer's own, above Secrets in the menu, with what each is now", async ({ page }) => {
   await page.goto("/settings");

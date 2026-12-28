@@ -6,7 +6,7 @@
  * take (labelProblem) can't be added, and a tag that means the same as one in use, written otherwise
  * ("Tech-Debt" for "tech debt"), says so.
  */
-import { LABELS_WORD, labelProblem, labelWarning, type Source } from "@planner/core";
+import { LABELS_WORD, labelProblem, labelWarning, SOURCE_LABELS, type Source } from "@planner/core";
 import { Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { TagChip } from "@/components/tag-chips";
@@ -130,7 +130,7 @@ export function TagEditor({
                 </CommandGroup>
               )}
               {suggestions.length > 0 && (
-                <CommandGroup heading={`In use in ${source === "jira" ? "Jira" : "Azure DevOps"}`}>
+                <CommandGroup heading={`In use in ${SOURCE_LABELS[source]}`}>
                   {suggestions.map((tag) => (
                     <CommandItem key={`${tag.project}\n${tag.name}`} value={`${tag.project} ${tag.name}`} onSelect={() => add(tag.name)}>
                       <span aria-hidden className="size-2.5 shrink-0 rounded-full border border-border" style={tag.color ? { backgroundColor: tag.color.background, borderColor: "transparent" } : undefined} />

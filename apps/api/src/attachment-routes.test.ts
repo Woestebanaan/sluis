@@ -7,10 +7,7 @@ import { z } from "zod";
 import { createPublicApp } from "./app";
 import { createApplier } from "./apply/applier";
 import { createFakeWriters } from "./apply/writers";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
-
-const env: ApiEnv = {};
+import { testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -20,7 +17,7 @@ beforeEach(async () => {
   ({ db, close } = await createTestDb());
   await seedSampleData(db);
   const applier = createApplier({ db, writers: createFakeWriters(db), log: () => {} });
-  app = createPublicApp({ db, env, events: createEventHub(), sync: { requestSync: async () => "queued", stop: async () => {} }, applier });
+  app = createPublicApp({ ...testAppDeps(db), applier });
 });
 
 afterEach(async () => {
@@ -79,7 +76,7 @@ describe("adding a file", () => {
 
     const empty = await upload("empty.txt", "", "text/plain");
     expect(empty.status).toBe(400);
-    expect(await empty.json()).toEqual({ error: '"empty.txt" is empty. Neither tool takes an empty file.' });
+    expect(await empty.json()).toEqual({ error: '"empty.txt" is empty. An empty file can\'t be attached.' });
 
     const large = await upload("huge.bin", new Uint8Array(ATTACHMENT_SIZE_LIMIT + 1), "application/octet-stream");
     expect(large.status).toBe(413);
@@ -95,7 +92,7 @@ describe("adding a file", () => {
 describe("attaching the file", () => {
   it("to an item in its tool goes at once, and the item's details list it", async () => {
     const { file } = uploadedSchema.parse(await (await upload("flow.png", new Uint8Array([1, 2, 3]))).json());
-    const response = await json("POST", "/api/edits", { op: { kind: "add-attachment", itemId: "jira:SHOP-14", file } });
+    const response = await json("POST", "/api/edits", { op: { kind: "add-attachment", itemId: "jira:jira/SHOP-14", file } });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ result: { status: "applied" } });
     const detail = itemDetailSchema.parse(await (await app.request("/api/items/jira:SHOP-14")).json());

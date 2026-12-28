@@ -4,7 +4,7 @@ import { conversationTitle } from "./agent-conversations";
 import { messageContent } from "./agent-queue";
 import { fieldQuestionIn, handedIn, questionOpening, questionOpeningOf } from "./field-question";
 
-const asked: FieldQuestion = { field: "priority", itemId: "jira:SHOP-14", itemLabel: "SHOP-14", itemTitle: "Show the delivery date", question: "Is it urgent?", task: "Suggest how urgent it is.", entries: ["Outages are Critical."] };
+const asked: FieldQuestion = { field: "priority", itemId: "jira:jira/SHOP-14", itemLabel: "SHOP-14", itemTitle: "Show the delivery date", question: "Is it urgent?", task: "Suggest how urgent it is.", entries: ["Outages are Critical."] };
 const said = (id: string, content: string) => ({ id, role: "user" as const, parts: [{ type: "text" as const, content }] });
 const call = (id: string, name: string, output?: unknown) => ({
   id: `a-${id}`,
@@ -44,8 +44,8 @@ describe("a conversation a field's agent started with a question", () => {
 });
 
 describe("what the chat agent handed a field", () => {
-  const value = { kind: "value", field: "priority", itemId: "jira:SHOP-14", fields: { priority: 2 }, shown: "High", reason: "You said so.", note: "Shown." };
-  const text = { kind: "text", field: "title", itemId: "jira:SHOP-14", text: "Show the delivery date", note: "Open." };
+  const value = { kind: "value", field: "priority", itemId: "jira:jira/SHOP-14", fields: { priority: 2 }, shown: "High", reason: "You said so.", note: "Shown." };
+  const text = { kind: "text", field: "title", itemId: "jira:jira/SHOP-14", text: "Show the delivery date", note: "Open." };
 
   it("is read from suggest_field's answers, each with its call's id, in the order they were made", () => {
     const messages = [questionOpening(asked, "question-1"), said("u1", "High"), call("c1", "suggest_field", value), said("u2", "and a title"), call("c2", "suggest_field", text)];

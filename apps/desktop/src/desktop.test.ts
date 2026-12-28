@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, wri
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, resolveSettings, SETTINGS, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView, type VariablesView } from "@planner/core";
+import { DEFAULT_SETTINGS, FIELD_AGENTS, RENAMED_COPY_FILE, RESET_SETTINGS_COPY_FILE, readSettings, SETTINGS_FILE_SHAPE, settingsFileOf, type ItemDetail, type JobsOverview, type MemoriesView, type Meta, type SecretsView, type SettingsView, type SkillsView, type VariablesView } from "@planner/core";
 import { listSecrets, readToolAccess } from "@planner/db";
 import { readSettingsText } from "@planner/settings";
 import { metrics, trace } from "@planner/telemetry";
@@ -30,7 +30,6 @@ const options = (folder: string, env: Record<string, string> = {}): DesktopOptio
   folder: path.join(scratch, folder),
   port: 0,
   internalPort: 0,
-  hosts: [],
   webRoot,
   timeZone: "Europe/Amsterdam",
   env,
@@ -42,6 +41,8 @@ const options = (folder: string, env: Record<string, string> = {}): DesktopOptio
 const ask = (desktop: RunningDesktop, route: string, init: RequestInit = {}) =>
   fetch(desktop.url + route, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), cookie: keyCookie(desktop.key) } });
 const json = async <T>(desktop: RunningDesktop, route: string, init?: RequestInit): Promise<T> => (await ask(desktop, route, init)).json() as Promise<T>;
+/** The connections the app can change, by name, as its meta tells them. */
+const writable = async (desktop: RunningDesktop) => (await json<Meta>(desktop, "/api/meta")).connections.filter((one) => one.writable).map((one) => one.name);
 const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const put = (body: unknown): RequestInit => ({ ...post(body), method: "PUT" });
 const patch = (body: unknown): RequestInit => ({ ...post(body), method: "PATCH" });
@@ -50,15 +51,18 @@ const change = (desktop: RunningDesktop, body: { set?: Record<string, unknown>; 
 const settingsOf = (desktop: RunningDesktop) => json<SettingsView>(desktop, "/api/settings");
 /** A secret saved as Settings › Secrets saves it. The value is a word that opens nothing. */
 const saveSecret = (desktop: RunningDesktop, name: string, use: "read" | "write", value = "not-a-real-token") => ask(desktop, `/api/secrets/${name}`, put({ value, use }));
+/** Turns AI on, as setting a chat model does: the chats, the memories and the skills aren't answered without one (CLAUDE.md, hard rule 10). Nothing listens at the address. */
+const CHAT_MODEL = { "ai.chat.address": "http://127.0.0.1:9/v1", "ai.chat.model": "a-model" };
+const turnAiOn = async (desktop: RunningDesktop) => expect((await change(desktop, { set: CHAT_MODEL })).status).toBe(200);
 const settingsFile = (folder: string) => path.join(folder, "settings.jsonc");
-/** The lines settings.jsonc holds, without the one that names its schema. Nothing while there's no file. */
+/** The lines settings.jsonc holds, each by its id though a connection's is inside the list of connections, without the one that names its schema. Nothing while there's no file. */
 function linesIn(folder: string): Record<string, unknown> {
   if (!existsSync(settingsFile(folder))) return {};
-  const { $schema: _schema, ...lines } = readSettingsText(readFileSync(settingsFile(folder), "utf8")).values;
+  const { $schema: _schema, ...lines } = readSettingsText(readFileSync(settingsFile(folder), "utf8"), undefined, SETTINGS_FILE_SHAPE).values;
   return lines;
 }
-/** Writes settings.jsonc as an editor would: outside the app's window, while sluis runs. */
-const writeByHand = (folder: string, lines: Record<string, unknown>) => writeFileSync(settingsFile(folder), `${JSON.stringify({ $schema: "./settings.schema.json", ...lines }, null, 2)}\n`);
+/** Writes settings.jsonc as an editor would: outside the app's window, while sluis runs, each line where the file has it. */
+const writeByHand = (folder: string, lines: Record<string, unknown>) => writeFileSync(settingsFile(folder), `${JSON.stringify({ $schema: "./settings.schema.json", ...settingsFileOf(lines) }, null, 2)}\n`);
 const until = async (what: string, check: () => Promise<boolean>, timeoutMs = 20_000) => {
   const deadline = Date.now() + timeoutMs;
   while (!(await check())) {
@@ -181,7 +185,7 @@ describe("sluis as one process on sample data", () => {
       expect([route, page.status, page.headers.get("content-type")]).toEqual([route, 401, "text/html; charset=UTF-8"]);
       expect(await page.text()).toMatch(/only answers its own window/);
     }
-    // What a browser fetches without cookies, such as the manifest's files, holds nothing of mine.
+    // The web build's own files, which a browser may fetch without cookies, hold nothing of mine.
     expect((await fetch(`${desktop.url}/assets/app-1a2b.js`)).status).toBe(200);
     expect((await fetch(`${desktop.url}/assets/gone.js`)).status).toBe(404);
   });
@@ -201,23 +205,23 @@ describe("sluis as one process on sample data", () => {
   });
 
   it("applies a change from its own window: an edit goes to the pretend tool, and the item is read again", async () => {
-    const id = "jira:SHOP-14";
-    await until("the sample items", async () => (await ask(desktop, `/api/items/${id}`)).status === 200);
-    const before = await json<ItemDetail>(desktop, `/api/items/${id}`);
+    const id = "jira:jira/SHOP-14";
+    await until("the sample items", async () => (await ask(desktop, `/api/items/${encodeURIComponent(id)}`)).status === 200);
+    const before = await json<ItemDetail>(desktop, `/api/items/${encodeURIComponent(id)}`);
     const title = `${before.item.title}, as the desktop changed it`;
     const edit = { op: { kind: "update", itemId: id, fields: { title } }, baseRevision: before.item.source.revision };
 
     // Another site, in a browser that holds this run's cookie, is still refused.
     const forged = await ask(desktop, "/api/edits", { ...post(edit), headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" } });
     expect(forged.status).toBe(403);
-    expect((await json<ItemDetail>(desktop, `/api/items/${id}`)).item.title).toBe(before.item.title);
+    expect((await json<ItemDetail>(desktop, `/api/items/${encodeURIComponent(id)}`)).item.title).toBe(before.item.title);
 
     const { result } = await json<{ result: { status: string; error?: string } }>(desktop, "/api/edits", post(edit));
     expect(result).toMatchObject({ status: "applied", system: "jira" });
-    const after = await json<ItemDetail>(desktop, `/api/items/${id}`);
+    const after = await json<ItemDetail>(desktop, `/api/items/${encodeURIComponent(id)}`);
     expect(after.item.title).toBe(title);
     expect(after.item.source.revision).not.toBe(before.item.source.revision);
-    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: true, azureDevOps: true });
+    expect(await writable(desktop)).toEqual(["jira", "azureDevOps"]);
   });
 
   it("refuses a second sluis on the same folder, and has everything still there after a restart", async () => {
@@ -285,7 +289,7 @@ describe("sluis as one process, connected to nothing yet", () => {
 
   it("changes a tool once it has a write token and the tool's fields, and no job can open that token", async () => {
     const folder = options("live").folder;
-    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false });
+    expect(await writable(desktop)).toEqual([]);
     expect((await json<SecretsView>(desktop, "/api/secrets")).canSave).toEqual({ read: true, write: true });
 
     // A write token and no read token, so no job has anything to read with: this test calls no tool.
@@ -294,26 +298,28 @@ describe("sluis as one process, connected to nothing yet", () => {
     expect(saved.status).toBe(200);
     expect(JSON.stringify(await saved.json())).not.toContain("not-a-real-token");
     // The token alone isn't enough: a writer needs the tool's fields.
-    expect((await json<Meta>(desktop, "/api/meta")).writable.azureDevOps).toBe(false);
+    expect(await writable(desktop)).not.toContain("azureDevOps");
 
     // The answer to a change waits for the writers, so the very next question already has them.
     const mapped = await change(desktop, { set: { "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] } });
     expect(mapped.status).toBe(200);
-    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: true });
+    expect(await writable(desktop)).toEqual(["azureDevOps"]);
     // Neither the token nor a key is in the file: only the lines I set.
     expect(readFileSync(settingsFile(folder), "utf8")).not.toMatch(/not-a-real-token/);
     expect(linesIn(folder)).toEqual({ "connections.azureDevOps.organization": "example", "connections.azureDevOps.projects": ["Phoenix"], "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"] });
 
     // What the jobs and the agent's port are handed is the first key alone, which doesn't open it.
-    const values = resolveSettings(SETTINGS, { file: linesIn(folder) }).values;
+    const values = readSettings({ file: linesIn(folder) }).values;
     const forJobs = await readToolAccess(desktop.db, { settings: settingsKey(folder) }, values, "write");
-    expect(forJobs.azureDevOps).toEqual({ org: "example", projects: ["Phoenix"] });
+    // The connection with where it is and its own mapping, and no token.
+    expect(forJobs.connections).toMatchObject([{ name: "azureDevOps", title: "Azure DevOps", tool: "azure-devops", org: "example", projects: ["Phoenix"] }]);
+    expect(forJobs.connections.map((one) => one.token)).toEqual([undefined]);
     expect(forJobs.problems[0]).toMatch(/Azure DevOps's write token is saved, but this part of sluis has no key to open it/);
 
-    // The secret taken away again, and so is the writer; then the connection's lines.
+    // The secret taken away again, and so is the writer; then every line of the connection, the one that says its tool too, as Remove connection does.
     expect((await ask(desktop, "/api/secrets/azure-devops.write", { method: "DELETE" })).status).toBe(200);
-    expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false });
-    expect((await change(desktop, { reset: ["connections.azureDevOps.organization", "connections.azureDevOps.projects", "mapping.azureDevOps.storyPointsField"] })).status).toBe(200);
+    expect(await writable(desktop)).toEqual([]);
+    expect((await change(desktop, { reset: ["connections.azureDevOps.tool", "connections.azureDevOps.organization", "connections.azureDevOps.projects", "mapping.azureDevOps.storyPointsField"] })).status).toBe(200);
     expect(linesIn(folder)).toEqual({});
   });
 
@@ -490,6 +496,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     let desktop = await startDesktop(options("reset-parts", { CONNECTORS_MODE: "fixtures" }));
     try {
       await until("the first full sync", async () => (await itemCount(desktop)) >= 10);
+      await turnAiOn(desktop);
       expect((await ask(desktop, "/api/chats/before-reset", put({ title: "Which items are blocked?", messages: [question] }))).status).toBe(200);
       expect(await chats(desktop)).toBe(1);
       const { url, key } = desktop;
@@ -582,6 +589,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     const folder = options("reset-memories").folder;
     const memoriesFile = path.join(folder, "memories.jsonc");
     try {
+      await turnAiOn(desktop);
       expect((await ask(desktop, "/api/memories/knowledge", patch({ entries: [{ text: "Sprints run two weeks." }] }))).status).toBe(200);
       expect((await ask(desktop, "/api/memories/title", patch({ entries: [{ text: "Titles are in Dutch." }] }))).status).toBe(200);
       expect((await change(desktop, { set: { "planning.days": "working" } })).status).toBe(200);
@@ -636,6 +644,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     const folder = options("reset-skills").folder;
     const skill = path.join(folder, "skills", "web", "SKILL.md");
     try {
+      await turnAiOn(desktop);
       mkdirSync(path.dirname(skill), { recursive: true });
       writeFileSync(skill, "---\nname: web\ndescription: Web pages.\n---\n\nRead it.\n");
       expect((await json<SkillsView>(desktop, "/api/skills")).skills).toMatchObject([{ name: "web", description: "Web pages." }]);
@@ -671,8 +680,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
         "connections.azureDevOps.organization": "example",
         "connections.azureDevOps.projects": ["Phoenix"],
         "mapping.azureDevOps.storyPointsField": ["Microsoft.VSTS.Scheduling.StoryPoints"],
-        "ai.chat.address": "http://127.0.0.1:9/v1",
-        "ai.chat.model": "a-model",
+        ...CHAT_MODEL,
         "planning.days": "working",
         "jobs.fullSync.at": "04:00",
       };
@@ -680,7 +688,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       for (const [name, use] of [["work.jira.write", "write"], ["azure-devops.write", "write"], ["chat.key", "read"]] as const) {
         expect([name, (await saveSecret(desktop, name, use)).status]).toEqual([name, 200]);
       }
-      expect((await json<Meta>(desktop, "/api/meta")).writable.azureDevOps).toBe(true);
+      expect(await writable(desktop)).toContain("azureDevOps");
       const file = readFileSync(settingsFile(folder), "utf8");
       expect((await ask(desktop, "/api/memories/knowledge", patch({ entries: [{ text: "Sprints run two weeks." }] }))).status).toBe(200);
 
@@ -690,9 +698,14 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       const view = await settingsOf(desktop);
       for (const id of Object.keys(set)) expect([id, view.values[id as keyof typeof view.values]]).toEqual([id, DEFAULT_SETTINGS[id as keyof typeof DEFAULT_SETTINGS]]);
       expect([view.held, view.problems]).toEqual([{}, []]);
-      expect((await json<Meta>(desktop, "/api/meta")).writable).toEqual({ jira: false, azureDevOps: false });
+      expect(await writable(desktop)).toEqual([]);
       // The secrets are the Secrets part's, and the memories memories.jsonc's.
       expect((await listSecrets(desktop.db)).map((secret) => secret.name)).toEqual(["azure-devops.write", "chat.key", "work.jira.write"]);
+      // The chat model went with the settings, so AI is off: the memories don't answer, and are kept (hard rule 10).
+      expect((await ask(desktop, "/api/memories")).status).toBe(409);
+      expect(readFileSync(path.join(folder, "memories.jsonc"), "utf8")).toContain('"Sprints run two weeks."');
+      // And they're there again once a chat model is set.
+      await turnAiOn(desktop);
       expect((await json<MemoriesView>(desktop, "/api/memories")).knowledge.entries).toMatchObject([{ text: "Sprints run two weeks." }]);
 
       // With the file went my yes to its lines: the address I had set in the window, written by hand now, waits to be asked about.
@@ -717,6 +730,7 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
     mkdirSync(path.join(copy, "db"), { recursive: true });
     const desktop = await startDesktop(options("reset-factory"));
     try {
+      await turnAiOn(desktop);
       expect((await ask(desktop, "/api/chats/before-reset", put({ title: "Which items are blocked?", messages: [question] }))).status).toBe(200);
       expect((await change(desktop, { set: { "planning.days": "working", "connections.jira.address": "https://example.atlassian.net" } })).status).toBe(200);
       expect((await saveSecret(desktop, "spare", "read")).status).toBe(200);
@@ -724,13 +738,16 @@ describe("Settings' Reset: sluis starts again without what was picked", () => {
       const before = keysIn(folder);
 
       await reset(desktop, { kind: "factory" });
-      expect(await chats(desktop)).toBe(0);
       expect(keysIn(folder)[0]).not.toBe(before[0]);
       // settings.jsonc is gone with the rest: every setting is at its default, with no line waiting and no secret saved.
       expect(existsSync(settingsFile(folder))).toBe(false);
       const view = await settingsOf(desktop);
       expect([view.values["planning.days"], view.values["connections.jira.address"], view.held]).toEqual(["calendar", undefined, {}]);
       expect(await listSecrets(desktop.db)).toEqual([]);
+      // The chat model went too, so AI is off and the chats don't answer (hard rule 10). With one set again, there are none.
+      expect((await ask(desktop, "/api/chats")).status).toBe(409);
+      await turnAiOn(desktop);
+      expect(await chats(desktop)).toBe(0);
       // Written by hand afterwards, the address I had said yes to before the reset waits again: the yes went with the database.
       writeByHand(folder, { "connections.jira.address": "https://example.atlassian.net" });
       await until("the line to be held", async () => Object.keys((await settingsOf(desktop)).held).length > 0);

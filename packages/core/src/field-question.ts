@@ -18,6 +18,7 @@
  *
  * Pure: the item and the memory are given.
  */
+import { exampleItemId, ITEM_ID_EXAMPLES } from "./ids";
 import { z } from "zod";
 import type { FieldName } from "./drafts/field-edit";
 import { FIELD_AGENTS, FIELD_MEMORY_LIMITS, fieldNameSchema } from "./field-agents";
@@ -85,13 +86,13 @@ export const FIELD_QUESTION_PROMPT = `A field's question:
 /** What the chat agent hands a field: its name, the item, and the value as text. */
 export const suggestFieldInputSchema = z.strictObject({
   field: fieldNameSchema.describe("The field, as the note names it: field priority, field assigneeId, field title."),
-  itemId: z.string().min(1).max(200).describe("The item, as the note names it: jira:SHOP-14, ado:1207, or new:… for a draft item."),
+  itemId: z.string().min(1).max(200).describe(`The item, as the note names it: ${ITEM_ID_EXAMPLES}, or new:… for a draft item.`),
   value: z
     .string()
     .min(1)
     .max(IMPROVE_DESCRIPTION_LIMIT * 2)
     .describe(
-      'The value, as text. A priority by its word (Critical, High, Medium, Low); a type, a state or a sprint by its name; a person by name or id; a day as YYYY-MM-DD; points as a number; tags separated by commas; a parent by its id (jira:SHOP-1); "none" or "nobody" to leave a field empty where it can be. For title and description: the text itself.',
+      `The value, as text. A priority by its word (Critical, High, Medium, Low); a type, a state or a sprint by its name; a person by name or id; a day as YYYY-MM-DD; points as a number; tags separated by commas; a parent by its id (${exampleItemId("jira")}); "none" or "nobody" to leave a field empty where it can be. For title and description: the text itself.`,
     ),
   reason: z.string().max(300).optional().describe("Why this value, in at most 15 words. Left out for title and description."),
 });

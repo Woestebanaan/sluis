@@ -16,25 +16,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { API, expect, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 /** packages/mcp-servers' scripted server, and a key for it that's made up. */
 const SCRIPTED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../packages/mcp-servers/test/scripted-server.mjs");
 const SCRIPTED_KEY = "made-up-scripted-key";
 const ADDRESS = "https://pretend.example.com:6443";
 const SHELL = { name: "Shell", image: "docker.io/library/debian:13", setup: "", command: "bash", secrets: [], network: "addresses", addresses: [] };
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
 
 /** Terminals on, on the pretend cluster that's made ready, with the kinds given. */
 async function switchOn(request: APIRequestContext, kinds: unknown[] = [SHELL]) {
@@ -139,7 +128,7 @@ test.describe("Terminals", () => {
 
   test("from an item: its task is shown before the start, and is the terminal's file", async ({ page, request }) => {
     await switchOn(request);
-    await open(page, "/views/list?focus=jira%3ASHOP-14");
+    await open(page, "/views/list?focus=jira%3Ajira%2FSHOP-14");
     await page.getByRole("complementary", { name: "Work item details" }).getByRole("link", { name: "Open a terminal" }).click();
     await expect(dialog(page)).toContainText("SHOP-14");
     await dialog(page).getByRole("button", { name: "Show" }).click();
@@ -902,15 +891,25 @@ test.describe("Terminals", () => {
     await page.keyboard.press("Enter");
     await expect(screen(page)).toContainText("one");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    // With ⌘ it's the app's, there as anywhere.
-    await page.keyboard.press("Meta+k");
-    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
+  test.describe("on a Mac", () => {
+    test.use({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15" });
+
+    test("a key pressed with ⌘ is the app's, in the terminal as anywhere", async ({ page, request }) => {
+      await switchOn(request);
+      await open(page);
+      await start(page);
+      await screen(page).click();
+      await page.keyboard.press("Meta+k");
+      await expect(page.getByRole("dialog")).toBeVisible();
+    });
   });
 
   test("the command menu has Terminals and New terminal while they're on", async ({ page, request }) => {
     await switchOn(request);
     await open(page, "/views/list");
-    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.press("Control+k");
     await page.getByRole("combobox").fill("new terminal");
     await page.getByRole("option", { name: "New terminal", exact: true }).click();
     await expect(dialog(page)).toBeVisible();

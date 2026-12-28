@@ -6,12 +6,12 @@
  * sample data only: nothing runs it on a data folder, and it only ever replaces rows with the
  * sample's own ids. Running it twice is safe.
  */
-import { normalizeRelation, pairScope, type BoardConfig, type Kind, type NativeBoard, type TypeSnapshot, type WorkflowState } from "@planner/core";
+import { normalizeRelation, pairScope, SOURCE_SLOT, type BoardConfig, type Kind, type NativeBoard, type TypeSnapshot, type WorkflowState } from "@planner/core";
 import { sampleAttachments, sampleComments, sampleConfig, sampleDuplicates, samplePeople, samplePlacements, sampleRelations, sampleItems, sampleSprints } from "@planner/core/sample";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db } from "./client";
 import { linkRowId, relationToRow, itemToRow } from "./mapping";
-import { boards, duplicateCandidates, localLinks, people, placements, relations, workItemAttachments, workItemComments, workItemTypes, workItems, workItemVersions } from "./schema";
+import { boards, duplicateCandidates, localLinks, people, personAccounts, placements, relations, workItemAttachments, workItemComments, workItemTypes, workItems, workItemVersions } from "./schema";
 import { upsertSprints } from "./sync";
 import { rebuildTags } from "./tags";
 
@@ -24,15 +24,17 @@ const SAMPLE_ADO_STATES: Record<string, string> = { New: "New", Approved: "Appro
 const SAMPLE_ADO_TYPES = ["User Story", "Bug"];
 
 function sampleBoardConfig(board: NativeBoard): BoardConfig {
-  return board.system === "jira"
-    ? {
+  switch (board.system) {
+    case "jira":
+      return {
         tool: "jira",
         type: "scrum",
         projects: ["SHOP"],
         columns: board.columns.map((column) => ({ ...column, statusIds: [`status:${column.name}`] })),
         url: "https://example.atlassian.net/secure/RapidBoard.jspa?rapidView=42&projectKey=SHOP",
-      }
-    : {
+      };
+    case "azure-devops":
+      return {
         tool: "azure-devops",
         project: "Phoenix",
         team: "Phoenix Team",
@@ -49,6 +51,10 @@ function sampleBoardConfig(board: NativeBoard): BoardConfig {
         ],
         url: "https://dev.azure.com/example/Phoenix/_boards/board/t/Phoenix%20Team/Stories",
       };
+    case "github":
+      // The sample data keeps its two tools (PLAN.md M34).
+      throw new Error("The sample data has no GitHub board.");
+  }
 }
 
 const JIRA_STATES: WorkflowState[] = [
@@ -111,14 +117,20 @@ export async function seedSampleData(db: Db): Promise<SeedCounts> {
     await tx.delete(duplicateCandidates).where(inArray(duplicateCandidates.pairId, candidates.map((c) => c.id)));
 
     // Accounts in both tools, so the sample people can be assigned anywhere.
-    await tx.insert(people).values(samplePeople.map((p) => ({ id: p.id, name: p.name, jiraAccountId: `sample-${p.id}`, adoUniqueName: p.id })));
+    await tx.insert(people).values(samplePeople.map((p) => ({ id: p.id, name: p.name })));
+    await tx.insert(personAccounts).values(
+      samplePeople.flatMap((p) => [
+        { personId: p.id, connection: SOURCE_SLOT.jira, source: "jira" as const, account: `sample-${p.id}` },
+        { personId: p.id, connection: SOURCE_SLOT["azure-devops"], source: "azure-devops" as const, account: p.id },
+      ]),
+    );
     await tx
       .delete(workItemTypes)
       .where(or(and(eq(workItemTypes.source, "jira"), eq(workItemTypes.project, "SHOP")), and(eq(workItemTypes.source, "azure-devops"), eq(workItemTypes.project, "Phoenix"))));
-    await tx.insert(workItemTypes).values(sampleTypes.map((type) => ({ ...type })));
+    await tx.insert(workItemTypes).values(sampleTypes.map((type) => ({ ...type, connection: SOURCE_SLOT[type.source] })));
     // Sprints with dates, for the Planning view's bands and the item its sprint plans (PLAN.md M20).
     await upsertSprints(tx, sampleSprints);
-    await tx.insert(workItems).values(sampleItems.map(itemToRow));
+    await tx.insert(workItems).values(sampleItems.map((item) => itemToRow(item, SOURCE_SLOT[item.source.system])));
     await tx.insert(workItemVersions).values(
       sampleItems.map((item) => ({
         itemId: item.id,
@@ -133,6 +145,7 @@ export async function seedSampleData(db: Db): Promise<SeedCounts> {
       sampleConfig.boards.map((board) => ({
         id: board.id,
         source: board.system,
+        connection: SOURCE_SLOT[board.system],
         name: board.name,
         config: sampleBoardConfig(board),
       })),

@@ -22,13 +22,6 @@ function commitOf(): string {
 const ABOUT = { version: VERSION, commit: commitOf(), builtAt: new Date().toISOString() };
 
 /**
- * Where /api and /agent go. `pnpm dev` (scripts/dev.mjs): to the desktop app's backend, which
- * answers only what carries its run's key, so the proxy adds it as the app's window carries it, in
- * the cookie key.ts names. Playwright (playwright.config.ts): to an api and an agent of its own,
- * the agent with its token, which it wants on every request (apps/agent/src/auth.ts, the header
- * AGENT_TOKEN_HEADER in @planner/core).
- */
-/**
  * A stream the backend's end broke is ended for the page too. Left alone the proxy keeps the
  * page's half open, so /api/events and a terminal's stream stay silent after the backend
  * restarts under watch, where the app's own window, which has no proxy, hears the break and
@@ -42,6 +35,13 @@ const endWithTheBackend: NonNullable<ProxyOptions["configure"]> = (proxy) => {
   });
 };
 
+/**
+ * Where /api and /agent go. `pnpm dev` (scripts/dev.mjs): to the desktop app's backend, which
+ * answers only what carries its run's key, so the proxy adds it as the app's window carries it, in
+ * the cookie key.ts names. Playwright (playwright.config.ts): to an api and an agent of its own,
+ * the agent with its token, which it wants on every request (apps/agent/src/auth.ts, the header
+ * AGENT_TOKEN_HEADER in @planner/core).
+ */
 function proxyTargets() {
   const backend = process.env.SLUIS_BACKEND;
   if (backend) {

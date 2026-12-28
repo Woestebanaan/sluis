@@ -6,12 +6,16 @@
  * parent at all and aren't epics go into a group per tool and kind ("Bugs without a
  * parent"), so they don't crowd the top level.
  *
- * Which parents an item may move under follows each tool's backlog levels. Everything
+ * Which parents an item may move under is each tool's own (PARENT_RULES): Jira's and Azure
+ * DevOps' backlog levels, and GitHub's any issue under any other, within its limits. Everything
  * comes in as arguments, so this stays pure.
  */
-import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS } from "./board";
+import { compareItems, displayId, KIND_LABELS, SOURCE_LABELS, SOURCE_ORDER } from "./board";
 import { isTempId } from "./drafts/apply";
-import { kindSchema, type Kind, type Source, type WorkItem } from "./schemas";
+import { acrossConnections } from "./ids";
+import { kindSchema, sourceSchema, type Kind, type Source, type WorkItem } from "./schemas";
+import { byTool, type ParentRule } from "./tools";
+import { listWords, withArticle } from "./words";
 
 /** A group of items without a parent, such as Jira's bugs without an epic. */
 export interface TreeGroup {
@@ -58,8 +62,6 @@ function plural(type: string): string {
   return /[^aeiou]y$/i.test(type) ? `${type.slice(0, -1)}ies` : `${type}s`;
 }
 
-const SYSTEM_ORDER: Record<Source, number> = { jira: 0, "azure-devops": 1 };
-
 /** The group of one tool's items of one kind without a parent, named after their type when they share one. */
 export function treeGroup(system: Source, kind: Kind, memberTypes: Iterable<string>): TreeGroup {
   const types = new Set(memberTypes);
@@ -67,16 +69,20 @@ export function treeGroup(system: Source, kind: Kind, memberTypes: Iterable<stri
   return { id: groupIdFor(system, kind), system, kind, type, title: `${types.size === 1 ? plural(type) : PLURAL_KINDS[kind]} without a parent` };
 }
 
+/** The kinds by backlog level, the highest first. */
+const KINDS_BY_LEVEL = ["epic", "feature", "story", "bug", "task"] as const satisfies readonly Kind[];
+
 /** Every group there can be, in the graph's order: Jira's first, then by backlog level. */
-export const TREE_GROUP_IDS: readonly string[] = (["jira", "azure-devops"] as const).flatMap((system) =>
-  (["epic", "feature", "story", "bug", "task"] as const).map((kind) => groupIdFor(system, kind)),
+export const TREE_GROUP_IDS: readonly string[] = [...sourceSchema.options].sort((a, b) => SOURCE_ORDER[a] - SOURCE_ORDER[b]).flatMap((system) =>
+  KINDS_BY_LEVEL.map((kind) => groupIdFor(system, kind)),
 );
 
 /** "group:jira:bug" to its tool and kind. Undefined for anything else. */
 export function parseGroupId(id: string): { system: Source; kind: Kind } | undefined {
-  const [prefix, system, kind] = id.split(":");
-  if (prefix !== "group" || (system !== "jira" && system !== "azure-devops")) return undefined;
-  return kind && kind in PLURAL_KINDS ? { system, kind: kind as Kind } : undefined;
+  const [prefix, tool, kind] = id.split(":");
+  const system = sourceSchema.safeParse(tool);
+  if (prefix !== "group" || !system.success) return undefined;
+  return kind && kind in PLURAL_KINDS ? { system: system.data, kind: kind as Kind } : undefined;
 }
 
 export function buildTree(items: readonly WorkItem[]): WorkTree {
@@ -131,7 +137,7 @@ export function buildTree(items: readonly WorkItem[]): WorkTree {
     ...tops.map((id) => ({ id, system: byId.get(id)!.source.system, group: 0 })),
     ...[...groups.values()].map((group) => ({ id: group.id, system: group.system, group: 1 })),
   ]
-    .sort((a, b) => SYSTEM_ORDER[a.system] - SYSTEM_ORDER[b.system] || a.group - b.group)
+    .sort((a, b) => SOURCE_ORDER[a.system] - SOURCE_ORDER[b.system] || a.group - b.group)
     .map((root) => root.id);
 
   const depth = new Map<string, number>();
@@ -144,47 +150,6 @@ export function buildTree(items: readonly WorkItem[]): WorkTree {
   }
 
   return { items: byId, groups, parent, children, roots, depth };
-}
-
-// ---------------------------------------------------------------------------
-// What's on the canvas
-// ---------------------------------------------------------------------------
-
-export interface TreeVisibility {
-  /** Items and groups whose children show. */
-  expanded: ReadonlySet<string>;
-  /** Leave out done items, and everything under them. */
-  hideDone?: boolean;
-}
-
-function isHidden(tree: WorkTree, id: string, hideDone?: boolean): boolean {
-  return hideDone === true && tree.items.get(id)?.status === "done";
-}
-
-/** The children that show when `id` is expanded. */
-function visibleChildren(tree: WorkTree, id: string, hideDone?: boolean): string[] {
-  return (tree.children.get(id) ?? []).filter((child) => !isHidden(tree, child, hideDone));
-}
-
-/** Depth-first list of what's on the canvas. */
-export function visibleIds(tree: WorkTree, { expanded, hideDone }: TreeVisibility): string[] {
-  const visible: string[] = [];
-  const walk = (id: string) => {
-    if (isHidden(tree, id, hideDone)) return;
-    // A group with nothing left to show disappears too.
-    if (isGroupId(id) && visibleChildren(tree, id, hideDone).length === 0) return;
-    visible.push(id);
-    if (expanded.has(id)) for (const child of tree.children.get(id) ?? []) walk(child);
-  };
-  tree.roots.forEach(walk);
-  return visible;
-}
-
-/** Expanded so that `depth` levels show: 1 is the top level only, 2 adds their children, and so on. */
-export function expandToDepth(tree: WorkTree, depth: number): Set<string> {
-  const expanded = new Set<string>();
-  for (const [id, d] of tree.depth) if (d < depth - 1 && tree.children.has(id)) expanded.add(id);
-  return expanded;
 }
 
 /** Parent, grandparent, and so on up to the top. Includes the group for items without a parent. */
@@ -205,72 +170,131 @@ export function ancestorsOf(tree: WorkTree, id: string): string[] {
 export interface HierarchyOptions {
   /**
    * Whether a project has a Feature level between Epic and Story. Azure DevOps' Agile,
-   * Scrum and CMMI processes do and its Basic process doesn't; Jira usually doesn't.
+   * Scrum and CMMI processes do and its Basic process doesn't; Jira usually doesn't. Asked
+   * with the item's connection where that's known: two connections of a tool can each have a
+   * project of one key, one with Features and one without (PLAN.md M40).
    */
-  hasFeatures?: (system: Source, project: string) => boolean;
+  hasFeatures?: (of: ProjectPlace) => boolean;
 }
 
-const defaultHasFeatures = (system: Source) => system === "azure-devops";
+/** A project and where it is: its tool, its key, and its connection where that's known. */
+export interface ProjectPlace {
+  system: Source;
+  project: string;
+  connection?: string | undefined;
+}
 
-/**
- * The kinds an item may sit under, one backlog level up. Bugs in Azure DevOps can also
- * go under a story ("bugs as tasks"); tasks go under a story or a bug. Epics stay at the top.
- */
-export function allowedParentKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
-  const hasFeatures = (options.hasFeatures ?? defaultHasFeatures)(item.source.system, item.source.project);
-  const requirementParent: Kind = hasFeatures ? "feature" : "epic";
-  switch (item.kind) {
-    case "epic":
-      return [];
-    case "feature":
-      return ["epic"];
-    case "story":
-      return [requirementParent];
-    case "bug":
-      return item.source.system === "azure-devops" ? [requirementParent, "story"] : [requirementParent];
-    case "task":
-      return ["story", "bug"];
+const placeOf = (source: WorkItem["source"]): ProjectPlace => ({ system: source.system, project: source.project, connection: source.connection });
+/** Whether an item's project has a Feature level: what the options say, else what its tool's projects usually have. */
+const featuresIn = (source: WorkItem["source"], options: HierarchyOptions): boolean => (options.hasFeatures ? options.hasFeatures(placeOf(source)) : toolHasFeatures(source.system));
+
+/** What each tool holds a parent to: its description's (tools/tool.ts, ParentRule). */
+export const PARENT_RULES: Record<Source, ParentRule> = byTool((tool) => tool.parents);
+
+/** Whether a tool's projects usually have a Feature level, for a project whose types aren't known yet. */
+export function toolHasFeatures(system: Source): boolean {
+  const rule = PARENT_RULES[system];
+  switch (rule.kinds) {
+    case "levels":
+      return rule.features;
+    case "any":
+      return true;
   }
 }
 
-/** The kinds that may sit under an item, one backlog level down: the other side of allowedParentKinds. */
-export function allowedChildKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
-  // A project without a Feature level has no Features to put under an Epic.
-  const hasFeatures = (options.hasFeatures ?? defaultHasFeatures)(item.source.system, item.source.project);
-  return kindSchema.options.filter((kind) => (kind !== "feature" || hasFeatures) && allowedParentKinds({ kind, source: item.source }, options).includes(item.kind));
+/**
+ * The kinds an item may sit under. By levels, that's one backlog level up: bugs in Azure DevOps
+ * can also go under a story ("bugs as tasks"); tasks go under a story or a bug; epics stay at the
+ * top. Where any item goes under any other, it's every kind.
+ */
+export function allowedParentKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
+  const rule = PARENT_RULES[item.source.system];
+  switch (rule.kinds) {
+    case "any":
+      return [...KINDS_BY_LEVEL];
+    case "levels": {
+      const hasFeatures = featuresIn(item.source, options);
+      const requirementParent: Kind = hasFeatures ? "feature" : "epic";
+      switch (item.kind) {
+        case "epic":
+          return [];
+        case "feature":
+          return ["epic"];
+        case "story":
+          return [requirementParent];
+        case "bug":
+          return rule.bugUnderStory ? [requirementParent, "story"] : [requirementParent];
+        case "task":
+          return ["story", "bug"];
+      }
+    }
+  }
 }
 
-/** "a Feature", "an Epic". */
-function withArticle(word: string): string {
-  return `${/^[aeio]/i.test(word) ? "an" : "a"} ${word}`;
+/** The kinds that may sit under an item: the other side of allowedParentKinds. */
+export function allowedChildKinds(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): Kind[] {
+  const rule = PARENT_RULES[item.source.system];
+  switch (rule.kinds) {
+    case "any":
+      return [...KINDS_BY_LEVEL];
+    case "levels": {
+      // A project without a Feature level has no Features to put under an Epic.
+      const hasFeatures = featuresIn(item.source, options);
+      return kindSchema.options.filter((kind) => (kind !== "feature" || hasFeatures) && allowedParentKinds({ kind, source: item.source }, options).includes(item.kind));
+    }
+  }
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-function listKinds(kinds: Kind[]): string {
-  const words = kinds.map((kind, i) => (i === 0 ? withArticle(KIND_LABELS[kind]) : KIND_LABELS[kind]));
-  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
-}
+const listKinds = (kinds: Kind[]): string =>
+  listWords(
+    kinds.map((kind, i) => (i === 0 ? withArticle(KIND_LABELS[kind]) : KIND_LABELS[kind])),
+    "or",
+  );
 
-/** "A User Story can only go under a Feature", "An Epic stays at the top level". */
+/** "A User Story can only go under a Feature", "An Epic stays at the top level", "An Issue can go under any other item". */
 export function describeAllowedParents(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): string {
-  const allowed = allowedParentKinds(item, options);
   const subject = capitalize(withArticle(item.source.type));
-  return allowed.length === 0 ? `${subject} stays at the top level` : `${subject} can only go under ${listKinds(allowed)}`;
+  switch (PARENT_RULES[item.source.system].kinds) {
+    case "any":
+      return `${subject} can go under any other item`;
+    case "levels": {
+      const allowed = allowedParentKinds(item, options);
+      return allowed.length === 0 ? `${subject} stays at the top level` : `${subject} can only go under ${listKinds(allowed)}`;
+    }
+  }
 }
 
-/** Whether an item can have a parent at all. Epics can't. */
+/** Whether an item can have a parent at all. By levels, epics can't. */
 export function canHaveParent(item: Pick<WorkItem, "kind" | "source">, options: HierarchyOptions = {}): boolean {
   return allowedParentKinds(item, options).length > 0;
 }
 
 export type MoveCheck = { ok: true; parentId: string | null } | { ok: false; reason: string };
 
+/** How many levels of items sit under one: 0 for an item without children. */
+function levelsBelow(tree: WorkTree, id: string): number {
+  let deepest = 0;
+  const seen = new Set<string>();
+  const stack: [string, number][] = [[id, 0]];
+  while (stack.length > 0) {
+    const [next, level] = stack.pop()!;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    deepest = Math.max(deepest, level);
+    for (const child of tree.children.get(next) ?? []) stack.push([child, level + 1]);
+  }
+  return deepest;
+}
+
 /**
  * Can `id` go under `target`? Null, or the item's own "without a parent" group, removes
- * its parent. A parent has to be in the same tool and project, one backlog level up,
- * and not the item itself or one of its descendants. A draft item can't be one until its
- * draft is applied (draftItemProblem).
+ * its parent. A parent has to be in the same tool, not the item itself or one of its
+ * descendants, and what the tool's own rule takes (PARENT_RULES): its kinds, its project and
+ * its limits. The limits count what the tree holds, which may be less than the tool has: a move
+ * the tool refuses for more is said when the draft is applied. A draft item can't be a parent
+ * until its draft is applied (draftItemProblem).
  */
 export function checkMove(tree: WorkTree, id: string, target: string | null, options: HierarchyOptions = {}): MoveCheck {
   const item = tree.items.get(id);
@@ -299,14 +323,28 @@ export function checkMove(tree: WorkTree, id: string, target: string | null, opt
   if (parent.source.system !== item.source.system) {
     return { ok: false, reason: `A parent has to be in the same tool. ${name} is in ${SOURCE_LABELS[item.source.system]}, ${displayId(parent)} in ${SOURCE_LABELS[parent.source.system]}.` };
   }
-  if (parent.source.project !== item.source.project) {
+  const rule = PARENT_RULES[item.source.system];
+  const tool = SOURCE_LABELS[item.source.system];
+  if (acrossConnections(item.id, parent.id)) {
+    return { ok: false, reason: `A parent has to be in the item's own connection of ${tool}. ${name} and ${displayId(parent)} are in two.` };
+  }
+  if (rule.sameProject && parent.source.project !== item.source.project) {
     return { ok: false, reason: `${name} can only go under an item in its own project, ${item.source.project}.` };
   }
-  if (parentId === id || ancestorsOf(tree, parentId).includes(id)) {
+  const above = ancestorsOf(tree, parentId);
+  if (parentId === id || above.includes(id)) {
     return { ok: false, reason: `${name} can't go under itself or one of its own children.` };
   }
   if (!allowedParentKinds(item, options).includes(parent.kind)) {
     return { ok: false, reason: `${describeAllowedParents(item, options)}, not ${withArticle(parent.source.type)}.` };
+  }
+  if (rule.maxChildren !== undefined && (tree.children.get(parentId)?.length ?? 0) >= rule.maxChildren) {
+    return { ok: false, reason: `${displayId(parent)} has ${rule.maxChildren} items under it, the most ${tool} takes under one. Take one out first, or pick another parent.` };
+  }
+  // The parent's own level under the top, then the item's, then the deepest item under it.
+  const deepest = above.filter((ancestor) => !isGroupId(ancestor)).length + 1 + levelsBelow(tree, id);
+  if (rule.maxLevelsBelow !== undefined && deepest > rule.maxLevelsBelow) {
+    return { ok: false, reason: `That would put an item ${deepest} levels under the top one, and ${tool} takes ${rule.maxLevelsBelow}. Pick a parent higher up.` };
   }
   return { ok: true, parentId };
 }

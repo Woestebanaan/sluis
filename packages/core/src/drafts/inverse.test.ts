@@ -4,7 +4,7 @@ import { draftOpSchema, type DraftOp, type Relation, type WorkItem } from "../sc
 import { inverseOf, isRevertReason, onlyOwnChangesBetween, revertReason, type AppliedChange, type AppliedState } from "./inverse";
 
 const before: WorkItem = {
-  ...sampleItems.find((item) => item.id === "jira:SHOP-14")!,
+  ...sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!,
   description: "Old words",
   labels: ["old"],
   sprint: { id: "s1", name: "Sprint 1" },
@@ -13,10 +13,10 @@ const before: WorkItem = {
 const after: WorkItem = { ...before, source: { ...before.source, revision: "rev-after" } };
 
 function change(op: DraftOp, states: { before?: AppliedState; after?: AppliedState } = {}, system: AppliedChange["system"] = "jira"): AppliedChange {
-  return { id: "c1", draftId: "d1", system, itemId: "jira:SHOP-14", op, before: states.before ?? {}, after: states.after ?? {} };
+  return { id: "c1", draftId: "d1", system, itemId: "jira:jira/SHOP-14", op, before: states.before ?? {}, after: states.after ?? {} };
 }
 
-const relation: Relation = { from: "jira:SHOP-14", to: "jira:SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks" } };
+const relation: Relation = { from: "jira:jira/SHOP-14", to: "jira:jira/SHOP-23", type: "blocks", source: { system: "jira", rawType: "Blocks" } };
 
 describe("inverseOf", () => {
   it("restores only the fields the change touched", () => {
@@ -68,14 +68,14 @@ describe("inverseOf", () => {
           sprintId: "s1",
           labels: ["old"],
           points: 3,
-          parentId: "jira:SHOP-1",
+          parentId: "jira:jira/SHOP-1",
         },
       },
     });
   });
 
   it("clears fields that were empty before", () => {
-    const bare: WorkItem = { ...sampleItems.find((item) => item.id === "jira:SHOP-1")! };
+    const bare: WorkItem = { ...sampleItems.find((item) => item.id === "jira:jira/SHOP-1")! };
     const result = inverseOf(
       change(
         { kind: "update", itemId: bare.id, fields: { assigneeId: "x", sprintId: "s", points: 1, parentId: "y", description: "z" } },
@@ -86,7 +86,7 @@ describe("inverseOf", () => {
   });
 
   it("says why when a priority can't be cleared", () => {
-    const bare = sampleItems.find((item) => item.id === "jira:SHOP-1")!;
+    const bare = sampleItems.find((item) => item.id === "jira:jira/SHOP-1")!;
     const result = inverseOf(change({ kind: "update", itemId: bare.id, fields: { priority: 1 } }, { before: { item: bare } }));
     expect(result.revertible).toBe(false);
     expect(result.reason).toContain("no priority before");
@@ -98,11 +98,11 @@ describe("inverseOf", () => {
   });
 
   it("moves a card back", () => {
-    const op: DraftOp = { kind: "move", itemId: before.id, boardId: "jira:42", column: "Done" };
-    const result = inverseOf(change(op, { before: { placement: { boardId: "jira:42", column: "To Do" } } }));
+    const op: DraftOp = { kind: "move", itemId: before.id, boardId: "jira:jira/42", column: "Done" };
+    const result = inverseOf(change(op, { before: { placement: { boardId: "jira:jira/42", column: "To Do" } } }));
     expect(result).toMatchObject({
       revertible: true,
-      op: { kind: "move", itemId: before.id, boardId: "jira:42", column: "To Do" },
+      op: { kind: "move", itemId: before.id, boardId: "jira:jira/42", column: "To Do" },
       reason: "Moves the card back to To Do.",
     });
     expect(inverseOf(change(op)).revertible).toBe(false);
@@ -119,10 +119,18 @@ describe("inverseOf", () => {
     const op: DraftOp = { kind: "create", tempId: "t", target: { system: "jira", project: "SHOP", type: "Story" }, fields: { title: "x" } };
     expect(inverseOf(change(op))).toMatchObject({
       revertible: true,
-      op: { kind: "delete", itemId: "jira:SHOP-14" },
+      op: { kind: "delete", itemId: "jira:jira/SHOP-14" },
       reason: expect.stringContaining("permanent"),
     });
     expect(inverseOf(change(op, {}, "azure-devops")).reason).toContain("Recycle Bin");
+  });
+
+  it("can't undo a create in GitHub, where sluis deletes nothing (PLAN.md M34, choice 5)", () => {
+    const op: DraftOp = { kind: "create", tempId: "t", target: { system: "github", project: "acme/1", type: "Bug" }, fields: { title: "x" } };
+    expect(inverseOf(change(op, {}, "github"))).toEqual({
+      revertible: false,
+      reason: "Reverting this would delete the item, and sluis deletes nothing in GitHub. Close it, or delete it in GitHub itself.",
+    });
   });
 
   it("can't undo a delete, and says what's possible in each tool", () => {
@@ -197,6 +205,6 @@ describe("onlyOwnChangesBetween", () => {
   it("finds someone else's change in between, or another item's", () => {
     expect(onlyOwnChangesBetween([step("1", "2")], before.id, "1", "3")).toBe(false);
     expect(onlyOwnChangesBetween([step("1", "2"), step("4", "5")], before.id, "1", "5")).toBe(false);
-    expect(onlyOwnChangesBetween([step("1", "2")], "jira:SHOP-9", "1", "2")).toBe(false);
+    expect(onlyOwnChangesBetween([step("1", "2")], "jira:jira/SHOP-9", "1", "2")).toBe(false);
   });
 });

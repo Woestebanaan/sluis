@@ -4,12 +4,8 @@ import { finishJobRun, noteJobRun, startJobRun, type Db } from "@planner/db";
 import { createTestDb, testSettings } from "@planner/db/test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
 import { SyncUnavailableError, type JobControl } from "./jobs";
-
-const env: ApiEnv = { timeZone: "Europe/Amsterdam" };
+import { testAppDeps } from "./test-support";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -33,6 +29,7 @@ afterEach(async () => {
 
 const down = () => new SyncUnavailableError("The worker hasn't set up the job queue yet. Start the worker, then try again.");
 const NEXT = new Date("2030-01-01T02:17:00.000Z");
+const RETRY = new Date("2030-01-01T00:05:00.000Z");
 const jobs: JobControl = {
   runJob: async (key) => {
     if (queueDown) throw down();
@@ -52,22 +49,12 @@ const jobs: JobControl = {
   },
   queued: async (queues) => {
     if (queueDown) throw down();
-    return new Map(queues.map((queue) => [queue, queue === JOB_QUEUES.full ? 1 : 0]));
+    return new Map(queues.map((queue) => [queue, queue === JOB_QUEUES.reconcile ? { queued: 0, retryAt: RETRY } : { queued: queue === JOB_QUEUES.full ? 1 : 0 }]));
   },
   nextRuns: () => new Map([[JOB_QUEUES.full, NEXT]]),
 };
 
-function app(options: { withJobs?: boolean } = {}) {
-  return createPublicApp({
-    db,
-    env,
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued", stop: async () => {} },
-    ...(options.withJobs === false ? {} : { jobs }),
-    applier: createApplier({ db, writers: {}, log: () => {} }),
-    values: () => settings.values(),
-  });
-}
+const app = () => createPublicApp({ ...testAppDeps(db), env: { timeZone: "Europe/Amsterdam" }, jobs, values: () => settings.values() });
 
 const send = (target: ReturnType<typeof app>, method: string, path: string, body?: unknown) =>
   target.request(path, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -84,6 +71,8 @@ describe("GET /api/jobs", () => {
     const job = (key: string) => overview.jobs.find((entry) => entry.key === key);
     expect(job("poll")).toEqual({ key: "poll", queued: 0, last: { startedAt: "2030-01-01T00:00:00.000Z", finishedAt: "2030-01-01T00:00:02.000Z", outcome: "succeeded", summary: "Read 3, changed 1." } });
     expect(job("full")).toEqual({ key: "full", queued: 1, next: NEXT.toISOString() });
+    // One that failed waits for its next try, which isn't a run that waits.
+    expect(job("reconcile")).toEqual({ key: "reconcile", queued: 0, retryAt: RETRY.toISOString() });
     expect(job("placements")).toEqual({ key: "placements", queued: 0, running: { since: "2030-01-01T00:00:03.000Z" } });
   });
 
@@ -99,7 +88,6 @@ describe("GET /api/jobs", () => {
     const overview = jobsOverviewSchema.parse(await (await send(app(), "GET", "/api/jobs")).json());
     expect(overview.connected).toBe(false);
     expect(overview.jobs.every((job) => job.queued === 0)).toBe(true);
-    expect(jobsOverviewSchema.parse(await (await send(app({ withJobs: false }), "GET", "/api/jobs")).json()).connected).toBe(false);
   });
 });
 
@@ -113,11 +101,15 @@ describe("POST /api/jobs/:key/run", () => {
     expect(started).toEqual(["full"]);
   });
 
-  it("refuses a job that isn't started from here, and the embeddings while duplicate detection is off", async () => {
+  it("refuses a job that isn't started from here, and the embeddings while AI or duplicate detection is off", async () => {
     expect((await send(app(), "POST", "/api/jobs/scanItem/run")).status).toBe(404);
     expect((await send(app(), "POST", "/api/jobs/notify/run")).status).toBe(404);
     expect((await send(app(), "POST", "/api/jobs/nonsense/run")).status).toBe(404);
-    settings.set({ "ai.duplicates.enabled": false });
+    // While AI is off the embeddings are a model's, which isn't asked (CLAUDE.md, hard rule 10).
+    const aiOff = await send(app(), "POST", "/api/jobs/embeddings/run");
+    expect(aiOff.status).toBe(409);
+    expect(((await aiOff.json()) as { error: string }).error).toMatch(/^AI is off/);
+    settings.set({ "ai.chat.address": "http://localhost:8080/v1", "ai.chat.model": "qwen", "ai.duplicates.enabled": false });
     const off = await send(app(), "POST", "/api/jobs/embeddings/run");
     expect(off.status).toBe(409);
     expect(((await off.json()) as { error: string }).error).toContain("Turn it on in Settings, under AI");
@@ -142,7 +134,6 @@ describe("POST /api/jobs/:key/run", () => {
     const response = await send(app(), "POST", "/api/jobs/poll/run");
     expect(response.status).toBe(503);
     expect(((await response.json()) as { error: string }).error).toContain("Start the worker");
-    expect((await send(app({ withJobs: false }), "POST", "/api/jobs/poll/run")).status).toBe(503);
   });
 });
 
@@ -162,7 +153,6 @@ describe("POST /api/jobs/:key/stop", () => {
     expect((await send(app(), "POST", "/api/jobs/nonsense/stop")).status).toBe(404);
     queueDown = true;
     expect((await send(app(), "POST", "/api/jobs/scanAll/stop")).status).toBe(503);
-    expect((await send(app({ withJobs: false }), "POST", "/api/jobs/scanAll/stop")).status).toBe(503);
   });
 });
 

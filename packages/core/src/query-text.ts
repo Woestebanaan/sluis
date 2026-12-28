@@ -18,9 +18,10 @@
  */
 import { KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "./board";
 import { isDay } from "./dates";
+import { idsNow, typedItemIds, type IdConnection } from "./ids";
 import { itemRef } from "./notifications";
 import { UNASSIGNED } from "./query";
-import { DAY_COMPARISONS, itemStatusSchema, kindSchema, querySchema, sourceSchema, type Condition, type DayComparison, type Query, type Where } from "./schemas";
+import { DAY_COMPARISONS, itemStatusSchema, kindSchema, OFFERED_SOURCES, querySchema, systemOfItemId, type Condition, type DayComparison, type Query, type Source, type Where } from "./schemas";
 
 /** The names a query's ids go by on screen, so the text can say "Sanne" and "Sprint 12". All optional: without them, ids stay ids. */
 export interface QueryNames {
@@ -30,21 +31,59 @@ export interface QueryNames {
   sprints?: readonly { id: string; name: string }[];
   /** The people that are me, for `assignee = me`. */
   me?: readonly string[];
+  /** The tools in use (tools-in-use.ts): the ones a wrong name is answered with. Any tool sluis knows is read all the same, so a line written before one went still reads. */
+  tools?: readonly Source[];
+  /**
+   * The connections in use: an id typed as its tool writes it, "SHOP-14", is the item of its
+   * tool's connection (ids.ts). `connection = work` is checked against them, by name or by what
+   * the connection is called, and written as its name.
+   */
+  connections?: readonly (IdConnection & { title?: string | undefined })[];
 }
 
-/** Text that isn't a query. `at` is where, counted from 0, for a mark under the line. */
+/**
+ * Text that isn't a query. `at` is where, counted from 0, for a mark under the line. `about`:
+ * what of an agent's query it is, its `where` or its `connections` (queryProblem).
+ */
 export class QueryTextError extends Error {
   constructor(
     message: string,
     readonly at: number,
+    readonly about: "where" | "connections" = "where",
   ) {
     super(message);
     this.name = "QueryTextError";
   }
 }
 
+/** What goes back to a model whose query couldn't be read: which part, what's wrong, and what to do. */
+export const queryProblem = (error: QueryTextError): string => `That ${error.about} isn't right: ${error.message}`;
+
+/**
+ * The connections a value names: by its name first, else by what it's called, which can be its
+ * tool's name and so more than one. Without connections to check against it's taken as written.
+ */
+function connectionsNamed(text: string, at: number, names: QueryNames, about: "where" | "connections"): string[] {
+  if (!names.connections) return [text];
+  const wanted = text.trim().toLowerCase();
+  const named = names.connections.filter((one) => one.name.toLowerCase() === wanted);
+  const found = named.length > 0 ? named : names.connections.filter((one) => one.title?.toLowerCase() === wanted);
+  if (found.length > 0) return found.map((one) => one.name);
+  const known = names.connections.map((one) => one.name);
+  throw new QueryTextError(known.length > 0 ? `There's no connection "${text}". The connections are: ${known.slice(0, 20).join(", ")}${known.length > 20 ? ", …" : ""}.` : `There's no connection "${text}": nothing is read from a tool yet.`, at, about);
+}
+
+/**
+ * An agent's `connections` as the names they are: a model writes "Jira" or "WORK" as readily as
+ * the name, and one that isn't a connection would find nothing without saying why. Throws a
+ * QueryTextError that names the ones there are.
+ */
+export function connectionsSaid(values: readonly string[], names: QueryNames): string[] {
+  return [...new Set(values.flatMap((value) => connectionsNamed(value, 0, names, "connections")))];
+}
+
 /** The fields a query can ask about, as the filter bar names them. */
-export const QUERY_TEXT_FIELDS = ["tool", "project", "kind", "status", "assignee", "sprint", "tag", "text", "updated", "start", "end", "id", "parent", "drafted", "planned", "blocked", "blocking", "duplicates"] as const;
+export const QUERY_TEXT_FIELDS = ["tool", "connection", "project", "kind", "status", "assignee", "sprint", "tag", "text", "updated", "start", "end", "id", "parent", "drafted", "planned", "blocked", "blocking", "duplicates"] as const;
 type Field = (typeof QUERY_TEXT_FIELDS)[number];
 
 /** The fields that are yes or no. */
@@ -54,6 +93,7 @@ const isYesNo = (field: Field): field is "drafted" | "planned" | "blocked" | "bl
 /** Other names people write for the same fields, from JQL and from habit. */
 const FIELD_ALIASES: Record<string, Field> = {
   source: "tool",
+  connections: "connection",
   label: "tag",
   labels: "tag",
   tags: "tag",
@@ -135,11 +175,11 @@ function tokens(text: string): Token[] {
 /** Letters and digits only, lowercased: "In progress", "in_progress" and "in-progress" are one value. */
 const plain = (value: string) => value.toLowerCase().replace(/[\s_-]+/g, "");
 
-function oneOf<T extends string>(what: string, options: readonly T[], labels: Record<T, string>, extra: Record<string, T>, token: Token): T {
+function oneOf<T extends string>(what: string, options: readonly T[], labels: Record<T, string>, extra: Record<string, T>, token: Token, offered: readonly T[] = options): T {
   const wanted = plain(token.text);
   const found = options.find((option) => plain(option) === wanted || plain(labels[option]) === wanted) ?? extra[wanted];
   if (found) return found;
-  throw new QueryTextError(`"${token.text}" isn't ${what}. It's one of: ${options.map((option) => writeValue(labels[option].toLowerCase())).join(", ")}.`, token.at);
+  throw new QueryTextError(`"${token.text}" isn't ${what}. It's one of: ${offered.map((option) => writeValue(labels[option].toLowerCase())).join(", ")}.`, token.at);
 }
 
 /** The ids a name stands for: everyone (or every sprint) called exactly that, or the one name it's part of. */
@@ -147,7 +187,7 @@ function idsNamed(what: "person" | "sprint", known: readonly { id: string; name:
   const wanted = token.text.trim().toLowerCase();
   if (known.some((entry) => entry.id === token.text)) return [token.text];
   // An id the names don't hold (a sprint that's over, a person who left) is still an id: people's are emails, sprints' name their tool.
-  if (what === "person" ? /^\S+@\S+$/.test(token.text) : /^(jira|ado):./.test(token.text)) return [token.text];
+  if (what === "person" ? /^\S+@\S+$/.test(token.text) : systemOfItemId(token.text) !== undefined) return [token.text];
   const exact = known.filter((entry) => entry.name.toLowerCase() === wanted);
   if (exact.length > 0) return exact.map((entry) => entry.id);
   const partial = known.filter((entry) => entry.name.toLowerCase().includes(wanted));
@@ -159,12 +199,23 @@ function idsNamed(what: "person" | "sprint", known: readonly { id: string; name:
   throw new QueryTextError(what === "person" ? `No one is called "${token.text}". Write a name as the Assignee filter shows it, or "me".` : `There's no sprint called "${token.text}". Write a name as the Sprint filter shows it.`, token.at);
 }
 
-/** "SHOP-14" and "#1207" as the ids items have: "jira:SHOP-14", "ado:1207". An id written in full stays as it is. */
-function itemIdOf(token: Token): string {
+/**
+ * "SHOP-14", "#1207" and "acme/shop#12" as the ids items have: "jira:work/SHOP-14",
+ * "ado:azureDevOps/1207", "gh:acme/shop#12". An id written in full stays as it is, and the short
+ * form from before gets its connection.
+ */
+function itemIdOf(token: Token, names: QueryNames): string {
+  return itemIdsOf(token, names)[0]!;
+}
+
+/**
+ * The same in every connection of its tool (PLAN.md M40): two sites each have a SHOP-14, so a
+ * condition on what I typed finds it on whichever it is. The first connection's first.
+ */
+function itemIdsOf(token: Token, names: QueryNames): [string, ...string[]] {
   const value = token.text.trim();
-  if (/^(jira|ado|new|group):./.test(value)) return value;
-  if (/^#?[0-9]+$/.test(value)) return `ado:${value.replace(/^#/, "")}`;
-  if (/^[A-Za-z][A-Za-z0-9_]*-[0-9]+$/.test(value)) return `jira:${value.toUpperCase()}`;
+  const [first, ...others] = systemOfItemId(value) !== undefined ? idsNow(value, names.connections) : /^(new|group):./.test(value) ? [value] : typedItemIds(value, names.connections);
+  if (first !== undefined) return [first, ...others];
   throw new QueryTextError(`"${token.text}" isn't an item's id. An id looks like SHOP-14 or #1207.`, token.at);
 }
 
@@ -197,11 +248,13 @@ function yesOrNo(field: Field, token: Token): boolean {
 function valuesOf(field: Field, token: Token, names: QueryNames): string[] {
   switch (field) {
     case "tool":
-      return [oneOf("a tool", sourceSchema.options, SOURCE_LABELS, { ado: "azure-devops", azure: "azure-devops", devops: "azure-devops" }, token)];
+      return [oneOf("a tool", OFFERED_SOURCES, SOURCE_LABELS, { ado: "azure-devops", azure: "azure-devops", devops: "azure-devops" }, token, names.tools && names.tools.length > 0 ? names.tools : OFFERED_SOURCES)];
     case "kind":
       return [oneOf("a kind", kindSchema.options, KIND_LABELS, {}, token)];
     case "status":
       return [oneOf("a status", itemStatusSchema.options, STATUS_LABELS, {}, token)];
+    case "connection":
+      return connectionsNamed(token.text, token.at, names, "where");
     case "project": {
       if (!names.projects) return [token.text];
       const found = names.projects.find((key) => key.toLowerCase() === token.text.toLowerCase());
@@ -225,7 +278,7 @@ function valuesOf(field: Field, token: Token, names: QueryNames): string[] {
       return [token.text];
     case "id":
     case "parent":
-      return [itemIdOf(token)];
+      return itemIdsOf(token, names);
     default:
       throw new QueryTextError(`${field} doesn't take a list of values.`, token.at);
   }
@@ -235,7 +288,7 @@ function valuesOf(field: Field, token: Token, names: QueryNames): string[] {
 // Parsing
 // ---------------------------------------------------------------------------
 
-const LIST_FIELDS: readonly Field[] = ["tool", "project", "kind", "status", "assignee", "sprint", "tag", "id", "parent"];
+const LIST_FIELDS: readonly Field[] = ["tool", "connection", "project", "kind", "status", "assignee", "sprint", "tag", "id", "parent"];
 const EMPTY_FIELDS: readonly Field[] = ["assignee", "sprint", "tag", "parent", "start", "end"];
 const isDayField = (field: Field): field is "start" | "end" => field === "start" || field === "end";
 
@@ -280,9 +333,9 @@ class Parser {
       do {
         if (this.take("children")) {
           if (!this.take("of")) throw new QueryTextError(`After "children" comes "of" and an item's id: children of SHOP-14.`, this.token.at);
-          also.childrenOf.push(itemIdOf(this.value("an item's id")));
+          also.childrenOf.push(itemIdOf(this.value("an item's id"), this.names));
         } else {
-          also.ids.push(itemIdOf(this.value("an item's id, or children of an item")));
+          also.ids.push(itemIdOf(this.value("an item's id, or children of an item"), this.names));
         }
       } while (this.at(",") && this.next());
     }
@@ -415,7 +468,7 @@ function usage(field: Field): string {
 // From conditions to the flat fields, and back
 // ---------------------------------------------------------------------------
 
-type Flat = Pick<Query, "sources" | "projects" | "kinds" | "status" | "assigneeIds" | "sprintIds" | "labels" | "labelsMatch" | "unlabeled" | "text" | "updatedSince" | "drafted" | "planned" | "duplicates">;
+type Flat = Pick<Query, "sources" | "connections" | "projects" | "kinds" | "status" | "assigneeIds" | "sprintIds" | "labels" | "labelsMatch" | "unlabeled" | "text" | "updatedSince" | "drafted" | "planned" | "duplicates">;
 
 const isCondition = (where: Where): where is Condition => "field" in where;
 const listOf = (where: Where, field: Field): string[] | undefined => (isCondition(where) && where.field === field && "in" in where ? [...where.in] : undefined);
@@ -464,6 +517,7 @@ function lift(where: Where | undefined): { flat: Flat; rest: Where | undefined }
     const peopleOrNone = orEmpty(part, "assignee", (other) => listOf(other, "assignee"));
     const tagless = flat.labels === undefined && flat.unlabeled === undefined;
     if (list("tool") && !flat.sources) flat.sources = list("tool") as Flat["sources"];
+    else if (list("connection") && !flat.connections) flat.connections = list("connection");
     else if (list("project") && !flat.projects) flat.projects = list("project");
     else if (list("kind") && !flat.kinds) flat.kinds = list("kind") as Flat["kinds"];
     else if (list("status") && !flat.status) flat.status = list("status") as Flat["status"];
@@ -496,6 +550,7 @@ function conditionsOfFlat(query: Query): Where[] {
     if (values && values.length > 0) parts.push({ field, in: [...values] } as Condition);
   };
   among("tool", query.sources);
+  among("connection", query.connections);
   among("project", query.projects);
   among("kind", query.kinds);
   among("status", query.status);
@@ -579,7 +634,8 @@ function writeList(field: Field, values: readonly string[], names: QueryNames): 
       return namesFor(values, names.sprints, undefined);
     case "id":
     case "parent":
-      return values.map((value) => writeValue(itemRef(value)));
+      // One item's id in each connection of its tool is written once, as it was typed.
+      return [...new Set(values.map((value) => writeValue(itemRef(value))))];
     default:
       return values.map(writeValue);
   }

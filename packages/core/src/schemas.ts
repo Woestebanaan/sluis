@@ -7,6 +7,7 @@
  * that doesn't exist is an error to fix, not something to drop silently.
  */
 import { z } from "zod";
+import { byTool } from "./tools";
 
 const timestamp = z.iso.datetime({ offset: true });
 /** A calendar day, "2026-11-19": a planning date has no time and no time zone (dates.ts). */
@@ -17,8 +18,24 @@ export const daySchema = z.iso.date();
 // Work items
 // ---------------------------------------------------------------------------
 
-export const sourceSchema = z.enum(["jira", "azure-devops"]);
+export const sourceSchema = z.enum(["jira", "azure-devops", "github"]);
 export type Source = z.infer<typeof sourceSchema>;
+
+/** How an id starts, by its tool: `jira:`, `ado:`, `gh:`. What follows, and the connection in it, is ids.ts's. */
+export const SOURCE_PREFIX: Record<Source, string> = byTool((tool) => tool.id.prefix);
+
+/** The tool an item's id names, by how it starts; undefined for anything else, such as a draft's new item or an address. */
+export const systemOfItemId = (id: string): Source | undefined => sourceSchema.options.find((source) => id.startsWith(`${SOURCE_PREFIX[source]}:`));
+
+/**
+ * The tools that can be connected, and so the ones the app offers: in the filter's Tool, the
+ * query line's `tool =`, a problem report. A tool with a place in the code and no reader stays
+ * out of this list, and shows nowhere, until it has one (PLAN.md M34).
+ */
+export const OFFERED_SOURCES: readonly Source[] = sourceSchema.options;
+
+/** A tool's slot wherever each tool has one of its own by name: the connections, the mapping's parts, `Meta.writable`. */
+export const SOURCE_SLOT = { jira: "jira", "azure-devops": "azureDevOps", github: "github" } as const satisfies Record<Source, string>;
 
 export const kindSchema = z.enum(["epic", "feature", "story", "task", "bug"]);
 export type Kind = z.infer<typeof kindSchema>;
@@ -49,8 +66,20 @@ const sprintRefSchema = z.object({
 });
 export type SprintRef = z.infer<typeof sprintRefSchema>;
 
+/** A choice a tool's field holds: an option, a person, by the tool's id or the person's and the name shown. */
+const toolFieldChoiceSchema = z.object({ id: z.string(), name: z.string() });
+
+/**
+ * A value of a tool's own field (PLAN.md M35), by the field's kind (tool-fields.ts): text, long
+ * text (Markdown) and a work item's id as a string, a number, yes or no, a day ("2026-11-19") or
+ * a moment (ISO) as a string, one of a list or a person as a choice, several of a list or people
+ * as choices, tags as strings.
+ */
+const toolFieldValueSchema = z.union([z.string(), z.number(), z.boolean(), toolFieldChoiceSchema, z.array(z.union([z.string(), toolFieldChoiceSchema]))]);
+export type ToolFieldValue = z.infer<typeof toolFieldValueSchema>;
+
 export const workItemSchema = z.object({
-  /** Prefixed by tool: "jira:SHOP-14", "ado:1207". */
+  /** Its tool, its connection where the tool's ids are a site's, and the tool's own id: "jira:work/SHOP-14", "ado:azureDevOps/1207", "gh:owner/repo#12" (ids.ts). */
   id: z.string().min(1),
   kind: kindSchema,
   title: z.string(),
@@ -70,10 +99,22 @@ export const workItemSchema = z.object({
   startDate: daySchema.optional(),
   /** The day it should be finished: Azure DevOps' Target Date (or Due Date, Finish Date), Jira's due date. */
   endDate: daySchema.optional(),
+  /**
+   * The values of the tool's own fields, beyond these twelve (PLAN.md M35), by the field's key
+   * (`jira:work/customfield_10050`, `ado:azureDevOps/Custom.Team`): each field of the item's type in the catalog
+   * that has a value. Absent when the project's fields weren't read yet.
+   */
+  fields: z.record(z.string(), toolFieldValueSchema).optional(),
   createdAt: timestamp,
   updatedAt: timestamp,
   source: z.object({
     system: sourceSchema,
+    /**
+     * The connection that holds the item, by its name (PLAN.md M40): what's stored says it, and a
+     * drafted new item where its target does. Absent on what a reader hands over: the store
+     * knows whose read it was.
+     */
+    connection: z.string().optional(),
     project: z.string(),
     /** "SHOP-14" | "1207". */
     externalId: z.string(),
@@ -102,7 +143,7 @@ export const relationSchema = z.strictObject({
   type: relationTypeSchema,
   comment: z.string().optional(),
   source: z.strictObject({
-    system: z.enum(["jira", "azure-devops", "app"]),
+    system: z.enum([...sourceSchema.options, "app"]),
     /** "System.LinkTypes.Dependency-Forward", "Blocks", ... */
     rawType: z.string(),
     /** Jira link id. Azure DevOps links have none. */
@@ -116,7 +157,7 @@ export type Relation = z.infer<typeof relationSchema>;
  * is an `add-comment` change. Newest last.
  */
 export const itemCommentSchema = z.object({
-  /** The item's id and the tool's own id for the comment: ado:1207/45, jira:SHOP-14/10001. */
+  /** The item's id and the tool's own id for the comment: ado:azureDevOps/1207/45, jira:work/SHOP-14/10001. */
   id: z.string().min(1),
   itemId: z.string().min(1),
   /** Who wrote it: a person id as the sync names people, and their name. */
@@ -137,7 +178,7 @@ export const COMMENT_LIMIT = 30_000;
  * here is an `add-attachment` change, or part of a new item's create draft.
  */
 export const itemAttachmentSchema = z.object({
-  /** The item's id and the tool's own id for the file: ado:1207/<guid>, jira:SHOP-14/10000. */
+  /** The item's id and the tool's own id for the file: ado:azureDevOps/1207/<guid>, jira:work/SHOP-14/10000. */
   id: z.string().min(1),
   itemId: z.string().min(1),
   /** The file's name, as it was attached. */
@@ -215,6 +256,13 @@ export type NewItemFields = z.infer<typeof newItemFieldsSchema>;
 
 export const draftTargetSchema = z.strictObject({
   system: sourceSchema,
+  /**
+   * The connection the project is of, by its name (PLAN.md M40): two connections of a tool can
+   * each have a project of one key. Filled in when the draft is stored, where the project is one
+   * connection's; a draft from before says none, and is of the first of its tool's connections
+   * that has the project (ids.ts, projectIn).
+   */
+  connection: z.string().min(1).optional(),
   project: z.string().min(1),
   type: z.string().min(1),
 });
@@ -370,8 +418,8 @@ const conditionSchema = z.union([
   z.strictObject({ field: z.literal("tool"), in: whereValues(sourceSchema) }),
   z.strictObject({ field: z.literal("kind"), in: whereValues(kindSchema) }),
   z.strictObject({ field: z.literal("status"), in: whereValues(itemStatusSchema) }),
-  /** People and sprints by id, tags as written, items by id; `parent` is the item's parent in its tool. */
-  z.strictObject({ field: z.enum(["project", "assignee", "sprint", "tag", "id", "parent"]), in: whereValues(z.string().min(1)) }),
+  /** A connection by its name, people and sprints by id, tags as written, items by id; `parent` is the item's parent in its tool. */
+  z.strictObject({ field: z.enum(["connection", "project", "assignee", "sprint", "tag", "id", "parent"]), in: whereValues(z.string().min(1)) }),
   /** Without one: no assignee, no sprint, no tags, no parent, no first or last day. */
   z.strictObject({ field: z.enum(["assignee", "sprint", "tag", "parent", "start", "end"]), empty: z.literal(true) }),
   /**
@@ -429,18 +477,23 @@ function whereDepth(where: Where): number {
  */
 export const flatQuerySchema = z.strictObject({
   sources: z.array(sourceSchema).optional(),
+  /**
+   * Connections by name (PLAN.md M40): one site, organization or account of a tool. Two of a tool
+   * can each have a project of one key, which `projects` alone takes together.
+   */
+  connections: z.array(z.string()).optional().describe("Connections by name, as the projects' list says them: only the items read through one of these."),
   projects: z.array(z.string()).optional(),
   kinds: z.array(kindSchema).optional(),
   status: z.array(itemStatusSchema).optional(),
   /** People's ids. UNASSIGNED ("unassigned") among them also matches items without an assignee. */
   assigneeIds: z.array(z.string()).optional().describe('People\'s ids. "unassigned" matches items without an assignee.'),
   sprintIds: z.array(z.string()).optional(),
-  /** Tags (Azure DevOps) and labels (Jira), as written: items with any of them, or all of them with labelsMatch "all". */
-  labels: z.array(z.string()).optional().describe('Tags (Azure DevOps) or labels (Jira), exactly as written. Items with any of them, or all of them with labelsMatch "all".'),
+  /** Tags (Azure DevOps) and labels (Jira, GitHub), as written: items with any of them, or all of them with labelsMatch "all". */
+  labels: z.array(z.string()).optional().describe('Tags (Azure DevOps) or labels (Jira, GitHub), exactly as written. Items with any of them, or all of them with labelsMatch "all".'),
   labelsMatch: z.enum(["any", "all"]).optional().describe('"any" (the default) or "all" of labels.'),
   /** Items without tags. With labels, items with those tags or without any. */
   unlabeled: z.boolean().optional().describe("True for only the items without tags (with labels: items with those tags or without any). False is no filter: for items that have a tag, use where: tag is not empty."),
-  /** Full-text over title and description, or an item's own id ("SHOP-14", "#1207"). */
+  /** Full-text over title and description, or an item's own id ("SHOP-14", "#1207", "acme/shop#12"). */
   text: z.string().optional(),
   /** Direct children. */
   parentId: z.string().optional(),

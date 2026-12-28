@@ -15,6 +15,7 @@
  * proposed before and the model's context are given.
  */
 import { z } from "zod";
+import { ALL_TOOLS } from "./board";
 import { splitQuestionNotes, type ChatMessage } from "./chat";
 import { fieldRulesPrompt, KNOWLEDGE, knowledgePrompt } from "./knowledge";
 import { readMcpAnswer } from "./mcp-servers";
@@ -113,7 +114,7 @@ export function conversationSaid(messages: readonly ChatMessage[], maxChars: num
 export function lookBackPrompt(memories: Pick<FieldAgentsResponse, "agentsOn" | "knowledgeOn" | "knowledge" | "fields"> | null, skills: AgentSkills): string {
   const known = memories ? [knowledgePrompt(memories.knowledge, memories.knowledgeOn), fieldRulesPrompt(memories.fields, memories.agentsOn)].filter((part) => part !== "") : [];
   const list = skills.skills.map((skill) => `- ${skill.name}: ${skill.description.replace(/\s+/g, " ").trim()}`);
-  return `You look back at a conversation between a person and an agent of an app for work items in Jira and Azure DevOps, and decide whether anything in it is worth keeping for later conversations. You don't answer the person and you don't go on with their task: the conversation is over.
+  return `You look back at a conversation between a person and an agent of an app for work items in ${ALL_TOOLS}, and decide whether anything in it is worth keeping for later conversations. You don't answer the person and you don't go on with their task: the conversation is over.
 
 What's worth keeping:
 - The person corrected the agent, or said how they want something done: how it should go next time.

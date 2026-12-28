@@ -40,10 +40,10 @@ describe("the calls the agents made to an MCP server", () => {
       answerChars: 431,
       problem: null,
     });
-    await recordMcpCall(db, { server: "searxng", tool: "web_search", by: "field", itemId: "jira:SHOP-14", field: "labels", input: { query: "checkout" }, ms: 60_000, outcome: { problem: "It took longer than 60 seconds." } }, new Date(NOW.getTime() + 1000));
+    await recordMcpCall(db, { server: "searxng", tool: "web_search", by: "field", itemId: "jira:jira/SHOP-14", field: "labels", input: { query: "checkout" }, ms: 60_000, outcome: { problem: "It took longer than 60 seconds." } }, new Date(NOW.getTime() + 1000));
     const calls = await listMcpCalls(db);
     expect(calls.map((call) => [call.server, call.by, call.itemId, call.field, call.answerChars, call.problem])).toEqual([
-      ["searxng", "field", "jira:SHOP-14", "labels", null, "It took longer than 60 seconds."],
+      ["searxng", "field", "jira:jira/SHOP-14", "labels", null, "It took longer than 60 seconds."],
       ["playwright", "chat", null, null, 431, null],
     ]);
   });

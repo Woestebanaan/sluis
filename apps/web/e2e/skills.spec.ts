@@ -7,20 +7,10 @@
  * skill …", "Use the skill …"), the skills folder is a real one of the api's own, and what the
  * app asked to open is only noted.
  */
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { API, expect, test } from "./support";
 
-const API = "http://127.0.0.1:18080";
 const REPORT = "---\nname: bug-report\ndescription: How a report on bugs is made.\n---\n\nCount the open bugs.\n\nThen name the oldest.\n";
-
-test.beforeEach(async ({ page, request }) => {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
-  expect((await request.post(`${API}/__test/reset`)).ok()).toBe(true);
-});
-test.afterAll(async ({ request }) => {
-  await request.post(`${API}/__test/reset`);
-});
 
 const put = async (request: APIRequestContext, file: string, text: string) => expect((await request.post(`${API}/__test/skill-file`, { data: { file, text } })).ok()).toBe(true);
 const textOf = async (request: APIRequestContext, name: string) => ((await (await request.get(`${API}/__test/skill-file?file=${name}/SKILL.md`)).json()) as { text: string | null }).text;

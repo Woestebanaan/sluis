@@ -12,6 +12,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, Loader2, SquareTerminal, X } from "lucide-react";
 import { useState } from "react";
+import { AGENT_LINK } from "@/components/link-style";
 import type { ToolCall } from "@/components/agent-steps";
 import { Problem } from "@/components/item-actions";
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,7 @@ function Asking({ read }: { read: TerminalRead }) {
   return (
     <>
       <p className="text-xs text-muted-foreground">
-        <Link to="/terminals" search={{ terminal: read.terminal.id }} className="font-medium text-foreground underline underline-offset-2 hover:no-underline">
+        <Link to="/terminals" search={{ terminal: read.terminal.id }} className={AGENT_LINK}>
           {read.terminal.name}
         </Link>
         {read.terminal.name === read.terminal.kind ? "" : `, ${read.terminal.kind}`} on {read.terminal.context}, started <span title={dateTime(read.terminal.startedAt)}>{timeOfDay(read.terminal.startedAt)}</span>

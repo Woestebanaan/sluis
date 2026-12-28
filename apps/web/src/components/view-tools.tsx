@@ -4,9 +4,9 @@
  * bar puts its tools there (ViewTools), so they're the view's to draw and the bar's to lay out.
  * Also what those tools share: how many items show (ViewCount), and "Options" over switches that
  * each say what they do (ViewOptions, OptionSwitch). A view's "Go to the selected item" is the
- * last of its tools, with its expand and collapse just before it.
+ * last of its tools (GoToSelected), with its expand and collapse just before it (ToolButton).
  */
-import { SlidersHorizontal } from "lucide-react";
+import { LocateFixed, SlidersHorizontal } from "lucide-react";
 import { createContext, useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,36 @@ export function ViewCount({ children, unseen = false }: { children: ReactNode; u
     <p role="status" className={unseen ? "sr-only" : "min-w-[4.5rem] px-1 text-right text-sm text-muted-foreground tabular-nums"}>
       {children}
     </p>
+  );
+}
+
+/** One of a view's buttons that is an icon: what it's called is what it says under the mouse too. */
+export function ToolButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled: boolean; children: ReactNode }) {
+  return (
+    <Button type="button" size="icon" variant="ghost" className="size-8" onClick={onClick} disabled={disabled} aria-label={label} title={label}>
+      {children}
+    </Button>
+  );
+}
+
+/**
+ * "Go to the selected item", the last of a view's tools. `selected`: the item as the button names it ("SHOP-14"),
+ * null when nothing is selected, which it then says; `also`: what else does the same, after the name.
+ */
+export function GoToSelected({ selected, disabled, onClick, also = "" }: { selected: string | null; disabled: boolean; onClick: () => void; also?: string }) {
+  return (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      className="size-8"
+      onClick={onClick}
+      disabled={selected === null || disabled}
+      aria-label="Go to the selected item"
+      title={selected === null ? "Go to the selected item: select one first" : `Go to ${selected}${also}`}
+    >
+      <LocateFixed />
+    </Button>
   );
 }
 

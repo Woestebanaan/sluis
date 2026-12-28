@@ -54,10 +54,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { itemActivity } from "@/lib/activity";
 import { TagChips } from "@/components/tag-chips";
 import type { HierarchyView } from "@/lib/details";
-import { useMeta } from "@/lib/queries";
+import { useAiOn, useMeta } from "@/lib/queries";
 import { hierarchyOptions } from "@/lib/editing";
 import { useItemDrafts, type ItemDrafts } from "@/lib/item-drafts";
 import { dateTime, safeUrl, shortDate } from "@/lib/format";
+import { labelsLabel, noSprintLabel, sprintLabel, stateLabel } from "@/lib/tools";
+import { useConnectionTitle, useTellsToolsApart } from "@/lib/tools-in-use";
 
 function Field({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   return (
@@ -70,11 +72,16 @@ function Field({ label, className, children }: { label: string; className?: stri
 
 /** `drafted` for a draft item: it has no state until the tool gives it one, and was drafted rather than created. */
 function Fields({ item, drafted = false, className }: { item: WorkItem; drafted?: boolean; className?: string }) {
-  const jira = item.source.system === "jira";
+  const { system } = item.source;
   const tool = SOURCE_LABELS[item.source.system];
+  // Whose the item is goes unsaid while one tool is in use (PLAN.md M40, part 2).
+  const tellsApart = useTellsToolsApart();
+  // And which connection of its tool, while the tool has more than one: two sites each have a SHOP-14.
+  const connection = useConnectionTitle(item);
   return (
     <dl className={cn("grid grid-cols-2 gap-3", className)}>
-      <Field label="Tool">{SOURCE_LABELS[item.source.system]}</Field>
+      {tellsApart && <Field label="Tool">{tool}</Field>}
+      {connection && <Field label="Connection">{connection}</Field>}
       <Field label="Project">{item.source.project}</Field>
       <Field label="Type">
         <span className="flex items-center gap-1.5">
@@ -82,17 +89,17 @@ function Fields({ item, drafted = false, className }: { item: WorkItem; drafted?
           {item.source.type}
         </span>
       </Field>
-      <Field label={jira ? "Status" : "State"}>
+      <Field label={stateLabel(system)}>
         {item.source.state ? <StateBadge item={item} className="w-fit" /> : <span className="text-muted-foreground">Set by {tool} when it's created</span>}
       </Field>
       <Field label="Assignee">{item.assignee?.name ?? "Unassigned"}</Field>
       <Field label="Priority">{item.priority ? PRIORITY_LABELS[item.priority] : "None"}</Field>
-      <Field label={jira ? "Sprint" : "Iteration"}>{item.sprint?.name ?? (jira ? "No sprint" : "No iteration")}</Field>
+      <Field label={sprintLabel(system)}>{item.sprint?.name ?? noSprintLabel(system)}</Field>
       <Field label="Points">{item.estimate?.points ?? "None"}</Field>
       {item.estimate?.remainingHours !== undefined && <Field label="Hours left">{item.estimate.remainingHours}</Field>}
       <PlanningDates item={item} />
       {/* Laid out as the details' fields in place (item-fields.tsx), so the toggle between them doesn't move anything. */}
-      <Field label={jira ? "Labels" : "Tags"} className="col-span-2">
+      <Field label={labelsLabel(system)} className="col-span-2">
         {item.labels.length > 0 ? <TagChips labels={item.labels} source={item.source.system} project={item.source.project} wrap /> : "None"}
       </Field>
       {drafted ? (
@@ -144,6 +151,7 @@ function TabBadge({ count, tone = "muted" }: { count: number; tone?: "muted" | "
 }
 
 export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; hierarchy: HierarchyView; panel: PanelControls }) {
+  const ai = useAiOn();
   const { item, relations, linked } = detail;
   // With duplicate detection off (Settings, under AI) there's nothing to show or scan for, so Links has no Possible duplicates.
   const { data: meta } = useMeta();
@@ -241,7 +249,7 @@ export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; 
   };
   const nothingSuggested = scanning
     ? unjudged.length === 0 && "Looking for similar items…"
-    : unjudged.length === 0 && (candidates.length > 0 || scan?.state === "done" ? "Nothing in either tool looks like the same work." : "Not scanned yet. Scan for duplicates compares it with every open item.");
+    : unjudged.length === 0 && (candidates.length > 0 || scan?.state === "done" ? "Nothing in your tools looks like the same work." : "Not scanned yet. Scan for duplicates compares it with every open item.");
   // Under the links, as they're links I may still make. A draft item isn't looked for until it's in the tool, nor a gone one.
   const duplicates = detecting && (
     <Section title="Possible duplicates" count={suggested.length}>
@@ -257,7 +265,10 @@ export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; 
       {/* What a scan found that the judge hasn't seen: the closest show at once, and the verdicts fill in. */}
       {unjudged.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-xs text-muted-foreground">{scanning ? "The closest, while the AI judge looks at them…" : "Not judged: the AI judge didn't answer, or there's none here."}</p>
+          <p className="text-xs text-muted-foreground">
+            {/* While AI is off nobody judges, and nothing says a judge (CLAUDE.md, hard rule 10). */}
+            {!ai ? "The closest, by how alike their words are." : scanning ? "The closest, while the AI judge looks at them…" : "Not judged: the AI judge didn't answer, or there's none here."}
+          </p>
           <ul className="flex flex-col gap-2" aria-label={scanning ? "Being judged" : "Not judged"}>
             {unjudged.map(pairEntry)}
           </ul>
@@ -350,7 +361,7 @@ export function ItemDetails({ detail, hierarchy, panel }: { detail: ItemDetail; 
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex flex-col gap-2 border-b px-3 pt-2 pb-3">
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <CollapseButton className="-ml-1" />
+          <CollapseButton />
           <ItemTypeIcon item={shown} />
           <span className="font-medium text-foreground tabular-nums">{shownId(item)}</span>
           <span className="truncate">

@@ -20,7 +20,8 @@
  * down, the cell shows where the card will land; over another cell, that cell is ringed.
  *
  * The toolbar, on the filter bar's line where every view's own tools are (components/view-tools.tsx):
- * the one board's name, a link to it in its tool (or how many boards), Go to the selected item,
+ * the one board's name, a link to it in its tool, with what its connection is called where its
+ * tool has more than one (PLAN.md M40), or how many boards; Go to the selected item,
  * Lanes, To do · In progress · Done (for one board, in place of its own columns), and under
  * "Options" Stack under parents. Go
  * to asks the api where the item's card is
@@ -35,8 +36,10 @@ import {
   BOARD_PAGE,
   compareItems,
   displayId,
+  displayIdOf,
   GROUP_BY_LABELS,
   NO_BOARD,
+  connectionTitleOf,
   LANE_CELL_PAGE,
   LANE_PAGE,
   LANE_PAGE_LIMIT,
@@ -49,18 +52,19 @@ import {
   type BoardPageRequest,
   type BoardParent,
   type GroupBy,
+  type Meta,
   type NativeBoard,
   type UnifiedBoardConfig,
   type UnifiedColumn,
 } from "@planner/core";
 import { Link } from "@tanstack/react-router";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import { ExternalLink, LocateFixed } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { draftOf } from "@/components/draft-mark";
 import { useExceptions } from "@/components/work-item-graph/use-exceptions";
 import { RequestProblem } from "@/components/problem-notice";
-import { OptionSwitch, ViewOptions, ViewTools } from "@/components/view-tools";
+import { GoToSelected, OptionSwitch, ViewOptions, ViewTools } from "@/components/view-tools";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
@@ -70,8 +74,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { useChanges } from "@/lib/changes";
-import { canWrite, itemRefText, NOT_WRITABLE, statesOf } from "@/lib/editing";
+import { canWrite, NOT_WRITABLE, statesOf } from "@/lib/editing";
 import { errorMessage, safeUrl } from "@/lib/format";
+import { GOAL_PAGES, pageToReach } from "@/lib/go-to";
 import { useMeta } from "@/lib/queries";
 import { showsDrafts, type BoardSpec } from "@/lib/view-spec";
 import { cn } from "@/lib/utils";
@@ -125,11 +130,6 @@ interface ScrollGoal {
   column: string;
   at: number;
 }
-
-/** Pages one "Go to" may ask for before it gives up: each is as long as it takes, so a few are plenty. */
-const GOAL_PAGES = 20;
-
-const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
 
 /** The item a cell's row is the card of. */
 const rowItemId = (row: CellRow): string | undefined => (row.kind === "card" ? row.card.item.id : row.kind === "stack" ? row.node.card?.item.id : row.kind === "ghost" ? row.ghost.card.item.id : undefined);
@@ -292,14 +292,14 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
     try {
       const found = await api.boardReveal({ ...request, boards: board.boards.map((b) => b.id), itemId: selected });
       if (found.found) setGoal({ itemId: selected, lane: found.lane, column: found.column, laneIndex: found.laneIndex, index: found.index });
-      else notice(`${itemRefText(selected)} isn't on this board. ${found.reason}`, "info");
+      else notice(`${displayIdOf(selected)} isn't on this board. ${found.reason}`, "info");
     } catch (error) {
-      notice(`Couldn't find where ${itemRefText(selected)} is on the board: ${errorMessage(error)}`, "warning");
+      notice(`Couldn't find where ${displayIdOf(selected)} is on the board: ${errorMessage(error)}`, "warning");
     }
   }, [selected, board, data.cells, request, notice]);
   useEffect(() => {
     if (!goal) return;
-    const name = itemRefText(goal.itemId);
+    const name = displayIdOf(goal.itemId);
     const stop = (message: string) => {
       notice(message, "info");
       setGoal(null);
@@ -312,16 +312,16 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
       asked.current.add(key);
       data.load([page]);
     };
-    // Its lane first: lanes by assignee or parent come a page at a time.
+    // Its lane first: lanes come a page at a time.
     if (!data.lanes.some((lane) => lane.key === goal.lane)) {
       if (!data.laneNext) return stop(`${name} isn't on the board any more: its lane is gone. Try again.`);
-      return ask({ kind: "lanes", after: data.laneNext, size: clamp(goal.laneIndex + 1 - data.lanes.length + LANE_PAGE, LANE_PAGE, LANE_PAGE_LIMIT) });
+      return ask({ kind: "lanes", after: data.laneNext, size: pageToReach(goal.laneIndex, data.lanes.length, LANE_PAGE, LANE_PAGE_LIMIT) });
     }
     // Then its cell, as far as its card in one page.
     const loaded = data.cells.get(cellKey(goal.lane, goal.column));
     const here = loaded && (loaded.cards.some((card) => card.item.id === goal.itemId) || loaded.ghosts.some((ghost) => ghost.item.id === goal.itemId));
     if (!here) {
-      const size = clamp(goal.index + 1 - (loaded?.cards.length ?? 0) + BOARD_PAGE, BOARD_PAGE, BOARD_CELL_LIMIT);
+      const size = pageToReach(goal.index, loaded?.cards.length ?? 0, BOARD_PAGE, BOARD_CELL_LIMIT);
       if (!loaded) return ask({ kind: "cell", lane: goal.lane, column: goal.column, size });
       if (!loaded.next) return stop(`${name} isn't in its column any more. Try again.`);
       return ask({ kind: "cell", lane: goal.lane, column: goal.column, after: loaded.next, size });
@@ -415,10 +415,10 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
         if (card.placement.boardId === NO_BOARD) {
           const column = config.columns.find((c) => c.id === target.column);
           if (!column || column.category === card.placement.column) return;
-          const { system, project, type } = card.item.source;
-          const next = statesOf(meta, system, project, type).find((s) => s.category === column.category);
+          const { project, type } = card.item.source;
+          const next = statesOf(meta, card.item.source, type).find((s) => s.category === column.category);
           if (!next) return notice(`${name} is a ${type}, which has no state for ${column.title} in ${project}.`);
-          if (!canWrite(meta, system)) return notice(NOT_WRITABLE(tool));
+          if (!canWrite(meta, card.item)) return notice(NOT_WRITABLE(meta, card.item));
           land({ ...card, placement: { ...card.placement, column: column.category }, columnId: target.column, laneKey: target.lane });
           const outcome = await submit({ kind: "update", itemId: card.item.id, fields: { state: next.name } }, { baseRevision: card.item.source.revision });
           if (outcome.status !== "applied") forget(card.item.id);
@@ -428,7 +428,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
         const move = planMove(card, target.column, config);
         if (move.kind === "noop") return;
         if (move.kind === "blocked") return notice(move.reason);
-        if (!canWrite(meta, card.item.source.system)) return notice(NOT_WRITABLE(tool));
+        if (!canWrite(meta, card.item)) return notice(NOT_WRITABLE(meta, card.item));
         const { plan } = move;
         land({ ...card, placement: { ...card.placement, column: plan.toColumn }, columnId: target.column, laneKey: target.lane });
         // The toast says how it went; a card that didn't move goes back.
@@ -444,9 +444,8 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
       // Reordering within a column, against the nearest cards from the same tool and board, and in the same stack.
       const next = state.order;
       if (!next) return;
-      if (card.placement.boardId === NO_BOARD && card.item.source.system === "azure-devops") {
-        return notice(`${name} is on no board, and Azure DevOps orders work items on a team's board. Drag it to another column to change its state.`);
-      }
+      const orderedOn = card.placement.boardId === NO_BOARD ? ORDERED_ON_A_BOARD[card.item.source.system] : null;
+      if (orderedOn) return notice(`${name} is on no board, and ${orderedOn}. Drag it to another column to change its state.`);
       const { parents } = cellView(target.lane, target.column);
       const stack = stackOf(card, parents);
       const alike = (id: string) => {
@@ -461,7 +460,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
             : `Cards can only be ordered among cards from the same tool. ${name} has no other ${tool} card in this column.`,
         );
       }
-      if (!canWrite(meta, card.item.source.system)) return notice(NOT_WRITABLE(tool));
+      if (!canWrite(meta, card.item)) return notice(NOT_WRITABLE(meta, card.item));
       setPending((current) => {
         const base = current.generation === data.generation ? current : { moves: new Map(), orders: new Map(), generation: data.generation };
         return { ...base, orders: new Map(base.orders).set(state.from, next) };
@@ -493,7 +492,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
       <ViewTools>
         {board && board.boards.length > 0 && (
           <p className="px-1 text-sm text-muted-foreground" title={board.boards.length === 1 ? undefined : "The columns are by status. Filter down to one board's items to see its own columns."}>
-            {board.boards.length === 1 ? <BoardName board={board.boards[0]!} /> : `${board.boards.length} boards, by status`}
+            {board.boards.length === 1 ? <BoardName board={board.boards[0]!} whose={boardConnectionTitle(meta, board.boards[0]!)} /> : `${board.boards.length} boards, by status`}
           </p>
         )}
         {/* Its name is inside it, as a filter chip's is: it takes less of the line. */}
@@ -551,18 +550,7 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
           )}
         </ViewOptions>
         {/* At the line's end, as in every view. */}
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-8"
-          disabled={!selected || !board || goal !== null}
-          onClick={() => void goToSelected()}
-          aria-label="Go to the selected item"
-          title={selected ? `Go to ${itemRefText(selected)}` : "Go to the selected item: select one first"}
-        >
-          <LocateFixed />
-        </Button>
+        <GoToSelected selected={selected ? displayIdOf(selected) : null} disabled={!board || goal !== null} onClick={() => void goToSelected()} />
       </ViewTools>
 
       {board && board.unplaced > 0 && board.boards.length > 0 && (
@@ -624,15 +612,29 @@ export function BoardView({ spec, onChange }: { spec: BoardSpec; onChange: (spec
   );
 }
 
-/** The one board in view, by name: a link to it in its tool once the sync knows where that is. */
-function BoardName({ board }: { board: NativeBoard }) {
+/** What a board's connection is called, while its tool has more than one (PLAN.md M40): two sites can each have a board of one name. */
+const boardConnectionTitle = (meta: Meta | undefined, board: Pick<NativeBoard, "id" | "system">): string | undefined =>
+  connectionTitleOf(meta?.connections ?? [], { id: board.id, source: { system: board.system } });
+
+/** The one board in view, by name, and by its connection's where its tool has several: a link to it in its tool once the sync knows where that is. */
+function BoardName({ board, whose }: { board: NativeBoard; whose: string | undefined }) {
   const href = board.url ? safeUrl(board.url) : null;
-  if (!href) return <>{board.name}</>;
+  const of = whose === undefined ? null : <span className="ml-1.5">· {whose}</span>;
+  if (!href)
+    return (
+      <>
+        {board.name}
+        {of}
+      </>
+    );
   return (
-    <a href={href} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline" title={`Open ${board.name} in ${SOURCE_LABELS[board.system]}`}>
-      {board.name}
-      <ExternalLink aria-hidden className="size-3" />
-    </a>
+    <>
+      <a href={href} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline-offset-2 hover:text-foreground hover:underline" title={`Open ${board.name} in ${SOURCE_LABELS[board.system]}`}>
+        {board.name}
+        <ExternalLink aria-hidden className="size-3" />
+      </a>
+      {of}
+    </>
   );
 }
 
@@ -646,8 +648,16 @@ function parseCell(id: string): { lane: string; column: string } | undefined {
 const NO_BOARDS = {
   jira: { id: NO_BOARD, system: "jira", name: "no board", columns: [] },
   "azure-devops": { id: NO_BOARD, system: "azure-devops", name: "no board", columns: [] },
+  github: { id: NO_BOARD, system: "github", name: "no board", columns: [] },
 } as const satisfies Record<NativeBoard["system"], NativeBoard>;
 const noBoard = (system: NativeBoard["system"]): NativeBoard => NO_BOARDS[system];
+
+/** Why a card on no board can't be put in order there, for a tool that keeps the order with a board. Null: it orders items without one. */
+const ORDERED_ON_A_BOARD: Record<NativeBoard["system"], string | null> = {
+  jira: null,
+  "azure-devops": "Azure DevOps orders work items on a team's board",
+  github: null,
+};
 
 /** The api's cards as the board's, the same objects for the same cards, so memoized cards skip rendering. */
 function useCardCache(boardById: Map<string, NativeBoard>) {
@@ -1094,7 +1104,7 @@ function NoBoards({ unplaced }: { unplaced: number }) {
             <Link to="/settings" search={{ section: "mapping" }} className="underline underline-offset-2">
               Settings, under Mapping
             </Link>{" "}
-            lists the boards there are in Jira and Azure DevOps.
+            lists the boards there are in Jira and Azure DevOps. A GitHub Project's board is read with the Project.
           </p>
         </>
       )}

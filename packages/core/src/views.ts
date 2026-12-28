@@ -2,26 +2,11 @@
  * What POST /api/views/resolve returns: a view's items in one piece, for the command menu and
  * the parent picker. The board pages from board-pages.ts, the graph from tree-pages.ts.
  */
+import { PAIR_SCOPES } from "./candidates";
 import { z } from "zod";
-import type { NativeBoard, Placement } from "./board";
 import type { DuplicateCandidate } from "./duplicates";
 import { changedBySchema, versionJobSchema } from "./jobs";
-import { draftOpSchema, itemAttachmentSchema, itemCommentSchema, relationSchema, statusCategorySchema, workItemSchema, sourceSchema, type WorkItem } from "./schemas";
-
-export const placementSchema = z.object({
-  itemId: z.string(),
-  boardId: z.string(),
-  column: z.string(),
-  doneHalf: z.boolean().optional(),
-}) satisfies z.ZodType<Placement>;
-
-export const nativeBoardSchema = z.object({
-  id: z.string(),
-  system: sourceSchema,
-  name: z.string(),
-  columns: z.array(z.object({ name: z.string(), category: statusCategorySchema })),
-  url: z.string().optional(),
-}) satisfies z.ZodType<NativeBoard>;
+import { draftOpSchema, itemAttachmentSchema, itemCommentSchema, relationSchema, workItemSchema, sourceSchema, type WorkItem } from "./schemas";
 
 /** A duplicate pair by id, since the items themselves are already in the response. */
 const candidateRefSchema = z.object({
@@ -37,8 +22,8 @@ const candidateRefSchema = z.object({
    * in an item's details so I can still decide.
    */
   status: z.enum(["confirmed", "suggested", "unjudged", "compared"]),
-  /** Between the tools, within one tool, or within one project. */
-  scope: z.enum(["between-tools", "same-tool", "same-project"]).optional(),
+  /** Between the tools, between two connections of one tool, within one tool, or within one project. */
+  scope: z.enum(PAIR_SCOPES).optional(),
   /** Embedding similarity, when the nearest-neighbour search found the pair. */
   similarity: z.number().optional(),
   /** The AI judge's verdict, once it has looked at the pair. */

@@ -6,7 +6,8 @@
  * filtersOf is the one place a view's filters become SQL: the flat fields, the `where` tree
  * (PLAN.md M22) and the exceptions (`also`, PLAN.md M21). The graph, the board, the list and
  * the search all go through it, with what a request looks up once for all its queries
- * (`FilterIds`: the neighborhood, the drafted items, the items with possible duplicates).
+ * (`FilterIds`: the neighborhood, the drafted items, the items with possible duplicates), which
+ * viewFiltersOf reads for each of them.
  */
 import {
   compileQuery,
@@ -29,7 +30,6 @@ import {
   type ItemFacts,
   type OverlaidRelation,
   type OverlaidItem,
-  type OverlayResult,
   type Person,
   type Query,
   type Relation,
@@ -38,10 +38,13 @@ import {
   type StatusCategory,
   type Where,
   UNASSIGNED,
+  personById,
+  byConnectionOrder,
 } from "@planner/core";
 import { and, arrayContains, arrayOverlaps, desc, asc, eq, gte, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "./client";
-import { personFromRow, rowToDraft, rowToRelation, rowToItem } from "./mapping";
+import { rowToDraft, rowToRelation, rowToItem } from "./mapping";
 import { rowsOf } from "./raw";
 import { drafts, localLinks, people, relations, sprints, workItemTypes, workItems } from "./schema";
 
@@ -49,10 +52,6 @@ export interface QueryResult {
   items: OverlaidItem[];
   /** Every link touching a returned item. */
   relations: OverlaidRelation[];
-  /** Rank drafts on returned data. Only with includeDrafts. */
-  ranks: OverlayResult["ranks"];
-  /** Duplicate decisions in draft. Only with includeDrafts. */
-  decisions: OverlayResult["decisions"];
   /** More items matched than the limit, so some were left out. */
   truncated: boolean;
 }
@@ -68,9 +67,10 @@ export interface RunQueryOptions {
  */
 const sprintDay = (column: typeof sprints.start) => sql<string | null>`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
 
-export const itemColumns = {
+const itemColumns = {
   id: workItems.id,
   source: workItems.source,
+  connection: workItems.connection,
   project: workItems.project,
   externalId: workItems.externalId,
   url: workItems.url,
@@ -124,21 +124,21 @@ const spanDay = (field: "start" | "end"): SQL => {
 
 const DAY_COMPARES: Record<DayComparison, SQL> = { "<": sql`<`, "<=": sql`<=`, "=": sql`=`, ">=": sql`>=`, ">": sql`>` };
 
-/** Items with their assignee and sprint names joined on. */
-export const selectItems = (db: Db, options: RunQueryOptions = {}) =>
+/** Items with their assignee and sprint names joined on, and the columns of `more` a view reads beside them. */
+export const selectItems = <More extends Record<string, PgColumn | SQL> = Record<never, never>>(db: Db, options: RunQueryOptions = {}, more = {} as More) =>
   db
-    .select(options.omitDescription ? { ...itemColumns, description: sql<string | null>`NULL` } : itemColumns)
+    .select({ ...(options.omitDescription ? { ...itemColumns, description: sql<string | null>`NULL` } : itemColumns), ...more })
     .from(workItems)
     .leftJoin(people, eq(people.id, workItems.assigneeId))
     .leftJoin(sprints, eq(sprints.id, workItems.sprintId));
 
 export const textQuery = (text: string) => sql`websearch_to_tsquery('english', ${fullTextSearch(text)})`;
 
-/** JSON goes in as text, cast on the database side, so every driver sends it the same way. */
+/** JSON goes in as text, cast on the database side. */
 const jsonParam = (value: unknown) => sql`(${JSON.stringify(value)}::text)::jsonb`;
 
 /** Whether a row's own id is what the search asked for, as in "SHOP-14" or "#1207". */
-export function idMatch(text: string): SQL | undefined {
+function idMatch(text: string): SQL | undefined {
   const id = externalIdInText(text);
   return id ? sql`lower(${workItems.externalId}) = ${id}` : undefined;
 }
@@ -154,7 +154,7 @@ export const anywhere = (term: string) => `%${likeText(term)}%`;
  * "NorthGateDock", which full-text search reads as one word. The trigram index makes it quick
  * (work_items_title_trgm_idx). Undefined when no word is long enough to look for (titleSearchTerms).
  */
-export function titleMatch(text: string): SQL | undefined {
+function titleMatch(text: string): SQL | undefined {
   const terms = titleSearchTerms(text);
   if (!terms) return undefined;
   return and(
@@ -190,7 +190,7 @@ const DEFAULT_STATUS = new Set(["todo", "in_progress", "done"]);
  * progress or done" is "not removed", which the views' partial indexes answer alone. A new
  * filter on the plan belongs here and in filtersOf.
  */
-export function isFiltered(plan: CompiledQuery): boolean {
+function isFiltered(plan: CompiledQuery): boolean {
   const statusFiltered = plan.status.length !== DEFAULT_STATUS.size || plan.status.some((status) => !DEFAULT_STATUS.has(status));
   return (
     statusFiltered ||
@@ -198,7 +198,7 @@ export function isFiltered(plan: CompiledQuery): boolean {
     plan.unlabeled ||
     plan.planned ||
     plan.duplicates !== undefined ||
-    [plan.sources, plan.projects, plan.kinds, plan.assigneeIds, plan.sprintIds, plan.labels, plan.text, plan.parentId, plan.around, plan.updatedSince, plan.where].some((value) => value !== undefined)
+    [plan.sources, plan.connections, plan.projects, plan.kinds, plan.assigneeIds, plan.sprintIds, plan.labels, plan.text, plan.parentId, plan.around, plan.updatedSince, plan.where].some((value) => value !== undefined)
   );
 }
 
@@ -308,6 +308,8 @@ function conditionFilter(condition: Condition, ids: FilterIds): SQL {
   switch (condition.field) {
     case "tool":
       return inArray(workItems.source, condition.in);
+    case "connection":
+      return inArray(workItems.connection, condition.in);
     case "project":
       return inArray(workItems.project, condition.in);
     case "kind":
@@ -349,6 +351,7 @@ export function ownFiltersOf(plan: CompiledQuery, ids: FilterIds = {}): SQL | un
   const filters: (SQL | undefined)[] = [
     inArray(workItems.status, plan.status),
     plan.sources && inArray(workItems.source, plan.sources),
+    plan.connections && inArray(workItems.connection, plan.connections),
     plan.projects && inArray(workItems.project, plan.projects),
     plan.kinds && inArray(workItems.kind, plan.kinds),
     plan.assigneeIds && assigneeFilter(plan.assigneeIds),
@@ -460,47 +463,58 @@ export async function loadOpenDrafts(db: Db): Promise<Draft[]> {
   return rows.map(rowToDraft);
 }
 
-export async function loadRelations(db: Db, itemIds: string[]): Promise<Relation[]> {
-  if (itemIds.length === 0) return [];
+/** The tools' links and the ones this app keeps between them, where `ends` holds for a link's two ends. */
+async function loadLinks(db: Db, itemIds: string[], ends: typeof or): Promise<Relation[]> {
   const [native, local] = await Promise.all([
     db
       .select()
       .from(relations)
-      .where(or(inArray(relations.fromId, itemIds), inArray(relations.toId, itemIds)))
+      .where(ends(inArray(relations.fromId, itemIds), inArray(relations.toId, itemIds)))
       .orderBy(asc(relations.id)),
     db
       .select()
       .from(localLinks)
-      .where(or(inArray(localLinks.fromId, itemIds), inArray(localLinks.toId, itemIds)))
+      .where(ends(inArray(localLinks.fromId, itemIds), inArray(localLinks.toId, itemIds)))
       .orderBy(asc(localLinks.id)),
   ]);
   return [...native, ...local].map(rowToRelation);
 }
+
+/** Every link that touches one of `itemIds`. */
+export const loadRelations = async (db: Db, itemIds: string[]): Promise<Relation[]> => (itemIds.length === 0 ? [] : loadLinks(db, itemIds, or));
 
 /** The links with both ends among `itemIds`: the graph's lines between the cards it shows. */
-export async function loadRelationsBetween(db: Db, itemIds: string[]): Promise<Relation[]> {
-  if (itemIds.length < 2) return [];
-  const [native, local] = await Promise.all([
-    db
-      .select()
-      .from(relations)
-      .where(and(inArray(relations.fromId, itemIds), inArray(relations.toId, itemIds)))
-      .orderBy(asc(relations.id)),
-    db
-      .select()
-      .from(localLinks)
-      .where(and(inArray(localLinks.fromId, itemIds), inArray(localLinks.toId, itemIds)))
-      .orderBy(asc(localLinks.id)),
-  ]);
-  return [...native, ...local].map(rowToRelation);
+export const loadRelationsBetween = async (db: Db, itemIds: string[]): Promise<Relation[]> => (itemIds.length < 2 ? [] : loadLinks(db, itemIds, and));
+
+/** What a request reads once, before the queries of its view. */
+interface ViewFilters {
+  plan: CompiledQuery;
+  /** The open drafts, with "Show drafts" or a filter on drafted items. None without. */
+  open: Draft[];
+  /** What filtersOf looks its ids up in: the neighborhood (with the links the open drafts add and remove), the drafted items and the items with possible duplicates. */
+  ids: FilterIds & { drafted: ReadonlySet<string> };
+  /** Anything beyond the default statuses (isFiltered). */
+  filtered: boolean;
 }
 
-/** The projects whose states an overlay needs: the drafted items' own, and where new items go. */
+/**
+ * A view's query, compiled, with what its filters need looked up once: the graph, the board,
+ * the list and the search all start here. Throws a ZodError when `query` isn't valid.
+ */
+export async function viewFiltersOf(db: Db, query: unknown): Promise<ViewFilters> {
+  const plan = compileQuery(query as Query);
+  const open = plan.includeDrafts ? await loadOpenDrafts(db) : [];
+  const around = plan.around ? await neighborhood(db, plan.around, draftEdgeChanges(open)) : undefined;
+  return { plan, open, ids: { around, drafted: draftedItemIds(open), duplicates: await possibleDuplicateIds(db, plan) }, filtered: isFiltered(plan) };
+}
+
+/** The projects whose states an overlay needs: the drafted items' own, and where new items go. Each by its tool and key, in every connection that has one. */
 function overlayProjects(scope: OverlayScope): { system: Source; project: string }[] {
   const keys = new Map<string, { system: Source; project: string }>();
-  for (const item of scope.items) keys.set(`${item.source.system}|${item.source.project}`, { system: item.source.system, project: item.source.project });
+  const add = (system: Source, project: string) => keys.set(`${system}|${project}`, { system, project });
+  for (const item of scope.items) add(item.source.system, item.source.project);
   for (const draft of scope.drafts) {
-    if (draft.op.kind === "create") keys.set(`${draft.op.target.system}|${draft.op.target.project}`, { system: draft.op.target.system, project: draft.op.target.project });
+    if (draft.op.kind === "create") add(draft.op.target.system, draft.op.target.project);
   }
   return [...keys.values()];
 }
@@ -525,20 +539,29 @@ export async function overlayContext(db: Db, scope: OverlayScope) {
     db.select({ id: sprints.id, name: sprints.name }).from(sprints),
     projects.length > 0
       ? db
-          .selectDistinct({ system: workItems.source, project: workItems.project, type: workItems.type, state: workItems.state, status: workItems.status })
+          .selectDistinct({ system: workItems.source, connection: workItems.connection, project: workItems.project, type: workItems.type, state: workItems.state, status: workItems.status })
           .from(workItems)
           .where(or(...projects.map((p) => and(eq(workItems.source, p.system), eq(workItems.project, p.project)))))
       : [],
     projects.length > 0
       ? db
-          .select({ system: workItemTypes.source, project: workItemTypes.project, type: workItemTypes.name, kind: workItemTypes.kind })
+          .select({ system: workItemTypes.source, connection: workItemTypes.connection, project: workItemTypes.project, type: workItemTypes.name, kind: workItemTypes.kind })
           .from(workItemTypes)
           .where(or(...projects.map((p) => and(eq(workItemTypes.source, p.system), eq(workItemTypes.project, p.project)))))
       : [],
   ]);
   // First for the exact type, then for any type in the project unless the types disagree on it.
-  const exactKey = (t: DraftTarget, state: string) => `${t.system}|${t.project}|${t.type}|${state}`;
-  const projectKey = (t: DraftTarget, state: string) => `${t.system}|${t.project}|${state}`;
+  // Two connections of a tool can each have a project of one key, so each row counts for its own. A target
+  // that says no connection (a draft from before) is of the first of its tool's that has the project.
+  const first = new Map<string, string>();
+  for (const row of [...stateRows, ...typeRows]) {
+    const key = `${row.system}|${row.project}`;
+    const seen = first.get(key);
+    if (seen === undefined || byConnectionOrder(row.system, row.connection, seen) < 0) first.set(key, row.connection);
+  }
+  const connectionOf = (t: DraftTarget) => t.connection ?? first.get(`${t.system}|${t.project}`) ?? "";
+  const exactKey = (t: DraftTarget, state: string) => `${connectionOf(t)}|${t.project}|${t.type}|${state}`;
+  const projectKey = (t: DraftTarget, state: string) => `${connectionOf(t)}|${t.project}|${state}`;
   const exact = new Map<string, StatusCategory>();
   const inProject = new Map<string, StatusCategory | "conflict">();
   for (const row of stateRows) {
@@ -552,10 +575,10 @@ export async function overlayContext(db: Db, scope: OverlayScope) {
     const found = inProject.get(projectKey(target, state));
     return found === "conflict" ? undefined : found;
   };
-  const typeKey = (t: DraftTarget) => `${t.system}|${t.project}|${t.type}`;
+  const typeKey = (t: DraftTarget) => `${connectionOf(t)}|${t.project}|${t.type}`;
   const kinds = new Map(typeRows.map((row) => [typeKey(row), row.kind]));
   return {
-    people: new Map<string, Person>(peopleRows.map((p) => [p.id, personFromRow(p.id, p.name)])),
+    people: new Map<string, Person>(peopleRows.map((p) => [p.id, personById(p.id, p.name)])),
     sprints: new Map<string, SprintRef>(sprintRows.map((s) => [s.id, s])),
     statusOfState: (target: DraftTarget, state: string) => exact.get(exactKey(target, state)) ?? projectCategory(target, state),
     kindOfType: (target: DraftTarget) => kinds.get(typeKey(target)),
@@ -564,10 +587,8 @@ export async function overlayContext(db: Db, scope: OverlayScope) {
 
 /** Runs a query. Throws a ZodError when `query` isn't valid. */
 export async function runQuery(db: Db, query: Query, options: RunQueryOptions = {}): Promise<QueryResult> {
-  const plan = compileQuery(query);
-  const open = plan.includeDrafts ? await loadOpenDrafts(db) : [];
-  const aroundIds = plan.around ? await neighborhood(db, plan.around, draftEdgeChanges(open)) : undefined;
-  const touched = draftedItemIds(open);
+  const { plan, open, ids: filterIds } = await viewFiltersOf(db, query);
+  const { around: aroundIds, drafted: touched } = filterIds;
 
   // An item's own id comes first, whatever the text ranks.
   const byId = plan.text ? idMatch(plan.text) : undefined;
@@ -583,7 +604,7 @@ export async function runQuery(db: Db, query: Query, options: RunQueryOptions = 
   // A draft can move any touched item out of the results, so fetch enough to still fill the
   // limit, and one more to tell whether anything was left out. The overlay reads descriptions.
   const matched = await selectItems(db, plan.includeDrafts ? {} : options)
-    .where(filtersOf(plan, { around: aroundIds, drafted: touched, duplicates: await possibleDuplicateIds(db, plan) }))
+    .where(filtersOf(plan, filterIds))
     .orderBy(...order)
     .limit(plan.limit + touched.size + 1);
   const matchedIds = new Set(matched.map((row) => row.id));
@@ -593,8 +614,6 @@ export async function runQuery(db: Db, query: Query, options: RunQueryOptions = 
     return {
       items,
       relations: await loadRelations(db, items.map((item) => item.id)),
-      ranks: [],
-      decisions: [],
       truncated: matched.length > plan.limit,
     };
   }
@@ -625,8 +644,6 @@ export async function runQuery(db: Db, query: Query, options: RunQueryOptions = 
   return {
     items,
     relations: overlay.relations.filter((r) => ids.has(r.from) || ids.has(r.to)),
-    ranks: overlay.ranks.filter((r) => ids.has(r.itemId)),
-    decisions: overlay.decisions,
     truncated: keep.length > plan.limit,
   };
 }

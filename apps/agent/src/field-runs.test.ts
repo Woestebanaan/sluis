@@ -16,7 +16,7 @@ function agentOf(field: AgentName, change: FieldMemoryChange | null, agentsOn = 
 }
 
 const ITEM: CompactItem = {
-  id: "jira:SHOP-25",
+  id: "jira:jira/SHOP-25",
   kind: "bug",
   title: "Expired coupons",
   state: "To Do",
@@ -106,7 +106,7 @@ describe("a press of the title's or the description's agent in a run", () => {
   const pressAt = async (field: "title" | "description", api: InternalApi, model: "scripted" | "away" = "scripted") => {
     const ready = await (await runnerOn(api, model))(field);
     if ("error" in ready) throw new Error(ready.error);
-    return ready.press("jira:SHOP-25");
+    return ready.press("jira:jira/SHOP-25");
   };
 
   it("writes from the item's description, and gives what it wrote as the value", async () => {
@@ -134,7 +134,7 @@ describe("a press of the title's or the description's agent in a run", () => {
 
   it("fails as away when the model isn't there, and not when the item is gone", async () => {
     expect(await pressAt("title", fakeApi({ text: { title: "Coupons", description: "Expired coupons." } }), "away")).toEqual({ kind: "failed", error: expect.stringMatching(/couldn't be reached/), away: true });
-    expect(await pressAt("title", fakeApi({ text: { error: "There's no item jira:SHOP-25.", status: 404 } }))).toEqual({ kind: "failed", error: "There's no item jira:SHOP-25." });
+    expect(await pressAt("title", fakeApi({ text: { error: "There's no item jira:jira/SHOP-25.", status: 404 } }))).toEqual({ kind: "failed", error: "There's no item jira:jira/SHOP-25." });
     expect(await pressAt("title", fakeApi({ text: { error: "The planner's api didn't answer." } }))).toMatchObject({ kind: "failed", away: true });
   });
 });
@@ -146,18 +146,18 @@ describe("a press of another field's agent in a run", () => {
     llm = await startFakeLlm({ script: (_messages, request) => (request.response_format ? { text: JSON.stringify({ answer: "value", reason: "Every customer gets the discount.", question: null, value: "Critical" }) } : { text: "I have what I need." }) });
     const ready = await fieldAgentRunner({ api, adapter: llamaAdapter(llm.url, "fake"), today: () => "2026-02-04" })("priority");
     if ("error" in ready) throw new Error(ready.error);
-    expect(await ready.press("jira:SHOP-25")).toEqual({ kind: "value", fields: { priority: 1 }, shown: "Critical", reason: "Every customer gets the discount." });
+    expect(await ready.press("jira:jira/SHOP-25")).toEqual({ kind: "value", fields: { priority: 1 }, shown: "Critical", reason: "Every customer gets the discount." });
   });
 
   it("fails at an item the api can't hand over, and at one whose agent was switched off meanwhile", async () => {
-    const gone = fakeApi({ agent: agentOf("priority", { task: "Say how urgent it is." }), press: { error: "There's no item jira:SHOP-99.", status: 404 } });
+    const gone = fakeApi({ agent: agentOf("priority", { task: "Say how urgent it is." }), press: { error: "There's no item jira:jira/SHOP-99.", status: 404 } });
     const ready = await (await runnerOn(gone))("priority");
     if ("error" in ready) throw new Error(ready.error);
-    expect(await ready.press("jira:SHOP-99")).toEqual({ kind: "failed", error: "There's no item jira:SHOP-99." });
+    expect(await ready.press("jira:jira/SHOP-99")).toEqual({ kind: "failed", error: "There's no item jira:jira/SHOP-99." });
 
     const off = fakeApi({ agent: agentOf("priority", { task: "Say how urgent it is." }), press: { agent: agentOf("priority", { task: "Say how urgent it is.", on: false }), item: ITEM, takes: { kind: "choice", options: [] }, now: "none", calls: 2 } });
     const readyOff = await (await runnerOn(off))("priority");
     if ("error" in readyOff) throw new Error(readyOff.error);
-    expect(await readyOff.press("jira:SHOP-25")).toEqual({ kind: "failed", error: expect.stringMatching(/^Priority's agent is switched off/) });
+    expect(await readyOff.press("jira:jira/SHOP-25")).toEqual({ kind: "failed", error: expect.stringMatching(/^Priority's agent is switched off/) });
   });
 });

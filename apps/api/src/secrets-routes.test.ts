@@ -15,12 +15,9 @@ import { openSettingsStore, type SettingsStore } from "@planner/settings";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createPublicApp } from "./app";
-import { createApplier } from "./apply/applier";
-import type { ApiEnv } from "./env";
-import { createEventHub } from "./events";
 import { registerSecretRoutes } from "./secrets-routes";
+import { testAppDeps } from "./test-support";
 
-const env: ApiEnv = {};
 const keys: SettingsKeys = { settings: randomBytes(32), write: randomBytes(32) };
 const NOW = new Date("2026-12-11T10:00:00Z");
 const jira = { "connections.jira.address": "https://example.atlassian.net", "connections.jira.email": "me@example.com", "connections.jira.projects": ["SHOP"] };
@@ -48,11 +45,7 @@ afterEach(async () => {
 /** The whole public api, as the app's window reaches it. */
 function app(options: { keys?: SettingsKeys } = {}) {
   return createPublicApp({
-    db,
-    env,
-    events: createEventHub(),
-    sync: { requestSync: async () => "queued", stop: async () => {} },
-    applier: createApplier({ db, writers: {}, log: () => {} }),
+    ...testAppDeps(db),
     settings: { keys: options.keys ?? keys, sampleData: false, store, changed: async (what) => void followed.push(what) },
   });
 }
@@ -71,12 +64,14 @@ const viewOf = async (response: Response) => secretsViewSchema.parse(await respo
 const errorOf = async (response: Response) => ((await response.json()) as { error: string }).error;
 
 describe("GET /api/secrets", () => {
-  it("lists the six a setting names to start with, none of them saved", async () => {
+  it("lists the eight a setting names to start with, none of them saved", async () => {
     const view = await viewOf(await send(app(), "GET", "/api/secrets"));
     expect(view.canSave).toEqual({ read: true, write: true });
     expect(view.secrets.map(({ name, use, saved, usedBy }) => [name, use, saved, usedBy.map((by) => by.id).join()])).toEqual([
       ["azure-devops.read", "read", false, "connections.azureDevOps.readToken"],
       ["azure-devops.write", "write", false, "connections.azureDevOps.writeToken"],
+      ["github.read", "read", false, "connections.github.readToken"],
+      ["github.write", "write", false, "connections.github.writeToken"],
       ["jira.read", "read", false, "connections.jira.readToken"],
       ["jira.write", "write", false, "connections.jira.writeToken"],
       ["chat.key", "read", false, "ai.chat.key"],
@@ -104,6 +99,8 @@ describe("GET /api/secrets", () => {
     expect(secrets.map(({ name, usedBy }) => [name, usedBy.map((by) => by.id).join()])).toEqual([
       ["azure-devops.read", "connections.azureDevOps.readToken"],
       ["azure-devops.write", "connections.azureDevOps.writeToken"],
+      ["github.read", "connections.github.readToken"],
+      ["github.write", "connections.github.writeToken"],
       ["work.jira", "connections.jira.readToken"],
       ["jira.write", "connections.jira.writeToken"],
       ["chat.key", "ai.chat.key"],
@@ -122,6 +119,8 @@ describe("GET /api/secrets", () => {
     expect(secrets.map(({ name, use, saved, usedBy }) => [name, use, saved, usedBy.map((by) => by.title).join(", ")])).toEqual([
       ["azure-devops.read", "read", false, "Azure DevOps: read token"],
       ["azure-devops.write", "write", false, "Azure DevOps: write token"],
+      ["github.read", "read", false, "GitHub: read token"],
+      ["github.write", "write", false, "GitHub: write token"],
       ["jira.read", "read", false, "Jira: read token"],
       ["jira.write", "write", false, "Jira: write token, Terminal: Claude Code"],
       ["chat.key", "read", false, "Chat model: key"],
@@ -156,7 +155,7 @@ describe("PUT /api/secrets/:name", () => {
   it("is the token a connection reads with when it's saved under the name the setting names", async () => {
     await store.change({ set: jira });
     expect((await send(app(), "PUT", "/api/secrets/jira.read", { value: "saved-under-secrets", use: "read" })).status).toBe(200);
-    expect((await readToolAccess(db, keys, store.state().values, "read")).jira?.token).toBe("saved-under-secrets");
+    expect((await readToolAccess(db, keys, store.state().values, "read")).connections.map((one) => [one.name, one.token])).toEqual([["jira", "saved-under-secrets"]]);
     // The connections follow, as after a change of the connection's own settings.
     expect(followed).toEqual([["connections"]]);
   });
@@ -194,10 +193,10 @@ describe("PUT /api/secrets/:name", () => {
     const values = store.state().values;
     expect((await send(app(), "PUT", "/api/secrets/jira.write", { value: "to-change-with", use: "write" })).status).toBe(200);
     expect((await db.select().from(appSecrets)).find((row) => row.name === "jira.write")?.key).toBe("write");
-    expect((await readToolAccess(db, keys, values, "write")).jira?.token).toBe("to-change-with");
+    expect((await readToolAccess(db, keys, values, "write")).connections.map((one) => [one.name, one.token])).toEqual([["jira", "to-change-with"]]);
     // What the jobs hold opens no write token.
     const jobs = await readToolAccess(db, { settings: keys.settings! }, values, "write");
-    expect(jobs.jira?.token).toBeUndefined();
+    expect(jobs.connections.map((one) => [one.name, one.token])).toEqual([["jira", undefined]]);
   });
 
   it("refuses a use the setting that names the secret can't take, and saves nothing", async () => {
@@ -258,7 +257,7 @@ describe("PUT /api/secrets/:name/expires", () => {
     expect(after).toEqual({ ...before, expiresAt: "2027-06-01" });
     // No reader or writer is built from a day, so none is rebuilt; the banner goes by it, and every open window hears.
     expect(followed).toEqual([]);
-    expect(metaSchema.parse(await (await send(target, "GET", "/api/meta")).json()).tokenExpiry).toEqual({ jira: "2027-06-01", azureDevOps: null });
+    expect(metaSchema.parse(await (await send(target, "GET", "/api/meta")).json()).connections.map((one) => [one.name, one.tokenExpiry])).toEqual([["jira", "2027-06-01"]]);
     await expect.poll(() => events).toEqual([{ type: "settings.changed" }]);
   });
 
@@ -333,7 +332,7 @@ describe("settings that name other secrets", () => {
       { name: "work-jira-apply", use: "write", saved: false, savedAt: null, expiresAt: null, usedBy: [{ id: "connections.jira.writeToken", title: "Jira: write token" }] },
     ]);
     // The names those settings had to start with are no longer listed: nothing uses them, and nothing is saved under them.
-    expect(secrets.map((secret) => secret.name)).toEqual(["azure-devops.read", "azure-devops.write", "work-jira", "work-jira-apply", "embeddings.key"]);
+    expect(secrets.map((secret) => secret.name)).toEqual(["azure-devops.read", "azure-devops.write", "github.read", "github.write", "work-jira", "work-jira-apply", "embeddings.key"]);
   });
 
   it("have everything that uses a secret follow it, each once and told together", async () => {

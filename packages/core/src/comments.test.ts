@@ -9,26 +9,26 @@ import { draftLine } from "./drafts/copy";
 import { inverseOf } from "./drafts/inverse";
 import { checkDrafts, type DraftFacts } from "./drafts/validate";
 
-const comment: DraftOp = { kind: "add-comment", itemId: "ado:1207", body: "One retry after **30 seconds**, then show the error." };
-const shop14 = sampleItems.find((item) => item.id === "jira:SHOP-14")!;
+const comment: DraftOp = { kind: "add-comment", itemId: "ado:azureDevOps/1207", body: "One retry after **30 seconds**, then show the error." };
+const shop14 = sampleItems.find((item) => item.id === "jira:jira/SHOP-14")!;
 
 describe("a comment as a change", () => {
   it("is about its item, in that item's tool, and opens it", () => {
-    expect(targetItemId(comment)).toBe("ado:1207");
+    expect(targetItemId(comment)).toBe("ado:azureDevOps/1207");
     expect(systemOfOp(comment)).toBe("azure-devops");
-    expect(itemToFocus(comment, { status: "applied" })).toBe("ado:1207");
+    expect(itemToFocus(comment, { status: "applied" })).toBe("ado:azureDevOps/1207");
     expect(opProblem(comment)).toBeNull();
   });
 
   it("needs some text, and not too much", () => {
-    expect(draftOpInputSchema.safeParse({ kind: "add-comment", itemId: "ado:1207", body: "  " }).success).toBe(false);
-    expect(draftOpInputSchema.safeParse({ kind: "add-comment", itemId: "ado:1207", body: "x".repeat(30_001) }).success).toBe(false);
+    expect(draftOpInputSchema.safeParse({ kind: "add-comment", itemId: "ado:azureDevOps/1207", body: "  " }).success).toBe(false);
+    expect(draftOpInputSchema.safeParse({ kind: "add-comment", itemId: "ado:azureDevOps/1207", body: "x".repeat(30_001) }).success).toBe(false);
   });
 
   it("is checked against the item, and can't go on a draft item", () => {
     const facts: DraftFacts = { items: new Map(sampleItems.map((item) => [item.id, item])), relations: sampleRelations, projects: [], boards: [], placements: [], people: new Map(), sprints: new Map() };
     expect(checkDrafts([comment], facts)).toEqual([]);
-    expect(checkDrafts([{ ...comment, itemId: "ado:9999" }], facts)).toEqual([{ index: 0, message: expect.stringContaining("ado:9999") }]);
+    expect(checkDrafts([{ ...comment, itemId: "ado:azureDevOps/9999" }], facts)).toEqual([{ index: 0, message: expect.stringContaining("ado:azureDevOps/9999") }]);
     expect(opProblem({ ...comment, itemId: "new:dft_1" })).toMatch(/^new:dft_1 is a draft item/);
   });
 
@@ -38,7 +38,7 @@ describe("a comment as a change", () => {
       /^SHOP-14 Show the delivery date on the cart page: comment "Line one word word .*…"\.$/,
     );
     expect(conflictRows(comment, shop14)).toEqual([]);
-    expect(inverseOf({ id: "c", draftId: "d", system: "azure-devops", itemId: "ado:1207", op: comment, before: {}, after: {} })).toEqual({
+    expect(inverseOf({ id: "c", draftId: "d", system: "azure-devops", itemId: "ado:azureDevOps/1207", op: comment, before: {}, after: {} })).toEqual({
       revertible: false,
       reason: "This app doesn't delete comments. Edit or delete it in Azure DevOps itself.",
     });

@@ -23,14 +23,13 @@ import { PARTLY, stateOf } from "@/components/terminals/mcp-tree";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TableBody, TableCell, TableRow } from "@/components/ui/table";
-import { errorMessage } from "@/lib/format";
+import { numberText, errorMessage } from "@/lib/format";
 import { useSwitchSluisTools } from "@/lib/queries";
 
 const GROUPS = TERMINAL_MCP_TOOLS.sluis;
 const EVERY = mcpToolsOf("sluis");
 /** A group's heading: Draft says what a draft is, since a tool here never changes an item. */
 const GROUP_WORDS: Readonly<Record<string, string>> = { Draft: "Draft: nothing changes until you apply" };
-const number = (value: number) => value.toLocaleString("en-US");
 const tokensOf = (names: readonly string[]) => aboutTokens(EVERY.filter((tool) => names.includes(tool.name)).reduce((sum, tool) => sum + tool.size, 0));
 
 /** sluis's row in the servers' table, and its tools under it while it's open. */
@@ -86,7 +85,7 @@ export function SluisServerRows() {
           </div>
         </TableCell>
         <TableCell className={cn("align-top leading-5 whitespace-normal", on.length === 0 && "text-muted-foreground")}>
-          {on.length === 0 ? `Off: none of ${EVERY.length} tools` : `${on.length} of ${EVERY.length} tools, about ${number(tokensOf(on))} tokens`}
+          {on.length === 0 ? `Off: none of ${EVERY.length} tools` : `${on.length} of ${EVERY.length} tools, about ${numberText(tokensOf(on))} tokens`}
           <span className="block text-xs text-muted-foreground">for other MCP clients and terminals</span>
         </TableCell>
         <TableCell className="py-1.5 pr-3 align-top">
@@ -169,7 +168,7 @@ function SluisToolRows({ on, busy, onSwitch }: { on: readonly string[]; busy: bo
                 />
                 <span className={cn("font-mono text-xs leading-5", !on.includes(tool.name) && "text-muted-foreground")}>{tool.name}</span>
                 <span className="min-w-0 pl-2.5 text-xs leading-5 text-muted-foreground">{tool.words}</span>
-                <span className="min-w-8 pl-1.5 text-right text-xs leading-5 tabular-nums text-muted-foreground">{number(aboutTokens(tool.size))}</span>
+                <span className="min-w-8 pl-1.5 text-right text-xs leading-5 tabular-nums text-muted-foreground">{numberText(aboutTokens(tool.size))}</span>
               </label>
             ))}
           </div>

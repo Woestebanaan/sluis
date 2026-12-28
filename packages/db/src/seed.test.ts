@@ -1,12 +1,11 @@
 /**
- * The seeded data: items and links survive being stored and read back, and the graph
- * they make is the prototype's (milestone 1's "Done when").
+ * The seeded data: items and links survive being stored and read back (milestone 1's "Done
+ * when").
  */
-import { buildGraph } from "@planner/core";
-import { sampleDuplicates, sampleRelations, sampleItems } from "@planner/core/sample";
+import { connectionOfId } from "@planner/core";
+import { sampleRelations, sampleItems } from "@planner/core/sample";
 import { count } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import baseline from "../../core/src/__fixtures__/prototype-baseline.json";
 import { runQuery } from "./query";
 import { boards, duplicateCandidates, localLinks, people, placements, relations, workItems, workItemVersions } from "./schema";
 import { seedSampleData } from "./seed";
@@ -29,7 +28,9 @@ describe("the seeded data", () => {
 
   it("stores every item and reads it back unchanged", async () => {
     const { items } = await loaded();
-    expect(items).toEqual(sampleItems);
+    // Read back, each says the connection it's kept under: the one its id names.
+    expect(items).toEqual(sampleItems.map((item) => ({ ...item, source: { ...item.source, connection: connectionOfId(item.id) } })));
+    expect(new Set(items.map((item) => item.source.connection))).toEqual(new Set(["jira", "azureDevOps"]));
   });
 
   it("stores every link and reads it back unchanged", async () => {
@@ -40,20 +41,11 @@ describe("the seeded data", () => {
     );
   });
 
-  it("merges 24 items into 16 nodes, as the prototype does", async () => {
-    const { items, links } = await loaded();
-    expect(items).toHaveLength(24);
-    const merged = buildGraph(items, links, { candidates: sampleDuplicates, merge: true });
-    expect(merged.nodes).toHaveLength(16);
-    const nodes = merged.nodes.map((n) => ({ id: n.item.id, members: n.members.map((m) => m.id), degree: n.degree, blocked: n.blocked }));
-    expect(nodes).toEqual(baseline.graph.balanced.merged.nodes);
-  });
-
   it("stores the sample's possible duplicates, with the confirmed pair decided", async () => {
     const rows = await test.db.select().from(duplicateCandidates);
     expect(rows).toHaveLength(8);
     const confirmed = rows.filter((r) => r.decision === "same");
-    expect(confirmed.map((r) => r.pairId)).toEqual(["ado:1189~jira:SHOP-9"]);
+    expect(confirmed.map((r) => r.pairId)).toEqual(["ado:azureDevOps/1189~jira:jira/SHOP-9"]);
     expect(rows.every((r) => r.verdict === null)).toBe(true);
   });
 

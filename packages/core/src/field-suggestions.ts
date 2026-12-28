@@ -15,9 +15,10 @@
  * (drafts/validate.ts) comes after this one, where the database is
  * (packages/db/src/field-presses.ts).
  */
+import { ITEM_ID_EXAMPLES, ITEM_ID_EXAMPLES_OR, acrossConnections, connectionOfItem, connectionOfId, projectOfItem, projectIn } from "./ids";
 import { z } from "zod";
 import { compactItemSchema, type CompactItem } from "./agent";
-import { displayId, KIND_LABELS, PRIORITY_LABELS, SOURCE_LABELS } from "./board";
+import { ALL_TOOLS, displayId, KIND_LABELS, PRIORITY_LABELS, SOURCE_LABELS, SPRINT_WORD, sprintIsFor, STATE_WORD } from "./board";
 import { dayText } from "./dates";
 import type { FieldName } from "./drafts/field-edit";
 import { stateForNewType } from "./drafts/type-change";
@@ -25,7 +26,7 @@ import { FIELD_AGENTS, fieldAgentPressSchema, fieldMemoryPrompt, fieldNameSchema
 import { labelsProblems, LABELS_WORD, tagMeaning, type TagInUse } from "./labels";
 import { draftTargetSchema, editableFieldsSchema, kindSchema, type EditableFields, type Priority, type WorkItem } from "./schemas";
 import type { Meta } from "./sync";
-import { allowedParentKinds, describeAllowedParents } from "./tree";
+import { allowedParentKinds, describeAllowedParents, type HierarchyOptions } from "./tree";
 
 /** The fields whose agent suggests a value: every one but the two it writes. */
 export type SuggestedField = Exclude<FieldName, "title" | "description">;
@@ -76,18 +77,19 @@ const statesOf = (facts: SuggestionFacts, type: string) => (typesOf(facts).find(
 
 const peopleOf = ({ item, meta }: SuggestionFacts) => meta.people.filter((person) => person.tools.includes(item.source.system));
 
-/** Sprints of the item's tool, and for Azure DevOps of its project: the ones that run or are still to come, and its own. */
-const sprintsOf = ({ item, meta }: SuggestionFacts) =>
-  meta.sprints.filter(
+/** Sprints of the item's tool and its connection of it (PLAN.md M40), and for Azure DevOps of its project: the ones that run or are still to come, and its own. */
+const sprintsOf = ({ item, meta }: SuggestionFacts) => {
+  const connection = connectionOfItem(item) ?? projectOfItem(meta.projects, item)?.connection;
+  return meta.sprints.filter(
     (sprint) =>
-      sprint.source === item.source.system &&
-      (item.source.system === "jira" || sprint.id.startsWith(`ado:${item.source.project}\\`)) &&
+      sprintIsFor(sprint, item.source.system, item.source.project) &&
+      (connection === undefined || (connectionOfId(sprint.id) ?? connection) === connection) &&
       (sprint.state !== "closed" || sprint.id === item.sprint?.id),
   );
+};
 
-const hierarchyOf = ({ meta }: SuggestionFacts) => ({
-  hasFeatures: (system: WorkItem["source"]["system"], project: string) =>
-    (meta.projects.find((one) => one.source === system && one.key === project)?.types ?? []).some((type) => type.kind === "feature"),
+const hierarchyOf = ({ meta }: SuggestionFacts): HierarchyOptions => ({
+  hasFeatures: (of) => (projectIn(meta.projects, of)?.types ?? []).some((type) => type.kind === "feature"),
 });
 
 /** The tags in use where the item is, by name: its own project's first. */
@@ -295,7 +297,7 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
     case "state": {
       const states = statesOf(facts, item.source.type);
       const state = states.find((one) => one.name === text) ?? states.find((one) => same(one.name, text));
-      if (!state) return refused(states.length > 0 ? `"${text}" isn't a ${item.source.system === "jira" ? "status" : "state"} of ${item.source.type} in ${item.source.project}. Use one of: ${listed(states.map((one) => one.name))}.` : `The states of ${item.source.type} aren't known yet, so none can be suggested.`);
+      if (!state) return refused(states.length > 0 ? `"${text}" isn't a ${STATE_WORD[item.source.system]} of ${item.source.type} in ${item.source.project}. Use one of: ${listed(states.map((one) => one.name))}.` : `The states of ${item.source.type} aren't known yet, so none can be suggested.`);
       return { ok: true, fields: { state: state.name }, shown: state.name, same: state.name === item.source.state };
     }
     case "assigneeId": {
@@ -310,7 +312,7 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
       return { ok: true, fields: { priority }, shown: PRIORITY_LABELS[priority], same: item.priority === priority };
     }
     case "sprintId": {
-      const word = item.source.system === "jira" ? "sprint" : "iteration";
+      const word = SPRINT_WORD[item.source.system];
       if (same(text, NONE)) return { ok: true, fields: { sprintId: null }, shown: `No ${word}`, same: !item.sprint };
       const sprint = named(sprintsOf(facts), text);
       if (!sprint) return refused(`There's no ${word} "${text}" that ${item.source.project} can use. Use an id from the list you were given, or "${NONE}".`);
@@ -350,8 +352,9 @@ export function suggestionOf(field: SuggestedField, value: unknown, facts: Sugge
       if (allowed.length === 0) return refused(`${rule}, so it has no parent to suggest.`);
       if (text === item.id) return refused("An item can't be its own parent.");
       const parent = facts.parent;
-      if (!parent || parent.status === "removed") return refused(`There's no item ${text}. Search for it to find its id; ids look like jira:SHOP-14 or ado:1207.`);
+      if (!parent || parent.status === "removed") return refused(`There's no item ${text}. Search for it to find its id; ids look like ${ITEM_ID_EXAMPLES_OR}.`);
       if (parent.source.system !== item.source.system) return refused(`A parent has to be in the same tool: ${displayId(parent)} is in ${SOURCE_LABELS[parent.source.system]}, and this item in ${tool}.`);
+      if (acrossConnections(item.id, parent.id)) return refused(`A parent has to be in the item's own connection of ${tool}: ${displayId(parent)} is in another one.`);
       if (!allowed.includes(parent.kind)) return refused(`${displayId(parent)} is ${KIND_LABELS[parent.kind]}. ${rule}.`);
       return { ok: true, fields: { parentId: parent.id }, shown: `${displayId(parent)} ${parent.title}`, same: item.parentId === parent.id };
     }
@@ -441,7 +444,7 @@ export type FieldPressResponse = z.infer<typeof fieldPressResponseSchema>;
  * The field's own task and what it keeps in mind come after it, last, where the sentence between
  * them was measured to hold (fieldMemoryPrompt).
  */
-const FRAME = `You are the agent of one field of a work item, in a planner that shows work items from Jira and Azure DevOps. The person pressed your button at an item. Suggest a value for your field of that item: the person sees it at the field and decides whether to use it. You change nothing yourself.
+const FRAME = `You are the agent of one field of a work item, in a planner that shows work items from ${ALL_TOOLS}. The person pressed your button at an item. Suggest a value for your field of that item: the person sees it at the field and decides whether to use it. You change nothing yourself.
 
 How you work:
 - The person's message holds the item as it is now, your field, what it has now and what it takes.
@@ -476,7 +479,7 @@ function takesWords(takes: FieldTakes): string {
     case "day":
       return "a day, as year-month-day (2026-11-19).";
     case "item":
-      return takes.kinds.length > 0 ? `the id of another item, one that is ${takes.kinds.map((kind) => KIND_LABELS[kind]).join(" or ")}, as the tools give it (jira:SHOP-14, ado:1207).` : "nothing: an item of this kind stays at the top. Say that you have nothing to suggest.";
+      return takes.kinds.length > 0 ? `the id of another item, one that is ${takes.kinds.map((kind) => KIND_LABELS[kind]).join(" or ")}, as the tools give it (${ITEM_ID_EXAMPLES}).` : "nothing: an item of this kind stays at the top. Say that you have nothing to suggest.";
   }
 }
 
