@@ -1709,6 +1709,24 @@ the app in it as "Notarized Developer ID", both have their ticket, and the signe
 backend on an empty folder in 885 ms. **Not tried**: another Mac, and a copy signed ad hoc updating
 itself to a notarized one.
 
+## What the Mac's files say of who built them
+
+2026-12-29, after "Is my email address visible via this dmg file?" and the wish to leave my name out as
+much as can be. Everything in the notarized 0.72.0-beta.1 image was searched, its certificate too:
+
+- **No mail address**, neither in the certificate nor in a file.
+- **The certificate has a name, a Team ID and a country**, and everyone who has the app can read them. It's
+  the name the Apple account is enrolled under: a person's, for an individual. Only an organization's
+  enrollment gives another.
+- **The shell had the home folder's path 763 times**, where Rust writes for its error messages which file of a
+  package they're from. `build.mjs` has it written as `~` (`--remap-path-prefix`) and then looks
+  through the whole app: it stops if the path is anywhere in it.
+- **The update's archive had the Mac's user name with every file**, as tar keeps the owner. It's made with
+  `--numeric-owner` now, which leaves a number.
+
+The releases up to 0.71.0 have both: a published release's files don't change. Windows' and Linux's are built
+on GitHub's own machines, under its user name.
+
 ## The disk image's window
 
 2026-12-29, after "can you make the dmg more 'fancy' similar to blender?". What the Finder shows of

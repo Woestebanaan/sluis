@@ -149,6 +149,15 @@ function checkAppImage(appimage, productName) {
   }
 }
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: "inherit", ...options });
+/**
+ * Rust writes in a program where each package's source was, for its error messages: on a Mac that's
+ * in the home folder, whose name is a person's. It's written as `~` instead. The other two are built
+ * on GitHub's own machines.
+ */
+if (platform() === "darwin") {
+  const asked = process.env.CARGO_ENCODED_RUSTFLAGS?.split("\x1f") ?? process.env.RUSTFLAGS?.split(" ") ?? [];
+  process.env.CARGO_ENCODED_RUSTFLAGS = [...asked.filter(Boolean), `--remap-path-prefix=${homedir()}=~`].join("\x1f");
+}
 /** This environment without the update key and its password: for every step but Tauri's own. */
 const withoutKey = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("TAURI_SIGNING_")));
 /** Takes away the signatures an earlier build left in these folders, so `signed` sees this build's only. */
@@ -177,7 +186,8 @@ function macUpdate(app, version) {
   const archive = `${app}.tar.gz`;
   rmSync(archive, { force: true });
   rmSync(`${archive}.sig`, { force: true });
-  run("tar", ["-czf", archive, "-C", path.dirname(app), name], { env: { ...withoutKey, COPYFILE_DISABLE: "1" } });
+  // --numeric-owner: without the name of who built it, which tar otherwise writes with every file.
+  run("tar", ["--numeric-owner", "-czf", archive, "-C", path.dirname(app), name], { env: { ...withoutKey, COPYFILE_DISABLE: "1" } });
   const entries = execFileSync("tar", ["-tzf", archive], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: withoutKey }).split("\n").filter(Boolean);
   const wrong = entries.filter((entry) => (entry !== `${name}/` && !entry.startsWith(`${name}/`)) || path.posix.basename(entry).startsWith("._"));
   if (wrong.length > 0) {
@@ -409,6 +419,8 @@ if (compileOnly) {
   run("cargo", ["tauri", "build", "--bundles", "app", ...features], { cwd: tauri });
   const app = path.join(tauri, "target/release/bundle/macos", `${productName}.app`);
   if (!existsSync(app)) fail(`Tauri finished, but there's no app at ${app}. Its output above says what it built.`);
+  const named = spawnSync("grep", ["-rlaF", homedir(), app], { encoding: "utf8", env: withoutKey }).stdout.trim();
+  if (named) fail(`The app has this Mac's home folder in it, ${homedir()}, which says whose Mac it is:\n${named}\nFind what wrote it there; for Rust's packages that's --remap-path-prefix, in this file.`);
 
   step(`Signing it for the ${shape}`);
   run(path.join(here, "sign.sh"), [shape, app], { env: identity ? { ...withoutKey, SIGN_IDENTITY: identity } : withoutKey });
