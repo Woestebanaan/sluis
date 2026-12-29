@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "includeEntryExports": true,
-  "ignoreBinaries": ["dpkg-query", "hdiutil", "spctl"],
+  "ignoreBinaries": ["dpkg-query", "hdiutil", "sips", "spctl"],
   "ignoreIssues": {
     "apps/web/src/components/ui/**": ["exports", "types"],
     "apps/web/src/lib/highlighter.tsx": ["exports"],
@@ -18,7 +18,7 @@
       "entry": ["scripts/record.mjs"]
     },
     "apps/desktop": {
-      "entry": ["build.mjs", "shell/build.mjs", "src/cli/*.ts"]
+      "entry": ["build.mjs", "shell/build.mjs", "shell/draw-disk-image.mjs", "src/cli/*.ts"]
     }
   }
 }

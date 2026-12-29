@@ -3821,6 +3821,8 @@ puts right the docs it makes untrue, and stops for my review.
     **Since 2026-12-28** ("I want to create a dmg file for sluis"): I'm in the developer program,
     and `pnpm desktop:app cask --dmg` signs the app with my Developer ID, has Apple notarize it,
     and makes a disk image of it, signed and notarized too (`disk-image.mjs`; README step 15).
+    It opens on a picture of its own, in the icon's red and cream, with an arrow from the app to
+    Applications (`disk-image-window.mjs`).
     A release is built with it, so the update is the notarized app as well. Without `--dmg` the
     cask's build stays ad hoc and sends nothing, for a quick try here.
   - **Linux's `.deb` and `.rpm`.** Three ways: tell me and link to it (the table above); or

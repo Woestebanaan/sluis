@@ -917,7 +917,9 @@ with `shell/` is in `apps/desktop`; the others are in `apps/desktop/shell/src-ta
   feature and each update's `.sig`, made with the update key, which only Tauri is handed: `UPDATES`,
   `signed`, and `macUpdate` for the cask's `sluis.app.tar.gz`. `shell/disk-image.mjs`, for
   `cask --dmg`: the Developer ID found in the Keychain, Apple's notarizing, and the `.dmg` (README
-  step 15). `.github/workflows/windows.yml` and
+  step 15). `shell/disk-image-window.mjs` has how its window looks when it's opened (its size, the
+  icons' places, the `.DS_Store` that says so), and `shell/draw-disk-image.mjs` draws the picture
+  behind them, `disk-image.png`: run it by hand after a change to either. `.github/workflows/windows.yml` and
   `linux.yml` run those builds on GitHub's own runners, with the update key from Actions' secrets,
   and `release.yml` calls them for a tag.
 - **The updater**: `tauri-plugin-updater` behind the `updater` feature in `src-tauri/Cargo.toml`,

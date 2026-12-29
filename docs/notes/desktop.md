@@ -1709,6 +1709,30 @@ the app in it as "Notarized Developer ID", both have their ticket, and the signe
 backend on an empty folder in 885 ms. **Not tried**: another Mac, and a copy signed ad hoc updating
 itself to a notarized one.
 
+## The disk image's window
+
+2026-12-29, after "can you make the dmg more 'fancy' similar to blender?". What the Finder shows of
+an opened image is read from a `.DS_Store` in it, which Apple doesn't document. It was read from
+Blender 5.3.1's own disk image, byte by byte, and `apps/desktop/shell/disk-image-window.mjs`
+writes one like it. Everything here was seen on macOS 27.3 alone:
+
+- **Six records do it**: the window's place, size and hidden bars (`bwsp`), icons and not a list
+  (`icvl`), the icons' size and the picture (`icvp`), a version (`vSrn`), and a place for each of the
+  two icons (`Iloc`). The window's place counts from the bottom left of the screen, an icon's from
+  the top left of the picture.
+- **The picture is named by an alias**: the volume, the file, when each was made and the file's
+  number there. So the image is made writable first, mounted out of the Finder's sight, given its
+  `.DS_Store`, and packed after.
+- **The Finder writes the icons' names in black over a picture, in dark mode too**, and that can't be
+  set. Blender draws a light place under its app's name, and so does ours on the red.
+- **The window's height has the bar with its name in it**: 32 points on macOS 27. The settings count 22,
+  as Blender's do, so the picture's last 10 points fall outside the window there.
+- **One PNG at 144 to the inch is enough** for a sharp screen. A TIFF with both sizes works as well, but
+  `tiffutil -cathidpicheck` takes the sharp one by its file's name, which has to end in `@2x`; by
+  another name it says nothing and marks it 72, and the picture would show twice as large.
+
+**Not tried**: light mode, an older macOS, and a screen that isn't sharp.
+
 ## Running it again
 
 ```bash
