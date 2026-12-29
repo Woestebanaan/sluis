@@ -19,10 +19,9 @@ import { WINDOW } from "./disk-image-window.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const picture = path.join(here, "disk-image.png");
-/** The icon's own two colours, and the arrow's: its shadow is what shows it on the cream. */
+/** The icon's own two colours. */
 const RED = "#b8352b";
 const CREAM = "#f7f1e3";
-const WHITE = "#ffffff";
 /** What the island is drawn with; any three numbers for `seed` give another. */
 const ISLAND = { colors: { background: RED, shade: "#d98873", light: CREAM, ink: RED }, seed: [33.3, 11.7, 45.9], size: 0.46, fullness: 0.3, seaTone: 0.45 };
 
@@ -34,14 +33,17 @@ const land = { x: app.x - 2, y: app.y - 10 };
 const canvas = { width: 660, height: 600 };
 /** The name's light place, for "sluis.app". */
 const plate = { width: 76, height: 20 };
-const arrow = { x: half, y: (app.y + applications.y) / 2 };
+/** The arrow lies over the line between the halves, and has on each the other's colour: drawn twice, each cut off at the line. */
+const arrow = (side, from, color) =>
+  `<clipPath id="${side}"><rect x="${from}" width="${half}" height="${height}"/></clipPath><g clip-path="url(#${side})">` +
+  `<path transform="translate(${half} ${(app.y + applications.y) / 2})" d="M-19 0H19M5 -14L19 0L5 14" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></g>`;
 
 const page = `<body style="margin:0;position:relative;width:${width}px;height:${height}px;overflow:hidden;background:linear-gradient(90deg, ${RED} 50%, ${CREAM} 50%)">
 <div style="position:absolute;inset:0 ${half}px 0 0;overflow:hidden;mask-image:radial-gradient(ellipse 230px 210px at ${land.x}px ${land.y}px, #000 55%, transparent 100%)">
 <canvas style="position:absolute;left:${land.x - canvas.width / 2}px;top:${land.y - canvas.height / 2}px;width:${canvas.width}px;height:${canvas.height}px"></canvas></div>
 <svg width="${width}" height="${height}" style="position:absolute;inset:0">
 <rect x="${app.x - plate.width / 2}" y="${app.y + label - plate.height / 2}" width="${plate.width}" height="${plate.height}" rx="${plate.height / 2}" fill="${CREAM}"/>
-<path transform="translate(${arrow.x} ${arrow.y})" d="M-19 0H19M5 -14L19 0L5 14" fill="none" stroke="${WHITE}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" style="filter:drop-shadow(0 0 1px rgb(0 0 0 / 0.35)) drop-shadow(0 2px 3px rgb(0 0 0 / 0.45))"/>
+${arrow("left", 0, CREAM)}${arrow("right", half, RED)}
 </svg></body>`;
 
 const { outputFiles } = await build({
