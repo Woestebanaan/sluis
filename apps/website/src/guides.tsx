@@ -7,7 +7,7 @@
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Clip, type ClipName } from "./clip.tsx";
-import { Ahead, Bar, BottomLinks, Key, REPOSITORY, WIDTH } from "./parts.tsx";
+import { Bar, BottomLinks, Key, REPOSITORY, WIDTH } from "./parts.tsx";
 
 interface Guide {
   id: string;
@@ -292,7 +292,6 @@ export function Guides() {
         <div className={`${WIDTH} pt-10 pb-16`}>
           <h1 className="text-[clamp(2.4rem,5.4vw,4rem)]">Guides</h1>
           <p className="mt-4 max-w-[52ch] text-lg leading-relaxed">One thing at a time: a short recording of it in the app, and the steps to do it yourself.</p>
-          <Ahead className="mt-8" />
         </div>
       </header>
       <div className="bg-page px-[max(5vw,1rem)] py-14">

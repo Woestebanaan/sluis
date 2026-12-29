@@ -10,6 +10,8 @@ shown beside it.
 
 ## Unreleased
 
+## 0.72.0 — 2026-12-29
+
 - **sluis has moved on GitHub**, to `smeding-cloud/sluis`. The app keeps updating itself. On Linux, if you get sluis
   through apt or dnf, add its repository again: the old address is gone, and the README has the new one.
 - **GitHub Projects.** Under **Settings**, **Connections**, there's GitHub beside Jira and Azure

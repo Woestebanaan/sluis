@@ -40,11 +40,8 @@ website has a file by one of those names.
 
 ## Before it's published again
 
-- Its words have to be true of the version it links to. They're those of `main` on 2026-12-28, and the
-  latest release was 0.71.0 then, which has no GitHub, no New connection, no start page, no shortcuts to
-  change and no disk image for a Mac. So while `package.json` says 0.71.0 both pages say what comes with
-  the next release (`Ahead` in `src/parts.tsx`), and from the next version on that's gone by itself.
-  Take `Ahead` out then.
+- Its words have to be true of the version it links to, the latest release: publishing one builds the
+  pages from its tag. They're those of 0.72.0.
 - Changing a GitHub issue hasn't been tried on GitHub yet (`README.md`, step 21). The page says that
   not every change works yet: say more, or less, once it's been tried.
 - The guides name the app's buttons and settings in bold. When one gets another name, or a step
