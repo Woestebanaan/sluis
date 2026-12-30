@@ -1730,7 +1730,10 @@ made with the apt and dnf repositories each time a release is published, or by h
 (`.github/workflows/repositories.yml`). The icon's red and cream are its fields, with the start page's island at its
 top in those colours, drawn by the app's own `lib/island-background.ts`. Then the four views, a
 draft and Apply, duplicates beside the agent, terminals, the command menu, what stays on the
-machine, that it's open source, and a line for each system's download.
+machine, that it's open source, and **Get sluis**: for each system what it needs, the steps to install
+it, how it's updated and where its data is, then the first start (asked on 2026-12-30: "Make the get
+Sluis website more verbose"). The rest says what sluis does in few words, without claims or what
+goes without saying (asked the same day).
 
 **Open source, said casually** (asked on 2026-12-25: "brand Sluis (casually) as an opensource tool").
 "It's open source. Help yourself": the code, an issue and the licence as three things to do, and

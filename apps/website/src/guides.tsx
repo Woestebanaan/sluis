@@ -43,7 +43,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "connect",
         title: "Connect your first tool",
         short: "Connect a tool",
-        about: "sluis shows nothing until it may read something. One tool is enough to begin with, and a token that only reads is all it needs.",
+        about: "One tool, and a token that can only read, are enough to begin with.",
         clips: [{ name: "connect", shows: "On the start page Connect Azure DevOps adds a connection and opens its settings. An organization, a project and a read token are filled in, and the connection says Read-only." }],
         steps: [
           <>On the start page, choose the tool to connect. Later on, pick it at <b>New connection</b>, under <b>Settings</b>, <b>Connections</b>.</>,
@@ -92,7 +92,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "filter",
         title: "Narrow it down",
         short: "Filter and query",
-        about: "Click a filter together, or type it. They're the same filter, so you can start with one and finish with the other.",
+        about: "Click a filter together, or type it. It's the same filter, so you can start one way and finish the other.",
         clips: [{ name: "filter", shows: "The list is filtered to bugs from the Filter menu. Then Query opens, and assignee = me and status != done leaves the open items of one person." }],
         steps: [
           <>Press <Keys>{["F"]}</Keys> or select <b>Filter</b>, and tick what you want to see. Each field that's filtering becomes a chip.</>,
@@ -133,7 +133,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "change",
         title: "Change an item",
         short: "Change an item",
-        about: "What you change in an item's details is a draft first. Your tools hear about it when you say so.",
+        about: "What you change in an item's details is a draft until you apply it.",
         clips: [{ name: "draft", shows: "In an item's details the status and the priority are changed. Both wait as drafts, until a click on Apply changes them in Jira." }],
         steps: [
           <>Open an item and select the field to change, such as <b>Status</b>.</>,
@@ -146,7 +146,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "create",
         title: "Make a new item",
         short: "Make an item",
-        about: "Write it down now and decide on the rest later. Nothing exists in your tools until you apply it.",
+        about: "A new item is a draft too. It's created in the tool when you apply it.",
         clips: [{ name: "create", shows: "New item is opened from the command menu. A title and a description are typed and saved as a draft, and Apply creates it." }],
         steps: [
           <>Press <Keys>{["⌘", "K"]}</Keys>, type “new item” and press Enter.</>,
@@ -160,7 +160,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "board",
         title: "Move cards on the board",
         short: "Use the board",
-        about: "Your boards from every tool, as one. This is the quick way: a card you drop is changed in its tool at once.",
+        about: "Your boards from every tool, as one. A card you drop is changed in its tool at once.",
         clips: [{ name: "board", shows: "A Jira bug is dragged from To do to In progress, and a message says it changed in Jira." }],
         steps: [
           <>Switch on the boards you want from Jira and Azure DevOps under <b>Settings</b>, <b>Mapping</b>. A GitHub Project's board is there by itself.</>,
@@ -173,7 +173,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "duplicates",
         title: "Clear up duplicates",
         short: "Clear up duplicates",
-        about: "The same work, written down twice? sluis finds the likely ones, within a tool and between them, and you decide.",
+        about: "sluis finds items that are likely the same work, within a tool and between tools.",
         clips: [{ name: "duplicates", shows: "A Jira story's links show an Azure DevOps story as a duplicate, with the reason, and a click on Same work links the two." }],
         steps: [
           <>Switch on <b>Duplicate detection</b> under <b>Settings</b>, <b>AI</b>. It works without a model too, and compares words then.</>,
@@ -190,7 +190,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "agent",
         title: "Switch on the agent",
         short: "Switch on the agent",
-        about: "Bring your own model. Any server that speaks OpenAI's API will do, one on your own computer too. Until you name one, there's no AI in the app.",
+        about: "The agent needs a model: any server that speaks OpenAI's API, including one on your own computer.",
         clips: [
           { name: "model", shows: "In the settings a chat model's address is typed and its name picked from the server's list. AI is on, and the agent appears at the right." },
           { name: "agent", shows: "Asked to, the agent drafts a change of status, then proposes a terminal for a bug on a card that waits for Start." },
@@ -230,7 +230,7 @@ const GROUPS: { name: string; guides: Guide[] }[] = [
         id: "shortcuts",
         title: "Change the shortcuts",
         short: "Change shortcuts",
-        about: "Every page has keys, and so have search, the filter, going back and more. All of them can be others.",
+        about: "Every page has a shortcut, and so do search, the filter and going back. You can change all of them.",
         clips: [{ name: "shortcut", shows: "In the settings the board's shortcut is changed to Command, Shift and B, and pressing those opens the board." }],
         steps: [
           <>Open <b>Settings</b>, <b>Keyboard shortcuts</b>, and select the keys you want to change. The pages come first, the rest is below them.</>,
@@ -291,7 +291,7 @@ export function Guides() {
         <Bar home="index.html" />
         <div className={`${WIDTH} pt-10 pb-16`}>
           <h1 className="text-[clamp(2.4rem,5.4vw,4rem)]">Guides</h1>
-          <p className="mt-4 max-w-[52ch] text-lg leading-relaxed">One thing at a time: a short recording of it in the app, and the steps to do it yourself.</p>
+          <p className="mt-4 max-w-[52ch] text-lg leading-relaxed">Each has a short recording of the app, and the steps to do it yourself.</p>
         </div>
       </header>
       <div className="bg-page px-[max(5vw,1rem)] py-14">
@@ -321,7 +321,7 @@ export function Guides() {
       <footer className="bg-red px-[max(5vw,1rem)] pt-14 pb-10 text-cream">
         <div className={WIDTH}>
           <h2 className="text-[clamp(1.6rem,3vw,2.1rem)]">Something missing, or plain wrong?</h2>
-          <p className="mt-3 max-w-[56ch]">sluis is open source, these guides included. Say what tripped you up.</p>
+          <p className="mt-3 max-w-[56ch]">Say what tripped you up.</p>
           <a href={`${REPOSITORY}/issues/new`} className="mt-6 mb-12 inline-flex h-11 items-center gap-2 rounded-full bg-cream px-5 font-semibold text-deep hover:bg-white">
             Open an issue <ArrowUpRight className="size-4" aria-hidden />
           </a>
