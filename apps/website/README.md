@@ -49,7 +49,7 @@ website has a file by one of those names.
 - "Have a poke around first" has the commands of the README's step 2. Tried on 2026-12-25 on a
   fresh clone of `main`.
 - Get sluis (`src/get-sluis.tsx`) has the steps for each system. Look at what goes stale: the ends of the
-  files' names, that Windows' installer isn't signed, the oldest system each runs on (the Mac's is that of the
-  Node inside the app: `vtool -show-build sluis.app/Contents/MacOS/sluis-node`), the repositories' commands
+  files' names, that Windows' installer isn't signed, the oldest system each runs on (the Mac's is
+  `minimumSystemVersion` in the shell's `tauri.conf.json`), the repositories' commands
   (the README's step 15) and the data folders (`docs/runbook.md`).
 - It says what sluis does and how, not how good it is, and nothing a reader would take for granted.

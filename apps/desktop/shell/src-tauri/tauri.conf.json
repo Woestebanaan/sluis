@@ -13,7 +13,7 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "externalBin": ["binaries/sluis-node"],
     "resources": { "../../dist/": "backend/" },
-    "macOS": { "signingIdentity": "-", "entitlements": "Entitlements.plist", "hardenedRuntime": false },
+    "macOS": { "minimumSystemVersion": "13.5", "signingIdentity": "-", "entitlements": "Entitlements.plist", "hardenedRuntime": false },
     "linux": {
       "deb": {
         "depends": ["xdg-utils", "debconf (>= 0.5) | debconf-2.0"],

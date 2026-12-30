@@ -354,6 +354,20 @@ if (!windows && existsSync(nodeLicense) && said(node, ["--version"]) === `v${NOD
   }
   console.log(`Checked against its SHA-256 and put in ${path.relative(repo, node)}`);
 }
+if (platform() === "darwin" && !windows) {
+  // macOS refuses to open an app on a system older than the app asks for, and says so. Asking for
+  // less than Node needs would open the window there on a backend that may not start.
+  const asks = config.bundle.macOS.minimumSystemVersion;
+  const needs = said("vtool", ["-show-build", node])?.match(/\bminos (\S+)/)?.[1];
+  if (!needs) fail(`Couldn't read which macOS ${path.relative(repo, node)} needs. vtool comes with Apple's command line tools: xcode-select --install.`);
+  if (asks !== needs) {
+    fail(
+      `The Node inside the app needs macOS ${needs}, and the app asks for ${asks ?? "none"}. Set bundle.macOS.minimumSystemVersion in\n` +
+        `apps/desktop/shell/src-tauri/tauri.conf.json to ${needs}, and the website's "macOS ${asks ?? "…"} or newer" (apps/website/src/get-sluis.tsx) too.`,
+    );
+  }
+  console.log(`It needs macOS ${needs}, as the app says`);
+}
 
 step("The open-source notices");
 // In the backend's folder, which every shape carries; Linux's three packages share it, so the

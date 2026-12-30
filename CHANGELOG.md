@@ -10,6 +10,9 @@ shown beside it.
 
 ## Unreleased
 
+- **On a Mac with a macOS older than 13.5, macOS now says sluis needs a newer one.** Before, it let you open sluis
+  there, which isn't made for it and may not start.
+
 ## 0.72.0 — 2026-12-29
 
 - **sluis has moved on GitHub**, to `smeding-cloud/sluis`. The app keeps updating itself. On Linux, if you get sluis

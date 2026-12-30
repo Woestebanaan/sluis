@@ -1709,6 +1709,19 @@ the app in it as "Notarized Developer ID", both have their ticket, and the signe
 backend on an empty folder in 885 ms. **Not tried**: another Mac, and a copy signed ad hoc updating
 itself to a notarized one.
 
+## Which macOS it needs
+
+Looked up on 2026-12-30. The Node inside the app needs macOS 13.5 (`vtool -show-build` on it says `minos 13.5`; Node's
+own [BUILDING.md](https://github.com/nodejs/node/blob/v26.14.0/BUILDING.md) says the same for 26). Tauri writes 10.13 in
+`Info.plist` (`LSMinimumSystemVersion`) unless `bundle.macOS.minimumSystemVersion` says otherwise, and up to 0.72.0 it
+didn't: an older Mac would be let in, to a window whose backend may not start. It's 13.5 now, which Tauri also compiles the
+shell for (`MACOSX_DEPLOYMENT_TARGET`), and `build.mjs` stops when it isn't what the Node it carries needs. Not tried on
+an older Mac.
+
+**Intel Macs** have no build. nodejs.org still makes that Node for them (`darwin-x64`, which Node keeps up until early
+2028), and nothing in the backend is compiled for one chip. It would take Rust's `x86_64-apple-darwin`, a second disk
+image, and an entry of its own in `latest.json`.
+
 ## What the Mac's files say of who built them
 
 2026-12-29, after "Is my email address visible via this dmg file?" and the wish to leave my name out as
