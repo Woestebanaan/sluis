@@ -3,8 +3,9 @@
  * time, chosen from the row over it, in the app's own order and with its own names.
  */
 import { ChartNoAxesGantt, List, Network, SquareKanban, type LucideIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Clip, type ClipName } from "./clip.tsx";
+import { Tabs } from "./tabs.tsx";
 
 const VIEWS: { name: ClipName; label: string; icon: LucideIcon; says: string; shows: string }[] = [
   {
@@ -39,45 +40,15 @@ const VIEWS: { name: ClipName; label: string; icon: LucideIcon; says: string; sh
 
 export function Views() {
   const [chosen, setChosen] = useState(0);
-  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const view = VIEWS[chosen]!;
-  const choose = (index: number) => {
-    const next = (index + VIEWS.length) % VIEWS.length;
-    setChosen(next);
-    tabs.current[next]?.focus();
-  };
 
   return (
     <div>
       <div className="grid gap-x-12 gap-y-5 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center">
-        <div role="tablist" aria-label="Views" className="grid grid-cols-4 rounded-full bg-field p-1 sm:justify-self-start">
-          {VIEWS.map(({ name, label, icon: Icon }, index) => (
-            <button
-              key={name}
-              ref={(element) => {
-                tabs.current[index] = element;
-              }}
-              type="button"
-              role="tab"
-              id={`view-${name}`}
-              aria-selected={index === chosen}
-              aria-controls="view"
-              tabIndex={index === chosen ? 0 : -1}
-              onClick={() => setChosen(index)}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowRight") choose(chosen + 1);
-                if (event.key === "ArrowLeft") choose(chosen - 1);
-              }}
-              className="flex h-11 items-center justify-center gap-2 rounded-full px-2 text-[15px] font-medium text-soft hover:text-ink aria-selected:bg-red aria-selected:text-cream sm:px-5"
-            >
-              <Icon className="hidden size-4 sm:block" aria-hidden />
-              {label}
-            </button>
-          ))}
-        </div>
+        <Tabs id="view" label="Views" tabs={VIEWS} chosen={chosen} onChoose={setChosen} on="page" />
         <p className="min-h-[4.5em] max-w-[62ch] text-soft sm:min-h-[3em]">{view.says}</p>
       </div>
-      <div role="tabpanel" id="view" aria-labelledby={`view-${view.name}`} className="mt-6">
+      <div role="tabpanel" id="view" aria-labelledby={`view-${chosen}`} className="mt-6">
         <Clip key={view.name} name={view.name} shows={view.shows} />
       </div>
     </div>

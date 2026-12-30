@@ -31,7 +31,7 @@ export function Bar({ home }: { home: "" | "index.html" }) {
 
 export function BottomLinks() {
   return (
-    <div className="flex flex-wrap gap-x-8 gap-y-2 border-t border-cream/35 pt-8 text-[15px]">
+    <div className="flex flex-wrap gap-x-8 gap-y-2 border-t border-cream/35 pt-3 text-[15px]">
       <a href={REPOSITORY} className="py-2 underline-offset-4 hover:underline">
         Source on GitHub
       </a>

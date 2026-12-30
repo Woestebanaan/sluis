@@ -52,4 +52,5 @@ website has a file by one of those names.
   files' names, that Windows' installer isn't signed, the oldest system each runs on (the Mac's is
   `minimumSystemVersion` in the shell's `tauri.conf.json`), the repositories' commands
   (the README's step 15) and the data folders (`docs/runbook.md`).
-- It says what sluis does and how, not how good it is, and nothing a reader would take for granted.
+- Get sluis fits on one screen of a computer. After a change to it, look at its three tabs in a window of 1280 by 720.
+- The page says what sluis does and how, not how good it is, and nothing a reader would take for granted.

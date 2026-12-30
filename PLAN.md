@@ -1732,7 +1732,8 @@ top in those colours, drawn by the app's own `lib/island-background.ts`. Then th
 draft and Apply, duplicates beside the agent, terminals, the command menu, what stays on the
 machine, that it's open source, and **Get sluis**: for each system what it needs, the steps to install
 it, how it's updated and where its data is, then the first start (asked on 2026-12-30: "Make the get
-Sluis website more verbose"). The rest says what sluis does in few words, without claims or what
+Sluis website more verbose"). A tab for each system, the visitor's own first, keeps it on one screen of a
+computer from 1280 by 720 pixels (asked the same day). The rest says what sluis does in few words, without claims or what
 goes without saying (asked the same day).
 
 **Open source, said casually** (asked on 2026-12-25: "brand Sluis (casually) as an opensource tool").

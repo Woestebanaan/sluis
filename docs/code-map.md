@@ -970,7 +970,7 @@ with `shell/` is in `apps/desktop`; the others are in `apps/desktop/shell/src-ta
 
 `apps/website` (`PLAN.md` section 15, "The product page"), no part of the app: `src/product-page.tsx`
 has its sections and words, `get-sluis.tsx` its foot, with the steps to install it on each system, `guides.tsx` the twelve guides (its second page, `guides.html`),
-`parts.tsx` what the two share, `views.tsx` the four views, `clip.tsx` a recording, `island.tsx` the
+`parts.tsx` what the two share, `views.tsx` the four views, `tabs.tsx` the row of tabs over them and in Get sluis, `clip.tsx` a recording, `island.tsx` the
 start page's island in the icon's colours, and `scripts/record.mjs` makes `public/clips` from the
 web app on the browser tests' servers. Its `README.md` says how. `.github/workflows/repositories.yml`
 puts it on GitHub Pages, beside the apt and dnf repositories.
